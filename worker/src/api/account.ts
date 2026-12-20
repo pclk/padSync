@@ -61,6 +61,11 @@ const PREF_SCHEMAS = {
   "chat.disabledModels": z.record(z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/), z.array(z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:[\]-]{0,79}$/)).max(100)).nullable(),
   // Which models a lead may call on as sub-agents, and at what effort (bridge/subagent-policy.ts).
   "ai.subagents": z.object({
+    library: z.boolean().optional(),
+    warm: z.boolean().optional(),
+    autoRoute: z.boolean().optional(),
+    verify: z.boolean().optional(),
+    python: z.boolean().optional(),
     enabled: z.boolean().optional(),
     models: z.record(
       z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/),

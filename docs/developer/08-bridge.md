@@ -52,6 +52,46 @@ course work off), `courseJobs` (how many courses may run side by side, 1 to 8, d
 off; they use the chat's own model unless `claudeModel`, `codexModel` or `effort` override it; see
 [Live voice](09-chat-and-voice.md)).
 
+## Study tools in typed chat
+
+Open **Settings → Models → Mac bridge** in the web app. The panel shows the last catalog the
+Mac reported, configured integrations, quota readings when available and average time to first
+text across models with samples since the last restart. It is a configuration snapshot. A login
+can expire between readings. The settings below start off and sync with **Sub-agents**.
+The Mac applies them when it claims the next typed chat, including chats from the iPad.
+
+- **Search across courses** lets the lead call `search_library`. It searches local text notes,
+  subtitles, cached PDF pages and lecture units, plus visible Markdown and typed notes in
+  synced notebooks. A search sends the phrase and up to 12 matching source fingerprints to
+  the Worker under the running job's lease. It returns short excerpts and source names.
+  The model sees the excerpts. Scanned handwriting needs prior text extraction. Cached
+  pages may outlive a removed file. A short fingerprint identifies an unnamed cached page.
+- **Sandboxed Python** adds `study_python` when **Run code** is on. On macOS, uv installs
+  the math packages on first use. Each call gets a temporary directory, a CPU limit and
+  a 45-second wall clock limit. The Python process applies Seatbelt before reading the
+  model's code. It can print results and return a small `plot.png`. Network connections,
+  subprocesses and writes outside the scratch directory are denied. This applies to this
+  tool only. The provider's own code tools still follow the chat's Run code setting.
+- **Keep Codex ready** reuses an app server per login for plain text with Web search, Run
+  code and library search off. It restores history after idle expiry or a conversation
+  change. Attachments, verification and study tasks use the regular job path.
+- **Choose a model automatically** overrides the selected lead for typed questions. It scores
+  allowed models by question length and keywords, model family, measured latency and
+  remaining quota. It skips hidden models and readings below 5%. Without an eligible
+  alternative the original selection stands. The answer identifies the chosen login and model.
+- **Check difficult answers** holds the draft while a different allowed model checks it.
+  The review appears separately with the answer. If no reviewer can run, the answer says so.
+  Review uses the same task and quota limits as other sub-agents.
+
+Try `/research compare two explanations of the central limit theorem` with Web search enabled
+on Claude or Codex. The bridge requests primary sources with inline links and flags a response
+without URLs. It does not independently validate those links. For a background task, attach
+material and send `/study prepare me for the midterm`. The study agent gets the conversation
+and up to 20 attached files, then returns its summary, gaps and practice questions to this chat
+through the existing follow-up queue. Keep the Mac awake. Library search, Python, automatic
+routing, checks and study packs require Sub-agents to be enabled with an allowed model.
+They can use work logins only when explicitly allowed for sub-agent use.
+
 ## The job loop
 
 `padsync-bridge.ts` holds one socket open to `/bridge`, which only ever hears `{t: "jobs"}`. When it

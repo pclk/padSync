@@ -81,6 +81,16 @@ describe("the Codex app server client", () => {
     expect(m[4].error).toBeTruthy();
   });
 
+  it("restores typed history only for a cold or divergent thread", async () => {
+    const c = make("typed");
+    for (const key of ["initial", "next", "different"]) {
+      await c.turn({ ...turn("question", key), restore: "history ", nextKey: () => "next" });
+    }
+    const messages = sent("typed").filter(x => x.method === "turn/start");
+    expect(messages.map(x => x.params.input[0].text)).toEqual(["history question", "question", "history question"]);
+    expect(sent("typed").filter(x => x.method === "thread/start")).toHaveLength(2);
+  });
+
   it("attaches images as local files and starts a new thread for another section", async () => {
     const c = make("img");
     await c.turn(turn("a"));

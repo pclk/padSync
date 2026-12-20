@@ -39,11 +39,17 @@ const { mac, ipad, close } = await devices();
 try {
   const { token: bridge } = await api("POST", "/api/tokens", { name: "Sub-agent check bridge" });
   const id = await importFile(mac.page, file);
+  const studyPrefs = { library: true, python: true, verify: true, autoRoute: true, warm: false };
+  const previous = (await api("GET", "/api/prefs")).prefs["ai.subagents"] ?? null;
+  await api("PUT", "/api/prefs", { key: "ai.subagents", value: studyPrefs });
   const { thread } = await api("POST", "/api/chat/threads", { notebookId: id, agent: "claude", title: "Sub-agent check" });
   const { turn } = await api("POST", `/api/chat/threads/${thread.id}/turns`, { question: "Is the proof right?", files: [], uploads: [] });
   // The local Worker keeps jobs between runs: claim only this run's notebook, leaving older ones be.
   const { job } = await api("POST", "/api/bridge/claim", { agents: ["claude", "codex", "antigravity"], features: ["chat"], notebookId: id }, bridge);
   check(job?.id === turn.jobId && job.kind === "chat" && "subagents" in job, "the bridge's claim of a chat turn carries the sub-agent setting");
+
+  check(Object.entries(studyPrefs).every(([key, value]) => job?.subagents?.pref?.[key] === value), "the claimed job carries the study tool switches");
+  await api("PUT", "/api/prefs", { key: "ai.subagents", value: previous });
 
   // Both devices open the chat on that thread: the side panel (the iPad's is closed at first), its
   // Chat tab, then the thread from the switcher. Open the iPad first so its presence points at this

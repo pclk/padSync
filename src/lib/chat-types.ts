@@ -37,6 +37,11 @@ export interface CatalogModel {
 }
 
 export interface CatalogAccount {
+  bridge?: {
+    library: boolean; python: boolean; web: boolean; warm: boolean;
+    canvas: boolean; panopto: boolean; calendar: boolean; speech: boolean; lectern: boolean;
+    firstTextMs?: number;
+  };
   /** "claude", or a Codex home's name ("codex", "codex_work"). */
   id: string;
   agent: ChatAgent;

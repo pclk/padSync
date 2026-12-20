@@ -14,6 +14,8 @@ import { createServer, type Server } from "node:http";
 import { copyFile, lstat, mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
+import { searchLibrary } from "./library-search.ts";
+import { studyPython } from "./study-python.ts";
 import { MAX_WAIT_SEC } from "./harness-tools.ts";
 import { clampEffort, findAgent, type AllowedAgent, type SubagentPolicy } from "./subagent-policy.ts";
 import type { AccountUsage } from "./usage.ts";
@@ -113,11 +115,15 @@ interface Task {
   sub: Subtask;
   abort: AbortController;
   done: Promise<void>;
+  copied: { promise: Promise<void>; resolve: () => void };
   full: string;
   collected: boolean;
 }
 
 export interface SessionOpts {
+  libraryRoot?: string;
+  notebooks?: (query: string, fingerprints: string[], signal: AbortSignal) => Promise<{ notebooks: unknown[]; sources: { hash: string; name: string }[] }>;
+  pythonBin?: string;
   jobId: string;
   /** The lead's working folder: `files` and verify_quotes paths are relative to it. */
   dir: string;
@@ -148,6 +154,7 @@ export class HarnessSession {
   readonly token = randomBytes(24).toString("base64url");
   readonly tasks = new Map<string, Task>();
   spawned = 0;
+  studyCalls = 0;
   /** The lead's turn ended; only background sub-agents may still be running. */
   detached = false;
   readonly abort = new AbortController();
@@ -292,6 +299,7 @@ export class HarnessHub {
     // The stopped ones' cards are final before the lead's answer is; background ones run on beside everything
     // else, then their answers go back.
     await Promise.all([...session.tasks.values()].filter((t) => !background.includes(t)).map((t) => t.done));
+    await Promise.all(background.map(t => t.copied.promise));
     await session.flush();
     void (async () => {
       await Promise.all(background.map((t) => t.done));
@@ -340,6 +348,30 @@ export class HarnessHub {
   /** Runs one tool for a lead. Errors come back as text the lead can act on. */
   async call(session: HarnessSession, tool: string, args: Record<string, unknown>): Promise<ToolResult> {
     switch (tool) {
+      case "search_library":
+      case "study_python": {
+        if (session.detached || session.abort.signal.aborted || ++session.studyCalls > 8) return { text: "Study tool budget exhausted.", isError: true };
+        if (tool === "search_library" && session.opts.libraryRoot) {
+          const query = String(args.query ?? "").trim();
+          if (query.length < 2 || query.length > 200) return { text: "Use 2–200 characters.", isError: true };
+          const local = await searchLibrary(session.opts.libraryRoot, query, session.abort.signal).catch(() => null);
+          const hashes = new Set(local?.hits.flatMap(h => h.fingerprint ? [h.fingerprint] : []));
+          const remote = await session.opts.notebooks?.(query, [...hashes], session.abort.signal).catch(() => null);
+          const names = new Map(remote?.sources.map(s => [s.hash, s.name]));
+          for (const hit of local?.hits ?? []) {
+            if (hit.fingerprint) hit.source = names.get(hit.fingerprint) || hit.source;
+            delete hit.fingerprint;
+          }
+          return { text: JSON.stringify({ local, notebooks: remote?.notebooks ?? null }) };
+        }
+        if (tool === "study_python" && session.opts.pythonBin) {
+          const result = await studyPython(String(args.code ?? ""), session.opts.pythonBin, session.abort.signal);
+          const plot = result.images?.[0];
+          if (plot) session.made.push({ path: `plot-${session.made.length + 1}.png`, mime: plot.mime, base64: plot.base64 });
+          return result;
+        }
+        return { text: "This study tool is disabled.", isError: true };
+      }
       case "inspect_pdf_page":
         return this.inspectPage(session, args);
       case "crop_and_annotate_figure":
@@ -447,6 +479,22 @@ export class HarnessHub {
     };
   }
 
+  async studyTask(session: HarnessSession, args: Record<string, unknown>) {
+    const result = this.spawn(session, args);
+    if (result.isError) return result.text;
+    const id = JSON.parse(result.text).id as string;
+    if (args.background) {
+      const task = session.tasks.get(id);
+      await task?.copied.promise;
+      if (task?.sub.status === "error") return task.sub.error ?? "The study task could not start.";
+      return "Study task started. Its results will arrive in this chat.";
+    }
+    const remaining = ((session.opts.deadline ?? Infinity) - Date.now()) / 1000;
+    const [task] = (await this.wait(session, { ids: [id], timeout_sec: Math.min(MAX_WAIT_SEC, remaining) })).tasks;
+    if (task?.status !== "done" || !("answer" in task) || !task.answer) return "Independent review unavailable or timed out.";
+    return task.answer;
+  }
+
   private spawn(session: HarnessSession, args: Record<string, unknown>): { text: string; isError?: boolean } {
     const err = (text: string) => ({ text, isError: true });
     const policy = session.opts.policy;
@@ -481,9 +529,11 @@ export class HarnessHub {
     const abort = new AbortController();
     const onStop = () => abort.abort();
     session.abort.signal.addEventListener("abort", onStop, { once: true });
-    const t: Task = { sub, abort, full: "", collected: false, done: Promise.resolve() };
+    let resolveCopied!: () => void;
+    const promise = new Promise<void>(resolve => { resolveCopied = resolve; });
+    const t: Task = { sub, abort, full: "", collected: false, done: Promise.resolve(), copied: { promise, resolve: resolveCopied } };
     session.tasks.set(id, t);
-    t.done = this.runTask(session, t, found, { task, context, files }).finally(() => session.abort.signal.removeEventListener("abort", onStop));
+    t.done = this.runTask(session, t, found, { task, context, files }).finally(() => { t.copied.resolve(); session.abort.signal.removeEventListener("abort", onStop); });
     session.touch(id, true);
     this.deps.log(`harness ${session.opts.jobId}: ${id} → ${found.ref}${effort ? ` (${effort})` : ""}${sub.background ? ", background" : ""}: ${sub.title}`);
     const notes = [
@@ -499,12 +549,13 @@ export class HarnessHub {
     let release: (() => void) | null = null;
     let dir = "";
     try {
+      dir = await mkdtemp(join(tmpdir(), "padsync-sub-"));
+      const copied = await copyInputs(session.opts.dir, dir, input.files);
+      t.copied.resolve();
       release = await this.acquire(session, sub.account, abort.signal);
       sub.status = "running";
       sub.startedAt = Date.now();
       session.touch(sub.id, true);
-      dir = await mkdtemp(join(tmpdir(), "padsync-sub-"));
-      const copied = await copyInputs(session.opts.dir, dir, input.files);
       // Stopped while it was setting up: its CLI never starts.
       if (abort.signal.aborted) throw new Error("cancelled before it started");
       let lastTouch = 0;
