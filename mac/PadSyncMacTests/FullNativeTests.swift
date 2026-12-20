@@ -17,6 +17,46 @@ final class FullNativeTests: XCTestCase {
 
     // MARK: - Tier 1: Viewport Windowing, Live-Ink Isolation & Image/Stroke Caching
 
+    func testIPadOutlineKeepsItsCropAndClearsContextBadge() throws {
+        let page = SectionCanvasView(frame: CGRect(x: 0, y: 0, width: 1376, height: 516))
+        let crop = CGRect(x: 0, y: 0, width: 1292, height: 516)
+        for zoom: CGFloat in [0.25, 0.46, 1, 2] {
+            page.updateMarkers(ipad: crop, context: page.bounds, visible: page.bounds, zoom: zoom)
+            let marks = page.subviews.compactMap { $0 as? PageMarker }
+            let ipad = try XCTUnwrap(marks.first { $0.frame == crop })
+            let context = try XCTUnwrap(marks.first { $0.frame == page.bounds })
+            let left = try XCTUnwrap(ipad.badgeFrame)
+            let right = try XCTUnwrap(context.badgeFrame)
+            XCTAssertEqual(left.minY, right.minY, accuracy: 0.01)
+            if zoom == 2 {
+                // At 200% the entire context badge fits in the strip outside the iPad's crop.
+                XCTAssertGreaterThan(right.minX, crop.maxX)
+                XCTAssertEqual((crop.maxX - left.maxX) * zoom, 8, accuracy: 0.01)
+                XCTAssertEqual((page.bounds.maxX - right.maxX) * zoom, 8, accuracy: 0.01)
+            } else {
+                XCTAssertEqual((crop.maxX - right.maxX) * zoom, 8, accuracy: 0.01)
+                XCTAssertEqual((right.minX - left.maxX) * zoom, 8, accuracy: 0.01)
+            }
+
+            // Scrolling a horizontal edge through the label must put that label in front.
+            XCTAssertTrue(page.subviews.last === ipad)
+            let scrolled = CGRect(x: 0, y: right.midY, width: page.bounds.width, height: 200)
+            page.updateMarkers(ipad: scrolled, context: page.bounds, visible: page.bounds, zoom: zoom)
+            XCTAssertTrue(page.subviews.last === context)
+            page.updateMarkers(ipad: crop, context: page.bounds, visible: page.bounds, zoom: zoom)
+            XCTAssertTrue(page.subviews.last === ipad)
+
+            // A sliver of the next page still has an outline, but no floating label.
+            let sliver = CGRect(x: 75, y: 510, width: 725, height: 6)
+            page.updateMarkers(ipad: sliver, context: page.bounds, visible: page.bounds, zoom: zoom)
+            XCTAssertEqual(ipad.frame, sliver)
+            XCTAssertNil(ipad.badgeFrame)
+            XCTAssertEqual((page.bounds.maxX - (try XCTUnwrap(context.badgeFrame)).maxX) * zoom, 8, accuracy: 0.01)
+            page.updateMarkers(ipad: nil, context: nil, visible: page.bounds, zoom: zoom)
+            XCTAssertTrue(marks.allSatisfy(\.isHidden))
+        }
+    }
+
     func testCanvasViewportWindowingAndLiveInkIsolation() {
         let stroke = QuartzRenderer.StrokeSpec(
             tool: "pen", color: "#111827", size: 3.2,

@@ -416,12 +416,11 @@ final class NotebookColumnView: NSView {
 
     func updateIndicators(screen: [String: CGRect]) {
         guard self.screen != screen else { return }
+        let previous = self.screen
         self.screen = screen
-        for (id, view) in mountedPageViews {
-            view.indicate(screen: screen[id], zoom: lastMagnification)
-            if marker == .screen(remote: true) {
-                updateMarker(id: id, page: view, visible: visibleRect)
-            }
+        let visible = visibleRect
+        for (id, view) in mountedPageViews where previous[id] != screen[id] {
+            updateMarker(id: id, page: view, visible: visible)
         }
     }
 
@@ -696,7 +695,7 @@ final class NotebookColumnView: NSView {
         case .pages(let ids): region = ids.contains(id) ? page.bounds : nil
         case .screen(let remote): region = remote ? screen[id] : local
         }
-        page.markContext(region, visible: local, zoom: lastMagnification)
+        page.updateMarkers(ipad: screen[id], context: region, visible: local, zoom: lastMagnification)
     }
 
     func viewport() -> NotebookViewport {
@@ -829,7 +828,6 @@ final class NotebookColumnView: NSView {
         }
 
         updateMarker(id: id, page: view, visible: rawVisible)
-        view.indicate(screen: screen[id], zoom: lastMagnification)
         let isOnScreen = targetFrame.intersects(rawVisible)
         let pdfSource = resolvePDFSource(for: sec, frame: targetFrame)
         view.configure(
@@ -927,11 +925,8 @@ final class SectionCanvasView: NSView {
     private let settledInkView: SectionSettledInkView
     private let liveInkView = SectionLiveInkView()
 
-    private let ipadMarker = PageMarker("iPad", color: .systemOrange)
-
-    func indicate(screen: CGRect?, zoom: CGFloat) {
-        ipadMarker.show(screen?.intersection(bounds), zoom: zoom, right: false)
-    }
+    private let ipadMarker = PageMarker(.ipad)
+    private var contextMark: PageMarker?
 
     /// Exposed for unit tests to verify settled ink is not invalidated by live stroke updates.
     var settledRedrawRequests: Int { settledInkView.redrawRequests }
@@ -971,20 +966,34 @@ final class SectionCanvasView: NSView {
         updateShadowPath()
     }
 
-    // Keep the context mark above every content layer and out of PDF exports and snapshots.
-    private var contextMark: ContextMark?
-
-    func markContext(_ rect: CGRect?, visible: CGRect, zoom: CGFloat) {
-        guard let area = rect?.intersection(bounds), area.intersects(visible), zoom > 0 else {
-            if contextMark?.isHidden == false { contextMark?.isHidden = true }
-            return
+    // Preserve the iPad's exact crop. Only the labels move when the two outlines overlap.
+    func updateMarkers(ipad: CGRect?, context: CGRect?, visible: CGRect, zoom: CGFloat) {
+        let screen = ipad?.intersection(bounds) ?? .null
+        let area = context?.intersection(bounds) ?? .null
+        if !area.isEmpty && area.intersects(visible) {
+            if contextMark == nil {
+                let mark = PageMarker(.context)
+                addSubview(mark, positioned: .below, relativeTo: ipadMarker)
+                contextMark = mark
+            }
+            contextMark?.show(area, visible: visible, zoom: zoom, avoidingEdge: screen)
+        } else if contextMark?.isHidden == false {
+            contextMark?.isHidden = true
         }
-        if contextMark == nil {
-            let mark = ContextMark(frame: area)
-            addSubview(mark, positioned: .above, relativeTo: contentContainer)
-            contextMark = mark
+        if !screen.isEmpty {
+            let badge = contextMark?.badgeFrame
+            ipadMarker.show(screen, visible: visible, zoom: zoom, avoidingBadge: badge)
+            // Shared edges should stay orange. Only put the context badge on top when a
+            // moving edge would cross it, for example while scrolling through a page.
+            if let contextMark, let badge {
+                let crossesBadge = screen.intersects(badge) && !screen.contains(badge)
+                if (subviews.last === contextMark) != crossesBadge {
+                    addSubview(contextMark, positioned: crossesBadge ? .above : .below, relativeTo: ipadMarker)
+                }
+            }
+        } else if !ipadMarker.isHidden {
+            ipadMarker.isHidden = true
         }
-        contextMark?.show(area: area, visible: visible, zoom: zoom)
     }
 
     private func updateShadowPath() {
@@ -1045,45 +1054,66 @@ final class SectionCanvasView: NSView {
     }
 }
 
-/// The capsule uses the font's intrinsic size with insets on all sides, independent of zoom.
+/// Both markers use screen-space insets and type, independent of notebook zoom.
 @MainActor
-private final class ContextMark: NSView {
+final class PageMarker: NSView {
     override var isFlipped: Bool { true }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
     private let badge = NSView()
-    private let label = NSTextField(labelWithString: "With next message")
+    private let label: NSTextField
     private var lastZoom: CGFloat = 0
 
-    override init(frame: NSRect) {
-        super.init(frame: frame)
+    var badgeFrame: CGRect? {
+        guard !isHidden, !badge.isHidden else { return nil }
+        return badge.frame.offsetBy(dx: frame.minX, dy: frame.minY)
+    }
+
+    enum Kind { case ipad, context }
+
+    init(_ kind: Kind) {
+        let ipad = kind == .ipad
+        label = NSTextField(labelWithString: ipad ? "iPad" : "With next message")
+        super.init(frame: .zero)
+        isHidden = true
         wantsLayer = true
-        layer?.borderColor = NSColor(hex: 0x6875ED).withAlphaComponent(0.55).cgColor
+        layer?.borderColor = ipad ? NSColor(hex: 0xEB852F).cgColor : NSColor(hex: 0x6875ED).withAlphaComponent(0.55).cgColor
         badge.wantsLayer = true
-        badge.layer?.backgroundColor = NSColor(hex: 0xEDF0FF).cgColor
-        label.textColor = NSColor(hex: 0x3745B7)
+        badge.layer?.backgroundColor = NSColor(hex: ipad ? 0xFFF0DD : 0xEDF0FF).cgColor
+        label.textColor = NSColor(hex: ipad ? 0x994300 : 0x3745B7)
         badge.addSubview(label)
         addSubview(badge)
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
-    func show(area: CGRect, visible: CGRect, zoom: CGFloat) {
-        let changed = frame != area || lastZoom != zoom
+    func show(_ area: CGRect, visible: CGRect, zoom: CGFloat, avoidingEdge: CGRect = .null, avoidingBadge: CGRect? = nil) {
+        guard zoom > 0 else { isHidden = true; return }
         if isHidden { isHidden = false }
-        if changed {
+        if frame != area { frame = area }
+        if lastZoom != zoom {
             lastZoom = zoom
-            frame = area
-            layer?.borderWidth = 0.85 / zoom
+            layer?.borderWidth = 1 / zoom
             layer?.cornerRadius = min(6, 5 / zoom)
             label.font = .systemFont(ofSize: 11 / zoom, weight: .medium)
             label.sizeToFit()
             label.setFrameOrigin(CGPoint(x: 7 / zoom, y: 3 / zoom))
-            let size = CGSize(width: label.frame.maxX + 7 / zoom, height: label.frame.maxY + 3 / zoom)
-            badge.frame = CGRect(origin: CGPoint(x: bounds.width - size.width - 8 / zoom, y: 8 / zoom), size: size)
-            badge.layer?.cornerRadius = size.height / 2
+            badge.setFrameSize(CGSize(width: label.frame.maxX + 7 / zoom, height: label.frame.maxY + 3 / zoom))
+            badge.layer?.cornerRadius = badge.frame.height / 2
         }
-        let fits = bounds.contains(badge.frame) && visible.contains(badge.frame.offsetBy(dx: area.minX, dy: area.minY))
+        let gap = 8 / zoom
+        var box = CGRect(origin: CGPoint(x: area.maxX - gap - badge.frame.width, y: area.minY + gap), size: badge.frame.size)
+        // Keep the context label inside the shared right edge when the iPad sees a narrower page.
+        if avoidingEdge.intersects(box.insetBy(dx: -gap, dy: 0)), avoidingEdge.maxX < area.maxX,
+           avoidingEdge.maxX - gap - box.width >= area.minX + gap {
+            box.origin.x = avoidingEdge.maxX - gap - box.width
+        }
+        if let other = avoidingBadge, other.intersects(box.insetBy(dx: -gap, dy: -gap)) {
+            box.origin.x = other.minX - gap - box.width
+        }
+        let fits = area.insetBy(dx: gap / 2, dy: gap / 2).contains(box) && visible.contains(box)
         if badge.isHidden == fits { badge.isHidden = !fits }
+        let origin = CGPoint(x: box.minX - area.minX, y: box.minY - area.minY)
+        if fits && badge.frame.origin != origin { badge.setFrameOrigin(origin) }
     }
 }
 
@@ -1653,40 +1683,5 @@ private final class SectionLiveInkView: NSView {
     override func draw(_ dirtyRect: NSRect) {
         guard !liveStrokes.isEmpty, let ctx = NSGraphicsContext.current?.cgContext else { return }
         QuartzRenderer.drawStrokes(liveStrokes, in: ctx)
-    }
-}
-
-/// Screen-space strokes and labels, independent of the cached page and exported snapshots.
-private final class PageMarker: NSView {
-    override var isFlipped: Bool { true }
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
-    private let label: NSTextField
-
-    init(_ title: String, color: NSColor) {
-        label = NSTextField(labelWithString: title)
-        super.init(frame: .zero)
-        wantsLayer = true
-        layer?.borderColor = color.cgColor
-        label.drawsBackground = true
-        label.backgroundColor = color
-        label.textColor = .white
-        label.alignment = .center
-        isHidden = true
-        addSubview(label)
-    }
-
-    required init?(coder: NSCoder) { fatalError("not used") }
-
-    func show(_ rect: CGRect?, zoom: CGFloat, right: Bool) {
-        guard let rect, !rect.isEmpty else { isHidden = true; return }
-        let unit = 1 / max(0.25, zoom)
-        let next = right ? rect.insetBy(dx: -4 * unit, dy: -4 * unit) : rect
-        guard isHidden || frame != next || layer?.borderWidth != 2 * unit else { return }
-        isHidden = false
-        frame = next
-        layer?.borderWidth = 2 * unit
-        label.font = .systemFont(ofSize: 11 * unit, weight: .semibold)
-        let width = (right ? 76 : 42) * unit
-        label.frame = CGRect(x: right ? bounds.width - width : 0, y: 0, width: width, height: 17 * unit)
     }
 }
