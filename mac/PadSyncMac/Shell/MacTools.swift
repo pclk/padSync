@@ -89,6 +89,7 @@ struct MacToolSheet: View {
 /// Offline chapter navigation and full-text search over the guide bundled with the app.
 struct MacGuide: View {
     let chapter: String
+    let showBack: Bool
     let back: () -> Void
     @State private var query = ""
     @State private var selected = ""
@@ -103,26 +104,40 @@ struct MacGuide: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Button(action: back) { Label("Back", systemImage: "chevron.left") }
-                Text("Developer Guide").font(.headline)
-                Spacer()
-                TextField("Search the guide", text: $query).frame(width: 220)
-            }.padding(.leading, 84).padding(.trailing, 16).frame(height: 52).background(WindowDragArea())
-            Divider()
-            HSplitView {
-                List(visible, selection: $selected) { item in Text(item.title).tag(item.id) }
-                    .frame(minWidth: 175, idealWidth: 210, maxWidth: 320)
-                if let current = visible.first(where: { $0.id == selected }) ?? visible.first {
-                    ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 18) {
-                            ForEach(Array(current.markdown.components(separatedBy: "\n## ").enumerated()), id: \.offset) { index, text in
-                                MacRichTextView(markdown: (index == 0 ? "" : "## ") + text, fontSize: 15)
+        GeometryReader { bounds in
+            let compact = bounds.size.width < 820
+            VStack(spacing: 0) {
+                HStack(spacing: 12) {
+                    if showBack { Button(action: back) { Label("Back", systemImage: "chevron.left") } }
+                    Text("Developer Guide").font(.headline).fixedSize()
+                    if compact {
+                        Menu {
+                            ForEach(visible) { item in
+                                Button(item.title) { selected = item.id }
                             }
-                        }.padding(26).frame(maxWidth: 860)
-                    }.id(current.id)
-                } else { ContentUnavailableView.search(text: query) }
+                        } label: { Label("Chapters", systemImage: "list.bullet") }
+                        .fixedSize().disabled(visible.isEmpty)
+                    }
+                    Spacer()
+                    TextField("Search the guide", text: $query).frame(minWidth: 120, maxWidth: 220)
+                }
+                .padding(.horizontal, 16).frame(height: 52).background(WindowDragArea())
+                Divider()
+                HSplitView {
+                    if !compact {
+                        List(visible, selection: $selected) { item in Text(item.title).tag(item.id) }
+                            .frame(minWidth: 175, idealWidth: 210, maxWidth: 260)
+                    }
+                    if let current = visible.first(where: { $0.id == selected }) ?? visible.first {
+                        ScrollView {
+                            LazyVStack(alignment: .leading, spacing: 18) {
+                                ForEach(Array(current.markdown.components(separatedBy: "\n## ").enumerated()), id: \.offset) { index, text in
+                                    MacRichTextView(markdown: (index == 0 ? "" : "## ") + text, fontSize: 15)
+                                }
+                            }.padding(26).frame(maxWidth: 860)
+                        }.id(current.id)
+                    } else { ContentUnavailableView.search(text: query) }
+                }
             }
         }.background(Pad.surface)
         .task {

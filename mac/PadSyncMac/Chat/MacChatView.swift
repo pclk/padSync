@@ -33,7 +33,11 @@ struct MacChatView: View {
             if let error = model.dialogue.lastError {
                 Text(error).font(Pad.xs).foregroundStyle(Pad.amber700).padding(10)
             }
-            conversationArea
+            if model.turns.isEmpty && model.outgoing == nil {
+                emptyConversation
+            } else {
+                conversationArea
+            }
             if let contextPages {
                 HStack(spacing: 12) {
                     if let ipadPages {
@@ -193,26 +197,30 @@ struct MacChatView: View {
 
     // MARK: - Conversation
 
+    private var emptyConversation: some View {
+        ScrollView {
+            VStack(spacing: 12) {
+                Image(systemName: "bubble.left").font(.system(size: 22)).foregroundStyle(Pad.brand700)
+                    .frame(width: 44, height: 44).background(Pad.brand50, in: RoundedRectangle(cornerRadius: 14))
+                Text(emptyPrompt)
+                    .font(Pad.font(Pad.title, .semibold)).foregroundStyle(Pad.text)
+                    .multilineTextAlignment(.center)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) { suggestionButtons }
+                    VStack(spacing: 6) { suggestionButtons }
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 18).padding(.vertical, 8)
+        }
+        .defaultScrollAnchor(.center, for: .alignment)
+        .onAppear { following = true; scrolling = false }
+    }
+
     private var conversationArea: some View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 24) {
-                    if model.turns.isEmpty && model.outgoing == nil {
-                        // One line, and at most two quiet suggestions that fit what's attached (P-17, P-25).
-                        VStack(spacing: 14) {
-                            Image(systemName: "bubble.left").font(.system(size: 22)).foregroundStyle(Pad.brand700)
-                                .frame(width: 48, height: 48).background(Pad.brand50, in: RoundedRectangle(cornerRadius: 16))
-                            Text(emptyPrompt)
-                                .font(Pad.font(Pad.title, .semibold)).foregroundStyle(Pad.text)
-                            ViewThatFits(in: .horizontal) {
-                                HStack(spacing: 8) { suggestionButtons }
-                                VStack(spacing: 6) { suggestionButtons }
-                            }
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.top, 120)
-                    }
-
                     ForEach(Array(model.turns.enumerated()), id: \.offset) { idx, turn in
                         turnView(turn, isLast: idx == model.turns.count - 1)
                             .id(turn["jobId"]?.string ?? "turn-\(idx)")

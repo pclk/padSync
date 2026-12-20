@@ -45,6 +45,7 @@ enum MacReference {
 
 struct MacRecording: View {
     let reference: JSONValue
+    var playerHeight: CGFloat? = nil
     @State private var player: AVPlayer?
     @State private var failed = false
     @State private var retry = 0
@@ -61,10 +62,10 @@ struct MacRecording: View {
                 PadInlineError(message: "Recording unavailable at " + Citations.clock(reference["t"]?.jsNumber ?? 0) + ". Check the bridge and the original recording.",
                                fixTitle: "Retry") { retry += 1 }
             } else if let player {
-                VideoPlayer(player: player)
-            } else { ProgressView("Opening recording…") }
+                VideoPlayer(player: player).frame(height: playerHeight)
+            } else { ProgressView("Opening recording…").controlSize(.small) }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .frame(maxWidth: .infinity)
         .task(id: retry) {
             failed = false
             do {
@@ -107,7 +108,7 @@ struct MacSessionBar: View {
                 }
             }.buttonStyle(.borderless)
             if let lecture = model.lecture, expanded {
-                MacRecording(reference: lecture).id(lecture.serialized()).frame(height: 185)
+                MacRecording(reference: lecture, playerHeight: 185).id(lecture.serialized())
             }
         }.padding(.horizontal, 16).padding(.vertical, 6).background(Pad.surface)
     }
@@ -121,12 +122,19 @@ struct MacSourceViewer: View {
     @State private var reason = ""
     @State private var retry = 0
     @State private var recording = false
+    @State private var quoteHeight: CGFloat = 84
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             if !reference.str("quote").isEmpty {
-                ScrollView { Text(reference.str("quote")).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }
-                    .frame(maxHeight: 84)
+                ScrollView {
+                    Text(reference.str("quote")).textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .onGeometryChange(for: CGFloat.self) { min(84, $0.size.height.rounded(.up)) } action: { quoteHeight = $0 }
+                }
+                .frame(height: quoteHeight)
+                .padding(.leading, 10)
+                .overlay(alignment: .leading) { Capsule().fill(Pad.accent).frame(width: 3) }
             }
             if !reason.isEmpty {
                 PadInlineError(message: reason, fixTitle: "Retry") { retry += 1 }

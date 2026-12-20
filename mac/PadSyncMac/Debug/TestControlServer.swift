@@ -160,6 +160,27 @@ final class TestControlServer {
             guard let path = Links.safePath(body["path"] as? String) else { return (400, ["error": "bad path"]) }
             app.open(path)
             return (200, state(app))
+        case "notebookLayout":
+            guard let window = app.window.window, let content = window.contentView else {
+                return (400, ["error": "no window"])
+            }
+            if let width = (body["width"] as? NSNumber)?.doubleValue {
+                window.setContentSize(NSSize(width: width, height: content.bounds.height))
+            }
+            content.layoutSubtreeIfNeeded()
+            var result: [String: Any] = ["width": content.bounds.width]
+            var view: NSView? = app.appModel.currentNotebook?.column
+            while let child = view {
+                if let split = child as? NSSplitView {
+                    let frame = split.convert(split.bounds, to: content)
+                    result["left"] = frame.minX
+                    result["right"] = frame.maxX
+                    result["panes"] = split.arrangedSubviews.count
+                    break
+                }
+                view = child.superview
+            }
+            return (200, result)
         case "link":
             guard let raw = body["url"] as? String, let url = URL(string: raw) else { return (400, ["error": "bad url"]) }
             app.application(NSApp, open: [url])

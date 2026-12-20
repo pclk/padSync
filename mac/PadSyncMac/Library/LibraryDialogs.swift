@@ -70,61 +70,56 @@ struct NewNotebookDialog: View {
 
     /// A name and a preset; pattern, colour, lines, size and pages are folded away (P-18).
     var body: some View {
-        PadDialog(title: "New notebook", width: more ? 760 : 480, onClose: onCancel) {
-            HStack(alignment: .top, spacing: 24) {
-                VStack(alignment: .leading, spacing: 16) {
-                    DialogField(label: "Title") { PadField(placeholder: "Untitled notebook", text: $title) { create() } }
-                    PaperPicker(paper: $paper, details: false)
-                    DisclosureGroup(isExpanded: $more) {
-                        VStack(alignment: .leading, spacing: 14) {
-                            PaperPicker(paper: $paper, details: true)
-                            DialogField(label: "Pages") {
-                                HStack(spacing: 4) {
-                                    Text("\(pages)").font(Pad.numbers(13, .regular)).foregroundStyle(Pad.text).frame(width: 28)
-                                    Stepper("", value: $pages, in: 1...100).labelsHidden()
-                                }
-                            }
-                        }
-                        .padding(.top, 10)
-                    } label: {
-                        Text("Customise paper and pages").font(Pad.smMedium).foregroundStyle(Pad.textMuted)
-                    }
+        GeometryReader { bounds in
+            let width = min(more ? 760 : 480, max(0, bounds.size.width - 32))
+            PadDialog(title: "New notebook", width: width, onClose: onCancel) {
+                DialogField(label: "Title") { PadField(placeholder: "Untitled notebook", text: $title) { create() } }
+                    .padding(.top, 16)
+                ViewThatFits(in: .vertical) {
+                    paperOptions(sideBySide: width >= 740).fixedSize(horizontal: false, vertical: true)
+                    ScrollView { paperOptions(sideBySide: width >= 740) }
+                        .scrollIndicatorsFlash(onAppear: true)
                 }
-                .frame(maxWidth: .infinity)
-                if more {
-                    VStack(spacing: 8) {
-                        PaperPreview(paper: paper)
-                        Text("New pages you add later use this paper too.").font(Pad.xs).foregroundStyle(Pad.slate500).multilineTextAlignment(.center)
-                    }
-                    .frame(width: 220)
-                }
+                .padding(.top, 16)
+                DialogButtons(confirm: "Create notebook", enabled: true, onCancel: onCancel, onConfirm: create)
             }
-            .padding(.top, 16)
-            DialogButtons(confirm: "Create notebook", enabled: true, onCancel: onCancel, onConfirm: create)
         }
         .onAppear { paper = initial }
+    }
+
+    private func paperOptions(sideBySide: Bool) -> some View {
+        let layout = sideBySide ? AnyLayout(HStackLayout(alignment: .top, spacing: 24)) : AnyLayout(VStackLayout(spacing: 16))
+        return layout {
+            VStack(alignment: .leading, spacing: 16) {
+                DialogField(label: "Paper") {
+                    FlowChips(items: MacPaper.presets.map { ($0.label, $0.paper == paper) }) { i in paper = MacPaper.presets[i].paper }
+                }
+                DisclosureGroup(isExpanded: $more) {
+                    PaperPicker(paper: $paper, pages: $pages)
+                        .padding(.top, 10)
+                } label: {
+                    Text("Customise paper and pages").font(Pad.smMedium).foregroundStyle(Pad.textMuted)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if more {
+                VStack(spacing: 8) {
+                    PaperPreview(paper: paper)
+                    Text("New pages you add later use this paper too.").font(Pad.xs).foregroundStyle(Pad.slate500).multilineTextAlignment(.center)
+                }
+                .frame(width: 220)
+            }
+        }
     }
 
     private func create() { onCreate(title.trimmingCharacters(in: .whitespaces), paper, pages) }
 }
 
-/// Presets (`details: false`), or pattern, colour, lines and size (`details: true`), as PaperPicker.tsx.
-struct PaperPicker: View {
+private struct PaperPicker: View {
     @Binding var paper: MacPaper.Choice
-    var details = true
+    @Binding var pages: Int
 
     var body: some View {
-        if !details {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Paper").font(Pad.smMedium).foregroundStyle(Pad.slate800)
-                FlowChips(items: MacPaper.presets.map { ($0.label, $0.paper == paper) }) { i in paper = MacPaper.presets[i].paper }
-            }
-        } else {
-            detailRows
-        }
-    }
-
-    private var detailRows: some View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 6) {
                 Text("Pattern").font(Pad.smMedium).foregroundStyle(Pad.slate800)
@@ -168,10 +163,17 @@ struct PaperPicker: View {
                     ])
                 }
             }
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Size").font(Pad.smMedium).foregroundStyle(Pad.slate800)
-                PadSelect(selection: $paper.size, options: MacPaper.sizeLabels.map { ($0.id, $0.label) },
-                          width: 220, small: true)
+            HStack(alignment: .top, spacing: 16) {
+                DialogField(label: "Size") {
+                    PadSelect(selection: $paper.size, options: MacPaper.sizeLabels.map { ($0.id, $0.label) },
+                              width: 220, small: true)
+                }
+                DialogField(label: "Pages") {
+                    HStack(spacing: 4) {
+                        Text("\(pages)").font(Pad.numbers(13, .regular)).foregroundStyle(Pad.text).frame(width: 28)
+                        Stepper("Pages", value: $pages, in: 1...100).labelsHidden()
+                    }.frame(height: 30)
+                }
             }
         }
     }

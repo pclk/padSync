@@ -7,12 +7,24 @@ struct MacCardsConversation: View {
     let app: MacAppModel
     let deck: String
     let card: ReviewCard?
+    let chatOnly: Bool
     @AppStorage("padsync.cards.withNotes") private var withNotes = true
 
     private var title: String {
         deck.isEmpty ? "All notebooks" : app.library.snapshot.notebooks.first { $0.id == deck }?.title ?? "Deck"
     }
     private var scope: String { "cards:" + deck }
+    private var cardContext: String {
+        let count = app.cards.deckReviewCards.count
+        let summary = count == 1 ? "1 card" : "\(count) cards"
+        guard let card else { return summary }
+        if chatOnly, !card.front.isEmpty {
+            let excerpt = card.front.prefix(64).replacingOccurrences(of: "\n", with: " ")
+            return summary + " · " + excerpt + (card.front.count > 64 ? "…" : "")
+        }
+        return "This card · " + summary
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             HStack {
@@ -27,7 +39,7 @@ struct MacCardsConversation: View {
                 MacChatView(model: chat, onReview: { job in
                     let destination = deck.isEmpty ? card?.notebookId ?? "" : deck
                     app.tool = .review(job, destination, card?.notebookId == destination ? card?.sectionId ?? "" : "")
-                }, contextPages: chat.contextScope == .none ? nil : (card == nil ? "" : "This card · ") + "\(app.cards.deckReviewCards.count) cards")
+                }, contextPages: chat.contextScope == .none ? nil : cardContext)
                 .id(scope)
                 .onChange(of: card?.id, initial: true) { configure(chat) }
                 .onChange(of: withNotes) { configure(chat) }

@@ -435,6 +435,7 @@ struct PadDialog<Content: View>: View {
             .frame(width: width, alignment: .leading)
             .padCard()
             .shadow(color: Pad.shadowStrong, radius: 12, y: 6)
+            .padding(.vertical, 16)
             .onExitCommand(perform: onClose)
         }
         .transition(.opacity.animation(.easeOut(duration: 0.12)))
