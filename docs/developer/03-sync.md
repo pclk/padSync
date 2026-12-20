@@ -10,15 +10,15 @@ room), `src/lib/sync-policy.ts` (timings), `worker/src/core.ts` (the server's st
 
 ## The big picture
 
-Each device has a full copy of the user's data in its own database. Sync keeps those copies in step
-by exchanging only what changed:
+Each signed-in client keeps a local copy of synced entities. The exchange covers
+notebook data and events. Files, account preferences and chats have separate requests.
 
 - **Sending**: every local change marks its row [[dirty]]. The sync engine sends dirty rows to the
   server and clears the flag once the server confirms it has them.
 - **Receiving**: every row the server accepts gets the next number in a sequence ([[seq]]). Each
   device remembers the highest number it has received, its [[cursor]], and asks for "everything
   after my cursor".
-- **Deciding**: when a row arrives that the device already has, the newer [[hlc]] stamp wins. The
+- **Deciding**: when a row arrives that the device already has, the newer [[HLC|hlc]] stamp wins. The
   server applies exactly the same rule, so every copy ends up with the same winner.
 
 Because the rule is applied per entity and entities are small, this is safe in practice: the iPad
@@ -28,7 +28,7 @@ then the later rename wins.
 
 ## One exchange: send and receive together
 
-Every sync is a single request that both sends and receives, so one round trip does everything:
+An ordinary exchange sends and receives together. A backlog can take several exchanges.
 
 ```
 request   { since: <cursor>, changes: [dirty entities…], events: [unsent events…], generation, mark }
@@ -37,14 +37,14 @@ reply     { changes: [rows after since…], cursor, more, head, generation, mark
 
 Step by step:
 
-1. **The device gathers its changes.** Up to 100 dirty entities (`ENTITY_BATCH`), stopping early
-   once their data passes 2.5 MB (`PUSH_BYTES`, since pasted images travel inside their rows), and
-   up to 500 unsent events.
-2. **The room checks and stores them.** Every row is validated with a [[zod]] schema
+1. **The device gathers its changes.** Clients select up to 100 dirty entities and 500
+   events. They budget about 2,500,000 bytes including events. The first eligible row can
+   exceed that budget so a single large image can still make progress.
+2. **The room checks and stores them.** Every row is validated with a [[Zod|zod]] schema
    (`worker/src/core.ts`): a known kind, a well-formed stamp, sizes within limits. For each row the
    room keeps whichever version has the newer stamp. Each accepted write takes the next `seq`.
 3. **The room replies with what the device hasn't seen.** Rows whose `seq` is after the device's
-   cursor, up to 2,000 rows or 3 MB (`PULL_LIMIT`, `PULL_BYTES`). `more` says there are more to
+   cursor, up to 2,000 rows with a 3 MB target (`PULL_LIMIT`, `PULL_BYTES`). `more` says there are more to
    fetch, and the device immediately asks again. If one of the device's rows lost to a newer
    version already in the room, the winner comes back too, even when its `seq` is behind the
    device's cursor, so the device learns about it.
@@ -54,17 +54,17 @@ Step by step:
    comparing stamps. Without this check, a stroke edited during a slow request would be marked as
    saved even though its newest version was never sent.
 
-The room handles one request at a time (a property of [[durable-object]]s), so allocating `seq`
-numbers and committing them happen strictly in order. The earlier Postgres version of the server
-needed a database lock to get the same guarantee; the Durable Object gets it for free.
+The [[Durable Object|durable-object]] commits a batch and its sequence numbers in a
+synchronous SQLite transaction. A receiver must also commit local rows and its cursor
+together. Advancing the cursor without the rows could permanently skip a page.
 
 ## Getting changes without asking: the room socket
 
 If devices had to ask for changes, they would either ask constantly (wasting battery and server
-time) or see changes late. padSync avoids both with a [[websocket]] per device:
+time) or see changes late. padSync avoids both with a [[WebSocket|websocket]] per device:
 
 - Each device opens one socket to its room at `/ws`. To open it, the device first fetches a
-  two-minute [[ticket]] from `POST /api/sync/ticket` using its [[session-cookie]], then offers the
+  two-minute [[ticket]] from `POST /api/sync/ticket` using a [[session cookie|session-cookie]] or native session, then offers the
   ticket when connecting.
 - Exchanges go over the socket instead of HTTP.
 - After any device's changes are stored, the room immediately sends the new rows down **every
@@ -79,14 +79,16 @@ The messages, as documented at the top of `worker/src/index.ts`:
 | room → device | `{t: "sync", id, ...result}` | Its reply, matched by `id` (or `{error, status}`). |
 | room → device | `{t: "rows", from, to, changes}` | Every row with `seq` in `(from, to]`, sent after another device's changes. |
 | room → bridge | `{t: "jobs"}` | A job was queued. The Mac bridge has its own socket (`/bridge`) that only ever hears this. |
-| device ↔ room | `{t: "ink"}`, `{t: "view"}`, `{t: "dialogue"}`, `{t: "cards"}`, `{t: "page_callout"}` | Live [[frame]]s: passed on to the other sockets and never stored. |
+| room → device | `{t: "chat"}`, `{t: "job"}`, `{t: "config"}` | A thread changed (sometimes including a small delta), a background job changed, or new timing settings arrived. These have their own refresh paths. |
+| device → room → peers | `{t: "ink"}`, `{t: "view"}`, `{t: "dialogue"}`, `{t: "cards"}`, `{t: "page_callout"}` | Live [[frame]]s: passed on to the other sockets and never stored. |
 | bridge → room | `{t: "page_callout"}` | A card the AI puts over the open page: the only frame the bridge's socket may send; passed to the devices, never stored. |
 | device → room | `"ping"` | Answered `"pong"` by Cloudflare itself, without waking the room. |
 
-A `rows` message says which range of `seq` it covers. `applyRows` (`src/lib/sync.ts`) checks that
-the range starts exactly at the device's cursor. If it doesn't, a message was missed (the socket
-dropped for a moment, say), and the device runs an ordinary exchange to fill the gap. This is why
-the socket can be trusted: a missed message is always noticed.
+A `rows` message covers `(from, to]`. With a cursor of 42, a message covering
+`(40, 45]` is safe. Apply newer versions and advance to 45. Ignore a repeat ending
+at 42 or earlier. For `(44, 48]`, writes 43 and 44 may be missing. Keep the cursor at
+42 and request an exchange. A different room generation also requires reconciliation.
+See `applyRows` in `src/lib/sync.ts`.
 
 The socket uses Cloudflare's [[hibernation]]: the room can be unloaded from memory between messages
 while the sockets stay connected, so idle devices cost almost nothing. That is also why `"ping"`
@@ -109,17 +111,22 @@ device each time). Waiting too long makes the Mac feel laggy. The timings that b
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `debounceMs` (send delay) | 2,000 ms | How long to gather local changes before sending. The deadline is set by the **first** change, not the last, so continuous writing can't postpone sending forever. |
-| `editSyncMs` | 2,000 ms | The same, for ink and text edits specifically. |
+| `editSyncMs` | 2,000 ms | Delay for erasing, lasso edits, recolouring and typed text. |
 | `visiblePollMs` | 5,000 ms | How often to poll while visible, when the socket is down. |
 | `hiddenPollMs` | 60,000 ms | How often to poll while hidden. |
 | `retryBaseMs` | 2,000 ms | The first wait after a failure. It doubles on each failure up to 60 seconds ([[backoff]]); coming back online or returning to the tab resets it. |
 | `liveInkMs` | 0 (off) | How often a stroke *still being drawn* is sent as a live `ink` frame. |
 | `followMs` | 0 (off) | How often the iPad's scroll position is sent as a live `view` frame. |
+| `bridgeFlushMs` | 250 ms | Interval for sending new reply text from the bridge. |
 
-These are account settings, stored in the room (`sync_config`, read and written with
-`GET/PUT /api/sync-config`), and reach every device within about a minute. Settings → Performance
-offers presets and estimates the monthly Cloudflare cost of a configuration
-(`src/lib/usage-forecast.ts`), because faster settings mean more requests.
+The table shows fallback values. A saved account configuration wins. Administrators
+can change it through `PUT /api/sync-config`. Clients receive a `config` message and
+also refresh from `GET /api/sync-config`. Changing the code for a preset leaves saved
+values alone until the preset is applied again.
+
+Saver sends finished strokes. Balanced sends ink every 66 ms and scroll positions
+every 100 ms. Fast sets both intervals to 33 ms. These presets leave retry and polling
+settings alone. `src/lib/usage-forecast.ts` estimates the request cost.
 
 A few more rules, each added after a real problem:
 
@@ -135,12 +142,12 @@ A few more rules, each added after a real problem:
 
 ## Catching up: snapshots
 
-A brand-new device, or one that has been away for a long time, could be hundreds of thousands of
-rows behind. Paging through them 2,000 at a time would take minutes. Instead, a device more than
-20,000 rows behind (`SNAPSHOT_GAP`, the same number in the Swift app) downloads a [[snapshot]] from
-`GET /api/sync/snapshot`: large compressed replies of up to 16 MB each (`SNAPSHOT_BYTES`, [[gzip]]
-shrinks ink about 8 to 1). Progress is saved in `meta` (`snapshot`), so an interrupted snapshot
-resumes where it stopped.
+A client without a cursor starts a [[snapshot]] immediately. A returning client
+starts one if `head - cursor` exceeds 20,000 after an exchange. The first
+`GET /api/sync/snapshot` reply sets an upper bound, `upto`. Each chunk targets
+16 MB before [[gzip]] compression and records progress in `meta`. A retry can
+continue from `after`. A row edited during the download gets a later sequence number
+and arrives through ordinary sync after the snapshot.
 
 Two refinements make a new device useful quickly:
 
@@ -156,10 +163,11 @@ Each room has a **[[generation]]**, a random id stored in `room_meta`. A cursor 
 within one generation. If the room is ever restored from an earlier backup or recreated, its
 generation changes, and the numbers devices remember no longer match.
 
-Every exchange includes the generation the device's cursor belongs to. When the room sees a
-different generation (or a cursor beyond its newest `seq`), it marks the reply `reset`: the reply
-starts from the beginning and its `cursor` replaces the device's rather than adding to it. The
-device's dirty rows stay dirty and are sent as usual, so nothing written on the device is lost.
+On a generation mismatch or invalid cursor, the room returns `reset` and a page
+starting from zero. Clients replace the cursor, cancel stale snapshot progress and
+mark **all local entities except presence** dirty again. A restored room might have
+lost rows it previously acknowledged. Replaying them, with their existing stamps,
+lets newer versions win on either side. Never clear local storage as a first repair.
 
 A room put back from a copy of its own files keeps its generation, so two more checks catch it:
 
@@ -181,7 +189,7 @@ Two other reply fields handle edge cases:
 
 ## Rows too large to sync
 
-The room refuses any row over 6 MB (`MAX_ROW_BYTES`), which in practice means a very large pasted
+The room refuses a payload above 6,000,000 UTF-8 bytes (`MAX_ROW_BYTES`), which in practice means a very large pasted
 picture. Rather than letting one such row block every later change behind it, the device moves it
 to a [[quarantine]] (`meta "quarantine"`: id → stamp) and shows a warning badge. If the row is
 edited again (making a new stamp), it gets another try.
@@ -205,29 +213,32 @@ removed, in case the drawing device lost its connection mid-stroke.
 frames behind. With live frames on, the saved [[presence]] row is written once scrolling stops
 instead of every 800 ms.
 
-**Dialogue** (`src/lib/dialogue.ts`). Dialogue mode's status and subtitle timing, so the iPad shows
-subtitles in step with the voice playing on the Mac. See
-[Chat, sub-agents and voice](#md-chat-sub-agents-and-voice).
-
-**Cards** (`src/components/cards/remote.ts`). The handshake that lets the iPhone act as a remote for
-reviewing cards on the Mac. See [Studying](#md-studying).
+**Dialogue** (`src/lib/dialogue.ts`) carries speech state and subtitle timing.
+**Cards** (`src/components/cards/remote.ts`) connects a phone remote and a review
+display. **Page callouts** (`src/lib/page-callout.ts`) let the bridge point at material
+on an open page. None of these frames advances the entity cursor. The room limits
+the message length to 64 × 1,024 characters for this relay.
 
 ## Presence and following
 
-Each device writes one [[presence]] row (`presence-<device>`) saying which page is on screen and how
-far into it (`sectionId`, `offsetY`), along with the device kind (`ipad` or `desktop`). The Mac's
-**Follow iPad** reads the iPad's row, or its live `view` frames when those are on, and scrolls to
-the same spot. If you scroll or click on the Mac yourself, following pauses for a while
-(`src/lib/follow-settings.ts`) so it doesn't fight you. Presence never counts as editing.
+A position row (`presence-<device>`) stores the notebook, `sectionId`, `offsetY`,
+device kind and time. Follow targets an iPad. A phone has its own kind and cannot
+take over that role. A saved position can outlive a socket. Check its timestamp before
+treating it as evidence of current activity.
+
+The native reader follows while the iPad is on that notebook. Scrolling the Mac
+pauses it. Resume returns to the iPad immediately, or the idle setting can resume it
+automatically. See `mac/PadSyncMac/Notebook/MacNotebookView.swift`. The browser
+uses `src/lib/follow-settings.ts`. Chat focus and hand-off use separate presence ids.
 
 `src/lib/activity.ts` is a small event bus that other features listen to. Sync announces
 `source: "remote"` whenever it applies ink, text or page rows written by another device, and the
-local editors announce `source: "local"`. The Mac's adaptive layout uses it: edits from the iPad
-widen the notebook; a quiet spell widens the chat (see [The web app](#md-the-web-app)).
+local editors announce `source: "local"`. Presence is excluded so scrolling alone doesn't count as
+an edit. See `src/lib/sync.ts` for the filters.
 
 ## Guest mode
 
-Adding `?guest=1` to any address switches on [[guest-mode]] (`src/lib/guest.ts`). It opens a
+Adding `?guest=1` to any address switches on [[guest mode|guest-mode]] (`src/lib/guest.ts`). It opens a
 separate local database (`padsync-guest`), syncs nothing, and answers padSync's own `/api/` calls
 inside the browser: preferences are kept locally, lists come back empty, and anything that needs
 the server or the Mac says it needs an account. Nothing made as a guest can ever sync into an
@@ -236,7 +247,7 @@ devices.
 
 ## Watching sync: the debug overlay
 
-Settings → Troubleshooting → **Show sync debug menu** (`src/components/SyncDebugOverlay.tsx`,
+In the browser, Settings → Troubleshooting → **Show sync debug menu** (`src/components/SyncDebugOverlay.tsx`,
 `src/lib/sync-debug.ts`) puts a panel on every screen of that device. It records in memory only,
 and nothing it records contains notebook content. It shows:
 
@@ -260,10 +271,14 @@ negative. It is a hint, not a measurement of end-to-end delay.
 
 ## The Swift port
 
+Both native apps use PadData. In `AppDatabase.swift`, batch reads can copy the JSON
+bytes directly into the request. The acknowledgement only needs each id and stamp.
+The app supplies its own session, transport and lifecycle events.
+
 `SyncEngine.swift` implements the same contract: batches of 100 entities and 500 events, `more`
 paging, acknowledging only rows not changed during the request, newest stamp wins, backoff settings
 from `/api/sync-config`, the 3-second wait for an open stroke, and the same snapshot threshold.
-`SyncSocket.swift` keeps the room socket. The engine wakes when the app comes to the foreground, when
+`SyncSocket.swift` keeps the room socket. On iOS the engine wakes when the app comes to the foreground, when
 the network returns and when you sign in, and sends once more when the app goes to the background.
 The app signs in natively (see [The Worker](#md-the-worker)): the engine sends the native session
 from the Keychain as `Authorization: Session-Token …`, and stops sending anything, and stops

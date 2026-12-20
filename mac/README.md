@@ -1,40 +1,46 @@
 # padSync for Mac
 
-The Mac app: a hybrid native macOS shell (SwiftUI/AppKit Library, Books, Flashcards & keyboard
-Approval Queue, and PDFKit/Artifact Notebook canvas over GRDB `PadData`, plus a lazy scoped
-`WKWebView` for AI Chat, Courses/Pipeline and Settings; toggle with `⌘⌥W`) with native PDFKit and
-Quartz offloads (`padsyncMacNative`), notifications, a Dock badge, the bridge in the menu bar, and
-`padsync://` links and Handoff from the iPad. How it works and why: `docs/developer/06-mac-app.md`,
-`docs/mac-app-plan.md`, and `docs/mac-native-plan.md`.
+The main window uses SwiftUI and AppKit. Library, Books, Cards, Chats,
+Sources, Settings and the notebook reader use the native store. **Write on
+this Mac** opens the web editor. Some course and document tools also use
+WebKit. The [Mac app chapter](../docs/developer/06-mac-app.md) explains the
+boundary. A browser tab runs the [web client](../docs/developer/04-web-app.md)
+and syncs through the same Worker.
 
-The browser tab stays supported: everything the web app does works in Safari or Chrome too. The app
-only adds to it.
+The [AI bridge](../docs/developer/08-bridge.md) runs separately. Its menu
+bar item reports which tools can take jobs. The offline guide is under
+**Help → Help and Developer Documentation**.
 
 ## Build and run
 
+Use Xcode with the macOS 15 deployment target and install XcodeGen. Run
+commands from the repository root. XcodeGen builds the local Markdown
+reader using the root npm dependencies.
+
 ```bash
 brew install xcodegen
-npm ci   # from the repository root, for the local Sources Markdown reader
-cd mac
-cp Config/Local.xcconfig.example Config/Local.xcconfig   # optional: your team, for Handoff
-xcodegen                                                  # regenerate the project after pulling
-open PadSyncMac.xcodeproj                                 # press ⌘R
+npm ci
+(cd mac && xcodegen)
+open mac/PadSyncMac.xcodeproj
 ```
 
-Or from the command line, then copy it to Applications:
+Choose the PadSyncMac scheme and press ⌘R. Regenerate the project after
+pulling changes to its sources or `mac/project.yml`. The default signature
+runs on this Mac. For Handoff, copy `mac/Config/Local.xcconfig.example` to
+`mac/Config/Local.xcconfig` and set `DEVELOPMENT_TEAM` to the team used by
+the iPad. Check `PADSYNC_HOST` in `mac/Config/Base.xcconfig` before connecting
+a development build to another deployment.
+
+For a local Release install run
 
 ```bash
-xcodebuild -project PadSyncMac.xcodeproj -scheme PadSyncMac -configuration Release \
-  -derivedDataPath build -destination 'platform=macOS' build
-cp -R build/Build/Products/Release/padSync.app /Applications/
+node .claude/skills/ship/scripts/ship.mjs --targets mac --config Release
 ```
 
-Without `Local.xcconfig` the app is signed to run on this Mac only, which is all it needs, and it
-doesn't expire. Handoff from the iPad needs both apps signed by the same team: set
-`DEVELOPMENT_TEAM` to the one in `ios/Config/Local.xcconfig`. The first notification asks for
-permission, and the first dialogue turn asks for the microphone.
-
-`PADSYNC_HOST` in `Config/Base.xcconfig` is the deployment it shows (`p.siew.dev`).
+The installer coordinates replacement across worktrees. Rebuild for changes
+to the shared Swift packages, the bundled renderer, speech helper or
+`docs/developer/` as well as Mac sources. Deploying the site updates the
+browser guide. The installed app reads its own resource folder.
 
 ## Local dialogue on Apple silicon
 
@@ -43,24 +49,25 @@ the model cache. This downloads the speech dependencies and warms both models wi
 The native app runs them offline. Set `TEST_RUNNER_PADSYNC_TEST_SPEECH=1` when running the tests to
 exercise Kokoro synthesis, Parakeet transcription and the outgoing chat request.
 
-## Tests
+## Tests and debugging
+
+Install Worker dependencies with `npm ci --prefix worker` and follow the
+[local secrets and Chromium setup](../scripts/two-device/README.md).
+Run the unit tests and then the end-to-end check from the root.
 
 ```bash
-xcodebuild -project PadSyncMac.xcodeproj -scheme PadSyncMac -destination 'platform=macOS' test
+node .claude/skills/verify/scripts/verify.mjs --run --only mac-unit
+node .claude/skills/verify/scripts/verify.mjs --run --only mac-app
 ```
 
-The unit tests cover links and Handoff, the bridge's status and location, notices from the page and
-download names. Local verification runs them on changes under `mac/`.
+The second command builds the site and starts a private Worker. One silent
+Debug window checks native navigation, sync and the badge, switches to web
+mode and exercises PDF export, parking, notifications and links beside a
+touch browser. Keep the default random control port. If it fails, check
+the log, exit code and signal before retrying. Never quit by app name or
+bundle id while other checkouts may be testing.
 
-The end-to-end check runs the Debug app against a local Worker beside a touch "iPad" browser
-(`scripts/two-device/mac-app.mjs`, `npm run check:mac-app`): native sync and PDF export share a single launch with web checks. The parked window
-receives the iPad's stroke and a streaming reply, the reply and a new card ask for notifications, the
-Dock badge counts cards waiting, and padsync:// links open. Its window appears on the Mac while it
-runs. Use `-- --soak` for a ten-minute park or `-- --audio` for audible probes.
-
-## Debugging
-
-Safari → Develop → padSync shows the page's Web Inspector. A Debug build launched with
-`-testControlPort <port>` answers the control server (`PadSyncMac/Debug/TestControlServer.swift`);
-`PADSYNC_TEST_BASE_URL` and `PADSYNC_TEST_SESSION` point it at a local Worker, signed in, with a
-store of its own.
+Use Xcode for native views and Safari’s Develop menu for a loaded web view.
+The Debug control server in `PadSyncMac/Debug/TestControlServer.swift` starts
+with `-testControlPort`. The harness provides `PADSYNC_TEST_BASE_URL` and
+`PADSYNC_TEST_SESSION` and isolates its test store.

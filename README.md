@@ -1,42 +1,54 @@
 # padSync
 
-Apple Pencil notes on the iPad that show up live on the Mac, ready to hand to Claude, Codex or
-Antigravity. No AirDrop, no exporting, no PDF round trip.
+Write on the iPad, follow the page and ask questions on the Mac, then review
+cards or capture material on the iPhone. Notebook edits save on the device.
+Signed-in clients sync through a Cloudflare Worker. A separate bridge on the
+Mac runs AI and course jobs using the tools installed there.
 
-- **iPad**: a native app (or the web app added to the Home Screen) for writing. Works fully offline
-  and syncs when back online.
-- **Mac**: the Mac app (or the same web app in a browser), with a side panel that follows what the
-  iPad is on, a full chat with the AI running on your Mac, course pages, flashcards and spoken
-  dialogue. The app keeps listening while its window is put away, and adds notifications, a Dock
-  badge and the bridge in the menu bar.
+## Start here
 
-## Documentation
+Read the [developer guide](https://p.siew.dev/doc#md-overview) online or
+choose **Help → Help and Developer Documentation** in the Mac app for the
+bundled copy. The browser guide includes definitions and a glossary.
+The [source chapters](docs/developer/) are organised by responsibility.
 
-The developer guide explains how everything works: the data model, sync, the web and iOS apps, the
-Worker, the Mac bridge, the course pipeline, studying, testing and deployment.
+| Task | Start with |
+| --- | --- |
+| Understand the system or plan a change | [Overview](docs/developer/01-overview.md) and [device roles and priorities](docs/developer/00-philosophy.md) |
+| Trace an edit across devices | [Data model](docs/developer/02-data-model.md), [sync](docs/developer/03-sync.md) and [the Worker](docs/developer/07-worker.md) |
+| Work on a client | [Web app](docs/developer/04-web-app.md), [ink](docs/developer/05-ink-and-editor.md), [iPad and iPhone](ios/README.md) or [Mac](mac/README.md) |
+| Set up the AI or trace a slow answer | [Mac bridge](docs/developer/08-bridge.md) and [chat and voice](docs/developer/09-chat-and-voice.md) |
+| Follow a file into a study page or card | [Course processing](docs/developer/10-courses-and-pipeline.md) and [studying](docs/developer/11-studying.md) |
+| Verify and ship | [Testing and operations](docs/developer/12-testing-and-operations.md), [two-device setup](scripts/two-device/README.md) and [accessibility review](docs/accessibility-review-checklist.md) |
+| Understand an older design or maintain this guide | [History and decisions](docs/developer/13-history.md) |
 
-- In the app: **`/doc`** (Settings → Troubleshooting → Developer guide), with explanations of
-  technical terms on hover.
-- In the repository: [`docs/developer/`](docs/developer/), one Markdown file per chapter.
+## Run locally
 
-Other documents: [`ios/README.md`](ios/README.md) (building the iPad app),
-[`mac/README.md`](mac/README.md) (building the Mac app),
-[`scripts/two-device/README.md`](scripts/two-device/README.md) (cross-device checks),
-[`docs/course-generation-plan.md`](docs/course-generation-plan.md) (the current plan) and
-[`docs/accessibility-review-checklist.md`](docs/accessibility-review-checklist.md).
-
-## Development
+Use Node 26.12 or newer on the 26.x line and run these from the repository
+root. The Worker has its own lockfile.
 
 ```bash
-npm install
-npm run dev        # http://localhost:3000, the web app alone ("Local only")
-npm run build      # the web app's static files to out/
-cd worker && npm ci && npm run dev   # the whole app on a local Worker, serving the last build
-npm test           # vitest: the app, the bridge (end to end), and the Worker's API in-process
-npm run typecheck  # app + bridge + worker
-npm run lint
+npm ci
+npm ci --prefix worker
+npm run dev
 ```
 
-Setting up a deployment, the Mac bridge and the iPad app are covered step by step in the guide:
-*The Worker → Setting up a deployment from scratch*, *The Mac bridge and AI jobs → Installing and
-running the bridge*, and *The iOS app → Building and installing*.
+Open [the local guide](http://localhost:3000/doc) or [try the web app in
+guest mode](http://localhost:3000/?guest=1). Guest data stays in that
+browser. For sign-in and API work, create the local test configuration
+in the [two-device setup](scripts/two-device/README.md), run `npm run build`,
+then `npm run dev --prefix worker`. The Worker serves the last build.
+
+## Check a change
+
+```bash
+npm test
+npm run typecheck
+npm run lint
+node .claude/skills/verify/scripts/verify.mjs --run
+```
+
+The verifier chooses checks for the changed files. For anything that crosses
+devices, build the site, start `npm run serve:devices` and run
+`npm run check:devices` in another terminal. The suite uses two signed-in
+browser profiles. The Mac and iOS guides describe the native checks.

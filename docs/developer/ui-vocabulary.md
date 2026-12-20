@@ -1,11 +1,10 @@
 # The interface vocabulary
 
-These are the names padSync's screens use, on every device. The same thing has the same name
-everywhere, in plain words, and technical names appear only in diagnostics. The owner chose this in
-the UI design questionnaire: P-05 (one plain vocabulary) and P-06 (plain language, with technical
-terms only in diagnostics). Each row cites the question it comes from.
-
-When you add a label, use a name from this list. If the thing you're naming isn't here, add it.
+Use these names when adding a label. They record decisions from the
+interface questionnaire in `docs/ui-design-questionnaire.md`. P-05 calls
+for one vocabulary across devices and P-06 reserves technical names for
+diagnostics. The question ids in each row explain the choice. Check the
+actual screen when writing instructions for a specific client.
 
 ## Places
 
@@ -22,7 +21,7 @@ When you add a label, use a name from this list. If the thing you're naming isn'
 | **Recently deleted** | Trash, Recently Deleted | in navigation and in prose | L-026 |
 | **Settings** → **Account and sync** | Account / Sync split | one section on every device | L-096 |
 | **Today** | Today's study, Today's study session | the daily session | L-098 |
-| **Help and developer documentation** | Developer guide | the Mac Help menu item for `/doc` | L-113, H-098 |
+| **Help and developer documentation** | Developer guide | the Mac Help menu item for the bundled guide | L-113, H-098 |
 
 ## Things
 

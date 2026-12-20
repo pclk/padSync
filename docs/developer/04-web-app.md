@@ -11,13 +11,13 @@ the screens around the editor. The editor and the handwriting engine have their 
 
 ## Built as static files
 
-The app is a React [[single-page-app]] built with [[vite]] (`vite.config.ts`) and routed with
-[[React Router|react-router]]. `npm run build` writes a [[static-export]] to `out/`: plain HTML,
+The app is a React [[single-page app|single-page-app]] built with [[Vite|vite]] (`vite.config.ts`) and routed with
+[[React Router|react-router]]. `npm run build` writes a [[static export|static-export]] to `out/`: plain HTML,
 JavaScript and CSS files that any web server could serve. The Worker serves them as static assets.
 
-Why static? Because every screen reads the device's own database, which only exists in the
-browser. There is nothing useful a server could render ahead of time, and a static app can be
-cached in full for offline use.
+Notebook screens can draw from local data while the network catches up. The build
+also includes this guide, which can open without a session. The Worker supplies
+the online APIs for account data, files, courses and AI jobs.
 
 The consequences show up throughout the code:
 
@@ -28,13 +28,13 @@ The consequences show up throughout the code:
   (`notebook.html`, `cards.html`, …) and a `404.html`, so the Worker serves them as ordinary files
   (`/notebook` is `notebook.html`), and a missing file still gets a 404 rather than a page. The
   plugins that do this are in `scripts/vite-plugins.ts`.
-- **App-wide services start in one place.** `src/components/AppShell.tsx` stays mounted while you
-  move between screens and starts the things that run whatever screen you are on: sync, the
-  device-settings backup, guest mode, the course job tracker (`src/lib/course-jobs.ts`), and the
-  collectors that turn finished chat turns into study records and card drafts. They start once per
-  page load.
-- **No server redirects.** The Worker redirects the retired `/import` and `/prompt` addresses to `/`
-  itself; any other unknown address shows `404.html`, which sends you to the library.
+- **App-wide services start in one place.** `src/components/AppShell.tsx` starts
+  sync and the device-settings backup, then schedules course jobs, study records and
+  card collectors for idle time. In the Mac app it also starts the artifact producer.
+  Guest mode installs local API responses and skips that startup. `/doc` sits outside
+  this shell so reading the guide never starts sync or collects a job.
+- **Old addresses.** The Worker redirects `/import` and `/prompt` to the library.
+  The router also sends unknown paths back to the library.
 - **Query strings carry ids.** `/notebook?id=…` is the same page whatever the id; the screen reads
   the id in the browser. The iPad app and old links open these addresses directly, so they don't
   change.
@@ -47,13 +47,19 @@ The consequences show up throughout the code:
 | `/notebook?id=…` | `NotebookEditor.tsx` | Writing, the toolbar, and on the Mac the side panel. |
 | `/cards?notebook=…` | `cards/CardsView.tsx` | Reviewing, approving and browsing flashcards, with the cards chat beside them. |
 | `/sources?…` | `sources/SourcesView.tsx` | A course: its files, the pipeline that turns them into pages, the orphan tray. |
+| `/review?job=…&notebook=…` | `ReviewView.tsx` | Inspect returned files and accept or reject proposed changes. |
+| `/mac-tools` | `MacReaderTools.tsx` | Compatibility route for earlier Mac clients. |
 | `/settings` | `SettingsView.tsx` | Device and account settings, AI models, device tokens, diagnostics. |
 | `/pencil-test`, `/pencil-lab` | `PencilTestView.tsx`, `PencilLab.tsx` | Recording raw Pencil input, and replaying it through the handwriting engine. |
 | `/doc` | `src/components/doc/` | This guide, rendered at build time from `docs/developer/`. |
 
 ## Working offline: the service worker
 
-The iPad must work on a plane, so the app installs a [[service-worker]] (`public/sw.js`) that keeps
+To add a screen, update `src/main.tsx`, the static copies in `scripts/vite-plugins.ts`
+and the navigation list in `public/sw.js`. Exercise the route with a direct address
+and offline. `tests/offline-build.test.ts` checks that these lists agree.
+
+The production app registers a [[service worker|service-worker]] (`public/sw.js`) that keeps
 a complete copy of the current build.
 
 The service worker needs to know every file of the build, including the screens loaded on demand
@@ -64,9 +70,14 @@ it and answers each screen's address with it.
 
 Each build gets its own cache, named `padsync-build-<random id>`. When a new build installs, files
 that an older build already has (same content hash, same name) are copied across instead of
-downloaded again. Pages and their data always come from the installed build, never from the
-network, so a page and its JavaScript can never come from two different deploys. When a new
-deploy is waiting, the app shows an update prompt (`UpdatePrompt.tsx`).
+downloaded again. An incomplete install discards the new cache. The fetch handler
+looks up known navigations, metadata and assets in the active build first, then
+falls back to the network on a cache miss. It leaves API requests alone.
+`UpdatePrompt.tsx` offers a reload when a new build is waiting.
+
+Offline assets let the UI start. IndexedDB holds the user's local rows and cached PDF
+bytes. Opening a notebook once does not prove all its original files are available.
+Check course readiness before disconnecting.
 
 ## The library
 
@@ -79,7 +90,7 @@ the home screen:
   `src/lib/store.ts`).
 - **Search** is literal and case-insensitive over titles, plus handwriting search inside the iOS app
   (the app's native store recognises handwriting with Apple's Vision framework).
-- **Continue** shows the three or four notebooks opened or edited last.
+- **Continue** offers recent notebooks.
 - **Thumbnails** (`src/lib/thumbnail.ts`) are drawn from local rows when a card scrolls into view,
   never stored.
 - **Courses** are folders with a course code. The library marks a course whose Mac job is running.
@@ -109,12 +120,13 @@ you can cancel before anything is written.
 PDFs are the most common import and the heaviest, so they get special treatment:
 
 1. **In the browser**, [[pdf.js|pdfjs]] reads the file, counts the pages and extracts any text, and
-   the browser computes the file's [[sha256]] fingerprint. Each page becomes a section scaled to
+   the browser computes the file's [[SHA-256|sha256]] fingerprint. Each page becomes a section scaled to
    1,376 units wide; an A4 portrait page is about 1,948 units tall. Limits: 100 MiB and 2,000 pages.
    Encrypted or broken PDFs show pdf.js's error. No OCR happens here: scanned pages stay pictures.
-2. **The upload** goes straight to [[r2]], not through the Worker: the Worker signs short-lived
-   upload addresses ([[presigned-url]]s) and the browser sends the file in 8 MiB parts
-   ([[multipart-upload]]), one part at a time. This sidesteps any request-size limit.
+2. **The upload** starts at `/api/pdfs`. The browser sends 8 MiB parts to
+   short-lived signed URLs on the **Worker** ([[presigned URLs|presigned-url]]).
+   It writes the parts to [[R2|r2]] and records them in the room before completing
+   the [[multipart upload|multipart-upload]]. See `worker/src/api/files.ts`.
 3. **The notebook and all its sections** are saved in one transaction, so an interrupted import
    leaves nothing half-made.
 4. **On other devices**, the PDF is downloaded the first time the notebook is opened, checked
@@ -126,19 +138,21 @@ but not the pages.
 Rendering is careful with memory, because the iPad has a hard limit on canvas size. A page is
 rasterized only when it comes within 800 px of the screen, at the screen's pixel density (at most
 2×, capped at 16 million pixels so a tall page stays under iOS Safari's canvas limit). Rasters are
-kept in an [[lru]] cache with a byte budget and released when they scroll away. pdf.js's own worker
-is turned off in favour of the browser's canvas, and a PDF's embedded scripts and actions never run.
+kept in a bounded [[LRU|lru]] cache. Desktop browsers use the pdf.js worker and can
+reuse an `ImageBitmap`. On iOS the web client disables worker rendering and serialises
+renders. On a Mac with the native handler available it can use PDFKit. Changing zoom
+keeps the old image until the new density settles.
 
 ### The share inbox
 
-PDFs shared to the iPad app wait in its inbox (an [[app-group]] folder shared between the share
+PDFs shared to the iPad app wait in its inbox (an [[app group|app-group]] folder shared between the share
 extension and the app). The library imports them one at a time, reading each from the app only when
 its turn comes so only one PDF is in memory, and each file leaves the inbox only **after** its
 notebook is saved. A crash mid-import never loses a shared file.
 
 ## Getting content out
 
-- **PDF export** (`PrintNotebook.tsx`, `src/lib/pdf-export.ts`): each section is rendered off screen,
+- **Browser PDF export** (`PrintNotebook.tsx`, `src/lib/pdf-export.ts`): each section is rendered off screen,
   one at a time, with ink painted from the database, and written as a JPEG page. Pages are images,
   not vector text. Available for a notebook (side panel) or several (library).
 - **Copy a section** as an image or as text, from the side panel or the lasso.
@@ -151,7 +165,7 @@ notebook is saved. A crash mid-import never loses a shared file.
 
 padSync can be a reading companion (`src/lib/epub.ts`, `src/lib/reading.ts`, `Bookshelf.tsx`):
 
-- **Import.** An EPUB is read entirely in the browser; nothing is uploaded. Its chapters are turned
+- **Import.** The browser reads the EPUB locally. Its converted pages sync like other notebook content. Its chapters are turned
   into Markdown (paragraphs, headings, emphasis, quotes, lists, pictures), with the book's own CSS
   and scripts dropped. Books with DRM are refused with a message. Each chapter is split at paragraph
   breaks into screen-sized sections with a ruled notes margin on the right. The split is fixed at
@@ -168,41 +182,26 @@ padSync can be a reading companion (`src/lib/epub.ts`, `src/lib/reading.ts`, `Bo
 
 ## The Mac's side panel
 
-On the Mac the editor shares the screen with `SidePanel.tsx`, which has these tabs:
+In a desktop browser and the Mac writing editor, `src/components/SidePanel.tsx`
+uses `notebookTabs` in `src/lib/layout-mode.ts`. Chat and Contents are always in
+the desktop list. A study pack adds Material and Lecture. Linked recordings can
+also enable Lecture. Study appears when the page has a [[study record|study-record]].
+Books keep Chat and Contents with reading controls. Page actions and activity are
+available from Contents. Touch layouts have their own tab list.
 
-- **Chat**: the full chat client (`src/components/chat/`); see
-  [Chat, sub-agents and voice](#md-chat-sub-agents-and-voice).
-- **Section**: follow the iPad, the page's details and activity, copy it as an image or text, reveal
-  its hidden solution, reorder pages.
-- **Study**: the [[study-record]] for the concept on screen; see [Studying](#md-studying).
-- **Lecture**: plays lecture recordings served by the Mac (`src/components/lecture/`).
-- **Contents**: the notebook's pages.
+### Choosing a layout
 
-### The adaptive layout
+Drawing hides the panel. Half gives it half of the window. Chat requests three
+quarters. `panelWidth` reserves room for the notebook and accounts for the left
+toolbar. On a narrow window the editor can pan. The native Mac reader has its
+own resizable chat pane.
 
-The panel changes width on its own, depending on what's happening on the iPad
-(`src/lib/layout-mode.ts`):
-
-```
-mode:      "auto" | "drawing" | "chat"        (your choice, saved per device)
-effective: "drawing" | "chat"                 (what's shown)
-
-auto:
-  ink, text or page edits arrive from another device → drawing (notebook and panel 50/50)
-  15 seconds without any                              → chat    (panel takes 75%)
-drawing / chat: fixed until you pick Auto again
-```
-
-The logic is a pure function that takes the current time as an input instead of reading a clock,
-so tests can run it with plain numbers; a small hook (`useLayoutMode`) owns the timer. It has
-[[hysteresis]]: once in drawing mode it stays at least 4 seconds, so one stray sync batch doesn't
-make the layout flicker, and it never switches to chat while you're drawing on the Mac. The panel
-never leaves less than 376 px for the notebook (a whole page at 25% zoom), and the notebook's zoom is
-recalculated once the width animation ends, keeping the line at the top of the screen in place.
-
-**"This section"** in the chat means the page the iPad is on while the iPad is in this notebook,
-and otherwise the Mac's own current page. That way, asking about "this" from the Mac refers to what
-you are writing on the iPad.
+Following a scroll and switching notebooks are separate decisions.
+`shouldFollowNotebook` checks that following is on, the editor is idle and the user
+isn't composing. A report for a different notebook must be recent and at least
+as new as the time this notebook opened. This keeps a saved iPad position from
+immediately undoing a deliberate choice on the desktop. Check the context chip
+before sending a question to see which material will accompany it.
 
 ## Settings
 
@@ -213,21 +212,15 @@ others per account (stored in the room). The colour theme (`src/lib/theme.ts`) i
 script in the page head before anything paints, so a dark-mode user never sees a white flash; the
 paper of a page stays light in both themes.
 
-## The iOS app
+## Where the browser and iOS app meet
 
-The iOS app has no web screens and loads none of these pages: it has its own native screens and
-store, and meets the web app only through the Worker. The hooks the hybrid builds used (opening
-notebooks in the app, sharing its SQLite store, the share inbox, the new-card limit) left the web
-app once no hybrid build was installed anywhere (docs/native-app-plan.md, step 12.3). An old hybrid
-build that still loads the site gets the plain web app, in its web view; what it keeps there moves
-into the native store when the native build is installed over it (`LegacyMigration.swift`).
+The native app owns its screens, store and sign-in. Its isolated course HTML viewer
+and one-time recovery reader do not mount the browser app. See [The iOS app](#md-the-ios-app).
 
 ## Talking to the Mac app
 
-Inside the Mac app ([The Mac app](#md-the-mac-app)) the page sees `window.padsyncMac` and posts to a
-message handler of its own, `padsyncMac` (`src/lib/mac-app.ts`). The page keeps its socket and keeps
-listening while the window is out of sight (`pageAwake()`), syncs as if hidden while the app parks
-the window (`padsyncCovered` and the `padsync-native-cover` event), moves between screens without a
-reload when the app opens a link (`exposeNavigate`), asks for notifications while
-nobody looks at it (`notifyMac`), and sets the Dock badge to the cards waiting for approval
-(`src/components/MacApp.tsx`). In a browser all of this does nothing.
+The Mac web view exposes `window.padsyncMac` and a matching message handler.
+`src/lib/mac-app.ts` uses them for notifications, the Dock badge and navigation.
+A parked view can keep listening while visual work pauses. Browser tabs use ordinary
+visibility and focus, and native PDF operations have browser implementations.
+See [The Mac app](#md-the-mac-app) for the native store and window lifecycle.

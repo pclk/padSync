@@ -38,15 +38,14 @@ loading. Speed is the second priority, and "as quickly as possible" is meant lit
 
 You can see this all through the code:
 
-- **Offline first.** Every change is written to the device's own database before anything else, so
-  nothing you do ever waits for the network ([Data model](#md-data-model), [Sync](#md-sync)).
-- **Live ink and live following.** A stroke appears on the Mac while it's still being drawn, and the
-  Mac scrolls with the iPad as it scrolls, instead of after a save and a sync.
+- **Offline first.** Notebook edits commit locally so a network outage needn't interrupt
+  writing ([Data model](#md-data-model), [Sync](#md-sync)).
+- **Live ink and live following.** With live updates enabled, the Mac can show ink and scrolling
+  as they happen while saved changes travel in batches.
 - **A native editor** for the iPad, because PencilKit is faster than any web page can be.
 - **Snapshots** that make a new device's library and flashcards usable within seconds, while years of
   ink keep downloading.
-- **Dialogue latency** measured step by step for every spoken turn, with fourteen separate changes
-  that each shave time off the gap between you stopping talking and the AI's voice
+- **Dialogue latency** measured from the end of speech through the first spoken reply
   ([Chat, sub-agents and voice](#md-chat-sub-agents-and-voice)).
 - **The Daily session** worked out on the device, so it opens at once, even offline.
 
@@ -55,18 +54,14 @@ You can see this all through the code:
 Meeting a need shouldn't create a new problem. padSync should never pull you out of what you're doing,
 take something away without asking, or change your work behind your back.
 
-- **Nothing is ever really deleted.** Deletes are soft, so undo, page history and *Recently deleted*
-  can always bring things back.
-- **The AI proposes; you decide.** It never edits a notebook, a flashcard or a study record directly.
-  Changed pages come back for review section by section, card changes wait for **Apply**, generated
-  cards wait in the approval queue, and a course refresh shows exactly what would change before
-  anything does.
+- **Keep work recoverable.** Soft deletion supports undo, page history and *Recently deleted*.
+- **The AI proposes and you decide.** Inspect changes to existing pages, approve generated
+  cards and choose how course pages publish. Long runs can prepare new material while you study.
 - **Your ink never moves or changes under you.** Pen settings are stored per stroke, so changing them
   never restyles old writing. Regenerated pages keep each concept's section, and its ink, in place.
   Pages that would lose their content go to an orphan tray rather than disappearing.
-- **The layout adapts without fighting you.** The Mac's panel widens and narrows on its own, but never
-  switches away while you're drawing, and following starts on its own when the iPad is on the
-  notebook, and pauses, with a small *Paused · Resume* chip, when you scroll the Mac yourself.
+- **The layout adapts without fighting you.** The Mac remembers the chat width. Following
+  pauses when you scroll the Mac yourself. Resume brings you back to the iPad.
 - **Long work runs in the background.** A pipeline run can take an hour; it runs beside your chats on
   the Mac, and its result is applied wherever you are when it lands.
 - **Live frames are never stored**, so speed (priority 2) never costs consistency: the saved rows stay
@@ -148,10 +143,8 @@ Much of padSync only exists because of this principle:
 
 - a **native iPad editor** alongside the web one, purely for Pencil feel and speed;
 - a **Swift port of the sync engine**, kept in step with the web's;
-- **canonical layout artifacts**, printed pages laid out once by the Mac app and drawn as vectors on
-  the iPad, so ink stays exactly where it was written on every device;
-- **every quote checked by code** and **maths transcribed twice** in the pipeline, rather than trusting
-  the AI;
+- **canonical layout artifacts** so printed content and handwriting stay aligned across devices,
+- **source checks and review of disputed maths** so you can inspect uncertain readings,
 - a **Pencil recording and replay harness**, a **two-device harness** and a **three-store harness**
   with fault injection, because the bugs that matter most only appear across real devices.
 
@@ -167,15 +160,13 @@ When two good options conflict, the higher priority wins. Some examples from the
   device on every stroke and send half-finished strokes. padSync waits for a stroke to finish and
   batches changes for a moment, then makes up the speed with live frames that show ink as it's drawn
   without being stored.
-- **Speed versus showing the AI's work.** In dialogue mode the AI runs at low effort and only consults
-  sub-agents when asked, because silence in a spoken conversation is costly. The work is still
-  recorded: thinking, cards and the latency trace remain available in the chat afterwards.
+- **Speed versus showing the AI's work.** Dialogue can start speaking as a reply arrives.
+  The turn keeps its activity and timing trace so you can inspect the work afterwards.
 - **Minimal versus showing the AI's work.** Thinking, sub-agent cards and disagreements are always
   recorded and one click away, folded into the turn's activity line, so the reply itself stays clean.
-- **Our effort versus everything else.** The hybrid iOS app reuses the web's library and chat rather
-  than rewriting them. That's not to save work: one implementation means the iPad and the Mac always
-  behave the same, which is less disruptive (priority 3) and lets every improvement reach both at
-  once.
+- **Our effort versus everything else.** The iPad and Mac have native libraries. Keeping their
+  Swift code in step with the browser takes work. Shared packages and tests against the same
+  examples keep the screens consistent while each device handles input in its own way.
 
 When a change can't satisfy everything, say which principle won and why, in the code's comments or in
 the commit message, so the next person understands the trade-off.

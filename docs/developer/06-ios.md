@@ -2,19 +2,18 @@
 
 The iPad is where you study, and the native app is how you write there. It is **native Swift**
 throughout: the library, books, Today, flashcards, settings, capture and the notebook editor are
-SwiftUI and UIKit screens over the app's own [[sqlite]] database (through [[grdb]]), drawing ink with
-Apple's [[pencilkit]]. The same build installs on an iPhone, where it becomes a flashcard reviewer,
+SwiftUI and UIKit screens over the app's own [[SQLite|sqlite]] database (through [[GRDB|grdb]]), drawing ink with
+Apple's [[PencilKit|pencilkit]]. The same build installs on an iPhone, where it becomes a flashcard reviewer,
 a capture camera and a reader.
 
-No web engine runs in the app while you use it (docs/native-app-plan.md, Goal 1). Printed page
-content is drawn from **canonical layout artifacts**, vector PDFs the Mac app lays out (see
-[Printed content](#md-printed-content-canonical-artifacts)). The one piece of WebKit left is the
-recovery-only reader that moves what an earlier build's web screens kept on the device into the
-native store, once (see [The old web screens](#md-the-old-web-screens)).
+The app draws printed content from shared [[layout artifacts|artifact]] and native
+layouts. It does not load the site's library, settings or editor. Two narrow uses
+of [[WebKit|wkwebview]] remain. One imports data from earlier builds. The other
+displays course previews and interactive activities in isolation.
 
 ## Why native
 
-padSync started as a [[pwa]] in Safari, and the web editor still works on the iPad. The app went
+padSync started as a [[PWA|pwa]] in Safari, and the web editor still works on the iPad. The app went
 native, screen by screen, for four reasons:
 
 1. **Feel.** PencilKit draws with Apple's own low-latency path, and native lists, sheets, gestures
@@ -34,7 +33,7 @@ native, screen by screen, for four reasons:
 ┌──────────── padSync.app ─────────────────────────────────┐
 │ SwiftUI shell (Shell/AppShell.swift)                      │
 │  ├─ iPad: sidebar (Library, Books, Today, Cards, folders) │
-│  ├─ iPhone: tabs (Cards, Capture, Library)                │
+│  ├─ iPhone: tabs (Cards, Capture)                         │
 │  └─ NotebookScreen (native editor), full screen           │
 │ PadModel package: logic shared with the web, ported       │
 │ PadData package: the store (GRDB SQLite: entity, event,   │
@@ -48,12 +47,11 @@ native, screen by screen, for four reasons:
 
 Every way in (a notification, a widget, an App Shortcut, a citation, a `padsync://` link) goes
 through **one route**, `AppModel.route`: `padsync://notebook/<id>?section=…&offset=…`,
-`padsync://cards`, `padsync://capture`, `padsync://today`, and the web's own paths. A path only the
-Mac has (course sources, the chat) says so instead of opening a web page.
+`padsync://cards`, `padsync://capture`, `padsync://today`, and the web's own paths. Mac-only destinations are handled separately from notebook links.
 
 | Path | What's there |
 | --- | --- |
-| `project.yml` | The [[xcodegen]] project description. The `.xcodeproj` is generated from it, not edited by hand or committed. |
+| `project.yml` | The [[XcodeGen|xcodegen]] project description. The `.xcodeproj` is generated from it, not edited by hand or committed. |
 | `Packages/PadModel/` | Pure logic shared with the web, ported to Swift and checked against the TypeScript with golden fixtures (below). |
 | `Packages/PadData/` | The store (`AppDatabase`, `Entity`, `HLC`, queries, page history), `SyncEngine` (a port of `src/lib/sync.ts`), `SyncSocket` (the room socket) and `PDFFiles` (where PDFs live, their checked download). No UIKit, WebKit or app code: the app passes in how to reach the server (`HTTPTransport`, the socket ticket), so `swift test` runs it on macOS, including the upgrade of a store written before the package existed (`Tests/PadDataTests/Fixtures/store-v6.sqlite`). |
 | `PadSync/Shell/` | The iPad sidebar and the iPhone tabs. |
@@ -88,7 +86,7 @@ PencilKit draws on the page's PKCanvasView
   ▼
 SectionView.canvasViewDrawingDidChange → saveInk()
   ▼
-StrokeCodec.data: PKStroke → StrokeData (samples with stride 6, plus the PencilKit original in pk/pkAt)
+StrokeCodec.data(for:device:layerId:): PKStroke → StrokeData (samples with stride 6, plus the PencilKit original in pk/pkAt)
   ▼
 AppDatabase.save: stamp with the clock, mark dirty, commit to SQLite
   ▼
@@ -105,8 +103,10 @@ PencilKit has its own stroke type (`PKStroke`), and the rest of padSync uses `St
 
 - **Coordinates**: page-local points. A page is 1,376 points wide (`PAGE_WIDTH`), so iPad points
   and page units are the same.
-- **Samples**: pressure is the Pencil's force divided by its maximum possible force; altitude and
-  azimuth come straight from PencilKit; time is the point's offset from the stroke's start.
+- **Samples** come from the PencilKit path at two-point intervals. The codec includes
+  the endpoint, applies the stroke transform and records position, normalised force,
+  altitude, azimuth and elapsed milliseconds. This keeps quick short marks visible on
+  clients that draw from the samples.
 - **Tools**: the pen becomes `PKInkingTool(.pen)`, the highlighter `.marker`.
 - **Widths aren't what they seem.** PencilKit's width isn't a point size: measured in
   `RenderWidthTests`, the pen draws `2 × (size − 2)` points wide, so a size of 2 (close to the web's
@@ -136,7 +136,7 @@ page's undo. A private PencilKit method can keep the id but crashed a test, so i
 
 ## Printed content: canonical artifacts
 
-Pages carry Markdown, [[katex]] maths, code, study blocks and HTML study pages, and ink written
+Pages carry Markdown, [[KaTeX|katex]] maths, code, study blocks and HTML study pages, and ink written
 beside them must stay where it was written on every device. So a page's printed content has one
 layout per **layout revision** (its content, the renderer's version and the page width, hashed in
 `LayoutRevision`, PadModel), and every device with ink on it draws that same layout:
@@ -193,8 +193,32 @@ synced device settings (`padsync.rail`, `prompts`, `gestures`, `lasso`, `tool`):
 - **Text boxes**: the text tool adds a box where you tap, edited with a native text view (Scribble
   works). Drag to move, drag the right edge to resize, long-press for Edit and Delete.
 
-Settings are edited in the web app's Settings screen; the app reads them when a notebook opens and
-writes back the tool and any circles you moved.
+The iPad has its own Settings screens under `ios/PadSync/Settings/`. The writing
+controls save tool choices, gestures and placement. `Notebook/SidePanel.swift`
+hosts Contents, Paper, Page history or Material, one at a time. The rest of the
+page stays writable.
+
+Before applying remote ink, `SectionView` checks the active canvas. Replacing a
+drawing under the Pencil can discard a stroke. A failed save retains the proposed
+stroke ids for retry. Other layers are overlays. See `InkLayers.swift` for the
+difference between hiding an attempt and deleting its strokes.
+
+## Courses on the iPad
+
+`ios/PadSync/Library/CourseOffline.swift` inspects local rows, PDF files and
+layout revisions. Download syncs first and fetches missing files. Cancelling
+keeps completed downloads. Inspect the named missing items before retrying.
+Forgetting a course's offline status leaves stored PDFs available for eviction.
+
+**Preview study pages** reads changes from the job's [[workspace]]. During an
+active run you can request a week next, add instructions, and approve or hold
+a ready page. Drafts still await checks. Existing notebook changes need review
+in Sources. Disputed handwritten solutions have a separate review screen
+shared with the Mac, `ios/PadSync/Library/HandwritingReview.swift`.
+
+`CourseDraftView` uses a nonpersistent web view. Drafts have scripts disabled.
+Only explicitly opened study activities can run inline scripts. The viewer blocks
+external resources and navigation into the signed-in app.
 
 ## Handwriting recognition
 
@@ -209,7 +233,7 @@ The Mac runs the AI and has the full chat; the iPad asks from the page and can r
 Two synced [[presence]] rows coordinate the hand-off (`src/lib/chat-handoff.ts`, `PadSync/Chat/MacChat.swift`):
 
 1. The Mac, while its chat shows a notebook, publishes `chatfocus-<device>` naming that chat, and
-   refreshes it regularly. A focus older than twice the refresh interval means "no Mac is open".
+   refreshes it regularly. A focus ten minutes old or older means "no Mac is open".
 2. When you pick a prompt on the iPad, the app sends the turn to that chat (else the notebook's
    newest chat, else a new one), with the files `AskBundles` builds: a Swift port of the web's
    `buildBundle`, so the iPad sends exactly what the Mac would.
@@ -230,16 +254,15 @@ which polls the job while the app is in front and fills in the draft card when i
 ## The old web screens
 
 Before the native screens, the library, cards and settings were the web app in a web view, keeping
-some things only on the device (its own [[dexie]] copy, queued questions, card jobs). On the first
+some things only on the device (its own [[Dexie|dexie]] copy, queued questions, card jobs). On the first
 launch of a native build, `LegacyMigration` reads that copy once with a hidden, script-free web view
 and moves anything not yet synced into the native store, with a receipt so it never runs twice.
-The web screens themselves are gone (plan 12.2); this reader is the only WebKit in the app, and it
-stays until every install has a migration receipt.
+The receipt is local. A successful migration on the phone says nothing about the iPad's copy.
 
 ## The share extension and the widget
 
 - **Share sheet** (`PadSyncShare/`): share a PDF from any app to padSync. The extension writes it to
-  an inbox in the [[app-group]] folder with a collision-free name; the app imports it natively the
+  an inbox in the [[app group|app-group]] folder with a collision-free name; the app imports it natively the
   next time it comes to the front, and each file leaves the inbox only once its notebook is saved.
   PDFs and EPUBs also arrive without the extension, through "Open in padSync" from Files.
 - **Widget** (`PadSyncWidget/`): the notebooks edited last, from a list the app keeps in the app
@@ -247,44 +270,53 @@ stays until every install has a migration receipt.
 
 ## On the iPhone
 
-The same app installs on an iPhone, for the jobs a phone is good at:
+The phone opens on Cards. Its second tab is Capture. `PhoneShell` in
+`ios/PadSync/Shell/AppShell.swift` places Library and Settings under Account on Cards.
 
 - **Cards** first: review one card at a time by gesture (tap for the answer, swipe left for Again,
   right for Good, with haptics and an Undo), with session goals and a summary; approve the AI's new
   cards by swiping, or hold to ask for a change. Every answer is saved on the phone at once, offline
   too. When the iPad shows the deck, the phone can drive it as a remote.
-- **Capture**: the camera is live as soon as the tab shows; a photo or voice note goes to the page
-  the iPad or Mac is on (or one you pick), fixed when you take it, and lands there once whenever the
-  phone syncs. Voice notes play back on the page.
-- **Library**: browse and search, and read a notebook in the read-only reader.
+- **Capture** accepts photos, document scans and voice notes. Pick a page or use the
+  suggestion from the iPad or Mac. If none is available, Quick captures collects them.
+  The destination is fixed at capture time. An id derived from the capture prevents
+  duplicates after a retry. Move lets you correct a destination after saving.
+- **Library** opens a read-only notebook reader. Follow a notebook link to get there directly.
 - **Reminders** (`CardReminders.swift`): off until turned on in Settings, which is the only place
   that asks for permission. One reminder a day when cards are waiting, with Review now and Remind
   me later; the badge shows how many, kept current by a background refresh.
 
-The iPad browses and edits cards (and shows them large for the phone remote) but doesn't review:
-reviewing belongs to the phone and the Mac.
+The iPad browses and edits cards and can display them for the phone remote. Remote
+commands are live socket messages. After a disconnect, the phone discovers the display
+again. Ordinary solo review saves locally and can sync later.
 
 ## Building and installing
 
-The app is [[side-loaded|side-load]] from Xcode rather than distributed through the App Store:
+For a [[side-loaded|side-load]] build, install Xcode with iOS 26 support
+and add your Apple ID. Copy `ios/Config/Local.xcconfig.example` to
+`Local.xcconfig` in the same directory once and set `DEVELOPMENT_TEAM`. Run these
+commands from the repository root.
 
 ```bash
 brew install xcodegen
-cd ios
-cp Config/Local.xcconfig.example Config/Local.xcconfig   # set DEVELOPMENT_TEAM to your team id
-xcodegen                                                  # regenerate the project after pulling
-open PadSync.xcodeproj                                    # pick the iPad, press ⌘R
+(cd ios && xcodegen)
+open ios/PadSync.xcodeproj
 ```
 
-The iPad needs Developer Mode on (Settings → Privacy & Security), and after the first install you
-trust the developer under Settings → General → VPN & Device Management. From the command line:
+Pick the PadSync scheme and the device, then press ⌘R. For a physical
+device enable Developer Mode in Settings → Privacy & Security. If prompted,
+trust the developer under Settings → General → VPN & Device Management.
+A free team's signing profile expires after seven days. Reinstall using the
+same team and app identity to keep the local store.
+
+For a configured checkout, run the repository installer from the root.
+It discovers the devices and records the installed build.
 
 ```bash
-xcodebuild -project PadSync.xcodeproj -scheme PadSync -destination 'platform=iOS,name=<iPad name>' \
-  -derivedDataPath build -allowProvisioningUpdates build
-xcrun devicectl device install app --device '<iPad name>' build/Build/Products/Debug-iphoneos/padSync.app
+node .claude/skills/ship/scripts/install.mjs --list
+node .claude/skills/ship/scripts/ship.mjs --targets ipad,iphone --config Release
 ```
 
-With a free Apple ID, an install **expires after 7 days**: build and run again (your data stays).
-At most three side-loaded apps fit on a device. To debug the web half from the Mac, use Safari →
-Develop → (the iPad) → padSync.
+Use Xcode's debugger and `ios/PadSync/Settings/SyncStatusSheet.swift` for native
+issues. To reproduce a failure involving a second device, use the native harness
+in [Testing and operations](#md-testing-and-operations).

@@ -24,10 +24,10 @@ there is no mode switch or turn counter.
 A problem page's concept comes from its practice metadata, its follow-up check or a concept-id tag
 (`conceptOf` in `src/lib/study-file.ts`).
 
-Every chat or dialogue turn about one of these sections (the chat's *This section*, or the section
-dialogue mode follows) sends `study.md` with it: the phase's way of talking, what you understood last
-time, your open questions and gaps, misconceptions you've corrected, and whether new material arrived
-since. The bridge needs no special handling; it's one more file in the [[bundle]].
+A question scoped to a course concept can include `study.md` in the [[bundle]].
+It describes the current phase, what you understood last time, open questions
+and gaps, corrected misconceptions and any new material. Selecting no context
+or working outside a course does not identify a concept.
 
 `study.md` opens with a read-only **Concept Context** (`src/lib/concept-context.ts`, re-exported by
 `src/lib/priority.ts` as `getConceptContextSummary`): the concept's mastery (its cards' recall blended
@@ -57,7 +57,7 @@ Nothing is deleted: answered questions and resolved gaps are closed and can be r
 
 ### How it's recorded
 
-The AI never edits the record directly. Instead:
+In the browser, the study collector turns a conversation into a proposed update.
 
 1. The device that sent the turns (usually the Mac) keeps each finished turn about a concept section.
 2. Once that conversation has been quiet for 90 seconds (or you leave the page), it sends the new
@@ -70,18 +70,15 @@ The AI never edits the record directly. Instead:
    come from what you said, not from what the AI thinks you know: an explanation that leaned on
    heavy hedging, hand-waving, or being prompted for the key step's warrant is not "satisfied".
 
-Turns sent from the iPad app carry the same `study.md` (`padsyncStudy` in
-`PadModel/AskBundle.swift`, the Swift twin of `src/lib/study-file.ts`, checked against its goldens), and the Mac whose chat the iPad handed them to records them as if it had sent them.
+The iPad's `padsyncStudy` in `PadModel/AskBundle.swift` builds the same kind
+of context. A receiving browser can adopt a turn sent by the iPad. The chat
+hand-off identifies the conversation. A separate job updates the study record.
 
 ### Where the record shows
 
-- **The Overview's *Your questions***: each concept's slot lists the questions you asked about it,
-  open first, then answered (`src/lib/your-questions.ts`). The page carries only the slot; padSync
-  fills it from the record when the page is shown, on any device, so a question asked on the iPad
-  appears on the Mac without the page being made again. It is one line in the hint's own height
-  (the slot is a flow root, measured to the fraction of a pixel) and opens to the list over the
-  page, so ink never moves. The iPad app's snapshot renderer takes the questions as an optional
-  argument; until the app passes them, the iPad shows the hint, at the same height.
+- **Your questions** fills an Overview slot from the current record in the web
+  reader (`src/lib/your-questions.ts`). Open questions come first. The list
+  opens over the page so a later question cannot displace existing handwriting.
 - **The Study tab** in the side panel: the concept on screen, its phase, *I'm satisfied*, your
   questions (add, tick off), open gaps, what's answered.
 - **Priority** (Sources → By priority): mastery blends your flashcards' recall (60%) with the
@@ -98,7 +95,7 @@ Turns sent from the iPad app carry the same `study.md` (`padsyncStudy` in
 
 ## Flashcards
 
-`src/lib/cards.ts`, `src/components/cards/`. Flashcards are reviewed with **[[fsrs]]** (version 7 of
+`src/lib/cards.ts`, `src/components/cards/`. Flashcards are reviewed with **[[FSRS|fsrs]]** (version 7 of
 the algorithm, through the `ts-fsrs` library with its default parameters and no random fuzz), an
 algorithm that predicts when you're about to forget each card and schedules it just before.
 
@@ -118,14 +115,16 @@ A card's `notebookId` is the notebook it belongs to; its `parentId` is the page 
 Each thing a card asks (the card itself, or one cloze number) has its own `cardstate` entity, id
 `<cardId>:<n>` (`n` is 0 for a basic card): when it's due, when it was first and last answered, and the
 rest of the FSRS state. Content and schedule are separate rows so that editing a card on the Mac
-while reviewing it on the iPad never overwrites either change.
+and grading it on the iPhone affect different entities.
 
 ### Reviewing
 
 - **The queue**: due prompts first, most overdue first; then new prompts in the order they were made,
   up to the day's allowance (default 20; a prompt counts against the day it was first answered).
-  Only approved cards are scheduled.
-- **Keys**: Space or Enter shows the answer; 1 to 4 answer Again, Hard, Good, Easy (Space = Good);
+  The allowance spans decks and counts first answers since local midnight.
+  Pending, excluded and suspended cards stay out. Cards created before approval
+  status existed are treated as approved.
+- **Browser keys**: Space or Enter shows the answer; 1 to 4 answer Again, Hard, Good, Easy (Space = Good);
   Z undoes. The buttons show when each answer would bring the card back.
 - **Settings**: target recall (default 90%) and new cards a day.
 - **Logging**: every answer is logged as a `card_review` event with the state before and after; an
@@ -137,7 +136,7 @@ or a notebook's **Cards** for that notebook's. The header switches between them.
 
 ### The cards chat
 
-The right side of the cards screen is the chat, with the cards as its context instead of the
+The browser can show chat beside the cards, with the cards as its context instead of the
 notebook: `README.md` (the format, and how to return changes), `cards.md` (the card on screen first,
 then the rest) and `cards.json`; optionally `notebook.md`, so "propose cards from this notebook" works.
 Card chats are kept apart from the notebook's chats (`notebookId` = `cards:<notebookId>`).
@@ -157,7 +156,7 @@ nothing is saved until **Apply**.
 
 ### Cards from a concept, and the approval queue
 
-Cards the AI makes from a week's pages wait in an **[[approval-queue]]** before they're scheduled
+Cards the AI makes from a week's pages wait in an **[[approval queue|approval-queue]]** before they're scheduled
 (`src/lib/concept-cards.ts`, `ApprovalQueue.tsx`):
 
 - **Make concept cards** (on a concept's section in the Study strip): the job reads the concept's
@@ -192,7 +191,8 @@ a cards chat, since ticking them is approving them.
 
 ### Reviewing on a phone
 
-On a phone, Cards opens straight into one-handed, full-screen review (`PhoneCards.tsx`): tap for the
+On iPhone, `ios/PadSync/Cards/PhoneCards.swift` opens one-handed review. The
+browser counterpart is `PhoneCards.tsx`. Tap for the
 answer, swipe left for Again or right for Good (Hard and Easy are left to the keyboard). A tap only
 ever reveals, never grades, and **Undo** takes back the last answer. Sessions can be dropped at any
 moment (nothing counts until a card is graded, and coming back within half an hour continues the same
@@ -202,17 +202,18 @@ long press to ask the AI for a change.
 
 ### The phone as a remote
 
-To review lying back, with the iPhone in your hand and the card on the Mac's screen: open Cards on the
-Mac, and the phone offers **Use as remote**. The phone's card follows your finger with a stamp of the
-choice; the Mac shows the card large and answers each swipe with the same stamp. Remote mode works for
-review, the approval queue, and reviewing a chat's proposed card changes.
+Open Cards on the display device and use the remote control on the phone.
+Native Mac and iPad can display cards. Browser review also supports the remote.
+The actions offered depend on the active screen, such as review or approval.
+The display owns the decision and writes it to its store.
 
-How it works (`CardRemote.tsx`, `remote.ts`, with the swipe card in `Swipe.tsx`): the devices talk
-through the room's `cards` [[frame]]s, relayed like live ink and never stored.
+`ios/PadSync/Cards/Remote.swift` and `src/components/cards/remote.ts` exchange
+live `cards` [[frames|frame]] over the signed-in room socket. They are never
+queued for offline delivery.
 
 1. A phone reviewing on its own asks every few seconds whether any screen is showing Cards (`probe`);
    a page with cards answers (`here`).
-2. In remote mode the phone asks for a display every second (`find`). A Mac page answers with an
+2. In remote mode the phone asks for a display every second (`find`). The display answers with an
    `offer` (a single-use token, the choices, and what the phone should show) only while a phone has
    asked recently, and only from its topmost view.
 3. The phone's swipe (`act`) names that token, so a late or repeated swipe can never grade the next
@@ -220,10 +221,11 @@ through the room's `cards` [[frame]]s, relayed like live ink and never stored.
 
 ### Inside the iOS app
 
-The app reviews and approves cards on its own native screens, from its own store, with the same
-scheduler (ported to Swift and checked against the TypeScript by golden fixtures). It schedules reminders from the same store
-(see [The iOS app](#md-the-ios-app)). A free Apple ID can't receive push notifications, so a review on
-another device moves the reminders only once the phone has synced.
+The iPhone reviews and approves. The iPad browses, edits and acts as a display.
+Both native apps share the scheduler in
+`ios/Packages/PadModel/Sources/PadModel/FSRS.swift`. Golden fixtures compare its
+results with the web scheduler. Local reminders can reflect a review from another
+device only after sync. See [The iOS app](#md-the-ios-app).
 
 ## Practice and assessment
 
@@ -343,17 +345,11 @@ module whose opening comment explains it in full; this is the map.
 - **Study exports** (`workbook-export.ts`, `reference-sheet.ts`): printable worksheets with a separate
   answer key, and formula or reference sheets capped to a number of pages, as allowed in many exams.
 
-### Optional features
+### Tracing a review
 
-Steps 45 and 46 (blank-page recall, teaching a confused AI student, offline card explanations on the
-iPhone, clipping images into a notebook) are candidates implemented only after explicit approval,
-recorded in `features.csv`.
-
-### Not done yet
-
-- Cards proposed automatically at the end of Consolidation and Review (ask the cards chat to *make
-  cards from my gaps* instead).
-- A native review screen and a Cards button in the native iPad editor (use the library).
-- Review settings per course rather than per device, and fitting FSRS's parameters to your history.
-- Export to Anki (`.apkg`).
-- The AI reading ink snapshots in the study record (left out by decision).
+If a due card is missing, check its deck, approval status and suspension first.
+Find the prompt number for the cloze and inspect its `cardstate`. Check the
+local date, first answer, due time and new-card allowance. Finally compare the
+saved row's stamp on both devices. A received remote swipe and a synced grade
+are different events. The card scenarios in `scripts/two-device/` cover approval,
+solo phone review and a phone driving another screen.

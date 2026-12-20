@@ -2,8 +2,10 @@
 
 This chapter covers the web's notebook editor (`src/components/NotebookEditor.tsx`,
 `SectionView.tsx`) and its handwriting engine (`src/ink/`). On the iPad the native app draws ink
-with [[pencilkit]] instead (see [The iOS app](#md-the-ios-app)), but the web engine still draws every
-stroke on the Mac, in the iPad's browser, and in tests, and it defines how a stroke is stored.
+with [[PencilKit|pencilkit]]. The native Mac reader uses Core Graphics.
+The engine here runs in the browser, the Mac's writing editor and replay tests.
+They share page coordinates and stroke data. See [The iOS app](#md-the-ios-app)
+for the PencilKit conversion.
 
 ## The editor
 
@@ -38,7 +40,7 @@ unmount.
 
 `src/lib/notebook-viewport.ts` is a set of pure functions, shared by the editor and its tests:
 
-- **Zoom** runs from 25% to 300% (`clampZoom`). `fitZoom` fits a page to the space available. On the
+- **Zoom** runs from 25% to 300% (`clampZoom`). Non-finite input resets to 100% so a broken measurement cannot corrupt all later coordinates. `fitZoom` fits a page to the space available. On the
   iPad, a pinch is applied only once fingers spread or close by more than 3% (a dead zone, so a
   two-finger tap doesn't zoom), and the preview during the pinch and the final zoom use exactly the
   same placement so nothing jumps when you lift your fingers. Ctrl+scroll and the zoom reset button on
@@ -54,8 +56,9 @@ unmount.
 
 The tools are pen, highlighter, eraser, lasso and text (`P`, `H`, `E`, `L`, `T` on a keyboard).
 
-- **On the Mac**, a tool sidebar on the left (`Toolbar.tsx`): each tool with its name and shortcut,
-  colours, sizes, undo and redo. `\` collapses it to icons.
+- **On the desktop**, `Toolbar.tsx` docks the drawing tools on the left. Expand tools
+  exposes colours, sizes and the full tool list. The compact strip can show just the
+  active tool. The backslash key toggles the sidebar.
 - **On the iPad** (in the browser), a rail plus two floating circles: the **tool circle** and the
   **prompt circle** (`ToolCircle.tsx`, `RadialFan.tsx`, `src/lib/tool-circle.ts`). Press and hold a
   circle and its items fan out around your finger; move towards one and lift to pick it. The geometry
@@ -80,11 +83,11 @@ pointer events ──▶ InkController (controller.ts)
 
 The `InkController` turns pointer events into strokes, erasures and lasso moves.
 
-- **[[palm-rejection]]**: only pen and mouse input reaches it (and only the main mouse button). A
+- **[[Palm rejection|palm-rejection]]**: only pen and mouse input reaches it (and only the main mouse button). A
   touch is always a finger, and fingers scroll.
 - **More samples than events**: the browser delivers one pointer event per screen frame, but the
   Pencil reports positions about four times as often. The controller reads the extra positions with
-  [[coalesced-events]], and draws a little ahead of the pen with [[predicted-events]] to hide
+  [[coalesced events|coalesced-events]], and draws a little ahead of the pen with [[predicted events|predicted-events]] to hide
   latency. Predicted points are drawn but never saved.
 - **One overlay canvas** the size of the screen shows the stroke being drawn. Only when the pen lifts
   is the stroke saved and painted into its page's tiles.
@@ -100,7 +103,7 @@ point, used both live and in replay.
 
 ### Painting: `tiles.ts`
 
-Saved ink is painted into fixed-height [[tile]]s per page rather than one canvas per page, because
+Saved ink is painted into 768-unit [[tiles|tile]] per page rather than one canvas per page, because
 a single canvas for a tall page at high zoom would exceed the iPad's canvas size limit, and because
 redrawing a whole page for every new stroke would be slow.
 
@@ -122,7 +125,7 @@ redrawing a whole page for every new stroke would be slow.
 ### Drawing a stroke: `render.ts`
 
 Each stroke's outline is computed with [[perfect-freehand]], which turns a line of points with
-pressure into a filled shape that looks like ink, and cached as a [[path2d]] keyed by the stroke's id
+pressure into a filled shape that looks like ink, and cached as a [[Path2D|path2d]] keyed by the stroke's id
 and stamp (so an edited stroke is recomputed).
 
 The key design decision: **Pencil clean-up happens when drawing, never when saving.** Stored points
@@ -142,9 +145,9 @@ are exactly what the Pencil reported. At render time:
   staircase.
 - **Pressure smoothing**, with a limit on how fast pressure may change.
 
-Because all of this happens at render time, improving it improves every stroke ever written, on
-every device. Strokes from the iPad app are the exception: PencilKit has already smoothed them, and
-the web's clean-up would shorten them (an "=" drew as ":"), so they are drawn as recorded.
+PencilKit has already smoothed strokes from the native iPad. The browser skips
+the extra clean-up for those samples. Applying it twice could shorten short marks
+enough to turn an equals sign into two dots.
 
 ### Pen feel: `pen-feel.ts`
 
@@ -154,14 +157,14 @@ controls first, **Smoothness** and **Pressure**, each of which sets several para
 the full list under *Fine-tune*.
 
 A stroke stores only the parameters that differed from the defaults when it was drawn
-(`StrokeData.pen`). Two consequences: changing your pen settings never changes how existing ink
-looks, and every device draws a given stroke identically, even if that device's own settings
-differ. Values arriving through sync are clamped to their ranges before use.
+(`StrokeData.pen`). Changing the active pen therefore leaves previous strokes
+alone. Web clients clamp values from sync before use. Compare the sample positions
+when testing across renderers. Native and browser outlines can differ slightly.
 
 ### Erasing, undo and the lasso
 
 - **The eraser** removes whole strokes it touches (`geometry.ts` tests each eraser segment against
-  stroke outlines). Erases are sent while the eraser is still down, so the Mac sees them at once.
+  stroke outlines). Erases are sent while the eraser is still down, subject to the configured erase and move delay.
   Strokes stay in the database as [[tombstone]]s.
 - **Undo** (`undo.ts`) is a per-session stack of closures that rewrite entities with new stamps, so
   undo syncs like any other edit.
@@ -212,6 +215,13 @@ What the first real iPad recordings showed, and what was changed because of it:
   placeholder-pressure clean-up, now on by default.
 - The final lift-off sample lands a median 3.3 units past the last move and turns back against the
   stroke about half the time. Fixed by the optional lift-off clean-up.
+
+Use `npm run test:pencil` to check replay, baselines and outcomes. A web fixture
+exercises the browser controller. To investigate a native-only failure, follow
+`ios/PadSync/Notebook/SectionView.swift` through `saveInk` and `InkMerge.swift`.
+Check whether a save was pending when the remote change arrived, whether the
+stroke belongs to the active layer and whether it reappears after reopening.
+The native harness exercises concurrent lasso edits, undo and offline recovery.
 
 How to turn a recording into a regression test is in
 [Testing and operations](#md-testing-and-operations).
