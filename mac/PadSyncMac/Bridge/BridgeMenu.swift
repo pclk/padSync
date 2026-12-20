@@ -9,6 +9,8 @@ final class BridgeMenu: NSObject, NSMenuDelegate {
     private let menu = NSMenu()
     private(set) var status: Bridge.Status?
     private var checking = false
+    private var restarting = false
+    private var lastCheckedAt: ContinuousClock.Instant?
     private var lastError: String?
     private var timer: Timer?
     /// Makes a device token for this Mac through the signed-in page (AppDelegate).
@@ -16,6 +18,7 @@ final class BridgeMenu: NSObject, NSMenuDelegate {
     var showApp: () -> Void = {}
 
     static let repositoryKey = "bridgeRepository"
+    private static let menuCacheTTL: Duration = .seconds(30)
 
     override init() {
         super.init()
@@ -24,9 +27,13 @@ final class BridgeMenu: NSObject, NSMenuDelegate {
         item.button?.toolTip = "padSync bridge"
         setIcon(nil)
         timer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.refresh() }
+            MainActor.assumeIsolated { self?.refresh(force: true) }
         }
-        refresh()
+        // Defer the initial Node status spawn past the cold-launch critical path.
+        Task(priority: .utility) { [weak self] in
+            try? await Task.sleep(for: .milliseconds(400))
+            self?.refresh(force: true)
+        }
     }
 
     var location: Bridge.Location? {
@@ -35,18 +42,29 @@ final class BridgeMenu: NSObject, NSMenuDelegate {
         return nil
     }
 
-    func refresh() {
+    func refresh(force: Bool = false) {
         guard !checking else { return }
-        guard let location else {
-            status = nil
-            lastError = "Choose the padSync folder in Set Up AI on This Mac…"
-            setIcon(nil)
+        if !force, let lastCheckedAt, ContinuousClock.now - lastCheckedAt < Self.menuCacheTTL, status != nil {
             return
         }
+        let repo = UserDefaults.standard.string(forKey: Self.repositoryKey)
         checking = true
         Task {
-            let (parsed, result) = await Bridge.status(location)
+            let loc = await Task.detached(priority: .utility) { () -> Bridge.Location? in
+                if let data = try? Data(contentsOf: Bridge.plistURL), let found = Bridge.Location.fromPlist(data) { return found }
+                if let repo { return Bridge.Location.inRepository(repo) }
+                return nil
+            }.value
+            guard let loc else {
+                checking = false
+                status = nil
+                lastError = "Choose the padSync folder in Set Up AI on This Mac…"
+                setIcon(nil)
+                return
+            }
+            let (parsed, result) = await Bridge.status(loc)
             checking = false
+            lastCheckedAt = .now
             status = parsed
             lastError = status == nil ? "Couldn't read the bridge's status: " + String(result.output.suffix(200)) : nil
             setIcon(status?.health)
@@ -70,39 +88,63 @@ final class BridgeMenu: NSObject, NSMenuDelegate {
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
-        let lines = status?.summary ?? [lastError ?? "Checking AI on this Mac…"]
+        let lines = restarting
+            ? ["Restarting AI on this Mac…"]
+            : (status?.summary ?? [lastError ?? "Checking AI on this Mac…"])
         for (i, line) in lines.enumerated() {
             let entry = NSMenuItem(title: line, action: nil, keyEquivalent: "")
             entry.isEnabled = false
             if i == 0 { entry.attributedTitle = NSAttributedString(string: line, attributes: [.font: NSFont.menuFont(ofSize: 0).bold]) }
             menu.addItem(entry)
         }
-        if checking { menu.addItem(disabled: "Checking…") }
+        if checking && !restarting { menu.addItem(disabled: "Checking…") }
         menu.addItem(.separator())
         menu.addItem(action: "Show padSync", #selector(show), target: self)
         let restart = menu.addItem(action: "Restart AI on This Mac", #selector(restartBridge), target: self)
-        restart.isEnabled = status?.installed == true
+        restart.isEnabled = status?.installed == true && !restarting
         menu.addItem(action: status?.setUp == true ? "Reconfigure This Mac…" : "Set Up This Mac to Answer AI Requests…", #selector(setUp), target: self)
         let log = menu.addItem(action: "View Diagnostic Log", #selector(openLog), target: self)
         log.isEnabled = FileManager.default.fileExists(atPath: Bridge.logURL.path)
         menu.addItem(action: "Refresh Status", #selector(checkNow), target: self)
-        refresh()
+        refresh(force: false)
     }
 
     @objc private func show() { showApp() }
 
-    @objc private func checkNow() { refresh() }
+    @objc private func checkNow() { refresh(force: true) }
 
     @objc private func openLog() {
         NSWorkspace.shared.open(Bridge.logURL)
     }
 
     @objc private func restartBridge() {
+        guard !restarting else { return }
+        restarting = true
+        setIcon(nil)
         Task {
+            defer { restarting = false }
             let result = await Bridge.restart()
             if result.code != 0 { report("Couldn't restart AI on this Mac", result.output) }
-            try? await Task.sleep(for: .seconds(2))
-            refresh()
+            // Poll launchd/bridge readiness at 150 ms intervals instead of sleeping a flat 2,000 ms.
+            let repo = UserDefaults.standard.string(forKey: Self.repositoryKey)
+            let loc = await Task.detached(priority: .userInitiated) { () -> Bridge.Location? in
+                if let data = try? Data(contentsOf: Bridge.plistURL), let found = Bridge.Location.fromPlist(data) { return found }
+                if let repo { return Bridge.Location.inRepository(repo) }
+                return nil
+            }.value
+            guard let loc else { refresh(force: true); return }
+            for attempt in 0..<8 {
+                if attempt > 0 { try? await Task.sleep(for: .milliseconds(150)) }
+                let (parsed, _) = await Bridge.status(loc)
+                if let parsed {
+                    status = parsed
+                    lastCheckedAt = .now
+                    lastError = nil
+                    setIcon(parsed.health)
+                    if parsed.running { return }
+                }
+            }
+            refresh(force: true)
         }
     }
 

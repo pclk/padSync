@@ -1,3 +1,4 @@
+import ImageIO
 import PadModel
 import SwiftUI
 import UniformTypeIdentifiers
@@ -16,9 +17,21 @@ extension MacChatModel {
             attach(urls)
         } else if let data = board.data(forType: .pdf) {
             attach(data, name: "Clipboard.pdf")
+        } else if let data = board.data(forType: .png) {
+            attach(data, name: "Clipboard.png")
         } else if let image = NSImage(pasteboard: board), let data = image.tiffRepresentation {
             attach(data, name: "Clipboard.png")
         } else { error = "Copy an image or PDF first." }
+    }
+
+    /// Validates an encoded image header without decoding millions of pixels on the main thread.
+    private static func hasReadableImageHeader(_ bytes: Data) -> Bool {
+        guard let source = CGImageSourceCreateWithData(bytes as CFData, nil),
+              CGImageSourceGetCount(source) > 0,
+              let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let w = props[kCGImagePropertyPixelWidth] as? Int,
+              let h = props[kCGImagePropertyPixelHeight] as? Int else { return false }
+        return w > 0 && h > 0
     }
 
     func attach(_ urls: [URL]) {
@@ -43,11 +56,20 @@ extension MacChatModel {
             data = bytes
             mime = "application/pdf"
             ext = "pdf"
+        } else if bytes.starts(with: [0xff, 0xd8]), Self.hasReadableImageHeader(bytes) {
+            // Fast path: JPEG bytes go straight through without decoding/re-encoding to PNG on MainActor.
+            data = bytes
+            mime = "image/jpeg"
+            ext = "jpg"
+        } else if bytes.starts(with: [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Self.hasReadableImageHeader(bytes) {
+            // Fast path: PNG bytes go straight through without re-encoding.
+            data = bytes
+            mime = "image/png"
+            ext = "png"
         } else if let image = NSBitmapImageRep(data: bytes), let png = image.representation(using: .png, properties: [:]) {
-            let jpeg = bytes.starts(with: [0xff, 0xd8])
-            data = jpeg ? bytes : png
-            mime = jpeg ? "image/jpeg" : "image/png"
-            ext = jpeg ? "jpg" : "png"
+            data = png
+            mime = "image/png"
+            ext = "png"
         } else { error = "\(name) isn’t a readable image or PDF."; return }
         guard attachments.count < AskBundles.maxFiles,
               Attachment(files: attachments).bytes + data.count <= AskBundles.maxBytes else {

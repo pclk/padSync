@@ -2,10 +2,12 @@ import { cardBundle, parseCardChanges, type CardBundleInput } from "../../src/li
 import { parseHtmlPage } from "../../src/lib/html-page";
 import { pairQuestionSolutions, scratchpadSections, splitProblemSheet, type ScratchpadDraft } from "../../src/lib/problem-sheet";
 import { parseReturnedNotebook, type ReturnedFile } from "../../src/lib/roundtrip";
+import { normalizeSyncConfig } from "../../src/lib/sync-policy";
+import { forecastUsage } from "../../src/lib/usage-forecast";
 import type { CardEntity, SectionEntity } from "../../src/lib/types";
 
 interface Request {
-  op: "bundle" | "html" | "split" | "sheet" | "review";
+  op: "bundle" | "html" | "split" | "sheet" | "review" | "performance";
   name: string;
   text: string;
   pages: { text: string }[];
@@ -17,6 +19,7 @@ interface Request {
   files: ReturnedFile[];
   cards: CardEntity[];
   sections: SectionEntity[];
+  timings?: Record<string, number>;
 }
 
 export function convert(r: Request) {
@@ -33,5 +36,10 @@ export function convert(r: Request) {
       const n = notebook ? parseReturnedNotebook(notebook.text ?? "", r.sections, r.files) : empty;
       return { cards: c.changes, pages: n.changes, problems: [...c.problems, ...n.problems] };
     }
+    case "performance":
+      return {
+        resources: forecastUsage(normalizeSyncConfig(r.timings ?? {})).resources,
+        samples: (["ink", "follow", "save", "edit"] as const).map(id => ({ id })),
+      };
   }
 }

@@ -219,7 +219,7 @@ final class MacStore {
                 AND json_extract(data, '$.deviceKind') = 'ipad'
                 ORDER BY json_extract(data, '$.at') DESC LIMIT 1
                 """)
-        }.removeDuplicates().values(in: database.writer)
+        }.removeDuplicates().values(in: database.writer, bufferingPolicy: .bufferingNewest(1))
         do {
             for try await row in rows {
                 guard let row, var msg = row.data.any as? [String: Any],
@@ -281,7 +281,7 @@ final class MacStore {
                     maxHlc: row?[1],
                     deletedSum: row?[2] ?? 0
                 )
-            }.removeDuplicates().values(in: database.writer)
+            }.removeDuplicates().values(in: database.writer, bufferingPolicy: .bufferingNewest(1))
             do {
                 var lastPending: Int?
                 for try await _ in stamps {
@@ -332,10 +332,12 @@ final class MacStore {
         let jsonData = wire.serialized()
         guard let text = String(data: jsonData, encoding: .utf8),
               let made = try? await maker.make(sectionJSON: text, index: index),
-              let pdfBytes = Data(base64Encoded: made.pdf),
               let geomJSON = try? JSONValue.parse(Data(made.geometry.utf8)),
               let geom = ArtifactGeometry(json: geomJSON) else { return nil }
-        let stored = try? LayoutArtifacts.store(rev, pdf: pdfBytes, geometry: geom)
+        let pdfBytes = made.pdfData
+        let stored = await Task.detached(priority: .userInitiated) {
+            try? LayoutArtifacts.store(rev, pdf: pdfBytes, geometry: geom)
+        }.value
         Task.detached(priority: .utility) { [transport] in
             _ = await LayoutArtifacts.upload(rev, pdf: pdfBytes, geometry: geom, transport: transport)
         }

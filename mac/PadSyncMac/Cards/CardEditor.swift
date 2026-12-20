@@ -140,7 +140,7 @@ struct CardEditor: View {
         .onChange(of: card) { _, next in if saved == draft { reset(next) } }
         .task(id: draft) {
             guard dismiss == nil, draft != saved else { return }
-            do { try await Task.sleep(for: .milliseconds(600)) } catch { return }
+            do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
             save()
         }
         .onDisappear {

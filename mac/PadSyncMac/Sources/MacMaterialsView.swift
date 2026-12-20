@@ -74,7 +74,7 @@ extension WebController {
     /// Bring up the shared job service on a cold launch without attaching or navigating a visible view.
     func materials(_ request: [String: Any]) async throws -> String {
         if !hasStarted || (!web.isLoading && web.url == nil) { await start() }
-        for _ in 0..<50 {
+        for _ in 0..<400 {
             try Task.checkCancellation()
             if let url = web.url, Server.isServer(url),
                (try? await web.evaluateJavaScript("typeof window.padsyncMaterials === 'function'") as? Bool) == true {
@@ -90,7 +90,7 @@ extension WebController {
                 if let json = result?["json"] { return json }
                 throw MaterialsError(message: result?["error"] ?? "Couldn’t read the course response.")
             }
-            try await Task.sleep(for: .milliseconds(200))
+            try await Task.sleep(for: .milliseconds(25))
         }
         throw MaterialsError(message: "Course jobs are unavailable. Check your connection and sign-in, then retry.")
     }
@@ -364,7 +364,7 @@ struct MacMaterialsView: View {
             if !excluded.isEmpty { request["picked"] = picked }
             // GRDB and the job store can receive a scan in either order. A later
             // job-store update alone doesn't invalidate this SwiftUI view.
-            for attempt in 0...10 {
+            for attempt in 0...30 {
                 let json = try await web.materials(request)
                 try Task.checkCancellation()
                 let data = try JSONDecoder().decode(MaterialsReview.self, from: Data(json.utf8))
@@ -378,7 +378,7 @@ struct MacMaterialsView: View {
                     review = data
                     return
                 }
-                if attempt < 10 { try await Task.sleep(for: .milliseconds(500)) }
+                if attempt < 30 { try await Task.sleep(for: .milliseconds(120)) }
             }
             error = "Course files are still syncing. Retry to refresh the estimate."
         } catch { if !Task.isCancelled { self.error = error.localizedDescription } }

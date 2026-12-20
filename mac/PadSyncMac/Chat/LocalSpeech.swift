@@ -24,15 +24,24 @@ final class LocalSpeech {
     private var input: FileHandle?
     private let writer = DispatchQueue(label: "padsync.speech.input")
     private var pending: [String: CheckedContinuation<JSONValue, Error>] = [:]
+    private(set) var isReady = false
+    private(set) var failed = false
+    var onUnavailable: (() -> Void)?
 
     init(_ role: Role) { self.role = role }
 
     func start() throws {
         guard process == nil else { return }
+        failed = false
+        isReady = false
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         guard let uv = ["/opt/homebrew/bin/uv", "/usr/local/bin/uv", home + "/.local/bin/uv"]
             .first(where: FileManager.default.isExecutableFile(atPath:)),
-              let script = Bundle.main.path(forResource: "transcribe", ofType: "py") else { throw Failure.unavailable }
+              let script = Bundle.main.path(forResource: "transcribe", ofType: "py") else {
+            failed = true
+            onUnavailable?()
+            throw Failure.unavailable
+        }
         let child = Process()
         child.executableURL = URL(fileURLWithPath: uv)
         // Match bridge/speech.ts. Pin Misaki's English model too so it never
@@ -66,11 +75,31 @@ final class LocalSpeech {
                 while let end = buffer.firstIndex(of: 10) {
                     let line = Data(buffer[..<end])
                     buffer.removeSubrange(...end)
-                    guard let reply = try? JSONValue.parse(line), let id = reply["id"]?.string else { continue }
+                    guard let reply = try? JSONValue.parse(line) else { continue }
+                    if reply["ready"]?.bool == true {
+                        await self?.markReady(ifCurrent: child)
+                        continue
+                    }
+                    guard let id = reply["id"]?.string else { continue }
                     await self?.receive(id, reply)
                 }
             }
-            await self?.stop(ifCurrent: child)
+            await self?.handleExit(ifCurrent: child)
+        }
+    }
+
+    private func markReady(ifCurrent child: Process) {
+        guard process === child else { return }
+        isReady = true
+    }
+
+    private func handleExit(ifCurrent child: Process) {
+        guard process === child else { return }
+        let diedBeforeReady = !isReady
+        stop(ifCurrent: child)
+        if diedBeforeReady {
+            failed = true
+            onUnavailable?()
         }
     }
 
@@ -87,12 +116,14 @@ final class LocalSpeech {
         input = nil
         if let process, process.isRunning { process.terminate() }
         process = nil
+        isReady = false
         for request in pending.values { request.resume(throwing: Failure.unavailable) }
         pending.removeAll()
     }
 
     private func request(_ key: String, _ value: String) async throws -> JSONValue {
         try Task.checkCancellation()
+        if failed { throw Failure.unavailable }
         try start()
         guard let input else { throw Failure.unavailable }
         let id = UUID().uuidString

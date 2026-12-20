@@ -344,7 +344,7 @@ struct MacNotebookCanvas: NSViewRepresentable {
         func scheduleSettleRefresh(for scrollView: NSScrollView) {
             settleTask?.cancel()
             settleTask = Task { [weak self, weak scrollView] in
-                try? await Task.sleep(for: .milliseconds(110))
+                try? await Task.sleep(for: .milliseconds(40))
                 guard !Task.isCancelled, let self, let scrollView else { return }
                 self.runSettleRefresh(for: scrollView)
             }

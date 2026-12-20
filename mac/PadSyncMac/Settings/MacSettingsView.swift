@@ -511,11 +511,18 @@ private struct NavRow: View {
 }
 
 extension MacSettingsView {
-    /// ISO times from the server, written short (P-41).
-    static func short(_ iso: String) -> String {
+    @MainActor private static let isoFractional: ISO8601DateFormatter = {
         let f = ISO8601DateFormatter()
         f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        guard let d = f.date(from: iso) ?? ISO8601DateFormatter().date(from: iso) else { return iso }
-        return MainActor.assumeIsolated { PadDate.short(d) }
+        return f
+    }()
+    @MainActor private static let isoBasic = ISO8601DateFormatter()
+
+    /// ISO times from the server, written short (P-41).
+    static func short(_ iso: String) -> String {
+        MainActor.assumeIsolated {
+            guard let d = isoFractional.date(from: iso) ?? isoBasic.date(from: iso) else { return iso }
+            return PadDate.short(d)
+        }
     }
 }

@@ -31,6 +31,7 @@ final class WebController: NSObject, WKNavigationDelegate, WKUIDelegate, WKScrip
     private var focused = true
     private var titleObservation: NSKeyValueObservation?
     private var downloads: [WKDownload: URL] = [:]
+    private var startTask: Task<Void, Never>?
     private(set) var hasStarted = false
     let artifacts = ArtifactMaker()
     let nativeBridge = NativeBridge()
@@ -74,12 +75,20 @@ final class WebController: NSObject, WKNavigationDelegate, WKUIDelegate, WKScrip
     """
 
     func start(initialPath: String? = nil) async {
-        hasStarted = true
-        if let cookie = Server.testCookie {
-            await web.configuration.websiteDataStore.httpCookieStore.setCookie(cookie)
+        if let existing = startTask, initialPath == nil {
+            await existing.value
+            return
         }
-        let target = initialPath.map(Server.url) ?? Server.baseURL
-        web.load(URLRequest(url: target))
+        hasStarted = true
+        let task = Task { @MainActor in
+            if let cookie = Server.testCookie {
+                await web.configuration.websiteDataStore.httpCookieStore.setCookie(cookie)
+            }
+            let target = initialPath.map(Server.url) ?? Server.baseURL
+            web.load(URLRequest(url: target))
+        }
+        if initialPath == nil { startTask = task }
+        await task.value
     }
 
     /// Lazy start for scoped web views inside the Hybrid Native Shell: loads the target route on

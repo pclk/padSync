@@ -71,7 +71,17 @@ struct MacAccountTool: View {
             switch item {
             case "#devices": data = try await client.json("/api/auth/native/sessions")
             case "#models": data = try await client.json("/api/chat/usage")
-            case "#performance": data = try await app.webController.sharedTool(item, input: .object(app.settings.timings))
+            case "#performance":
+                // When the web editor hasn't booted in this session, compute the exact usage forecast
+                // via MacFileCodec's warm JSContext (~1 ms, zero WKWebView spawn).
+                if app.webController.hasStarted {
+                    data = try await app.webController.sharedTool(item, input: .object(app.settings.timings))
+                } else {
+                    data = try await MacFileCodec.convert(.object([
+                        "op": .string("performance"),
+                        "timings": .object(app.settings.timings),
+                    ]))
+                }
             default:
                 data = try await app.webController.sharedTool(item, input: input)
                 values = data["values"]?.object ?? [:]
@@ -80,11 +90,17 @@ struct MacAccountTool: View {
         } catch { self.error = error.localizedDescription }
     }
 
+    private static let isoFractional: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f
+    }()
+    private static let isoBasic = ISO8601DateFormatter()
+
     static func active(_ s: JSONValue, now: Date) -> Bool {
         guard !s.rowID.isEmpty, s["revokedAt"] == nil || s["revokedAt"] == .null else { return false }
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return (formatter.date(from: s.str("expiresAt")) ?? ISO8601DateFormatter().date(from: s.str("expiresAt")) ?? .distantPast) > now
+        let raw = s.str("expiresAt")
+        return (isoFractional.date(from: raw) ?? isoBasic.date(from: raw) ?? .distantPast) > now
     }
 
     @ViewBuilder private var devices: some View {

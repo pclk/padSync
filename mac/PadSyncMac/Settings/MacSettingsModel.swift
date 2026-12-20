@@ -185,7 +185,17 @@ final class MacSettingsModel {
         do {
             let res = try await client.createToken(name: clean)
             newlyCreatedToken = res["token"]?.string
-            await refresh()
+            if let rawTokens = try? await client.listTokens() {
+                tokens = rawTokens.compactMap { t in
+                    guard let id = t["id"]?.string else { return nil }
+                    return DeviceTokenRow(
+                        id: id,
+                        name: t["name"]?.string ?? "Bridge token",
+                        createdAt: t["createdAt"]?.string ?? "",
+                        lastUsedAt: t["lastUsedAt"]?.string
+                    )
+                }
+            }
             flash("Created bridge token")
         } catch {
             self.error = error.localizedDescription

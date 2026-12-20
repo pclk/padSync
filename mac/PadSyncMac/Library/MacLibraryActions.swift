@@ -80,15 +80,18 @@ extension MacLibraryModel {
     // MARK: Writes
 
     private func writeFolderId(_ ids: [(id: String, to: String)]) throws {
+        let fetched = try fetchEntities(ids.map(\.id))
         var rows: [Entity] = []
+        rows.reserveCapacity(ids.count)
         for (id, to) in ids {
-            guard var e = try fetchEntity(id), var obj = e.data.object else { continue }
+            guard var e = fetched[id], var obj = e.data.object else { continue }
             if to.isEmpty { obj.removeValue(forKey: "folderId") } else { obj["folderId"] = .string(to) }
             e.data = .object(obj)
             rows.append(e)
         }
         guard !rows.isEmpty else { return }
         try database.save(rows)
+        noteLocalWrite()
         sync.requestEditSync()
     }
 
@@ -138,40 +141,45 @@ extension MacLibraryModel {
         let contents: [(id: String, folderId: String?)] = snapshot.notebooks.map { ($0.id, $0.folderId) } + snapshot.folders.map { ($0.id, $0.folderId) }
         let moves = gone.isEmpty ? [] : Library.moveOutOf(deleting: gone, keep: Set(ids), items: contents, folders: snapshot.folderMap)
         do {
+            let fetched = try fetchEntities(moves.map(\.id) + all.map(\.id))
             var rows: [Entity] = []
+            rows.reserveCapacity(moves.count + all.count)
             for m in moves {
-                guard var e = try fetchEntity(m.id), var obj = e.data.object else { continue }
+                guard var e = fetched[m.id], var obj = e.data.object else { continue }
                 if m.to.isEmpty { obj.removeValue(forKey: "folderId") } else { obj["folderId"] = .string(m.to) }
                 e.data = .object(obj)
                 rows.append(e)
             }
             for item in all {
-                guard var e = try fetchEntity(item.id) else { continue }
+                guard var e = fetched[item.id] else { continue }
                 e.deleted = true
                 rows.append(e)
             }
             try database.save(rows)
+            noteLocalWrite()
             sync.requestEditSync()
         } catch { return nil }
         return { [weak self] in
             guard let self else { return }
+            let fetched = (try? self.fetchEntities(all.map(\.id) + moves.map(\.id))) ?? [:]
             var rows: [Entity] = []
+            rows.reserveCapacity(all.count + moves.count)
             for item in all {
-                if var e = try? self.fetchEntity(item.id) { e.deleted = false; rows.append(e) }
+                if var e = fetched[item.id] { e.deleted = false; rows.append(e) }
             }
             for m in moves {
-                guard var e = try? self.fetchEntity(m.id), var obj = e.data.object else { continue }
+                guard var e = fetched[m.id], var obj = e.data.object else { continue }
                 obj["folderId"] = .string(m.from)
                 e.data = .object(obj)
                 rows.append(e)
             }
-            try? self.database.save(rows)
+            _ = try? self.database.save(rows)
+            self.noteLocalWrite()
             self.sync.requestEditSync()
         }
     }
 
     /// A folder set up as a course (`newCourse`): its files live in ~/padSync/Courses/<code>/ on the Mac.
-    @discardableResult
     func setCourseCode(_ code: String, folder id: String) throws {
         guard NewCourseDialog.codeOK(code), var e = try fetchEntity(id), e.kind == .folder,
               !e.deleted, var object = e.data.object else { throw CocoaError(.fileReadNoSuchFile) }
@@ -180,15 +188,22 @@ extension MacLibraryModel {
         object["course"] = .object(course)
         e.data = .object(object)
         try database.save([e])
+        noteLocalWrite()
         sync.requestEditSync()
     }
 
     func createCourse(name: String, code: String, under: String) throws -> String {
-        let id = try createFolder(name: name, parentId: under)
-        guard var e = try fetchEntity(id), var obj = e.data.object else { return id }
-        obj["course"] = .object(["code": .string(code)])
-        e.data = .object(obj)
-        try database.save([e])
+        let now = Int64(Date.now.timeIntervalSince1970 * 1000)
+        let id = Self.nanoid()
+        var data: [String: JSONValue] = [
+            "name": .string(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Untitled folder" : name),
+            "createdAt": .int(now),
+            "course": .object(["code": .string(code)]),
+        ]
+        if !under.isEmpty { data["folderId"] = .string(under) }
+        let folder = Entity(id: id, kind: .folder, notebookId: "", parentId: "", data: .object(data), hlc: "", deleted: false, dirty: true)
+        try database.save([folder])
+        noteLocalWrite()
         sync.requestEditSync()
         return id
     }
@@ -213,6 +228,7 @@ extension MacLibraryModel {
             rows.append(Entity(id: Self.nanoid(), kind: .section, notebookId: nbId, parentId: "", data: .object(sec), hlc: "", deleted: false, dirty: true))
         }
         try database.save(rows)
+        noteLocalWrite()
         sync.requestEditSync()
         UserDefaults.standard.set(paper.json.serializedString, forKey: Self.lastPaperKey)
         return nbId
@@ -233,19 +249,31 @@ extension MacLibraryModel {
 
     /// Changes a book's reading state (`setReading`): finished, read again, companion, shelf.
     func updateReading(_ id: String, _ patch: (inout [String: JSONValue]) -> Void) {
-        guard var e = try? fetchEntity(id), var obj = e.data.object, var reading = obj["reading"]?.object else { return }
-        patch(&reading)
-        obj["reading"] = .object(reading)
-        e.data = .object(obj)
-        try? database.save([e])
+        updateReadings([id], patch)
+    }
+
+    private func updateReadings(_ ids: [String], _ patch: (inout [String: JSONValue]) -> Void) {
+        guard let fetched = try? fetchEntities(ids) else { return }
+        var rows: [Entity] = []
+        rows.reserveCapacity(ids.count)
+        for id in ids {
+            guard var e = fetched[id], var obj = e.data.object, var reading = obj["reading"]?.object else { continue }
+            patch(&reading)
+            obj["reading"] = .object(reading)
+            e.data = .object(obj)
+            rows.append(e)
+        }
+        guard !rows.isEmpty else { return }
+        _ = try? database.save(rows)
+        noteLocalWrite()
         sync.requestEditSync()
     }
 
     /// Books on or off the shelf (`shelve`); returns how to flip them back.
     func setShelf(_ ids: [String], _ on: Bool) -> Undo {
-        for id in ids { updateReading(id) { $0["shelf"] = .bool(on) } }
+        updateReadings(ids) { $0["shelf"] = .bool(on) }
         return { [weak self] in
-            for id in ids { self?.updateReading(id) { $0["shelf"] = .bool(!on) } }
+            self?.updateReadings(ids) { $0["shelf"] = .bool(!on) }
         }
     }
 }
