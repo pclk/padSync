@@ -47,6 +47,8 @@ final class MacLibraryModel {
     @ObservationIgnored let sync: SyncEngine
     @ObservationIgnored private var observation: Task<Void, Never>?
     @ObservationIgnored private var presenceObservation: Task<Void, Never>?
+    @ObservationIgnored private var localRefreshTask: Task<Void, Never>?
+    @ObservationIgnored private var localWritePending = false
 
     nonisolated static let deletedRetention: Int64 = 30 * 86_400_000
 
@@ -55,22 +57,27 @@ final class MacLibraryModel {
         self.sync = sync
         observation = Task { [weak self, database] in
             // Gate on non-presence entity changes so iPad scroll/presence heartbeats never wake Library reads.
+            // Use `.bufferingNewest(1)` so rapid sync/stroke bursts coalesce instead of forming a 500ms × N FIFO backlog.
             let stamps = ValueObservation.tracking { db -> String in
                 let row = try Row.fetchOne(db, sql: """
                     SELECT count(*) AS c, coalesce(max(hlc), '') AS m FROM entity
                     WHERE kind NOT IN ('presence', 'cardstate')
                     """)
                 return "\(row?["c"] as Int? ?? 0)|\(row?["m"] as String? ?? "")"
-            }.removeDuplicates().values(in: database.writer)
+            }.removeDuplicates().values(in: database.writer, bufferingPolicy: .bufferingNewest(1))
             do {
                 var last = ContinuousClock.now - .seconds(10)
                 for try await _ in stamps {
-                    // Live ink from the iPad writes many rows a second: re-read at most twice a second.
-                    let since = ContinuousClock.now - last
-                    if since < .milliseconds(500) { try? await Task.sleep(for: .milliseconds(500) - since) }
+                    guard let self else { break }
+                    // Local mutations refresh immediately; remote iPad stroke bursts throttle to at most 2 Hz.
+                    let isLocal = self.localWritePending
+                    self.localWritePending = false
+                    if !isLocal {
+                        let since = ContinuousClock.now - last
+                        if since < .milliseconds(500) { try? await Task.sleep(for: .milliseconds(500) - since) }
+                    }
                     last = ContinuousClock.now
                     let value = try await database.writer.read { try Self.read($0) }
-                    guard let self else { break }
                     if value != self.snapshot { self.snapshot = value }
                 }
             } catch {}
@@ -87,13 +94,25 @@ final class MacLibraryModel {
                     if !nb.isEmpty, at > (best?.at ?? -1) { best = (at, nb) }
                 }
                 return best?.notebookId
-            }.removeDuplicates().values(in: database.writer)
+            }.removeDuplicates().values(in: database.writer, bufferingPolicy: .bufferingNewest(1))
             do {
                 for try await id in rows {
                     guard let self else { break }
                     self.ipadNotebookId = id
                 }
             } catch {}
+        }
+    }
+
+    /// Marks a local Library mutation so the UI reflects it immediately without waiting on the 500 ms remote-sync throttle.
+    func noteLocalWrite() {
+        localWritePending = true
+        localRefreshTask?.cancel()
+        let database = self.database
+        localRefreshTask = Task { [weak self] in
+            guard let value = try? await database.writer.read({ try Self.read($0) }) else { return }
+            guard let self, !Task.isCancelled else { return }
+            if value != self.snapshot { self.snapshot = value }
         }
     }
 
@@ -298,6 +317,7 @@ final class MacLibraryModel {
             dirty: true
         )
         try database.save([nb, sec])
+        noteLocalWrite()
         sync.requestEditSync()
         return nbId
     }
@@ -313,6 +333,7 @@ final class MacLibraryModel {
         if let parentId, !parentId.isEmpty { data["folderId"] = .string(parentId) }
         let folder = Entity(id: id, kind: .folder, notebookId: "", parentId: "", data: .object(data), hlc: "", deleted: false, dirty: true)
         try database.save([folder])
+        noteLocalWrite()
         sync.requestEditSync()
         return id
     }
@@ -322,6 +343,7 @@ final class MacLibraryModel {
         guard !clean.isEmpty, var e = try fetchEntity(id) else { return }
         e.data["title"] = .string(clean)
         try database.save([e])
+        noteLocalWrite()
         sync.requestEditSync()
     }
 
@@ -330,6 +352,7 @@ final class MacLibraryModel {
         guard !clean.isEmpty, var e = try fetchEntity(id) else { return }
         e.data["name"] = .string(clean)
         try database.save([e])
+        noteLocalWrite()
         sync.requestEditSync()
     }
 
@@ -342,6 +365,7 @@ final class MacLibraryModel {
         }
         e.data = .object(obj)
         try database.save([e])
+        noteLocalWrite()
         sync.requestEditSync()
     }
 
@@ -349,11 +373,20 @@ final class MacLibraryModel {
         guard var e = try fetchEntity(id) else { return }
         e.deleted = deleted
         try database.save([e])
+        noteLocalWrite()
         sync.requestEditSync()
     }
 
     func fetchEntity(_ id: String) throws -> Entity? {
         try database.writer.read { db in try Entity.fetchOne(db, key: id) }
+    }
+
+    func fetchEntities(_ ids: [String]) throws -> [String: Entity] {
+        guard !ids.isEmpty else { return [:] }
+        return try database.writer.read { db in
+            let rows = try Entity.fetchAll(db, keys: ids)
+            return Dictionary(uniqueKeysWithValues: rows.map { ($0.id, $0) })
+        }
     }
 
     /// Native PDF / EPUB import directly from disk using PDFKit + CryptoKit or PadModel.Epub.
@@ -425,6 +458,7 @@ final class MacLibraryModel {
             rows.append(Entity(id: Self.nanoid(), kind: .section, notebookId: id, parentId: "", data: section, hlc: "", deleted: false, dirty: true))
         }
         try database.save(rows)
+        noteLocalWrite()
         sync.requestEditSync()
         return id
     }
@@ -476,6 +510,7 @@ final class MacLibraryModel {
             entities.append(Entity(id: Self.nanoid(), kind: .section, notebookId: notebookId, parentId: "", data: .object(secData), hlc: "", deleted: false, dirty: true))
         }
         try database.save(entities)
+        noteLocalWrite()
         sync.requestEditSync()
         return notebookId
     }
@@ -518,6 +553,7 @@ final class MacLibraryModel {
             entities.append(Entity(id: Self.nanoid(), kind: .section, notebookId: nbId, parentId: "", data: .object(dataObj), hlc: "", deleted: false, dirty: true))
         }
         try database.save(entities)
+        noteLocalWrite()
         sync.requestEditSync()
         return nbId
     }

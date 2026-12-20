@@ -12,6 +12,7 @@ struct MacShellView: View {
     /// Settings never tears down AppKit representables (`NSScrollView`/`CATiledLayer`/`PDFView`) or
     /// re-initializes SwiftUI hierarchies (<10 ms warm route swaps).
     @State private var mountedSources = false
+    @State private var mountedChats = false
     @State private var width: CGFloat = 1200
     private var sidebarThreshold: CGFloat? {
         switch app.route {
@@ -48,9 +49,15 @@ struct MacShellView: View {
         HStack(spacing: 0) {
             // An open notebook takes the whole window; the sidebar hides on its own (P-23).
             // Settings replaces the sidebar with its own list (P-36).
-            if sidebarVisible && fitsSidebar {
-                navigation.frame(width: 240)
-            }
+            // Keep MacSidebar mounted and collapse width to 0 when hidden so warm Library ↔ Notebook swaps avoid tearing down & rebuilding the entire sidebar tree.
+            let showSidebar = sidebarVisible && fitsSidebar
+            navigation
+                .frame(width: showSidebar ? 240 : 0)
+                .clipped()
+                .opacity(showSidebar ? 1 : 0)
+                .allowsHitTesting(showSidebar)
+                .accessibilityHidden(!showSidebar)
+                .disabled(!showSidebar)
             VStack(spacing: 0) {
                 if case .web(_, let title) = app.route {
                     HStack {
@@ -119,6 +126,7 @@ struct MacShellView: View {
     private func trackMounted(_ route: MacRoute) {
         switch route {
         case .sources: mountedSources = true
+        case .chats: mountedChats = true
         case .notebook(let id, _): activeNotebook = id
         default: break
         }
@@ -203,8 +211,14 @@ struct MacShellView: View {
                 .zIndex(app.route == .settings ? 1 : 0)
             }
 
-            if app.route == .chats {
-                MacChatsView(app: app).zIndex(1)
+            if mountedChats || app.route == .chats {
+                let showingChats = app.route == .chats
+                MacChatsView(app: app)
+                    .opacity(showingChats ? 1 : 0)
+                    .allowsHitTesting(showingChats)
+                    .accessibilityHidden(!showingChats)
+                    .disabled(!showingChats)
+                    .zIndex(showingChats ? 1 : 0)
             }
 
             if case .guide(let chapter) = app.route {

@@ -191,13 +191,18 @@ struct MacSourceViewer: View {
         case .ready("section"): section = sec
         case .ready("recording"): recording = true
         case .ready(let via):
+            final class PDFBox: @unchecked Sendable {
+                let document: PDFDocument
+                init(_ document: PDFDocument) { self.document = document }
+            }
             let file = via == "cached-pdf" ? PDFFiles.fileURL(for: anchor.str("documentId")) : MacReference.localFile(anchor)
             let pdf: PDFDocument?
-            if let file { pdf = PDFDocument(url: file) }
-            else {
+            if let file {
+                pdf = await Task.detached(priority: .userInitiated) { PDFDocument(url: file).map(PDFBox.init) }.value?.document
+            } else {
                 let (bytes, response) = try await URLSession.shared.data(from: MacReference.bridgeURL(anchor))
                 guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw MacReference.unavailable }
-                pdf = PDFDocument(data: bytes)
+                pdf = await Task.detached(priority: .userInitiated) { PDFDocument(data: bytes).map(PDFBox.init) }.value?.document
             }
             guard let pdf, Citations.page(anchor) <= pdf.pageCount else {
                 reason = "The cited page is missing or the PDF couldn’t be read."

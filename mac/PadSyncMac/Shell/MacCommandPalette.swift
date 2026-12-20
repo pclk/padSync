@@ -76,7 +76,7 @@ struct MacCommandPalette: View {
         .task(id: query) {
             guard query.count >= 2 else { return }
             do {
-                try await Task.sleep(for: .milliseconds(250))
+                try await Task.sleep(for: .milliseconds(120))
                 let rows = try await MacChatClient().listThreads(query: query)
                 try Task.checkCancellation()
                 matches = rows.compactMap(MacChatModel.ThreadRow.init(json:)).filter { !$0.archived }
@@ -130,12 +130,12 @@ struct MacCommandPalette: View {
             out.append(Command(id: command.rawValue, title: command.title, subtitle: nil, icon: "command", shortcut: command.shortcut) { command.run(app) })
         }
         for row in matches {
-            guard let scope = row.notebookId, scope == "sources" || scope.hasPrefix("cards:") || lib.snapshot.notebooks.contains(where: { $0.id == scope }) else { continue }
+            guard let scope = row.notebookId, scope == "sources" || scope.hasPrefix("cards:") || lib.snapshot.notebookMap[scope] != nil else { continue }
             out.append(Command(id: "thread-" + row.id, title: row.title, subtitle: "Chat", icon: "bubble.left", shortcut: nil) {
                 app.openChat(threadId: row.id, notebookId: scope)
             })
         }
-        if let id = lib.ipadNotebookId, let nb = lib.snapshot.notebooks.first(where: { $0.id == id }) {
+        if let id = lib.ipadNotebookId, let nb = lib.snapshot.notebookMap[id] {
             out.insert(Command(id: "ipad", title: nb.title, subtitle: "On your iPad", icon: "ipad.landscape", shortcut: nil) { app.openNotebook(nb.id) }, at: 0)
         }
         for f in lib.snapshot.folders {
@@ -144,7 +144,8 @@ struct MacCommandPalette: View {
                 app.route = .library
             })
         }
-        let recent = lib.snapshot.notebooks.sorted { (lib.opened[$0.id] ?? lib.snapshot.edited[$0.id] ?? $0.createdAt) > (lib.opened[$1.id] ?? lib.snapshot.edited[$1.id] ?? $1.createdAt) }
+        // Use pre-sorted snapshot.recent (O(N) instead of O(N log N) sort on every keystroke/arrow key).
+        let recent = lib.snapshot.recent
         for nb in recent {
             out.append(Command(id: "n-\(nb.id)", title: nb.title, subtitle: nb.onShelf ? "Book" : "Notebook", icon: nb.onShelf ? "book" : "doc.text", shortcut: nil) { app.openNotebook(nb.id) })
         }

@@ -194,8 +194,8 @@ struct MacBookshelfView: View {
     @ViewBuilder
     private func cover(_ b: LibraryNotebook) -> some View {
         let p = pages[b.id]
-        if let src = b.reading?["cover"]?.string ?? p?.picture, let cg = QuartzRenderer.decodeDataURIImage(src) {
-            Image(decorative: cg, scale: 1).resizable().aspectRatio(contentMode: .fill)
+        if let src = b.reading?["cover"]?.string ?? p?.picture {
+            CachedDataURICover(bookId: b.id, src: src, title: b.title, author: author(b))
         } else if p?.hasPdf == true {
             NotebookThumbView(thumbs: app.thumbs, notebookId: b.id, stamp: model.snapshot.thumbStamps[b.id] ?? b.createdAt, kind: .cover)
         } else {
@@ -260,12 +260,21 @@ struct MacBookshelfView: View {
 
     private func loadPages() async -> [String: Pages] {
         let ids = books.map { ($0.id, Int($0.reading?["reached"]?.jsNumber ?? 0)) }
+        guard !ids.isEmpty else { return [:] }
+        let bookIdList = ids.map(\.0)
         return (try? await model.database.writer.read { db -> [String: Pages] in
+            let placeholders = Array(repeating: "?", count: bookIdList.count).joined(separator: ",")
+            let allSecs = try Entity.fetchAll(
+                db,
+                sql: "SELECT * FROM entity WHERE kind = 'section' AND deleted = 0 AND notebookId IN (\(placeholders))",
+                arguments: StatementArguments(bookIdList)
+            )
+            let grouped = Dictionary(grouping: allSecs, by: \.notebookId)
             var out: [String: Pages] = [:]
+            out.reserveCapacity(ids.count)
             for (id, reachedRaw) in ids {
-                let secs = try Entity.fetchAll(db, sql: "SELECT * FROM entity WHERE notebookId = ? AND kind = 'section' AND deleted = 0", arguments: [id])
-                    .sorted { ($0.data["order"]?.double ?? 0) < ($1.data["order"]?.double ?? 0) }
-                guard !secs.isEmpty else { continue }
+                guard let rawSecs = grouped[id], !rawSecs.isEmpty else { continue }
+                let secs = rawSecs.sorted { ($0.data["order"]?.double ?? 0) < ($1.data["order"]?.double ?? 0) }
                 let reached = min(secs.count - 1, max(0, reachedRaw))
                 let first = secs[0].data
                 let picture = first["blocks"]?.array?.first { $0["type"]?.string == "image" }?["src"]?.string
@@ -312,6 +321,65 @@ private struct BookTile<Cover: View, Footer: View>: View {
                 .onHover { hovering = $0 }
                 .onTapGesture(perform: onOpen)
             footer
+        }
+    }
+}
+
+/// Off-main-thread cached decoder for inline base64 book covers so Bookshelf `body` passes never
+/// synchronously decode megabytes of JPEG/PNG data on MainActor.
+private final class BookCoverCache: @unchecked Sendable {
+    static let shared = BookCoverCache()
+    private let cache: NSCache<NSString, CGImage> = {
+        let c = NSCache<NSString, CGImage>()
+        c.countLimit = 128
+        c.totalCostLimit = 64 * 1024 * 1024
+        return c
+    }()
+
+    func key(bookId: String, src: String) -> NSString {
+        "\(bookId):\(src.count):\(src.prefix(48)):\(src.suffix(24))" as NSString
+    }
+
+    func cached(bookId: String, src: String) -> CGImage? {
+        cache.object(forKey: key(bookId: bookId, src: src))
+    }
+
+    func store(_ img: CGImage, bookId: String, src: String) {
+        let cost = max(1, img.bytesPerRow * img.height)
+        cache.setObject(img, forKey: key(bookId: bookId, src: src), cost: cost)
+    }
+}
+
+private struct CachedDataURICover: View {
+    let bookId: String
+    let src: String
+    let title: String
+    let author: String?
+    @State private var decoded: CGImage?
+
+    var body: some View {
+        let img = decoded ?? BookCoverCache.shared.cached(bookId: bookId, src: src)
+        Group {
+            if let img {
+                Image(decorative: img, scale: 1).resizable().aspectRatio(contentMode: .fill)
+            } else {
+                MadeCover(id: bookId, title: title, author: author)
+            }
+        }
+        .task(id: "\(bookId):\(src.count)") {
+            if let hit = BookCoverCache.shared.cached(bookId: bookId, src: src) {
+                if decoded == nil { decoded = hit }
+                return
+            }
+            let capturedSrc = src
+            let capturedId = bookId
+            let cg = await Task.detached(priority: .userInitiated) {
+                QuartzRenderer.decodeDataURIImage(capturedSrc)
+            }.value
+            if let cg {
+                BookCoverCache.shared.store(cg, bookId: capturedId, src: capturedSrc)
+                decoded = cg
+            }
         }
     }
 }

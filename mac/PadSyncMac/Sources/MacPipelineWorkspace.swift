@@ -615,7 +615,7 @@ struct MacPipelineWorkspace: View {
                     }
                     if html.isEmpty { placeholder("Waiting for content", "The first section will appear here.") }
                     else { preview(html) }
-                }.id(current.str("doc"))
+                }
             }
         }
     }
@@ -734,7 +734,7 @@ struct MacPipelineWorkspace: View {
                             Picker("Preview", selection: $previewIndex) {
                                 ForEach(Array(pages.enumerated()), id: \.offset) { i, page in Text(page.str("title")).tag(i) }
                             }.padding(10)
-                            MacStudyPreview(markup: pages[previewIndex].str("markup")).id(previewIndex)
+                            MacStudyPreview(markup: pages[previewIndex].str("markup"))
                         } else { placeholder("Changes only", "Check the affected records on the left.") }
                     }.frame(minWidth: 280)
                 }

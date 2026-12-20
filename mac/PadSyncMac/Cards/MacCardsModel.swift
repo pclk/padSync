@@ -63,7 +63,7 @@ final class MacCardsModel {
                 let m: String = row?["m"] ?? ""
                 let d: Int = row?["d"] ?? 0
                 return "\(c)|\(m)|\(d)"
-            }.removeDuplicates().values(in: database.writer)
+            }.removeDuplicates().values(in: database.writer, bufferingPolicy: .bufferingNewest(1))
             do {
                 for try await _ in stamps {
                     let value = try await database.writer.read { try Self.read($0) }
@@ -192,7 +192,47 @@ final class MacCardsModel {
         }
         lastUndo = UndoRecord(stateId: item.stateId, previousState: prev, eventId: eventId, stamp: stateEntity.hlc)
         reviewedInSession += 1
+        applyLocalState(stateEntity, schedule: next)
         sync.requestEditSync()
+    }
+
+    /// Immediately reflects a locally committed `cardstate` row in `snapshot` so the next card renders
+    /// without waiting for an async full-table GRDB `ValueObservation` re-read.
+    private func applyLocalState(_ entity: Entity, schedule: CardSchedule? = nil) {
+        var next = snapshot
+        if entity.deleted {
+            next.states.removeValue(forKey: entity.id)
+            next.schedules.removeValue(forKey: entity.id)
+        } else {
+            next.states[entity.id] = entity
+            if let s = schedule ?? CardSchedule(json: entity.data) {
+                next.schedules[entity.id] = s
+            }
+        }
+        snapshotVersion &+= 1
+        snapshot = next
+    }
+
+    /// Immediately reflects a locally committed `card` row in `snapshot`.
+    private func applyLocalCard(_ entity: Entity) {
+        var next = snapshot
+        if entity.deleted {
+            if let idx = next.cards.firstIndex(where: { $0.id == entity.id }) {
+                next.cards.remove(at: idx)
+                next.reviewCards.remove(at: idx)
+            }
+        } else {
+            let rc = ReviewCard(id: entity.id, notebookId: entity.notebookId, sectionId: entity.parentId, data: entity.data)
+            if let idx = next.cards.firstIndex(where: { $0.id == entity.id }) {
+                next.cards[idx] = entity
+                next.reviewCards[idx] = rc
+            } else {
+                next.cards.append(entity)
+                next.reviewCards.append(rc)
+            }
+        }
+        snapshotVersion &+= 1
+        snapshot = next
     }
 
     func undoLastAnswer() throws {
@@ -229,6 +269,8 @@ final class MacCardsModel {
             try e.save(db)
             return e
         }
+        if saved.kind == .cardstate { applyLocalState(saved) }
+        else if saved.kind == .card { applyLocalCard(saved) }
         sync.requestEditSync()
         return saved
     }
@@ -260,7 +302,8 @@ final class MacCardsModel {
     func setStatus(cardId: String, status: String) throws {
         guard var e = try fetchEntity(cardId) else { return }
         e.data["status"] = .string(status)
-        try database.save([e])
+        let saved = try database.save([e])
+        if let first = saved.first { applyLocalCard(first) }
         sync.requestEditSync()
     }
 
@@ -292,7 +335,8 @@ final class MacCardsModel {
         if !quote.isEmpty || !cite.isEmpty {
             card.data["source"] = .object(["quote": .string(quote), "cite": .string(cite)])
         }
-        try database.save([card])
+        let saved = try database.save([card])
+        if let first = saved.first { applyLocalCard(first) }
         sync.requestEditSync()
         return id
     }

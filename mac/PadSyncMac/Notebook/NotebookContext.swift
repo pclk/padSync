@@ -141,7 +141,7 @@ extension MacNotebookModel {
                         throw MacChatClient.Failure.server("Page \(page.index + 1) is still loading. Try again after it appears.")
                     }
                     let spec = QuartzRenderer.PageSpec(width: page.width, height: page.height, template: page.template,
-                        pdf: ref, strokes: page.strokes, texts: options.notes || scope == .screen ? page.texts : [], images: page.images)
+                        pdf: ref, strokes: page.strokes, compiledStrokes: page.compiledStrokes, texts: options.notes || scope == .screen ? page.texts : [], images: page.images)
                     if scope == .screen {
                         guard let crop = view.regions[page.id] else { throw MacChatClient.Failure.server("Screen unavailable.") }
                         let pixels = try pngData(spec, crop: crop)

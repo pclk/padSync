@@ -59,8 +59,29 @@ enum QuartzRenderer {
         let template: String
         let pdf: PdfPageRef?
         let strokes: [StrokeSpec]
+        let compiledStrokes: [CompiledStroke]?
         let texts: [TextBoxSpec]
         let images: [ImageSpec]
+
+        init(
+            width: Double,
+            height: Double,
+            template: String,
+            pdf: PdfPageRef?,
+            strokes: [StrokeSpec],
+            compiledStrokes: [CompiledStroke]? = nil,
+            texts: [TextBoxSpec],
+            images: [ImageSpec]
+        ) {
+            self.width = width
+            self.height = height
+            self.template = template
+            self.pdf = pdf
+            self.strokes = strokes
+            self.compiledStrokes = compiledStrokes
+            self.texts = texts
+            self.images = images
+        }
     }
 
     // MARK: - Color parsing
@@ -364,7 +385,11 @@ enum QuartzRenderer {
         }
         drawImages(spec.images, in: ctx)
         drawTextBoxes(spec.texts, in: ctx)
-        drawStrokes(spec.strokes, in: ctx)
+        if let compiled = spec.compiledStrokes {
+            drawCompiledStrokes(compiled, in: ctx)
+        } else {
+            drawStrokes(spec.strokes, in: ctx)
+        }
     }
 
     /// Builds a true vector PDF for one or more pages directly in memory using Quartz CGPDFContext.

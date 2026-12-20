@@ -489,15 +489,24 @@ struct MacCardsView: View {
     }
 
     private var filtered: [ReviewCard] {
-        model.browseCards(query: searchQuery).filter { card in
-            let states = Cards.prompts(card).compactMap { model.snapshot.schedules[Cards.stateId(card.id, $0)] }
-            switch filter {
-            case "New": return card.scheduled && states.isEmpty
-            case "Due": return card.scheduled && states.contains { $0.due <= model.now }
-            case "Upcoming": return card.scheduled && states.contains { $0.due > model.now }
-            case "Suspended": return card.suspended
-            default: return true
+        let base = model.browseCards(query: searchQuery)
+        switch filter {
+        case "All": return base
+        case "Suspended": return base.filter(\.suspended)
+        case "New":
+            return base.filter { card in
+                card.scheduled && !Cards.prompts(card).contains { model.snapshot.schedules[Cards.stateId(card.id, $0)] != nil }
             }
+        case "Due":
+            return base.filter { card in
+                card.scheduled && Cards.prompts(card).contains { (model.snapshot.schedules[Cards.stateId(card.id, $0)]?.due ?? .max) <= model.now }
+            }
+        case "Upcoming":
+            return base.filter { card in
+                card.scheduled && Cards.prompts(card).contains { (model.snapshot.schedules[Cards.stateId(card.id, $0)]?.due ?? .min) > model.now }
+            }
+        default:
+            return base
         }
     }
 

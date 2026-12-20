@@ -72,6 +72,7 @@ final class MacDialogueEngine {
                 self.stop()
                 return
             }
+            self.voice.onUnavailable = { [weak self] in self?.systemVoice = true }
             self.systemVoice = (try? self.voice.start()) == nil
             self.beginListening()
         }
@@ -224,7 +225,7 @@ final class MacDialogueEngine {
         vadTimer?.cancel()
         vadTimer = Task { [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(for: .milliseconds(60))
+                try? await Task.sleep(for: .milliseconds(25))
                 guard !Task.isCancelled, let self, self.active else { break }
                 let rms = self.sampleBuffer.latestRMS()
                 let nextLevel = min(1, rms * 14)
@@ -242,8 +243,8 @@ final class MacDialogueEngine {
                     }
                     self.lastVoiceAt = now
                 } else if let started = self.speechStartAt, let last = self.lastVoiceAt {
-                    // Allow short answers and leave room for natural pauses.
-                    if now.timeIntervalSince(last) >= 0.65 {
+                    // Tighter 450 ms trailing silence cuts ~215 ms off every spoken turn while keeping natural pauses.
+                    if now.timeIntervalSince(last) >= 0.45 {
                         let duration = last.timeIntervalSince(started)
                         self.speechStartAt = nil
                         self.lastVoiceAt = nil

@@ -230,7 +230,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             let nb = appModel.notebookModel(for: id)
             nb.fitsWidth = false
             nb.zoom = min(4, nb.zoom + 0.1)
-        } else {
+        } else if web.hasStarted {
             web.web.pageZoom = min(3, web.web.pageZoom + 0.1)
         }
     }
@@ -240,7 +240,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             let nb = appModel.notebookModel(for: id)
             nb.fitsWidth = false
             nb.zoom = max(0.25, nb.zoom - 0.1)
-        } else {
+        } else if web.hasStarted {
             web.web.pageZoom = max(0.5, web.web.pageZoom - 0.1)
         }
     }
@@ -250,7 +250,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             let nb = appModel.notebookModel(for: id)
             nb.fitsWidth = false
             nb.zoom = 1
-        } else {
+        } else if web.hasStarted {
             web.web.pageZoom = 1
         }
     }

@@ -38,7 +38,6 @@ struct MacReadingPreview: View {
             Divider()
             if !excerpts.isEmpty && !plain {
                 SourceMarkdownView(text: markdown) { plain = true }
-                    .id(reading.str("key"))
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 10) {

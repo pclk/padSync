@@ -25,14 +25,15 @@ final class MacTodayModel {
         self.database = database
         self.sync = sync
         // Courses, notebooks, study records, and cards feed the plan; ink and presence heartbeats don't.
-        observation = Task { [weak self, database] in
+        observation = Task(priority: .utility) { [weak self, database] in
+            await Task.yield()
             let stamps = ValueObservation.tracking { db -> String in
                 let row = try Row.fetchOne(db, sql: """
                     SELECT count(*) AS c, coalesce(max(hlc), '') AS m FROM entity
                     WHERE kind IN ('folder', 'notebook', 'study', 'card', 'cardstate')
                     """)
                 return "\(row?["c"] as Int? ?? 0)|\(row?["m"] as String? ?? "")"
-            }.removeDuplicates().values(in: database.writer)
+            }.removeDuplicates().values(in: database.writer, bufferingPolicy: .bufferingNewest(1))
             do {
                 for try await _ in stamps {
                     guard let self else { break }

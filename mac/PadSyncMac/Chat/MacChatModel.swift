@@ -440,9 +440,9 @@ final class MacChatModel {
             let data = try await client.json("/api/chat/threads/\(path)/turns/\(turn)/edit",
                                              method: "POST", body: .object(["question": .string(question)]))
             guard id == selectedThreadId, let next = data["thread"]?["id"]?.string else { return }
+            async let listRefresh: Void = refreshThreads()
             await selectThread(next)
-            await refreshThreads()
-            await refreshSelectedThread(full: true)
+            await listRefresh
         } catch { self.error = error.localizedDescription }
     }
 
@@ -480,7 +480,8 @@ final class MacChatModel {
                 }
                 tid = newId
                 selectedThreadId = newId
-                await refreshThreads(selectFirstIfNeeded: false)
+                // Refresh thread list concurrently instead of blocking the first turn submission on an extra HTTP RTT.
+                Task { [weak self] in await self?.refreshThreads(selectFirstIfNeeded: false) }
             }
 
             outgoing?.stage = "Sending…"

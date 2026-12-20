@@ -437,17 +437,13 @@ struct MacSourcesView: View {
                         if model.selectedSourceId == src.id { model.previewedTextContext = text }
                     }
                 case .markdown:
-                    NativeTextFilePreview(url: url, isMarkdown: true) { model.previewedTextContext = $0 }.id(url)
+                    NativeTextFilePreview(url: url, isMarkdown: true) { model.previewedTextContext = $0 }
                 case .text:
-                    NativeTextFilePreview(url: url, isMarkdown: false) { model.previewedTextContext = $0 }.id(url)
+                    NativeTextFilePreview(url: url, isMarkdown: false) { model.previewedTextContext = $0 }
                 case .image:
-                    if let img = NSImage(contentsOf: url) {
-                        ScrollView([.horizontal, .vertical]) { Image(nsImage: img).resizable().scaledToFit().padding(20) }
-                    } else {
-                        PadEmpty(icon: "photo", title: "Can't show this image", message: src.path) { EmptyView() }.frame(maxWidth: 480)
-                    }
+                    NativeImageFilePreview(url: url, path: src.path)
                 case .video, .audio:
-                    NativeAVFilePreview(url: url, seconds: seconds).id(seconds)
+                    NativeAVFilePreview(url: url, seconds: seconds)
                 case .other:
                     PadEmpty(icon: "doc", title: "No preview for this file", message: src.path) {
                         Button("Open in its app") { NSWorkspace.shared.open(url) }.buttonStyle(.padSecondary)
@@ -617,12 +613,41 @@ private struct NativeTextFilePreview: View {
             }
         }
         .task(id: url) {
+            readerFailed = false
             let loaded = await Task.detached(priority: .userInitiated) {
                 try? String(contentsOf: url, encoding: .utf8)
             }.value
             guard !Task.isCancelled else { return }
             text = loaded
             onLoaded(loaded)
+        }
+    }
+}
+
+private struct NativeImageFilePreview: View {
+    let url: URL
+    let path: String
+    @State private var image: NSImage?
+    @State private var loaded = false
+
+    var body: some View {
+        Group {
+            if let image {
+                ScrollView([.horizontal, .vertical]) { Image(nsImage: image).resizable().scaledToFit().padding(20) }
+            } else if loaded {
+                PadEmpty(icon: "photo", title: "Can't show this image", message: path) { EmptyView() }.frame(maxWidth: 480)
+            } else {
+                ProgressView().padding(40)
+            }
+        }
+        .task(id: url) {
+            loaded = false
+            let decoded = await Task.detached(priority: .userInitiated) {
+                NSImage(contentsOf: url)
+            }.value
+            guard !Task.isCancelled else { return }
+            image = decoded
+            loaded = true
         }
     }
 }
@@ -637,17 +662,23 @@ private struct NativeAVFilePreview: NSViewRepresentable {
         view.player = AVPlayer(url: url)
         if let seconds { view.player?.seek(to: CMTime(seconds: seconds, preferredTimescale: 600)) }
         context.coordinator.lastURL = url
+        context.coordinator.lastSeconds = seconds
         return view
     }
 
     func updateNSView(_ view: AVPlayerView, context: Context) {
         if context.coordinator.lastURL != url {
             context.coordinator.lastURL = url
+            context.coordinator.lastSeconds = seconds
             view.player?.pause()
             view.player = AVPlayer(url: url)
+            if let seconds { view.player?.seek(to: CMTime(seconds: seconds, preferredTimescale: 600)) }
+        } else if context.coordinator.lastSeconds != seconds {
+            context.coordinator.lastSeconds = seconds
+            if let seconds { view.player?.seek(to: CMTime(seconds: seconds, preferredTimescale: 600)) }
         }
     }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
-    final class Coordinator { var lastURL: URL? }
+    final class Coordinator { var lastURL: URL?; var lastSeconds: Double? }
 }

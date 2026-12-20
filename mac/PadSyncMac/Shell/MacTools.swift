@@ -93,12 +93,33 @@ struct MacGuide: View {
     let back: () -> Void
     @State private var query = ""
     @State private var selected = ""
-    @State private var chapters: [Chapter] = []
-    struct Chapter: Identifiable {
+    @State private var chapters: [Chapter] = MacGuide.cachedChapters ?? []
+    struct Chapter: Identifiable, Sendable {
         let title: String
         let markdown: String
+        let sections: [String]
         var id: String { "md-" + title.lowercased().split { !$0.isLetter && !$0.isNumber }.joined(separator: "-") }
     }
+    @MainActor private static var cachedChapters: [Chapter]?
+    private nonisolated static let wikiLinkRegex = try? NSRegularExpression(pattern: #"\[\[([^\]|]+)(?:\|[^\]]+)?\]\]"#)
+
+    private nonisolated static func loadBundledChapters() -> [Chapter] {
+        guard let directory = Bundle.main.resourceURL?.appendingPathComponent("developer"),
+              let files = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) else { return [] }
+        return files.filter { $0.pathExtension == "md" }.sorted { $0.lastPathComponent < $1.lastPathComponent }.compactMap {
+            guard let text = try? String(contentsOf: $0, encoding: .utf8), let heading = text.split(separator: "\n").first else { return nil }
+            let clean: String
+            if let regex = wikiLinkRegex {
+                let ns = text as NSString
+                clean = regex.stringByReplacingMatches(in: text, range: NSRange(location: 0, length: ns.length), withTemplate: "$1")
+            } else {
+                clean = text
+            }
+            let sections = clean.components(separatedBy: "\n## ")
+            return Chapter(title: String(heading.dropFirst(2)), markdown: clean, sections: sections)
+        }
+    }
+
     private var visible: [Chapter] {
         chapters.filter { query.isEmpty || $0.markdown.localizedCaseInsensitiveContains(query) }
     }
@@ -131,7 +152,7 @@ struct MacGuide: View {
                     if let current = visible.first(where: { $0.id == selected }) ?? visible.first {
                         ScrollView {
                             LazyVStack(alignment: .leading, spacing: 18) {
-                                ForEach(Array(current.markdown.components(separatedBy: "\n## ").enumerated()), id: \.offset) { index, text in
+                                ForEach(Array(current.sections.enumerated()), id: \.offset) { index, text in
                                     MacRichTextView(markdown: (index == 0 ? "" : "## ") + text, fontSize: 15)
                                 }
                             }.padding(26).frame(maxWidth: 860)
@@ -141,14 +162,16 @@ struct MacGuide: View {
             }
         }.background(Pad.surface)
         .task {
-            guard let directory = Bundle.main.resourceURL?.appendingPathComponent("developer"),
-                  let files = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) else { return }
-            chapters = files.filter { $0.pathExtension == "md" }.sorted { $0.lastPathComponent < $1.lastPathComponent }.compactMap {
-                guard let text = try? String(contentsOf: $0, encoding: .utf8), let heading = text.split(separator: "\n").first else { return nil }
-                let clean = text.replacingOccurrences(of: #"\[\[([^\]|]+)(?:\|[^\]]+)?\]\]"#, with: "$1", options: .regularExpression)
-                return Chapter(title: String(heading.dropFirst(2)), markdown: clean)
+            if let cached = Self.cachedChapters {
+                chapters = cached
+            } else {
+                let loaded = await Task.detached(priority: .userInitiated) { Self.loadBundledChapters() }.value
+                Self.cachedChapters = loaded
+                chapters = loaded
             }
-            selected = chapter.isEmpty ? chapters.first?.id ?? "" : chapter
+            if selected.isEmpty || !chapters.contains(where: { $0.id == selected }) {
+                selected = chapter.isEmpty ? chapters.first?.id ?? "" : chapter
+            }
         }
         .environment(\.openURL, OpenURLAction { url in
             guard let fragment = url.fragment, chapters.contains(where: { $0.id == fragment }) else { return .systemAction }

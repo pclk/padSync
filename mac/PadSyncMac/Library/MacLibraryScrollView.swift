@@ -1028,6 +1028,24 @@ final class LibraryDocumentView: NSView, NSDraggingSource {
             listRowPool.append(v)
             mountedListRows.removeValue(forKey: id)
         }
+
+        // Prefetch 12 rows ahead & behind into RAM cache on background thread in List mode too.
+        let aheadStart = max(foldersTotal, lastIdx + 1)
+        let aheadEnd = min(listTotalRows, aheadStart + 12)
+        if aheadStart < aheadEnd {
+            for idx in aheadStart..<aheadEnd {
+                let nb = snap.notebooks[idx - foldersTotal]
+                thumbs.prefetch(nb.id, stamp: nb.stamp, kind: .card)
+            }
+        }
+        let behindEnd = min(listTotalRows, firstIdx)
+        let behindStart = max(foldersTotal, behindEnd - 12)
+        if behindStart < behindEnd {
+            for idx in behindStart..<behindEnd {
+                let nb = snap.notebooks[idx - foldersTotal]
+                thumbs.prefetch(nb.id, stamp: nb.stamp, kind: .card)
+            }
+        }
     }
 
     private func unmountGridViews() {
@@ -2576,19 +2594,23 @@ private final class ListRowNSView: NSView, NSDraggingSource {
     }
 
     func refreshAppearance() {
-        let bg: NSColor = (isSelectedRow || isDropTargetRow) ? PadNS.brand50 : (isHovering ? PadNS.slate50 : .clear)
+        let palette = docView?.palette
+        let bgCG: CGColor
+        if let palette {
+            bgCG = (isSelectedRow || isDropTargetRow) ? palette.brand50 : (isHovering ? palette.slate50 : palette.clear)
+        } else {
+            let bg: NSColor = (isSelectedRow || isDropTargetRow) ? PadNS.brand50 : (isHovering ? PadNS.slate50 : .clear)
+            bgCG = PadNS.cgColor(bg, for: self)
+        }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        layer?.backgroundColor = PadNS.cgColor(bg, for: self)
-        dividerLayer.backgroundColor = PadNS.cgColor(PadNS.slate100, for: self)
+        layer?.backgroundColor = bgCG
+        dividerLayer.backgroundColor = palette?.slate100 ?? PadNS.cgColor(PadNS.slate100, for: self)
         if let kind = data?.kind {
             switch kind {
             // Monochrome icons (P-02): colour is kept for status.
-            case .course, .folder:
-                iconTile.layer?.backgroundColor = PadNS.cgColor(PadNS.slate100, for: self)
-                iconView.contentTintColor = PadNS.slate500
-            case .notebook, .book:
-                iconTile.layer?.backgroundColor = PadNS.cgColor(PadNS.slate100, for: self)
+            case .course, .folder, .notebook, .book:
+                iconTile.layer?.backgroundColor = palette?.slate100 ?? PadNS.cgColor(PadNS.slate100, for: self)
                 iconView.contentTintColor = PadNS.slate500
             }
         }

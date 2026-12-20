@@ -51,8 +51,13 @@ export async function macMaterials(request: Request) {
     // On first launch the native store can be ahead of the background job store.
     const lookup = async () => await db.entities.get(courseId) as FolderEntity | undefined;
     let folder = await lookup();
-    for (let attempt = 0; !edit && !folder?.data.course && attempt < 20; attempt++) {
-      await new Promise(resolve => setTimeout(resolve, 250));
+    if (!edit && !folder?.data.course) {
+      // Trigger an immediate sync pull instead of passively waiting on the periodic timer.
+      await (await import("./sync")).syncOnce().catch(() => {});
+      folder = await lookup();
+    }
+    for (let attempt = 0; !edit && !folder?.data.course && attempt < 40; attempt++) {
+      await new Promise(resolve => setTimeout(resolve, 100));
       folder = await lookup();
     }
     const course = folder?.data.course;

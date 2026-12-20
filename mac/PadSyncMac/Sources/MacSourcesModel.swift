@@ -160,7 +160,7 @@ final class MacSourcesModel {
                 let m: String = row?["m"] ?? ""
                 let d: Int = row?["d"] ?? 0
                 return "\(c)|\(m)|\(d)"
-            }.removeDuplicates().values(in: db.writer)
+            }.removeDuplicates().values(in: db.writer, bufferingPolicy: .bufferingNewest(1))
             do {
                 for try await _ in stamps {
                     let (courseList, grouped, materials) = try await db.writer.read { try Self.read($0) }

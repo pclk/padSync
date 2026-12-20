@@ -139,7 +139,7 @@ final class MacNotebookModel {
                 let m: String = row?["m"] ?? ""
                 let d: Int = row?["d"] ?? 0
                 return "\(c)|\(m)|\(d)"
-            }.removeDuplicates().values(in: db.writer)
+            }.removeDuplicates().values(in: db.writer, bufferingPolicy: .bufferingNewest(1))
             do {
                 for try await _ in stamps {
                     let (nbTitle, bundles) = try await db.writer.read { raw in
@@ -476,6 +476,7 @@ final class MacNotebookModel {
                     template: sec.template,
                     pdf: effectivePDF,
                     strokes: sec.strokes,
+                    compiledStrokes: sec.compiledStrokes,
                     texts: sec.texts,
                     images: sec.images
                 )
@@ -520,6 +521,7 @@ final class MacNotebookModel {
                 template: target.template,
                 pdf: effectivePDF,
                 strokes: target.strokes,
+                compiledStrokes: target.compiledStrokes,
                 texts: target.texts,
                 images: target.images
             )
@@ -582,7 +584,7 @@ extension MacNotebookModel {
         let key = "dialogue-on-\(notebookId)"
         let controls = ValueObservation.tracking { db in
             try Entity.fetchOne(db, key: key)
-        }.removeDuplicates().values(in: store.database.writer)
+        }.removeDuplicates().values(in: store.database.writer, bufferingPolicy: .bufferingNewest(1))
         do {
             for try await row in controls {
                 guard !Task.isCancelled, let row, !row.deleted,
