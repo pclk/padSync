@@ -36,7 +36,9 @@ public enum Citations {
         if let s = str(v["course"], 80) { place["course"] = .string(s) }
         if let s = str(v["path"], 500) { place["path"] = .string(s) }
         func merged(_ parts: [String: JSONValue]...) -> JSONValue { .object(parts.reduce(into: [:]) { $0.merge($1) { _, b in b } }) }
+        let excerpt: JSONValue? = common["quote"].map { _ in merged(["kind": .string("excerpt")], common) }
         switch v["kind"]?.string {
+        case "excerpt": return excerpt
         case "pdf":
             guard let page = num(v["page"]), page >= 1 else { return nil }
             var o: [String: JSONValue] = ["kind": .string("pdf"), "page": .number(page.rounded(.down))]
@@ -55,7 +57,7 @@ public enum Citations {
             if let end = num(v["end"]), end > t { o["end"] = .number(end) }
             return merged(o, common)
         case "section":
-            guard let nb = str(v["notebookId"], 120), let s = str(v["sectionId"], 120) else { return nil }
+            guard let nb = str(v["notebookId"], 120), let s = str(v["sectionId"], 120) else { return excerpt }
             var o: [String: JSONValue] = ["kind": .string("section"), "notebookId": .string(nb), "sectionId": .string(s)]
             if let c = str(v["concept"], 80) { o["concept"] = .string(c) }
             return merged(o, common)
@@ -114,6 +116,7 @@ public enum Citations {
     /// `resolveAnchor`: how the anchor opens here, or why it can't.
     public static func resolve(_ a: JSONValue, _ env: Env) -> Resolution {
         let kind = a["kind"]?.string
+        if kind == "excerpt" { return .ready("excerpt") }
         if kind == "section" {
             return env.sectionExists(a["notebookId"]?.string ?? "", a["sectionId"]?.string ?? "") ? .ready("section") : .unavailable("That page isn't in this notebook any more.")
         }

@@ -96,6 +96,8 @@ struct CitationViewer: View {
             .accessibilityElement(children: .combine)
         case .ready(let via)?:
             switch via {
+            case "excerpt":
+                Text("Excerpt saved with this answer").font(.caption).foregroundStyle(.secondary)
             case "section":
                 VStack(alignment: .leading, spacing: 10) {
                     Text(section?.data["title"]?.string ?? "Untitled page").font(.headline)

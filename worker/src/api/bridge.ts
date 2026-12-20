@@ -136,7 +136,7 @@ const runStepSchema = subtaskSchema.extend({
   inputs: z.array(z.object({ name: z.string().min(1).max(120), chars: z.number().int().nonnegative() })).max(24).optional(),
 });
 const runStepsSchema = z.object({ claimId: claimIdSchema.optional(), steps: z.array(runStepSchema).max(12) });
-const followUpSchema = z.object({ claimId: claimIdSchema.optional(), results: z.string().min(1).max(1_000_000), subtasks: z.array(z.string().max(10)).max(12) });
+const followUpSchema = z.object({ studyPack: z.boolean().optional(), claimId: claimIdSchema.optional(), results: z.string().min(1).max(1_000_000), subtasks: z.array(z.string().max(10)).max(12) });
 
 const claimSchema = z.object({
   agents: z.array(z.enum(AGENTS)).min(1).max(AGENTS.length),
@@ -352,7 +352,7 @@ export const bridge: Area = {
       async handler(ctx) {
         const parsed = followUpSchema.safeParse(await ctx.req.json().catch(() => null));
         if (!parsed.success) return error(400, parsed.error.message);
-        const turn = await ctx.room<Turn | null>("chat", "followUp", { jobId: ctx.params.id, deviceId: device(ctx).deviceId, claimId: parsed.data.claimId, results: parsed.data.results, count: Math.max(1, parsed.data.subtasks.length) });
+        const turn = await ctx.room<Turn | null>("chat", "followUp", { jobId: ctx.params.id, deviceId: device(ctx).deviceId, claimId: parsed.data.claimId, results: parsed.data.results, studyPack: parsed.data.studyPack, count: Math.max(1, parsed.data.subtasks.length) });
         return turn ? json({ ok: true, turn: turn.turn }) : error(409, "not a chat turn this device claimed, or its chat is gone");
       },
     },

@@ -26,6 +26,8 @@ export function parseAnchor(v: unknown): CitationAnchor | null {
   const common = { label, ...(quote ? { quote } : {}) };
   const where = { ...(str(r.sourceId, 120) ? { sourceId: str(r.sourceId, 120) } : {}), ...(str(r.documentId, 120) ? { documentId: str(r.documentId, 120) } : {}), ...(str(r.course, 80) ? { course: str(r.course, 80) } : {}), ...(str(r.path, 500) ? { path: str(r.path, 500) } : {}) };
   switch (r.kind) {
+    case "excerpt":
+      return quote ? { kind: "excerpt", label, quote } : null;
     case "pdf": {
       const page = num(r.page);
       if (!page || page < 1) return null;
@@ -46,7 +48,8 @@ export function parseAnchor(v: unknown): CitationAnchor | null {
     }
     case "section": {
       const notebookId = str(r.notebookId, 120), sectionId = str(r.sectionId, 120);
-      if (!notebookId || !sectionId) return null;
+      // Older replies sometimes called a local file a section. Only its saved text can open.
+      if (!notebookId || !sectionId) return quote ? { kind: "excerpt", label, quote } : null;
       return { kind: "section", notebookId, sectionId, ...(str(r.concept, 80) ? { concept: str(r.concept, 80) } : {}), ...common };
     }
     default:
@@ -102,11 +105,12 @@ export interface ResolveEnv {
 }
 
 export type Resolution =
-  | { status: "ready"; via: "cached-pdf" | "bridge-file" | "recording" | "section" }
+  | { status: "ready"; via: "excerpt" | "cached-pdf" | "bridge-file" | "recording" | "section" }
   | { status: "unavailable"; reason: string };
 
 /** How an anchor opens here, or why it can't (the viewer shows its reference then). */
 export function resolveAnchor(a: CitationAnchor, env: ResolveEnv): Resolution {
+  if (a.kind === "excerpt") return { status: "ready", via: "excerpt" };
   if (a.kind === "section") return env.sectionExists(a.notebookId, a.sectionId) ? { status: "ready", via: "section" } : { status: "unavailable", reason: "That page isn't in this notebook any more." };
   if (a.sourceId && env.sourceState(a.sourceId) === "deleted") return { status: "unavailable", reason: "The source was removed from the course." };
   if (a.kind === "recording") return env.bridge ? { status: "ready", via: "recording" } : { status: "unavailable", reason: "The recording is on your Mac: start padSync's bridge there to play it." };

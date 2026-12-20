@@ -95,6 +95,18 @@ final class HybridShellTests: XCTestCase {
         XCTAssertEqual(MacReply("```swift\nprint(1)\n```").text, "```swift\nprint(1)\n```")
     }
 
+    func testStudyReferencesOpenAsSavedExcerpts() {
+        let reply = MacReply("""
+        See [cite:src1].
+        ```padsync-citations
+        {"src1":{"kind":"excerpt","label":"notes.md","quote":"A forest has n-c edges."}}
+        ```
+        """)
+        let anchor = Citations.parseAnchor(reply.sources.first?.anchor)
+        XCTAssertEqual(anchor?["kind"]?.string, "excerpt")
+        XCTAssertEqual(anchor?["quote"]?.string, "A forest has n-c edges.")
+    }
+
     func testDecisionsRejectStaleVersionsAndUndoRestoresDeletedRow() async throws {
         let db = try AppDatabase.inMemory()
         let cards = MacCardsModel(database: db, sync: SyncEngine(db: db, transport: StubTransport()))
