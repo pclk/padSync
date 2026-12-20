@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1200" height="662" viewBox="0 0 600 331" fill="none" stroke-linecap="round" stroke-linejoin="round" font-family="Helvetica Neue, Helvetica, Arial, sans-serif">
+<title>Native Mac and browser dialogue transcribe in different places before chat</title>
+<defs><pattern id="dots" patternUnits="userSpaceOnUse" width="16" height="16"><circle cx="8" cy="8" r=".85" fill="#d4dfea"/></pattern></defs>
+<rect x="0" y="0" width="600" height="331" fill="#f3f6fb"/>
+<rect x="0" y="0" width="600" height="331" fill="url(#dots)"/>
+<!-- Two routes to the same conversation -->
+<text x="75" y="47" text-anchor="middle" font-size="21" font-weight="600" fill="#192d4c">Mac app</text>
+<g transform="translate(36 82)">
+<path d="M0 -2.5v5" stroke="#4451ce" stroke-width="3.5"/>
+<path d="M6 -5.5v11" stroke="#4451ce" stroke-width="3.5"/>
+<path d="M12 -9.0v18" stroke="#4451ce" stroke-width="3.5"/>
+<path d="M18 -15.0v30" stroke="#4451ce" stroke-width="3.5"/>
+<path d="M24 -12.0v24" stroke="#4451ce" stroke-width="3.5"/>
+<path d="M30 -4.0v8" stroke="#4451ce" stroke-width="3.5"/>
+<path d="M36 -8.5v17" stroke="#4451ce" stroke-width="3.5"/>
+<path d="M42 -18.0v36" stroke="#4451ce" stroke-width="3.5"/>
+<path d="M48 -14.0v28" stroke="#4451ce" stroke-width="3.5"/>
+<path d="M54 -6.0v12" stroke="#4451ce" stroke-width="3.5"/>
+<path d="M60 -10.5v21" stroke="#4451ce" stroke-width="3.5"/>
+<path d="M66 -6.5v13" stroke="#4451ce" stroke-width="3.5"/>
+<path d="M72 -4.0v8" stroke="#4451ce" stroke-width="3.5"/>
+<path d="M78 -1.5v3" stroke="#4451ce" stroke-width="3.5"/>
+</g>
+<path d="M136 82L195 82" stroke="#4451ce" stroke-width="2.6"/>
+<path d="M187 87L195 82l-8 -5" stroke="#4451ce" stroke-width="2.6"/>
+<text x="260" y="46" text-anchor="middle" font-size="18" font-weight="400" fill="#425b77">Local process</text>
+<rect x="203" y="59" width="114" height="46" rx="8" fill="#dce4ff"/>
+<text x="260" y="89" text-anchor="middle" font-size="20" font-weight="600" fill="#4451ce">Parakeet</text>
+<text x="75" y="131" text-anchor="middle" font-size="18" font-weight="400" fill="#425b77">Voice</text>
+<path d="M330 82H376Q391 82 391 96V161" stroke="#4451ce" stroke-width="2.4"/>
+<text x="357" y="71" text-anchor="middle" font-size="16" font-weight="600" fill="#4451ce" font-family="Menlo, Consolas, monospace">text</text>
+<text x="75" y="206" text-anchor="middle" font-size="21" font-weight="600" fill="#192d4c">Browser</text>
+<g transform="translate(36 241)">
+<path d="M0 -2.5v5" stroke="#007762" stroke-width="3.5"/>
+<path d="M6 -5.5v11" stroke="#007762" stroke-width="3.5"/>
+<path d="M12 -9.0v18" stroke="#007762" stroke-width="3.5"/>
+<path d="M18 -15.0v30" stroke="#007762" stroke-width="3.5"/>
+<path d="M24 -12.0v24" stroke="#007762" stroke-width="3.5"/>
+<path d="M30 -4.0v8" stroke="#007762" stroke-width="3.5"/>
+<path d="M36 -8.5v17" stroke="#007762" stroke-width="3.5"/>
+<path d="M42 -18.0v36" stroke="#007762" stroke-width="3.5"/>
+<path d="M48 -14.0v28" stroke="#007762" stroke-width="3.5"/>
+<path d="M54 -6.0v12" stroke="#007762" stroke-width="3.5"/>
+<path d="M60 -10.5v21" stroke="#007762" stroke-width="3.5"/>
+<path d="M66 -6.5v13" stroke="#007762" stroke-width="3.5"/>
+<path d="M72 -4.0v8" stroke="#007762" stroke-width="3.5"/>
+<path d="M78 -1.5v3" stroke="#007762" stroke-width="3.5"/>
+</g>
+<path d="M136 241L195 241" stroke="#007762" stroke-width="2.6"/>
+<path d="M187 246L195 241l-8 -5" stroke="#007762" stroke-width="2.6"/>
+<text x="260" y="205" text-anchor="middle" font-size="18" font-weight="400" fill="#425b77">Mac bridge</text>
+<rect x="203" y="218" width="114" height="46" rx="8" fill="#c7f3e7"/>
+<text x="260" y="248" text-anchor="middle" font-size="20" font-weight="600" fill="#007762">Whisper</text>
+<text x="75" y="290" text-anchor="middle" font-size="18" font-weight="400" fill="#425b77">Voice</text>
+<path d="M330 241H376Q391 241 391 227V161" stroke="#007762" stroke-width="2.4"/>
+<text x="357" y="230" text-anchor="middle" font-size="16" font-weight="600" fill="#007762" font-family="Menlo, Consolas, monospace">text</text>
+<path d="M391 161L435 161" stroke="#192d4c" stroke-width="2.6"/>
+<path d="M427 166L435 161l-8 -5" stroke="#192d4c" stroke-width="2.6"/>
+<rect x="446" y="126" width="119" height="70" rx="9" fill="#ffffff" stroke="#192d4c" stroke-width="2"/>
+<path d="M459 144h60" stroke="#4451ce" stroke-width="3"/>
+<path d="M459 154h91" stroke="#4451ce" stroke-width="3"/>
+<path d="M459 164h56" stroke="#4451ce" stroke-width="3"/>
+<path d="M459 181h84" stroke="#d6e2ef" stroke-width="4"/>
+<text x="506" y="105" text-anchor="middle" font-size="23" font-weight="600" fill="#192d4c">Chat</text>
+<path d="M506 207L506 242" stroke="#192d4c" stroke-width="2.6"/>
+<path d="M501 234L506 242l5 -8" stroke="#192d4c" stroke-width="2.6"/>
+<g transform="translate(469 271)">
+<path d="M0 -2.5v5" stroke="#ae461b" stroke-width="3.5"/>
+<path d="M6 -5.5v11" stroke="#ae461b" stroke-width="3.5"/>
+<path d="M12 -9.0v18" stroke="#ae461b" stroke-width="3.5"/>
+<path d="M18 -15.0v30" stroke="#ae461b" stroke-width="3.5"/>
+<path d="M24 -12.0v24" stroke="#ae461b" stroke-width="3.5"/>
+<path d="M30 -4.0v8" stroke="#ae461b" stroke-width="3.5"/>
+<path d="M36 -8.5v17" stroke="#ae461b" stroke-width="3.5"/>
+<path d="M42 -18.0v36" stroke="#ae461b" stroke-width="3.5"/>
+<path d="M48 -14.0v28" stroke="#ae461b" stroke-width="3.5"/>
+<path d="M54 -6.0v12" stroke="#ae461b" stroke-width="3.5"/>
+<path d="M60 -10.5v21" stroke="#ae461b" stroke-width="3.5"/>
+<path d="M66 -6.5v13" stroke="#ae461b" stroke-width="3.5"/>
+<path d="M72 -4.0v8" stroke="#ae461b" stroke-width="3.5"/>
+<path d="M78 -1.5v3" stroke="#ae461b" stroke-width="3.5"/>
+</g>
+<text x="505" y="310" text-anchor="middle" font-size="19" font-weight="600" fill="#192d4c">Kokoro</text>
+</svg>

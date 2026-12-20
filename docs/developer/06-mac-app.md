@@ -37,27 +37,13 @@ The app adds several system integrations.
 
 ## How the app is put together
 
-```
-┌──────────── padSync.app (mac/) ─────────────────────────────────────────┐
-│ AppDelegate: menus (⌘K, ⌘1–⌘4), links, Handoff, MacStore lifecycle     │
-│  ├─ MacStore (PadData GRDB SQLite + SyncEngine + SyncSocket + PDFFiles) │
-│  │    └─ stays awake natively; drives Dock badge, card notices & live   │
-│  │       iPad ink/scroll frames even when WebKit is unloaded            │
-│  ├─ MainWindowController: native shell and web views                   │
-│  │    ├─ MacShellView (SwiftUI):                                        │
-│  │    │    • MacLibraryView (folders, search, Books, native PDF/EPUB)   │
-│  │    │    • MacCardsView (FSRS Review + approval keys A/X/E      )     │
-│  │    │    • MacNotebookView (AppKit CATiledLayer PDFKit/Artifact +     │
-│  │    │      CoreGraphics ink + live iPad follow + Quartz PDF export +  │
-│  │    │      resizable SwiftUI Chat panel)                              │
-│  │    └─ WebController (lazy WKWebView on PADSYNC_HOST):                │
-│  │         • handler "padsyncMac" (notify, badge)                       │
-│  │         • handler "padsyncMacArtifact" (ArtifactMaker for iPad)      │
-│  │         • handler "padsyncMacNative" (PDFKit extract, Quartz export) │
-│  ├─ Notifier: notifications, Dock badge                                 │
-│  └─ BridgeMenu: the bridge in the menu bar                              │
-└─────────────────────────────────────────────────────────────────────────┘
-```
+![The Mac window combines SwiftUI navigation and chat with an AppKit notebook canvas. MacStore receives edits independently of WebKit.](figures/mac-shell.svg)
+
+The window controller hosts `MacShellView`. `AppDelegate` keeps the store,
+notifications, menus and Handoff available outside the notebook. The reader
+can follow live ink before `WebController` starts a web view. When web tools
+run, `padsyncMac` carries notices, `padsyncMacArtifact` requests a printed
+layout and `padsyncMacNative` handles PDF operations.
 
 | Path | What's there |
 | --- | --- |
@@ -185,6 +171,8 @@ app continues in Safari instead. Handoff needs both apps signed by the same team
 - **Help → Help and Developer Documentation** opens the offline guide in `MacTools.swift`.
   The app loads bundled Markdown off the main thread on first use and caches
   the chapters and sections in memory. Search filters whole chapters.
+  `MacGuideFigure.swift` resolves illustrations inside the bundle. Select a figure
+  for a larger view and its description. Both work offline.
   Rebuild and install after edits to refresh this copy. The browser's `/doc` updates
   with the site deployment.
 - **Navigate** with ⌘K to find notebooks, conversations and commands. ⌃⌘S toggles the sidebar.

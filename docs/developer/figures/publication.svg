@@ -1,0 +1,104 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1200" height="730" viewBox="0 0 600 365" fill="none" stroke-linecap="round" stroke-linejoin="round" font-family="Helvetica Neue, Helvetica, Arial, sans-serif">
+<title>From a scoped course file to a notebook on the iPad</title>
+<defs><pattern id="dots" patternUnits="userSpaceOnUse" width="16" height="16"><circle cx="8" cy="8" r=".85" fill="#d4dfea"/></pattern></defs>
+<rect x="0" y="0" width="600" height="365" fill="#f3f6fb"/>
+<rect x="0" y="0" width="600" height="365" fill="url(#dots)"/>
+<!-- The bridge writes into the workspace -->
+<g transform="translate(45 47) rotate(-6) scale(0.94)">
+<path d="M0 0H60L78 18V98H0Z" fill="#dce4ff" stroke="#192d4c" stroke-width="1.8"/>
+<path d="M60 0V18H78" fill="#dce4ff" stroke="#192d4c" stroke-width="1.6"/>
+<path d="M11 16h30" stroke="#4451ce" stroke-width="5"/>
+<path d="M12 35h52" stroke="#425b77" stroke-width="3"/>
+<path d="M12 44h48" stroke="#425b77" stroke-width="3"/>
+<path d="M12 53h37" stroke="#425b77" stroke-width="3"/>
+<path d="M12 62h52" stroke="#425b77" stroke-width="3"/>
+<path d="M12 71h44" stroke="#425b77" stroke-width="3"/>
+<path d="M12 80h25" stroke="#425b77" stroke-width="3"/>
+</g>
+<g transform="translate(79 29) rotate(7)">
+<path d="M0 0H60L78 18V98H0Z" fill="#ffffff" stroke="#192d4c" stroke-width="1.8"/>
+<path d="M60 0V18H78" fill="#dce4ff" stroke="#192d4c" stroke-width="1.6"/>
+<path d="M11 16h30" stroke="#4451ce" stroke-width="5"/>
+<g transform="translate(12 34) scale(0.53)">
+<path d="M-4 38H108M7 -4V64" stroke="#b7cce0" stroke-width="1.5"/>
+<g transform="translate(0 0)">
+<path d="M0 41C16 42 22 2 35 3S50 55 63 55S84 17 100 14" stroke="#4451ce" stroke-width="3.6"/>
+</g>
+</g>
+<path d="M12 85h50" stroke="#d6e2ef" stroke-width="3"/>
+</g>
+<rect x="245" y="33" width="110" height="89" rx="8" fill="#152746"/>
+<path d="M260 53l11 9 -11 9" stroke="#65e1c2" stroke-width="3"/>
+<path d="M278 71h16" stroke="#65e1c2" stroke-width="3"/>
+<path d="M260 91h74" stroke="#c2caff" stroke-width="3"/>
+<path d="M260 101h40" stroke="#c2caff" stroke-width="3"/>
+<g transform="translate(468 30)">
+<path d="M0 0H60L78 18V98H0Z" fill="#ffffff" stroke="#192d4c" stroke-width="1.8"/>
+<path d="M60 0V18H78" fill="#dce4ff" stroke="#192d4c" stroke-width="1.6"/>
+<path d="M11 16h30" stroke="#4451ce" stroke-width="5"/>
+<g transform="translate(12 34) scale(0.53)">
+<path d="M-4 38H108M7 -4V64" stroke="#b7cce0" stroke-width="1.5"/>
+<g transform="translate(0 0)">
+<path d="M0 41C16 42 22 2 35 3S50 55 63 55S84 17 100 14" stroke="#4451ce" stroke-width="3.6"/>
+</g>
+</g>
+<path d="M12 85h50" stroke="#d6e2ef" stroke-width="3"/>
+</g>
+<circle cx="541" cy="117" r="16" fill="#007762"/>
+<g transform="translate(541 117) scale(1.04)">
+<path d="M-8 0l6 6 11 -13" stroke="#ffffff" stroke-width="3.2"/>
+</g>
+<path d="M168 80L225 80" stroke="#4451ce" stroke-width="2.6"/>
+<path d="M217 85L225 80l-8 -5" stroke="#4451ce" stroke-width="2.6"/>
+<path d="M373 80L436 80" stroke="#4451ce" stroke-width="2.6"/>
+<path d="M428 85L436 80l-8 -5" stroke="#4451ce" stroke-width="2.6"/>
+<text x="97" y="163" text-anchor="middle" font-size="22" font-weight="600" fill="#192d4c">Originals</text>
+<text x="97" y="188" text-anchor="middle" font-size="17" font-weight="400" fill="#425b77">Selected pages</text>
+<text x="300" y="163" text-anchor="middle" font-size="22" font-weight="600" fill="#192d4c">Mac bridge</text>
+<text x="300" y="188" text-anchor="middle" font-size="17" font-weight="400" fill="#425b77">Writes and checks</text>
+<text x="505" y="163" text-anchor="middle" font-size="22" font-weight="600" fill="#192d4c">Workspace</text>
+<text x="505" y="188" text-anchor="middle" font-size="17" font-weight="400" fill="#425b77">Checked draft</text>
+<path d="M505 205L505 235" stroke="#007762" stroke-width="2.6"/>
+<path d="M500 227L505 235l5 -8" stroke="#007762" stroke-width="2.6"/>
+<!-- The submitting client publishes and syncs -->
+<rect x="447" y="248" width="115" height="62" rx="9" fill="#ffffff" stroke="#192d4c" stroke-width="2"/>
+<circle cx="459" cy="259" r="3.2" fill="#f48165"/>
+<circle cx="470" cy="259" r="3.2" fill="#ffb74f"/>
+<circle cx="481" cy="259" r="3.2" fill="#22b297"/>
+<path d="M448 269h113" stroke="#d6e2ef" stroke-width="1.5"/>
+<path d="M461 283h62" stroke="#425b77" stroke-width="3"/>
+<path d="M461 294h89" stroke="#425b77" stroke-width="3"/>
+<rect x="260" y="237" width="81" height="79" rx="7" fill="#dce4ff" stroke="#192d4c" stroke-width="1.7"/>
+<rect x="268" y="232" width="81" height="79" rx="6" fill="#ffffff" stroke="#192d4c" stroke-width="1.7"/>
+<path d="M282 233v77" stroke="#4451ce" stroke-width="2.2"/>
+<path d="M293 248h43" stroke="#425b77" stroke-width="3"/>
+<path d="M293 255h34" stroke="#425b77" stroke-width="3"/>
+<g transform="translate(293 266) scale(0.44)">
+<path d="M0 41C16 42 22 2 35 3S50 55 63 55S84 17 100 14" stroke="#007762" stroke-width="6"/>
+</g>
+<g transform="translate(68 219) rotate(-5) scale(0.54)">
+<rect x="0" y="3" width="144" height="182" rx="15" fill="#345073" stroke="#192d4c" stroke-width="2"/>
+<rect x="0" y="0" width="144" height="182" rx="15" fill="#192d4c" stroke="#345073" stroke-width="1.5"/>
+<rect x="7" y="7" width="130" height="168" rx="9" fill="#ffffff"/>
+<path d="M19 24h55" stroke="#192d4c" stroke-width="6"/>
+<path d="M18 38h103" stroke="#d6e2ef" stroke-width="4"/>
+<path d="M18 47h79" stroke="#d6e2ef" stroke-width="4"/>
+<g transform="translate(21 65) scale(0.95)">
+<path d="M-4 38H108M7 -4V64" stroke="#b7cce0" stroke-width="1.5"/>
+<g transform="translate(0 0)">
+<path d="M0 41C16 42 22 2 35 3S50 55 63 55S84 17 100 14" stroke="#4451ce" stroke-width="3.6"/>
+</g>
+</g>
+<path d="M19 140h102" stroke="#d6e2ef" stroke-width="5"/>
+<path d="M19 150h85" stroke="#d6e2ef" stroke-width="5"/>
+<path d="M18 154l89 -1" stroke="#ffb74f" stroke-width="3"/>
+<path d="M54 170h35" stroke="#192d4c" stroke-width="2.5"/>
+</g>
+<path d="M435 279L366 279" stroke="#007762" stroke-width="2.6"/>
+<path d="M374 274L366 279l8 5" stroke="#007762" stroke-width="2.6"/>
+<path d="M240 279L165 279" stroke="#007762" stroke-width="2.6"/>
+<path d="M173 274L165 279l8 5" stroke="#007762" stroke-width="2.6"/>
+<text x="108" y="342" text-anchor="middle" font-size="20" font-weight="600" fill="#192d4c">Synced iPad</text>
+<text x="302" y="342" text-anchor="middle" font-size="20" font-weight="600" fill="#192d4c">Notebook</text>
+<text x="505" y="342" text-anchor="middle" font-size="20" font-weight="600" fill="#192d4c">Submitting client</text>
+</svg>

@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1200" height="518" viewBox="0 0 600 259" fill="none" stroke-linecap="round" stroke-linejoin="round" font-family="Helvetica Neue, Helvetica, Arial, sans-serif">
+<title>The active web build and the local notebook database are separate</title>
+<defs><pattern id="dots" patternUnits="userSpaceOnUse" width="16" height="16"><circle cx="8" cy="8" r=".85" fill="#d4dfea"/></pattern></defs>
+<rect x="0" y="0" width="600" height="259" fill="#f3f6fb"/>
+<rect x="0" y="0" width="600" height="259" fill="url(#dots)"/>
+<!-- Cached application assets -->
+<rect x="40" y="33" width="190" height="120" rx="9" fill="#ffffff" stroke="#192d4c" stroke-width="2"/>
+<circle cx="52" cy="44" r="3.2" fill="#f48165"/>
+<circle cx="63" cy="44" r="3.2" fill="#ffb74f"/>
+<circle cx="74" cy="44" r="3.2" fill="#22b297"/>
+<path d="M41 54h188" stroke="#d6e2ef" stroke-width="1.5"/>
+<rect x="55" y="66" width="40" height="74" rx="4" fill="#dce4ff"/>
+<path d="M108 79h78" stroke="#425b77" stroke-width="4"/>
+<path d="M108 89h100" stroke="#425b77" stroke-width="4"/>
+<path d="M108 99h60" stroke="#425b77" stroke-width="4"/>
+<path d="M108 118h93" stroke="#d6e2ef" stroke-width="4"/>
+<path d="M108 127h71" stroke="#d6e2ef" stroke-width="4"/>
+<path d="M64 78h20" stroke="#4451ce" stroke-width="4"/>
+<path d="M64 92h20" stroke="#007762" stroke-width="4"/>
+<path d="M64 106h20" stroke="#da8134" stroke-width="4"/>
+<path d="M300 34v192" stroke="#c7d4e9" stroke-width="1.4"/>
+<!-- Local data and downloaded originals -->
+<g transform="translate(414 96) scale(1.67)">
+<path d="M-35 -20V20a35 10 0 0 0 70 0V-20Z" fill="#c7f3e7" stroke="#192d4c" stroke-width="2"/>
+<path d="M-35 -7a35 10 0 0 0 70 0" stroke="#007762" stroke-width="1.6"/>
+<path d="M-35 6a35 10 0 0 0 70 0" stroke="#007762" stroke-width="1.6"/>
+<ellipse cx="0" cy="-20" rx="35" ry="10" fill="#ffffff" stroke="#192d4c" stroke-width="2"/>
+<circle cx="23" cy="-1" r="2" fill="#007762"/>
+<circle cx="23" cy="12" r="2" fill="#007762"/>
+<circle cx="23" cy="25" r="2" fill="#007762"/>
+</g>
+<g transform="translate(469 66) rotate(8) scale(0.78)">
+<path d="M0 0H60L78 18V98H0Z" fill="#ffffff" stroke="#192d4c" stroke-width="1.8"/>
+<path d="M60 0V18H78" fill="#dce4ff" stroke="#192d4c" stroke-width="1.6"/>
+<path d="M11 16h30" stroke="#4451ce" stroke-width="5"/>
+<g transform="translate(12 34) scale(0.53)">
+<path d="M-4 38H108M7 -4V64" stroke="#b7cce0" stroke-width="1.5"/>
+<g transform="translate(0 0)">
+<path d="M0 41C16 42 22 2 35 3S50 55 63 55S84 17 100 14" stroke="#4451ce" stroke-width="3.6"/>
+</g>
+</g>
+<path d="M12 85h50" stroke="#d6e2ef" stroke-width="3"/>
+</g>
+<text x="139" y="201" text-anchor="middle" font-size="23" font-weight="600" fill="#192d4c">Build cache</text>
+<text x="139" y="228" text-anchor="middle" font-size="19" font-weight="400" fill="#425b77">Screens and assets</text>
+<text x="450" y="201" text-anchor="middle" font-size="23" font-weight="600" fill="#192d4c">IndexedDB</text>
+<text x="450" y="228" text-anchor="middle" font-size="19" font-weight="400" fill="#425b77">Rows and cached PDFs</text>
+</svg>

@@ -46,6 +46,40 @@ final class NativeToolsTests: XCTestCase {
         XCTAssertFalse(app.webController.hasStarted)
     }
 
+    func testGuideFiguresKeepSurroundingTextAndLoadOffline() throws {
+        let blocks = MacGuideFigure.blocks("""
+        # Guide
+
+        ## Live ink
+
+        Before
+
+        ![Pencil → Mac](figures/ink-sync.svg)
+
+        After
+        """)
+        guard blocks.count == 4, case .markdown("# Guide") = blocks[0],
+              case .markdown("## Live ink\n\nBefore") = blocks[1], case .figure(let figure) = blocks[2],
+              case .markdown("After") = blocks[3] else { return XCTFail("Unexpected guide blocks") }
+        XCTAssertEqual(figure.description, "Pencil → Mac")
+        XCTAssertEqual(figure.id, "ink-sync")
+        let root = try XCTUnwrap(Bundle.main.resourceURL?.appendingPathComponent("developer"))
+        let urls = try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
+        var names = Set<String>()
+        for file in urls where file.pathExtension == "md" {
+            for block in MacGuideFigure.blocks(try String(contentsOf: file, encoding: .utf8)) {
+                if case .figure(let item) = block {
+                    names.insert(item.id + ".svg")
+                    let image = try XCTUnwrap(item.image, item.id)
+                    XCTAssertGreaterThan(image.size.width, 0)
+                    XCTAssertGreaterThan(image.size.height, 0)
+                }
+            }
+        }
+        let bundled = try FileManager.default.contentsOfDirectory(atPath: root.appendingPathComponent("figures").path)
+        XCTAssertEqual(names, Set(bundled.filter { $0.hasSuffix(".svg") }))
+    }
+
     func testCardChatUsesCurrentDeckAndNotes() async throws {
         let db = try AppDatabase.inMemory()
         try db.save([row("math", .notebook, .object(["title":"Series"])),

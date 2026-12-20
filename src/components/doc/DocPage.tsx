@@ -3,15 +3,17 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import guide from "virtual:padsync-guide";
 import { Icon } from "@/components/Icons";
+import { DocFigures, resolveFigures } from "./DocFigures";
 import { DocNav } from "./DocNav";
 import { DocTerms } from "./DocTerms";
 
 // The developer guide (/doc): docs/developer, rendered once at build time (guide.ts, through the
 // guide plugin in vite.config.ts) into this screen's code. It reads no local data; only the contents
-// sidebar (DocNav) and the term tooltips (DocTerms) do anything in the browser.
+// sidebar, figure viewer and term tooltips add interaction.
+const parts = guide.parts.map(resolveFigures);
 
 export function DocPage() {
-  const { chapters, parts, words, terms } = guide;
+  const { chapters, words, terms } = guide;
   // A thin reading-progress line under the header (L-493).
   const [progress, setProgress] = useState(0);
   useEffect(() => {
@@ -71,6 +73,7 @@ export function DocPage() {
           ))}
         </main>
       </div>
+      <DocFigures />
       <DocTerms terms={terms} />
     </div>
   );

@@ -124,6 +124,8 @@ Browser or native app → selected files and question
 
 ### What the AI sees: the bundle
 
+![The same selection can provide Markdown for reading, JSON for identifying edits and PNG images for inspecting the handwriting.](figures/ask-bundle.svg)
+
 The default input is a [[bundle]] of selected files. The browser uses
 `src/lib/ask-bundle.ts` to gather data and `buildBundle` in `src/lib/context.ts`
 to assemble it. The native apps assemble their own inputs. Optional search

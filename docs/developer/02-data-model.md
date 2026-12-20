@@ -54,6 +54,8 @@ wire.
 
 ## The kinds of entity
 
+![A page is a section. A stroke, text box and card can each point to that section. A schedule points to the card.](figures/entity-links.svg)
+
 | Kind | Payload (`data`) | Parent | What it's for |
 | --- | --- | --- | --- |
 | `notebook` | `NotebookData`: title, description, folder, source, `reading`, `layers`, `paper`, and for a generated page its `doc` id | — | A notebook or book. A notebook made from a generated study page remembers that page's identity, so a regenerated page updates it instead of creating a duplicate. |

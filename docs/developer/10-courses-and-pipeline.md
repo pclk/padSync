@@ -76,6 +76,8 @@ entity, so every device has it.
 
 ## Course jobs run on their own
 
+![The bridge writes a draft from selected originals. Once checks pass, the submitting client can publish a notebook from the workspace. The iPad receives the pages through sync.](figures/publication.svg)
+
 The bridge and client have different responsibilities. The bridge owns the
 running commands, local evidence and checkpoints. The Worker holds the job,
 step log and [[workspace]]. The client that submitted the run remembers the job
@@ -652,6 +654,8 @@ model (Opus by default). The default allowance for automatic retries is
 48,000 reported input and output tokens per run, checked between calls. A
 call can finish over budget. Economy makes a single reading. A prompted
 reread is separate. Page rebuilds reuse the cached steps and decisions.
+
+![In this example one reader sees minus three and another sees plus three. Compare the sign with the original before using the answer to grade.](figures/handwriting.svg)
 
 Open **Review handwriting** in Mac Materials or the iPad course folder, or
 **Handwriting** on the web Sources screen. Compare the crop and question,

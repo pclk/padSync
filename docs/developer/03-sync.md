@@ -10,6 +10,8 @@ room), `src/lib/sync-policy.ts` (timings), `worker/src/core.ts` (the server's st
 
 ## The big picture
 
+![While the Pencil moves, live frames preview an unfinished line. After lift, sync commits a row that other devices can replay.](figures/ink-sync.svg)
+
 Each signed-in client keeps a local copy of synced entities. The exchange covers
 notebook data and events. Files, account preferences and chats have separate requests.
 
@@ -89,6 +91,8 @@ A `rows` message covers `(from, to]`. With a cursor of 42, a message covering
 at 42 or earlier. For `(44, 48]`, writes 43 and 44 may be missing. Keep the cursor at
 42 and request an exchange. A different room generation also requires reconciliation.
 See `applyRows` in `src/lib/sync.ts`.
+
+![Two devices start at cursor 42. Rows 41 through 45 overlap, so the first advances to 45. Rows 45 through 48 leave a gap, so the second requests changes after 42.](figures/cursor-gap.svg)
 
 The socket uses Cloudflare's [[hibernation]]: the room can be unloaded from memory between messages
 while the sockets stay connected, so idle devices cost almost nothing. That is also why `"ping"`

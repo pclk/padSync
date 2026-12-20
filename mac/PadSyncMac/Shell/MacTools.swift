@@ -97,7 +97,7 @@ struct MacGuide: View {
     struct Chapter: Identifiable, Sendable {
         let title: String
         let markdown: String
-        let sections: [String]
+        let sections: [MacGuideFigure.Block]
         var id: String { "md-" + title.lowercased().split { !$0.isLetter && !$0.isNumber }.joined(separator: "-") }
     }
     @MainActor private static var cachedChapters: [Chapter]?
@@ -115,7 +115,7 @@ struct MacGuide: View {
             } else {
                 clean = text
             }
-            let sections = clean.components(separatedBy: "\n## ")
+            let sections = MacGuideFigure.blocks(clean)
             return Chapter(title: String(heading.dropFirst(2)), markdown: clean, sections: sections)
         }
     }
@@ -152,8 +152,13 @@ struct MacGuide: View {
                     if let current = visible.first(where: { $0.id == selected }) ?? visible.first {
                         ScrollView {
                             LazyVStack(alignment: .leading, spacing: 18) {
-                                ForEach(Array(current.sections.enumerated()), id: \.offset) { index, text in
-                                    MacRichTextView(markdown: (index == 0 ? "" : "## ") + text, fontSize: 15)
+                                ForEach(Array(current.sections.enumerated()), id: \.offset) { _, block in
+                                    switch block {
+                                    case .markdown(let text):
+                                        MacRichTextView(markdown: text, fontSize: 15)
+                                    case .figure(let figure):
+                                        MacGuideIllustration(figure: figure)
+                                    }
                                 }
                             }.padding(26).frame(maxWidth: 860)
                         }.id(current.id)

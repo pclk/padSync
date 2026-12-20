@@ -35,3 +35,18 @@ it("resolves internal guide links in both the web and Mac readers", async () => 
   const links = Array.from(html.matchAll(/href="#([^"]*)"/g), (m) => m[1]);
   expect(links.filter((id) => !targets.has(id))).toEqual([]);
 });
+
+it("ships every guide illustration with a description, dimensions and a resolved asset URL", async () => {
+  const { resolveFigures } = await import("@/components/doc/DocFigures");
+  const { parts } = await loadGuide();
+  const html = parts.join("\n");
+  const files = (await readdir("docs/developer/figures")).filter((name) => name.endsWith(".svg"));
+  const referenced = Array.from(html.matchAll(/data-figure="figures\/([^"]+)"/g), (match) => match[1]);
+  expect([...new Set(referenced)].sort()).toEqual(files.sort());
+  const rendered = resolveFigures(html);
+  const images = rendered.match(/<img src="[^"]+" width="\d+" height="\d+" alt="[^"]+" loading="lazy">/g) ?? [];
+  expect(images.length).toBeGreaterThan(0);
+  expect(images).toHaveLength(referenced.length);
+  expect(rendered.includes("data-src-path=")).toBe(false);
+  expect(rendered.includes("data-figure=")).toBe(false);
+});

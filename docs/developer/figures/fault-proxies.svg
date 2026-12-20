@@ -1,0 +1,87 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1200" height="550" viewBox="0 0 600 275" fill="none" stroke-linecap="round" stroke-linejoin="round" font-family="Helvetica Neue, Helvetica, Arial, sans-serif">
+<title>Each client reaches a private room through its own fault proxy</title>
+<defs><pattern id="dots" patternUnits="userSpaceOnUse" width="16" height="16"><circle cx="8" cy="8" r=".85" fill="#d4dfea"/></pattern></defs>
+<rect x="0" y="0" width="600" height="275" fill="#f3f6fb"/>
+<rect x="0" y="0" width="600" height="275" fill="url(#dots)"/>
+<!-- Compare all three stores after injecting failures -->
+<g transform="translate(41 31) rotate(-5) scale(0.62)">
+<rect x="0" y="3" width="144" height="182" rx="15" fill="#345073" stroke="#192d4c" stroke-width="2"/>
+<rect x="0" y="0" width="144" height="182" rx="15" fill="#192d4c" stroke="#345073" stroke-width="1.5"/>
+<rect x="7" y="7" width="130" height="168" rx="9" fill="#ffffff"/>
+<path d="M19 24h55" stroke="#192d4c" stroke-width="6"/>
+<path d="M18 38h103" stroke="#d6e2ef" stroke-width="4"/>
+<path d="M18 47h79" stroke="#d6e2ef" stroke-width="4"/>
+<g transform="translate(21 65) scale(0.95)">
+<path d="M-4 38H108M7 -4V64" stroke="#b7cce0" stroke-width="1.5"/>
+<g transform="translate(0 0)">
+<path d="M0 41C16 42 22 2 35 3S50 55 63 55S84 17 100 14" stroke="#4451ce" stroke-width="3.6"/>
+</g>
+</g>
+<path d="M19 140h102" stroke="#d6e2ef" stroke-width="5"/>
+<path d="M19 150h85" stroke="#d6e2ef" stroke-width="5"/>
+<path d="M18 154l89 -1" stroke="#ffb74f" stroke-width="3"/>
+<path d="M54 170h35" stroke="#192d4c" stroke-width="2.5"/>
+</g>
+<g transform="translate(300 92) scale(1.16)">
+<path d="M-35 -20V20a35 10 0 0 0 70 0V-20Z" fill="#c7f3e7" stroke="#192d4c" stroke-width="2"/>
+<path d="M-35 -7a35 10 0 0 0 70 0" stroke="#007762" stroke-width="1.6"/>
+<path d="M-35 6a35 10 0 0 0 70 0" stroke="#007762" stroke-width="1.6"/>
+<ellipse cx="0" cy="-20" rx="35" ry="10" fill="#ffffff" stroke="#192d4c" stroke-width="2"/>
+<circle cx="23" cy="-1" r="2" fill="#007762"/>
+<circle cx="23" cy="12" r="2" fill="#007762"/>
+<circle cx="23" cy="25" r="2" fill="#007762"/>
+</g>
+<g transform="translate(439 61) scale(0.56)">
+<rect x="0" y="0" width="228" height="146" rx="10" fill="#192d4c" stroke="#345073" stroke-width="2"/>
+<rect x="6" y="6" width="216" height="132" rx="5" fill="#ffffff"/>
+<rect x="7" y="7" width="214" height="16" rx="4" fill="#eef3fc"/>
+<path d="M16 15h33" stroke="#345073" stroke-width="3"/>
+<rect x="7" y="24" width="29" height="113" rx="2" fill="#dce4ff"/>
+<path d="M14 36h15" stroke="#4451ce" stroke-width="4"/>
+<path d="M14 48h15" stroke="#98aadb" stroke-width="4"/>
+<path d="M14 60h15" stroke="#98aadb" stroke-width="4"/>
+<path d="M14 72h15" stroke="#98aadb" stroke-width="4"/>
+<path d="M48 38h58" stroke="#192d4c" stroke-width="5"/>
+<path d="M48 51h83" stroke="#d6e2ef" stroke-width="3"/>
+<path d="M48 59h61" stroke="#d6e2ef" stroke-width="3"/>
+<g transform="translate(50 72) scale(0.78)">
+<path d="M-4 38H108M7 -4V64" stroke="#b7cce0" stroke-width="1.5"/>
+<g transform="translate(0 0)">
+<path d="M0 41C16 42 22 2 35 3S50 55 63 55S84 17 100 14" stroke="#4451ce" stroke-width="3.6"/>
+</g>
+</g>
+<path d="M143 25v110" stroke="#d6e2ef" stroke-width="1.4"/>
+<rect x="164" y="34" width="49" height="22" rx="5" fill="#dce4ff"/>
+<path d="M173 42h31" stroke="#4451ce" stroke-width="2"/>
+<path d="M173 48h19" stroke="#4451ce" stroke-width="2"/>
+<path d="M154 69h53" stroke="#425b77" stroke-width="3"/>
+<path d="M154 77h59" stroke="#425b77" stroke-width="3"/>
+<path d="M154 85h46" stroke="#425b77" stroke-width="3"/>
+<rect x="153" y="109" width="61" height="19" rx="5" fill="#c7f3e7"/>
+<circle cx="203" cy="119" r="5" fill="#007762"/>
+<path d="M-14 146H242L230 155H-2Z" fill="#cad8e8" stroke="#192d4c" stroke-width="1.8"/>
+<path d="M97 149h31" stroke="#425b77" stroke-width="3"/>
+</g>
+<path d="M147 92h112" stroke="#425b77" stroke-width="2"/>
+<rect x="173" y="74" width="36" height="36" rx="6" fill="#ffdbc4" stroke="#ae461b" stroke-width="1.6"/>
+<path d="M181 97l14 -13" stroke="#ae461b" stroke-width="2.3"/>
+<circle cx="181" cy="97" r="3" fill="#ae461b"/>
+<circle cx="200" cy="97" r="3" fill="#ae461b"/>
+<text x="191" y="61" text-anchor="middle" font-size="17" font-weight="600" fill="#ae461b">Proxy</text>
+<path d="M358 92h80" stroke="#425b77" stroke-width="2"/>
+<rect x="384" y="74" width="36" height="36" rx="6" fill="#ffdbc4" stroke="#ae461b" stroke-width="1.6"/>
+<path d="M392 97l14 -13" stroke="#ae461b" stroke-width="2.3"/>
+<circle cx="392" cy="97" r="3" fill="#ae461b"/>
+<circle cx="411" cy="97" r="3" fill="#ae461b"/>
+<text x="402" y="61" text-anchor="middle" font-size="17" font-weight="600" fill="#ae461b">Proxy</text>
+<text x="87" y="183" text-anchor="middle" font-size="21" font-weight="600" fill="#192d4c">Native iPad</text>
+<text x="87" y="207" text-anchor="middle" font-size="18" font-weight="400" fill="#425b77">SQLite</text>
+<text x="300" y="183" text-anchor="middle" font-size="21" font-weight="600" fill="#192d4c">Local Worker</text>
+<text x="300" y="207" text-anchor="middle" font-size="18" font-weight="400" fill="#425b77">Room SQLite</text>
+<text x="508" y="183" text-anchor="middle" font-size="21" font-weight="600" fill="#192d4c">Mac browser</text>
+<text x="508" y="207" text-anchor="middle" font-size="18" font-weight="400" fill="#425b77">IndexedDB</text>
+<path d="M87 221v18H508v-18M300 221v18" stroke="#007762" stroke-width="2"/>
+<circle cx="87" cy="239" r="5" fill="#ffffff" stroke="#007762" stroke-width="2.6"/>
+<circle cx="300" cy="239" r="5" fill="#ffffff" stroke="#007762" stroke-width="2.6"/>
+<circle cx="508" cy="239" r="5" fill="#ffffff" stroke="#007762" stroke-width="2.6"/>
+</svg>

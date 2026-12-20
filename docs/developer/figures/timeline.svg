@@ -1,0 +1,96 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1200" height="598" viewBox="0 0 600 299" fill="none" stroke-linecap="round" stroke-linejoin="round" font-family="Helvetica Neue, Helvetica, Arial, sans-serif">
+<title>The route from a web notebook to native clients sharing a sync protocol</title>
+<defs><pattern id="dots" patternUnits="userSpaceOnUse" width="16" height="16"><circle cx="8" cy="8" r=".85" fill="#354c70"/></pattern></defs>
+<rect x="0" y="0" width="600" height="299" fill="#152746"/>
+<rect x="0" y="0" width="600" height="299" fill="url(#dots)"/>
+<!-- Selected milestones, in order -->
+<path d="M53 152H550" stroke="#81bcff" stroke-width="2"/>
+<circle cx="74" cy="152" r="7" fill="#152746" stroke="#65e1c2" stroke-width="3"/>
+<text x="74" y="188" text-anchor="middle" font-size="17" font-weight="600" fill="#65e1c2" font-family="Menlo, Consolas, monospace">16 Nov</text>
+<circle cx="219" cy="152" r="7" fill="#152746" stroke="#65e1c2" stroke-width="3"/>
+<text x="219" y="188" text-anchor="middle" font-size="17" font-weight="600" fill="#65e1c2" font-family="Menlo, Consolas, monospace">21 Nov</text>
+<circle cx="371" cy="152" r="7" fill="#152746" stroke="#65e1c2" stroke-width="3"/>
+<text x="371" y="188" text-anchor="middle" font-size="17" font-weight="600" fill="#65e1c2" font-family="Menlo, Consolas, monospace">1 Dec</text>
+<circle cx="521" cy="152" r="7" fill="#152746" stroke="#65e1c2" stroke-width="3"/>
+<text x="521" y="188" text-anchor="middle" font-size="17" font-weight="600" fill="#65e1c2" font-family="Menlo, Consolas, monospace">7 Dec</text>
+<rect x="24" y="48" width="100" height="72" rx="9" fill="#ffffff" stroke="#192d4c" stroke-width="2"/>
+<circle cx="36" cy="59" r="3.2" fill="#f48165"/>
+<circle cx="47" cy="59" r="3.2" fill="#ffb74f"/>
+<circle cx="58" cy="59" r="3.2" fill="#22b297"/>
+<path d="M25 69h98" stroke="#d6e2ef" stroke-width="1.5"/>
+<g transform="translate(42 74) scale(0.56)">
+<path d="M0 41C16 42 22 2 35 3S50 55 63 55S84 17 100 14" stroke="#4451ce" stroke-width="3"/>
+</g>
+<g transform="translate(181 23) rotate(-5) scale(0.52)">
+<rect x="0" y="3" width="144" height="182" rx="15" fill="#345073" stroke="#192d4c" stroke-width="2"/>
+<rect x="0" y="0" width="144" height="182" rx="15" fill="#192d4c" stroke="#345073" stroke-width="1.5"/>
+<rect x="7" y="7" width="130" height="168" rx="9" fill="#ffffff"/>
+<path d="M19 24h55" stroke="#192d4c" stroke-width="6"/>
+<path d="M18 38h103" stroke="#d6e2ef" stroke-width="4"/>
+<path d="M18 47h79" stroke="#d6e2ef" stroke-width="4"/>
+<g transform="translate(21 65) scale(0.95)">
+<path d="M-4 38H108M7 -4V64" stroke="#b7cce0" stroke-width="1.5"/>
+<g transform="translate(0 0)">
+<path d="M0 41C16 42 22 2 35 3S50 55 63 55S84 17 100 14" stroke="#4451ce" stroke-width="3.6"/>
+</g>
+</g>
+<path d="M19 140h102" stroke="#d6e2ef" stroke-width="5"/>
+<path d="M19 150h85" stroke="#d6e2ef" stroke-width="5"/>
+<path d="M18 154l89 -1" stroke="#ffb74f" stroke-width="3"/>
+<path d="M54 170h35" stroke="#192d4c" stroke-width="2.5"/>
+</g>
+<g transform="translate(232 83) rotate(-55)">
+<path d="M0 0L17 -6V6Z" fill="#ffdbc4" stroke="#192d4c" stroke-width="1.2"/>
+<rect x="16" y="-6" width="47" height="12" rx="5" fill="#ffffff" stroke="#192d4c" stroke-width="1.4"/>
+<path d="M47 -5v10" stroke="#4451ce" stroke-width="3"/>
+<path d="M1 0l5 -1v2Z" fill="#192d4c" stroke="#192d4c" stroke-width="1"/>
+</g>
+<g transform="translate(371 80) scale(1.1)">
+<path d="M-35 -20V20a35 10 0 0 0 70 0V-20Z" fill="#c7f3e7" stroke="#192d4c" stroke-width="2"/>
+<path d="M-35 -7a35 10 0 0 0 70 0" stroke="#007762" stroke-width="1.6"/>
+<path d="M-35 6a35 10 0 0 0 70 0" stroke="#007762" stroke-width="1.6"/>
+<ellipse cx="0" cy="-20" rx="35" ry="10" fill="#ffffff" stroke="#192d4c" stroke-width="2"/>
+<circle cx="23" cy="-1" r="2" fill="#007762"/>
+<circle cx="23" cy="12" r="2" fill="#007762"/>
+<circle cx="23" cy="25" r="2" fill="#007762"/>
+</g>
+<g transform="translate(461 55) scale(0.52)">
+<rect x="0" y="0" width="228" height="146" rx="10" fill="#192d4c" stroke="#345073" stroke-width="2"/>
+<rect x="6" y="6" width="216" height="132" rx="5" fill="#ffffff"/>
+<rect x="7" y="7" width="214" height="16" rx="4" fill="#eef3fc"/>
+<path d="M16 15h33" stroke="#345073" stroke-width="3"/>
+<rect x="7" y="24" width="29" height="113" rx="2" fill="#dce4ff"/>
+<path d="M14 36h15" stroke="#4451ce" stroke-width="4"/>
+<path d="M14 48h15" stroke="#98aadb" stroke-width="4"/>
+<path d="M14 60h15" stroke="#98aadb" stroke-width="4"/>
+<path d="M14 72h15" stroke="#98aadb" stroke-width="4"/>
+<path d="M48 38h58" stroke="#192d4c" stroke-width="5"/>
+<path d="M48 51h83" stroke="#d6e2ef" stroke-width="3"/>
+<path d="M48 59h61" stroke="#d6e2ef" stroke-width="3"/>
+<g transform="translate(50 72) scale(0.78)">
+<path d="M-4 38H108M7 -4V64" stroke="#b7cce0" stroke-width="1.5"/>
+<g transform="translate(0 0)">
+<path d="M0 41C16 42 22 2 35 3S50 55 63 55S84 17 100 14" stroke="#4451ce" stroke-width="3.6"/>
+</g>
+</g>
+<path d="M143 25v110" stroke="#d6e2ef" stroke-width="1.4"/>
+<rect x="164" y="34" width="49" height="22" rx="5" fill="#dce4ff"/>
+<path d="M173 42h31" stroke="#4451ce" stroke-width="2"/>
+<path d="M173 48h19" stroke="#4451ce" stroke-width="2"/>
+<path d="M154 69h53" stroke="#425b77" stroke-width="3"/>
+<path d="M154 77h59" stroke="#425b77" stroke-width="3"/>
+<path d="M154 85h46" stroke="#425b77" stroke-width="3"/>
+<rect x="153" y="109" width="61" height="19" rx="5" fill="#c7f3e7"/>
+<circle cx="203" cy="119" r="5" fill="#007762"/>
+<path d="M-14 146H242L230 155H-2Z" fill="#cad8e8" stroke="#192d4c" stroke-width="1.8"/>
+<path d="M97 149h31" stroke="#425b77" stroke-width="3"/>
+</g>
+<text x="74" y="231" text-anchor="middle" font-size="21" font-weight="600" fill="#ffffff">Web</text>
+<text x="74" y="257" text-anchor="middle" font-size="19" font-weight="400" fill="#c2caff">notebook</text>
+<text x="219" y="231" text-anchor="middle" font-size="21" font-weight="600" fill="#ffffff">iPad</text>
+<text x="219" y="257" text-anchor="middle" font-size="19" font-weight="400" fill="#c2caff">editor</text>
+<text x="371" y="231" text-anchor="middle" font-size="21" font-weight="600" fill="#ffffff">Cloudflare</text>
+<text x="371" y="257" text-anchor="middle" font-size="19" font-weight="400" fill="#c2caff">move</text>
+<text x="521" y="231" text-anchor="middle" font-size="21" font-weight="600" fill="#ffffff">First</text>
+<text x="521" y="257" text-anchor="middle" font-size="19" font-weight="400" fill="#c2caff">Mac app</text>
+</svg>

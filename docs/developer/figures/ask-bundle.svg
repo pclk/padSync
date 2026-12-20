@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1200" height="562" viewBox="0 0 600 281" fill="none" stroke-linecap="round" stroke-linejoin="round" font-family="Helvetica Neue, Helvetica, Arial, sans-serif">
+<title>A question can carry editable text, structured records and pictures of ink</title>
+<defs><pattern id="dots" patternUnits="userSpaceOnUse" width="16" height="16"><circle cx="8" cy="8" r=".85" fill="#d4dfea"/></pattern></defs>
+<rect x="0" y="0" width="600" height="281" fill="#f3f6fb"/>
+<rect x="0" y="0" width="600" height="281" fill="url(#dots)"/>
+<!-- Three representations of the same selection -->
+<g transform="translate(58 45) rotate(-6) scale(1.27)">
+<rect x="3" y="4" width="92" height="102" rx="4" fill="#d6e2ef" stroke="#425b77" stroke-width="1.4"/>
+<rect x="0" y="0" width="92" height="102" rx="4" fill="#ffffff" stroke="#192d4c" stroke-width="1.8"/>
+<text x="15" y="28" text-anchor="start" font-size="17" font-weight="600" fill="#4451ce" font-family="Menlo, Consolas, monospace">#</text>
+<path d="M32 22h38" stroke="#4451ce" stroke-width="4"/>
+<path d="M14 43h61" stroke="#425b77" stroke-width="3"/>
+<path d="M14 53h48" stroke="#425b77" stroke-width="3"/>
+<path d="M14 63h60" stroke="#425b77" stroke-width="3"/>
+<path d="M14 73h41" stroke="#425b77" stroke-width="3"/>
+<path d="M14 83h57" stroke="#425b77" stroke-width="3"/>
+</g>
+<g transform="translate(243 45) scale(1.27)">
+<rect x="3" y="4" width="92" height="102" rx="4" fill="#d6e2ef" stroke="#425b77" stroke-width="1.4"/>
+<rect x="0" y="0" width="92" height="102" rx="4" fill="#ffffff" stroke="#192d4c" stroke-width="1.8"/>
+<text x="17" y="32" text-anchor="middle" font-size="20" font-weight="600" fill="#007762" font-family="Menlo, Consolas, monospace">{</text>
+<text x="75" y="85" text-anchor="middle" font-size="20" font-weight="600" fill="#007762" font-family="Menlo, Consolas, monospace">}</text>
+<path d="M24 39h14" stroke="#007762" stroke-width="3"/>
+<path d="M46 39h22" stroke="#425b77" stroke-width="3"/>
+<path d="M24 51h14" stroke="#007762" stroke-width="3"/>
+<path d="M46 51h19" stroke="#425b77" stroke-width="3"/>
+<path d="M24 63h14" stroke="#007762" stroke-width="3"/>
+<path d="M46 63h16" stroke="#425b77" stroke-width="3"/>
+</g>
+<g transform="translate(441 45) rotate(6) scale(1.27)">
+<rect x="3" y="4" width="92" height="102" rx="4" fill="#d6e2ef" stroke="#425b77" stroke-width="1.4"/>
+<rect x="0" y="0" width="92" height="102" rx="4" fill="#ffffff" stroke="#192d4c" stroke-width="1.8"/>
+<g transform="translate(11 19) scale(0.7)">
+<path d="M-4 38H108M7 -4V64" stroke="#b7cce0" stroke-width="1.5"/>
+<g transform="translate(0 0)">
+<path d="M0 41C16 42 22 2 35 3S50 55 63 55S84 17 100 14" stroke="#4451ce" stroke-width="3.6"/>
+</g>
+</g>
+<path d="M27 15Q50 4 64 19T48 70Q18 68 24 38T36 15" stroke="#ae461b" stroke-width="2.3"/>
+<path d="M13 84h54" stroke="#d6e2ef" stroke-width="4"/>
+</g>
+<text x="116" y="218" text-anchor="middle" font-size="22" font-weight="600" fill="#192d4c">Markdown</text>
+<text x="116" y="245" text-anchor="middle" font-size="18" font-weight="400" fill="#425b77">Page text</text>
+<text x="301" y="218" text-anchor="middle" font-size="22" font-weight="600" fill="#192d4c">JSON</text>
+<text x="301" y="245" text-anchor="middle" font-size="18" font-weight="400" fill="#425b77">IDs and edits</text>
+<text x="493" y="218" text-anchor="middle" font-size="22" font-weight="600" fill="#192d4c">PNG</text>
+<text x="493" y="245" text-anchor="middle" font-size="18" font-weight="400" fill="#425b77">Handwriting</text>
+</svg>

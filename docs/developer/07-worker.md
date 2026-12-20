@@ -179,12 +179,7 @@ A [[job]] is a piece of work for the Mac. There are four kinds:
 
 ### A job's life
 
-```
-uploading ─▶ queued ─▶ running ─▶ done
-                 ▲         │            error
-                 │         │            cancelled
-                 └─────────┘ no heartbeat for 10 minutes: claimable again (with a new lease)
-```
+![After ten minutes without a heartbeat, run B can reclaim the same job. The new claim makes a late update from run A stale.](figures/job-lease.svg)
 
 1. **Created.** `POST /api/jobs` (or a new chat turn) stores the question and its files. Small files
    travel inline; large ones (lecture PDFs, recordings) are declared up front and uploaded in parts

@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1200" height="540" viewBox="0 0 600 270" fill="none" stroke-linecap="round" stroke-linejoin="round" font-family="Helvetica Neue, Helvetica, Arial, sans-serif">
+<title>A browser stroke goes from measured samples to an outline and then visible canvas tiles</title>
+<defs><pattern id="dots" patternUnits="userSpaceOnUse" width="16" height="16"><circle cx="8" cy="8" r=".85" fill="#354c70"/></pattern></defs>
+<rect x="0" y="0" width="600" height="270" fill="#152746"/>
+<rect x="0" y="0" width="600" height="270" fill="url(#dots)"/>
+<!-- A common curve at three stages -->
+<g transform="translate(32 52) scale(1.27)">
+<path d="M0 37H102M5 -6V65" stroke="#566a8c" stroke-width="1.1"/>
+</g>
+<g transform="translate(234 52) scale(1.27)">
+<path d="M0 37H102M5 -6V65" stroke="#566a8c" stroke-width="1.1"/>
+</g>
+<g transform="translate(437 52) scale(1.27)">
+<path d="M0 37H102M5 -6V65" stroke="#566a8c" stroke-width="1.1"/>
+</g>
+<g transform="translate(32 52) scale(1.27)">
+<path d="M0 41L9 37L17 26L23 13L30 6L35 3L40 6L48 29L56 49L63 55L72 49L80 36L91 21L100 14" stroke="#81bcff" stroke-width="1.6"/>
+<circle cx="0" cy="41" r="3.3" fill="#ffffff" stroke="#152746" stroke-width="0.9"/>
+<circle cx="9" cy="37" r="3.3" fill="#ffffff" stroke="#152746" stroke-width="0.9"/>
+<circle cx="17" cy="26" r="3.3" fill="#ffffff" stroke="#152746" stroke-width="0.9"/>
+<circle cx="23" cy="13" r="3.3" fill="#ffffff" stroke="#152746" stroke-width="0.9"/>
+<circle cx="30" cy="6" r="3.3" fill="#ffffff" stroke="#152746" stroke-width="0.9"/>
+<circle cx="35" cy="3" r="3.3" fill="#ffffff" stroke="#152746" stroke-width="0.9"/>
+<circle cx="40" cy="6" r="3.3" fill="#ffffff" stroke="#152746" stroke-width="0.9"/>
+<circle cx="48" cy="29" r="3.3" fill="#ffffff" stroke="#152746" stroke-width="0.9"/>
+<circle cx="56" cy="49" r="3.3" fill="#ffffff" stroke="#152746" stroke-width="0.9"/>
+<circle cx="63" cy="55" r="3.3" fill="#ffffff" stroke="#152746" stroke-width="0.9"/>
+<circle cx="72" cy="49" r="3.3" fill="#ffffff" stroke="#152746" stroke-width="0.9"/>
+<circle cx="80" cy="36" r="3.3" fill="#ffffff" stroke="#152746" stroke-width="0.9"/>
+<circle cx="91" cy="21" r="3.3" fill="#ffffff" stroke="#152746" stroke-width="0.9"/>
+<circle cx="100" cy="14" r="3.3" fill="#ffffff" stroke="#152746" stroke-width="0.9"/>
+</g>
+<g transform="translate(234 52) scale(1.27)">
+<path d="M0 41C13 41 18 0 35 0S52 51 63 52S84 14 100 14C84 21 84 57 63 59S46 7 35 6S16 48 0 41Z" fill="#65e1c2" stroke="#65e1c2" stroke-width="1.5"/>
+</g>
+<rect x="432" y="38" width="46" height="53" rx="3" fill="#293e61" stroke="#637699" stroke-width="1"/>
+<rect x="432" y="92" width="46" height="53" rx="3" fill="#293e61" stroke="#637699" stroke-width="1"/>
+<rect x="479" y="38" width="46" height="53" rx="3" fill="#293e61" stroke="#637699" stroke-width="1"/>
+<rect x="479" y="92" width="46" height="53" rx="3" fill="#293e61" stroke="#637699" stroke-width="1"/>
+<rect x="526" y="38" width="46" height="53" rx="3" fill="#293e61" stroke="#637699" stroke-width="1"/>
+<rect x="526" y="92" width="46" height="53" rx="3" fill="#293e61" stroke="#637699" stroke-width="1"/>
+<g transform="translate(437 52) scale(1.27)">
+<path d="M0 41C13 41 18 0 35 0S52 51 63 52S84 14 100 14C84 21 84 57 63 59S46 7 35 6S16 48 0 41Z" fill="#65e1c2" stroke="#65e1c2" stroke-width="1.5"/>
+</g>
+<path d="M181 93L213 93" stroke="#c2caff" stroke-width="2.6"/>
+<path d="M205 98L213 93l-8 -5" stroke="#c2caff" stroke-width="2.6"/>
+<path d="M383 93L415 93" stroke="#c2caff" stroke-width="2.6"/>
+<path d="M407 98L415 93l-8 -5" stroke="#c2caff" stroke-width="2.6"/>
+<text x="94" y="192" text-anchor="middle" font-size="23" font-weight="600" fill="#ffffff">Samples</text>
+<text x="94" y="222" text-anchor="middle" font-size="16" font-weight="600" fill="#c2caff" font-family="Menlo, Consolas, monospace">samples.ts</text>
+<text x="300" y="192" text-anchor="middle" font-size="23" font-weight="600" fill="#ffffff">Outline</text>
+<text x="300" y="222" text-anchor="middle" font-size="16" font-weight="600" fill="#c2caff" font-family="Menlo, Consolas, monospace">render.ts</text>
+<text x="505" y="192" text-anchor="middle" font-size="23" font-weight="600" fill="#ffffff">Tiles</text>
+<text x="505" y="222" text-anchor="middle" font-size="16" font-weight="600" fill="#c2caff" font-family="Menlo, Consolas, monospace">tiles.ts</text>
+</svg>

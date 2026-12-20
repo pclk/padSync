@@ -1,0 +1,35 @@
+.doc-figure {
+  display: block;
+  width: 100%;
+  border-radius: 0.6rem;
+  cursor: zoom-in;
+  position: relative;
+}
+.doc-figure img { width: 100%; }
+.doc-figure:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+.doc-figure:hover::after, .doc-figure:focus-visible::after {
+  content: "Enlarge ↗";
+  position: absolute;
+  inset: auto 0.5rem 0.5rem auto;
+  padding: 0.3rem 0.65rem;
+  border-radius: 0.45rem;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.85rem;
+  box-shadow: var(--shadow-card);
+}
+.doc-viewer {
+  margin: auto;
+  width: min(96vw, 1200px);
+  max-width: 96vw;
+  max-height: 95dvh;
+  border-radius: 1rem;
+  background: var(--surface);
+  color: var(--text);
+}
+.doc-viewer[open] { display: flex; flex-direction: column; }
+.doc-viewer::backdrop { background: rgb(8 17 40 / 65%); }
+.doc-viewer img { width: 100%; max-height: 70dvh; object-fit: contain; }
+.doc-viewer img.zoomed { width: max(180%, 820px); max-width: none; max-height: none; }
+.doc-viewer [role="region"] { max-height: 70dvh; }
+html:has(.doc-viewer[open]) { overflow: hidden; }

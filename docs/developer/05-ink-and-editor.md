@@ -69,15 +69,11 @@ The tools are pen, highlighter, eraser, lasso and text (`P`, `H`, `E`, `L`, `T` 
 
 ## The handwriting engine
 
-```
-pointer events ──▶ InkController (controller.ts)
-  (pen or mouse)      │  each sample → a page point (samples.ts)
-                      │  the stroke in progress → one overlay canvas
-                      ▼  pen lifts
-                 stray-dot filter (filters.ts) ──▶ putEntities(stroke) ──▶ Dexie ──▶ sync
-                      ▼
-                 tiles (tiles.ts) ◀── render.ts: clean-up → perfect-freehand outline → cached Path2D
-```
+![The browser records sampled points, builds a smooth outline and draws it into the visible canvas tiles.](figures/web-ink.svg)
+
+During a gesture, `InkController` draws on the overlay. On lift, an accepted
+stroke goes through `putEntities` into Dexie for sync. The tiles can then
+reuse a cached outline. The dots in the drawing represent input samples.
 
 ### Input: `controller.ts`
 
