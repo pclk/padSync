@@ -236,12 +236,17 @@ export function checkComposed(raw: unknown, concept: string, ev: Evidence, dropp
   const r = (raw ?? {}) as Record<string, unknown>;
   const unit = (id: string) => ev.ids.get(id);
   const isSource = (id: string) => /^s\d+$/.test(id) && ev.ids.has(id);
-  const said = (v: unknown, max = 700, allowOrigin=false): Said | undefined => {
+  const flexible = teaching === "balanced" || teaching === "learning";
+  const said = (v: unknown, max = 700, field?: "explanation" | "preview"): Said | undefined => {
     const x = (v ?? {}) as Record<string, unknown>;
     const t = text(x.text, max);
-    const origin = allowOrigin && (teaching === "balanced" || teaching === "learning") &&
+    const origin = field === "explanation" && flexible &&
       (x.origin === "generated" || x.origin === "derived") ? x.origin : undefined;
-    const c = cites(x.cite, id => isSource(id) || (/^p\d+$/.test(id) && !!unit(id) && (!!origin || !!unit(id)?.solution)));
+    // An unanswered prompt is evidence of its givens, not an answer.
+    // The reviewer sees the question alone. Recall and worked solution
+    // blocks still require a checked answer or another supplied source.
+    const c = cites(x.cite, id => isSource(id) ||
+      (/^p\d+$/.test(id) && !!unit(id) && ((flexible && !!field) || !!unit(id)?.solution)));
     if (!t) return undefined;
     if (!c.length || (teaching && (!Array.isArray(x.cite) || x.cite.some(id=>!c.includes(id)))) ||
         (x.origin !== undefined && !origin)) {
@@ -258,7 +263,7 @@ export function checkComposed(raw: unknown, concept: string, ev: Evidence, dropp
       shown.add(x.id);
       body.push({ t: "show", id: unit(x.id)!.id, ...(!teaching && text(x.why, 120) ? { why: text(x.why, 120) } : {}) });
     } else if (x.t === "say" || x.t === "pitfall") {
-      const s = said(x, x.origin ? 1800 : 700, x.t === "say");
+      const s = said(x, x.origin ? 1800 : 700, x.t === "say" ? "explanation" : undefined);
       if(s) body.push({t:x.t,...s});
     }
     else if (x.t === "compare") {
@@ -283,11 +288,12 @@ export function checkComposed(raw: unknown, concept: string, ev: Evidence, dropp
   const ordered = cites(r.problems, (id) => allProblems.includes(id) && !shown.has(id));
   const problems = [...ordered, ...allProblems.filter((id) => !ordered.includes(id) && !shown.has(id))].map((id) => unit(id)!.id);
   const pre = (r.prequestion ?? {}) as Record<string, unknown>;
+  const preview = said(r.preview, 500, "preview");
   const preQ = text(pre.q, 400);
   const preA = said({ text: pre.a, cite: pre.cite }, 700);
   return {
     concept, body, recall, problems,
-    ...(said(r.preview, 500) ? { preview: said(r.preview, 500) } : {}),
+    ...(preview ? { preview } : {}),
     ...(preQ && preA ? { prequestion: { q: preQ, ...preA } } : {}),
     ...(said(r.watch, 300) ? { watch: said(r.watch, 300) } : {}),
   };
@@ -528,7 +534,7 @@ export async function cachedComposed(c: Concept, units: PageUnit[], tree: Map<st
 
 /** A week's writing calls run this many at a time by default (bridge.json sources.writers), at most MAX_WRITERS. */
 export const teachingReviewer = (mode:TeachingMode|undefined, reviewer?:string) =>
-  mode ? JSON.stringify(["teaching-v1",mode,reviewer]) : reviewer;
+  mode ? JSON.stringify(["teaching-v2",mode,reviewer]) : reviewer;
 
 // Local checks suffice for a verbatim restatement or a short navigation cue.
 export function needsReview(c:ReturnType<typeof claimsOf>[number]) {
