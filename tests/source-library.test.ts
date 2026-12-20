@@ -175,7 +175,8 @@ it("writes a small overview in the same call and checks original teaching withou
           { t: "say", origin: "derived", text: "Never true.", cite: ["p1"] },
           { t: "say", origin: "derived", text: "Unknown source.", cite: ["p1", "s99"] },
         ],
-        preview: { text: "Search sorted arrays.", cite: ["s1"] },
+        preview: { text: "Search sorted arrays and count the steps.", cite: ["s1", "p1"] },
+        recall: [{ q: "How many?", a: "An unsupported answer", cite: ["p1"] }],
       },
       week: { summary: { text: "Halve the interval.", cite: ["C1"] } },
       missing: [{ concept: "C1", reason: "No official key." }],
@@ -203,6 +204,8 @@ it("writes a small overview in the same call and checks original teaching withou
     units: new Map([["C1", units()]]),
   });
   expect(stages).toEqual(["write", "write", "check"]);
+  expect(writing.composed.get("C1")?.preview?.cite).toEqual(["u", "p"]);
+  expect(writing.composed.get("C1")?.recall).toEqual([]);
   expect(page.html).toContain("AI example");
   expect(page.html).toContain("AI derivation");
   expect(page.html).not.toMatch(/Never true|Unknown source/);
