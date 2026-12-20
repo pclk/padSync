@@ -97,6 +97,7 @@ export async function assignWeeks(
   read: (source: PipelineSource) => Promise<Text | null>,
   deps: Pick<PipelineDeps, "agent" | "progress" | "signal" | "controls" | "outcome">,
   segment = false,
+  local = false,
 ) {
   if (!topics.length) throw new Error("Approve topics with teaching weeks first.");
   const byId = new Map(topics.map((t) => [t.id, t]));
@@ -138,6 +139,25 @@ export async function assignWeeks(
           continue;
         }
         result.samples = numbers.map((page) => ({ page, text: compact(text.pages[page - 1]).slice(0, 100) }));
+      }
+      // Auto-file only short, completely sampled files. An exact distinctive
+      // title must occur on every admitted page and point to a single week.
+      if(local && !text.ocr?.length && !/(?:^|\/)(?:books?|textbooks?|references?)\//i.test(s.path)){
+        const count=pages?pageNumbers(pages,text.pages.length).size:text.pages.length;
+        const samples=result.samples;
+        if(new Set(samples.map(s=>s.page)).size===count){
+          const exact=topics.filter(t=>compact(t.label).length>=8 && compact(t.label).split(" ").length>=2 &&
+            samples.some(s=>s.text.toLowerCase().includes(compact(t.label).toLowerCase())));
+          const best=exact.find(t=>samples.every(s=>s.text.toLowerCase().startsWith(compact(t.label).toLowerCase())));
+          if(best && new Set(exact.map(t=>t.week)).size===1 &&
+             !samples.some(s=>[...s.text.matchAll(/\b(?:week|wk)\s*(\d+)/gi)].some(m=>Number(m[1])!==best.week))){
+            entry.week=best.week;
+            entry.topic=best.id;
+            entry.page=samples[0].page;
+            entry.reason="Exact syllabus heading on every selected page";
+            continue;
+          }
+        }
       }
       unique.set(key, pending.length);
       slots.set(entry, pending.length);

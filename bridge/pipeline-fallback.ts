@@ -119,7 +119,7 @@ export class RetryWithFiles extends Error {}
 
 export function providerFailure(message: string) {
   if (quotaError(message)) return new QuotaRejected(message);
-  if (/\b(?:unauthorized|authentication (?:failed|required|error)|invalid api key|invalid[_ -]grant|not (?:logged|signed) in|please (?:log|sign) in|token (?:expired|revoked)|model[_ -]not[_ -]found|unsupported model|unknown model|model .{0,100}(?:not available|unavailable|does not exist|not found|not supported)|access to .{1,80}model|ENOENT)\b/i.test(message) || providerStatus(message, 401) || providerStatus(message, 403))
+  if (/\b(?:unauthorized|failed to authenticate|authentication (?:failed|required|error)|invalid api key|invalid[_ -]grant|not (?:logged|signed) in|please (?:log|sign) in|token (?:expired|revoked)|model[_ -]not[_ -]found|unsupported model|unknown model|model .{0,100}(?:not available|unavailable|does not exist|not found|not supported)|access to .{1,80}model|ENOENT)\b/i.test(message) || providerStatus(message, 401) || providerStatus(message, 403))
     return new ProviderUnavailable("Check the login and model access, then retry or change models.");
   if (/\b(?:service unavailable|overloaded_error|bad gateway|connection (?:reset|refused)|ECONNRESET|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|network is unreachable)\b/i.test(message) || [502, 503, 504, 529].some(code => providerStatus(message, code)))
     return new ProviderUnavailable("Provider unreachable. Check the connection, then retry or change models.", 60_000);
@@ -129,7 +129,7 @@ export function providerFailure(message: string) {
 // Don't classify arbitrary JSON, generated page text or quoted source material.
 export function providerRefusal(output: string) {
   const text = output.trimStart().slice(0, 280).replace(/\s+/g, " ");
-  if (/^(?:you[’'](?:ve|re) |you (?:have|hit|reached) |your (?:usage|credit|plan)|api error|error:|usage.limit|rate.limit|quota |credit balance|too many requests|HTTP \d|please (?:log|sign) in|not (?:logged|signed) in|authentication (?:failed|required)|invalid api key)/i.test(text))
+  if (/^(?:you[’'](?:ve|re) |you (?:have|hit|reached) |your (?:usage|credit|plan)|api error|error:|usage.limit|rate.limit|quota |credit balance|too many requests|HTTP \d|please (?:log|sign) in|not (?:logged|signed) in|failed to authenticate|authentication (?:failed|required)|invalid api key)/i.test(text))
     return providerFailure(text);
 }
 
@@ -152,6 +152,7 @@ interface Options extends Route {
   pollMs?: number;
   signal: AbortSignal;
   progress: (line: string) => void;
+  reserveUntil?: (choice:Choice)=>number;
   resetAt: (choice: Choice) => Promise<number | undefined>;
   attempt: (choice: Choice, task: Task, fileMode?: boolean) => Promise<unknown>;
   directory: string;
@@ -236,7 +237,10 @@ export async function resumablePipeline(o: Options) {
           }
           await persist();
         }
-        const until = (c: Choice) => blocked.get(key(c)) ?? 0;
+        // Re-evaluate plan windows on each pass. Unlike a provider rejection
+        // these readings can change while a different role keeps working.
+        const reserve = new Map(eligible.map(c=>[c,o.reserveUntil?.(c) ?? 0]));
+        const until = (c: Choice) => Math.max(blocked.get(key(c)) ?? 0,reserve.get(c) ?? 0);
         const choice = !route.error && eligible.find(c => !errors.has(key(c)) && until(c) <= Date.now());
         if (choice && (probing.has(key(choice)) || (route.serial && running > 0) ||
             (task.source && reading >= readerWindow))) {
@@ -257,7 +261,8 @@ export async function resumablePipeline(o: Options) {
           const next = route.error ? Infinity : Math.min(...eligible.filter(c => !errors.has(key(c))).map(until));
           const reason = route.error ?? route.unavailable?.[role] ?? (!eligible.length ? "Choose an image-capable model for this step." :
             Number.isFinite(next) ? (eligible.some(c => transient.has(key(c)) && until(c) === next)
-              ? "Provider unreachable · retrying " : "Usage paused · retrying ") + new Date(next).toLocaleString() :
+              ? "Provider unreachable · retrying " : eligible.some(c=>reserve.get(c)===next)
+                ? "Plan reserve reached · retrying " : "Usage paused · retrying ") + new Date(next).toLocaleString() :
             errors.get(key(eligible[0])) ?? "Choose another model.");
           if (!o.route && !Number.isFinite(next)) throw new Error(reason);
           waiting.set(ticket, { reason, task: task.label, ...(Number.isFinite(next) ? { until: next } : {}) });

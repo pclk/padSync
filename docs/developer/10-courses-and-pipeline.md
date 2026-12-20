@@ -20,7 +20,7 @@ Code in the app: `src/lib/sources.ts`, `src/lib/pipeline.ts`, `src/lib/pipeline-
                                       ▼
   syllabus ──(Propose concepts)──▶ concept tree ──(you approve)──▶ stored on the course folder
                                       │
-  new and changed files ──(Process)──▶ text ──▶ AI picks passages ──▶ code checks every quote
+  new and changed files ──(Process)──▶ text ──▶ select evidence ──▶ code checks every quote
                                       │            cached on the Mac by file fingerprint
                                       ▼
                      weeks touched ──▶ Overview and Reference pages (quotes cited, AI writing checked)
@@ -310,6 +310,9 @@ are off. The preset still controls reading depth and whether to write commentary
 Optional escalation asks the orchestrator to retry an extraction once when every
 proposed unit fails validation, or to break a tie between maths readings.
 
+For Balanced and Learning-first, the bridge assigns a short file locally when every
+selected page starts with the same distinctive syllabus heading and there is no
+competing week in the samples. It leaves scans and ambiguous matches to the model.
 **Assign weeks with AI** in either planning mode samples up to 100 characters from
 each selected PDF page, up to 120 pages per file, in batches of three files. For
 longer documents choose a chapter. The bridge only accepts a split if disjoint
@@ -325,7 +328,13 @@ strategy, instructions or criteria, an unlocked selection of up to four PDFs and
 for approval. The local check flags topics without checked evidence, excluding
 parent topics and ignoring unverified images as evidence. It cannot assess depth.
 
-For larger, uncertain or customized selections Astra receives
+With **Require every eligible file in automatic plans**, the Mac keeps group, week,
+page, hold and duplicate filters, then marks every remaining file for reading.
+With Balanced or Learning-first, the Mac checks gaps locally when the model cannot
+select a supplement. An actionable check includes recovered handwriting. A single
+week keeps its order and passes teaching instructions straight to the writer.
+
+For other large, uncertain or customized selections Astra receives
 metadata, up to two short excerpts from cached text per candidate and a summary of
 existing evidence. It proposes a reusable course strategy, coverage criteria and
 a reason for each file. Edit priorities or lock the strategy to keep it unchanged.
@@ -347,6 +356,38 @@ is one round. Choose zero to report gaps only, or two for more evidence. Inspect
 **Last source decisions** to see supplements, remaining gaps and the stopping reason.
 Skipped and unused reserve files stay pending. Scheduled scans skip an unchanged
 deferred set and reconsider it when later material arrives. A manual run can retry it.
+
+### Reference writing and source reuse
+
+Open **Inspect sources → Source quality and reuse → Reference writing** on the Mac
+or in the browser. **Balanced** is the default for new and previously saved plans.
+It lets the writer derive missing steps from explicit givens. **Learning-first**
+encourages original examples. **Source-faithful** keeps the full passage-selection
+and transcript checks and restricts teaching to the evidence. Handwriting detail
+and verification apply separately in all three modes.
+
+Balanced and Learning-first search the fingerprinted text and existing units locally
+(bridge/source-library.ts). The index ranks terms by frequency and rarity. A short
+clean passage with one clear syllabus match can be cited directly. A matched
+maths slide with a clean heading can keep the picture instead of transcribing its
+formulas. Ambiguous pages, assessed work, proofs and lecturer notation keep the
+usual reading path. For long books without explicit ranges, a complete match for
+every selected leaf topic can replace outline mapping. Balanced selects up to five
+matching pages per topic, Learning-first up to three. Explicit ranges and the
+whole-book override take priority. This lookup uses words and syllabus labels.
+Synonyms and sparse headings can still need the outline reader.
+
+The writer can request one follow-up with up to four lookups and two images.
+It can search the current concept, expand a checked excerpt, inspect a figure
+or crop, look for related problems, consult retained explanations and check a
+supported equation. Only local evidence IDs resolve. The model cannot select
+another path or page. Missing evidence appears in the run warnings.
+
+**Keep plan capacity free** sets a reserve between model calls. The bridge uses
+reported usage windows and known reset times, tries only configured alternatives
+and otherwise waits for the reset. The default uses provider limits. Unreported
+windows, stale readings and work already running can make the reserve approximate.
+A login that cannot renew can be changed in recovery without repeating completed calls.
 
 ### Choosing a processing preset
 
@@ -423,8 +464,11 @@ one pass over just those files after reading the others. Once the run finishes,
 The panel estimates tokens for selected files, or all pending files when none are selected.
 Input includes source text at roughly four characters per token, prompts, topics and repeated
 evidence. Output assumes 10–35% of the text becomes passages, plus 400–1,200 tokens per
-topic for explanations. Maths transcription has a separate all-pages scenario. Time assumes
-45 seconds per call and allows for parallel work. Tool context, cached work, retries, personal
+topic for explanations. Maths transcription has a separate all-pages scenario. Time estimates use the mean duration per stage after at least three
+reported calls from matching jobs with the same selected model, login and effort.
+Other stages assume 45 seconds per call. Estimates allow parallel work and exclude
+waiting for login resets. The Inspector shows seconds per reported call. A cached
+count above the provider’s input count is flagged and the cached share is omitted. Tool context, cached work, retries, personal
 notes and extra agents can change usage. Subscription limits depend on the provider.
 
 Neon checks claims and their cited evidence directly in the prompt. Large sets
@@ -461,7 +505,7 @@ For each new, changed or previously failed file, the Mac:
      a third. Without agreement the page appears as its original picture. The bridge
      caches checked text and remembers three-way disagreements for automatic retries.
      Explicit reprocessing retries those disputed pages.
-   - Unless you choose whole books, **textbooks** of 80 pages or more are first mapped to the concept tree
+   - Without a whole-book override, explicit range or complete local match, **textbooks** of 80 pages or more are mapped to the concept tree
      (`bridge/book-outline.ts`): each section is *teaches*, *prerequisite*, *deeper* or *unrelated*,
      and only unrelated sections are skipped. The Mac saves each complete map of up to
      120 pages. A pending file can reuse it when the file, page samples, topics and
@@ -603,7 +647,10 @@ Review: one explanation per concept that blends every source's angle, then its p
 Overview lists concepts most important first, marking **High priority** ones, using the priorities
 padSync sends with each page job.
 
-Writing happens in passes, and the AI may only write from the sources:
+Writing uses the selected mode. Balanced and Learning-first put up to seven
+concepts in a batch under the existing evidence budget. A single fresh batch
+can include the weekly summary. Larger updates, partial rewrites and a missing
+summary use a separate summary call. The parts of a page follow.
 
 1. **Per concept**, the AI gets the concept's sources (near-duplicates, such as two lecture groups'
    copies of a slide, folded together with "also in …") and its problems, and arranges them into
@@ -613,9 +660,12 @@ Writing happens in passes, and the AI may only write from the sources:
    easiest first. For the Overview: a two-sentence **preview**, a **question to guess** before the
    lecture (answered in the Reference) and what to **watch for**.
 2. **The week**: a summary, why it matters, and the week's one idea.
-3. **The check**: each new claim goes with the full text of what it cites to a
-   checking pass that rejects anything the sources don't support (with a sub-agent from another model
-   family when allowed). Code has already dropped any sentence citing nothing, or citing a source the
+3. **The check** verifies citations locally. In Balanced and Learning-first,
+   exact simple restatements and a short list of navigation cues can pass locally.
+   The reviewer checks new claims against the full cited text. It independently
+   checks labelled AI examples and derivations for correctness, including supported
+   equation checks with the local calculus checker. Neither kind of addition enters
+   the answer key. An unknown symbolic result supplies no confirmation. Code has already dropped any sentence citing nothing, or citing a source the
    concept doesn't have. Rejected sentences are left out and counted; writing that couldn't be
    checked isn't shown. A rejected preview also removes weekly text that cites it.
    The Mac reuses passed and rejected verdicts only for matching claims, full citations,
@@ -624,7 +674,8 @@ Writing happens in passes, and the AI may only write from the sources:
    new unless a concept's sources changed. Each entry is also kept under its evidence alone, whatever
    recipe (`COMPOSE_VERSION`) wrote it, for the run's time budget below.
 
-A concept with only unanswered questions goes directly to practice. A matched solution
+Unanswered questions remain available in practice. In a flexible writing mode,
+an ungraded question in lecture material can also anchor a labelled derivation. A matched solution
 can support an explanation even when no separate lecture prose is available. A late
 practice sheet can update the questions without rewriting stable paragraphs. When
 passages change, the writer receives new excerpts and code retains blocks whose cited
@@ -649,7 +700,10 @@ What a run leaves (weeks past its budget, plain pages to write, stale writing) i
 job the moment its result arrives (`chainedWeeks`, `src/lib/course-jobs.ts`), up to 20 jobs in a
 row; the Study pages panel says it's a follow-up. Past that, **Render weeks …** is there as before.
 
-**Lecture clips** read tidied: the model removes false starts and fillers and splits run-on speech
+**Lecture clips** in Balanced and Learning-first use local cleanup. When syllabus
+headings match the transcript, the bridge selects up to three timestamped clips
+per primary topic. If nothing matches, the passage reader selects clips.
+In Source-faithful the model removes false starts and fillers and splits run-on speech
 into sentences, and code accepts the tidy-up only if it deleted words and changed punctuation, never
 added, changed or reordered a word, and kept every negation and number (`bridge/clips.ts`).
 Otherwise only obvious fillers ("um", "the the") go. The words as spoken stay folded underneath.
@@ -776,7 +830,7 @@ pins it and scrolls to its first use on the page. Choose **Follow citations** to
 **Inspector** shows the step cards, prompts, text inputs, binary file sizes and structured
 results that fit in the run history. Token counts reflect only calls with provider usage.
 The **Plan** tab shows the call sequence. Its defaults apply to future jobs started in this
-Mac or browser profile. AI planning adds a call to order the available weeks and choose
+Mac or browser profile. For multiple weeks, AI planning adds a call to order the available weeks and choose
 teaching strategies in light of study evidence. It skips the plain first pass. A bad plan
 falls back to deadline order. The planner may request an additional interactive activity for a week. Each activity
 adds a writing call and a review call. Overview and Reference keep their citation checks. A separate

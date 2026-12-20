@@ -271,3 +271,29 @@ it("selects the five role models and preserves their efforts, including escalati
   expect(replaced.byRole?.reader).toMatchObject([{options:{model:"claude-opus-5-5",effort:"medium"}}]);
   expect(replaced.byRole?.maths).toEqual([]);
 });
+
+it("treats a non-renewable login as a recoverable provider failure", () => {
+  const message="Failed to authenticate: this login reached its time limit and cannot be renewed.";
+  expect(providerFailure(message)).toBeInstanceOf(ProviderUnavailable);
+  expect(providerRefusal(message)).toBeInstanceOf(ProviderUnavailable);
+});
+
+it("protects a plan reserve before spending a call and reevaluates it on the next task",async()=>{
+  let full=true;
+  const attempt=vi.fn(async(c:Choice)=>c.options.model);
+  const run=await resumablePipeline({...setup(),reserveUntil:c=>full&&c===primary?Date.now()+100000:0,attempt});
+  expect(await run.agent(task)).toBe("first");
+  full=false;
+  expect(await run.agent({...task,label:"Next"})).toBe("opus");
+  expect(attempt).toHaveBeenCalledTimes(2);
+});
+
+it("uses the last live reset for this family and skips unknown or expired readings",async()=>{
+  const {reserveUntil}=await import("../bridge/usage-windows");
+  const window=(id:string,usedPercent:number,resetsAt?:number)=>({id,label:id,usedPercent,resetsAt});
+  const reading={windows:[window("week",95,40),window("day",90,80),window("week_opus",98,90),window("old",100,9),window("unknown",99)]};
+  expect(reserveUntil(reading,10,"sonnet",10)).toBe(80);
+  expect(reserveUntil(reading,10,"opus",10)).toBe(90);
+  expect(reserveUntil(reading,0,"opus",10)).toBe(0);
+  expect(reserveUntil(undefined,10,"opus",10)).toBe(0);
+});

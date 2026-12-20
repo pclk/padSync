@@ -47,3 +47,15 @@ it("counts Neon's terminal usage once, with cached and thinking tokens already i
   for (let i = 0; i < 2; i++) check(JSON.stringify({ event: "result", result: { usage } }));
   expect(meter.result()).toMatchObject({ calls: 1, reported: 1, input: 50, output: 9, cached: 24, reasoning: 6 });
 });
+
+it("flags incompatible provider cache counts and measures concurrent stage durations once",()=>{
+  let now=10;
+  const meter=pipelineMeter(()=>now);
+  const event=JSON.stringify({event:"result",result:{usage:{input_tokens:12,output_tokens:7,cache_read_tokens:25}}});
+  const capture=meter.begin("antigravity","check");
+  now+=1200;
+  capture(event);
+  capture(event);
+  expect(meter.result()).toMatchObject({cacheAmbiguous:true,input:12,output:7,phaseMs:{check:1200}});
+  expect(meter.result().cached).toBeUndefined();
+});

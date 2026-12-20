@@ -1,7 +1,7 @@
 import { defaultWorkflow, type Workflow, type Use, type SourceProposal, type Coverage } from "../../bridge/course-workflow";
 import { useLiveQuery } from "dexie-react-hooks";
 import { useMemo, useSyncExternalStore } from "react";
-import { defaultPlan, handwritingSettings, inLectureGroup, selectedTopics, sourceSelection, syllabusKey } from "./source-plan";
+import { defaultPlan, handwritingSettings, learningSettings, inLectureGroup, selectedTopics, sourceSelection, syllabusKey } from "./source-plan";
 import { DEFAULT_PROCESSING, processingFor, type Processing } from "./course-processing";
 import { describeEstimate, estimateRun } from "./pipeline-estimate";
 import { taskModel } from "./task-models";
@@ -328,7 +328,7 @@ async function queueAssignments(folder: FolderEntity, picked?: string[], afterSc
   const { maxCalls, maxTokens, mechanicalModel } = read(keys.policy, defaultPolicy);
   const workflow = read(keys.workflow, defaultWorkflow);
   const id = await requestPipeline(folder, "assign", {
-    ...roleOptions(workflow), segment: workflow.mode !== "manual" || undefined,
+    ...learningSettings(plan), ...roleOptions(workflow), segment: workflow.mode !== "manual" || undefined,
     pageRanges, holdScans: selected.holdScans, fallbacks: selected.fallbacks,
     policy: { ...defaultPolicy, maxCalls, maxTokens, mechanicalModel },
   }, {}, processing.model, sources.filter(s => ids.has(s.id)));
@@ -342,7 +342,7 @@ function readingSettings(folder: FolderEntity, scope: number[] | undefined, proc
   const plan = read(courseKeys(folder.id).sourcePlan, defaultPlan);
   const { lectureGroup: group, quality, inkRetries, inkBudget } = plan;
   const { handwriting, inkDetail } = handwritingSettings(plan);
-  return JSON.stringify([syllabusKey(folder.data.course!), scope, processing, policy, ...(group ? [group] : []), ...(quality ? [quality] : []), handwriting, inkDetail, inkRetries, inkBudget]);
+  return JSON.stringify([syllabusKey(folder.data.course!), scope, processing, policy, learningSettings(plan), !!plan.requireAll, ...(group ? [group] : []), ...(quality ? [quality] : []), handwriting, inkDetail, inkRetries, inkBudget]);
 }
 
 function readingContext(settings: string, workflow: Workflow, files: [string, string, number, string | undefined][]) {
@@ -420,6 +420,7 @@ export async function startPipeline(folder: FolderEntity, step: PipelineStep, ex
   // Freeze the fingerprints used for the review. A concurrent scan must never
   // transfer a chapter selection to a replacement that reuses the source ID.
   const plan = read(courseKeys(folder.id).sourcePlan, defaultPlan);
+  if (step !== "concepts") Object.assign(extra, learningSettings(plan));
   // A previous group's cached units must not enter planning, writing or a page rebuild either.
   const sources = (await courseSources(folder.id)).filter(s => step === "concepts" || inLectureGroup(plan, s.data.path));
   if (step === "process") {
@@ -433,7 +434,7 @@ export async function startPipeline(folder: FolderEntity, step: PipelineStep, ex
         [s.id, s.data.fingerprint, selection.sourceWeeks[s.id], selection.pageRanges[s.id]]));
       review = {settings, context, picked:extra.only, reusePending:extra.reusePending, scope:selection.label};
       if (opts.approved && context !== opts.approved.context) throw new Error("Files, weeks or settings changed. Dismiss this plan and plan again.");
-      extra.planning = { instructions:workflow.instructions, strategy:workflow.strategy,
+      extra.planning = { requireAll: plan.requireAll, instructions:workflow.instructions, strategy:workflow.strategy,
         criteria:workflow.criteria, locked:workflow.locked, rounds:workflow.rounds, approved:opts.approved?.proposal };
       extra.sourceWeeks = selection.sourceWeeks;
     }

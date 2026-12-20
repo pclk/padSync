@@ -1,5 +1,5 @@
 import type { InkOptions } from "../../bridge/ink-steps";
-import type { QualitySettings } from "../../bridge/course-workflow";
+import type { QualitySettings, LearningOptions } from "../../bridge/course-workflow";
 import { formatPageNumbers, pageNumbers, pageRanges } from "../../bridge/page-ranges";
 import type { WeekAssignment } from "../../bridge/week-assignment";
 import { bookPdf } from "./course-processing";
@@ -11,7 +11,8 @@ export interface FileChoice {
   pages?: string;
   fingerprint?: string;
 }
-export interface SourcePlan extends Omit<InkOptions, "inkDetail"> {
+export interface SourcePlan extends Omit<InkOptions, "inkDetail">, LearningOptions {
+  requireAll?: boolean;
   // An explicit null selects Automatic, including on older Mac clients.
   inkDetail?: InkOptions["inkDetail"] | null;
   mode: "all" | "through" | "only";
@@ -38,6 +39,9 @@ export function qualityControls(plan: SourcePlan) {
 }
 
 export const defaultHandwriting = { inkDetail: "complete", handwriting: "balanced" } as const;
+export function learningSettings(plan: SourcePlan) {
+  return { teaching: plan.teaching ?? "balanced", reservePercent: plan.reservePercent ?? 0 };
+}
 export const defaultPlan: SourcePlan = { mode: "all", week: 1, lectures: false, files: {}, ...defaultHandwriting };
 
 // Saved plans replace the fallback object, so resolve missing fields on read too.

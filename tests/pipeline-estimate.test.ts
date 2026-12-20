@@ -104,3 +104,14 @@ it("recommends only enabled models with the requested effort, preferring the cur
   expect(suggestedProcessingModel("high", accounts, { work: [id] })).toBeUndefined();
   expect(suggestedProcessingModel("moderate", accounts, {})).toBeUndefined();
 });
+
+it("calibrates reading time only from complete runs with matching model, login and effort",()=>{
+  const files=[src("notes.txt",600000)];
+  const model={agent:"codex" as const,options:{model:"sol",effort:"low",account:"personal"}};
+  const settings={...PRESETS.saver,commentary:false,model};
+  const receipt={jobId:"abc",kind:"process" as const,at:1,model,tokenUsage:{input:10,output:3,calls:3,reported:3,
+    phases:{breakdown:{calls:3,input:10,output:3}},phaseMs:{breakdown:30000}}};
+  const baseline=estimateRun(files,concepts,settings).minutes[0];
+  expect(estimateRun(files,concepts,settings,[receipt]).minutes[0]).toBeLessThan(baseline);
+  expect(estimateRun(files,concepts,settings,[{...receipt,model:{...model,options:{...model.options,account:"work"}}}]).minutes[0]).toEqual(baseline);
+});

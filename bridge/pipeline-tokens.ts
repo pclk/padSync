@@ -3,6 +3,7 @@
 import type { RunPhase } from "./steps.ts";
 
 export interface TokenCounts {
+  cacheAmbiguous?: boolean;
   input: number;
   output: number;
   cached?: number;
@@ -10,6 +11,8 @@ export interface TokenCounts {
 }
 
 export interface PipelineUsage extends TokenCounts {
+  /** Sum of invocation durations per stage, including concurrent time. */
+  phaseMs?: Partial<Record<RunPhase,number>>;
   calls: number;
   reported: number;
   fallbackModels?: string[];
@@ -36,13 +39,14 @@ export function pipelineTokens(agent: string, line: string): TokenCounts | undef
     return {
       input: u.input_tokens + writes + (claude && count(cached) ? cached : 0),
       output: u.output_tokens,
-      ...(count(cached) ? { cached } : {}),
+      ...(count(cached) ? !claude && cached > u.input_tokens ? {cacheAmbiguous:true} : { cached } : {}),
       ...(count(reasoning) ? { reasoning } : {}),
     };
   } catch { return; }
 }
 
 function add(a: TokenCounts, b: TokenCounts) {
+  if(b.cacheAmbiguous)a.cacheAmbiguous=true;
   a.input += b.input;
   a.output += b.output;
   for (const key of ["cached", "reasoning"] as const) {
@@ -51,13 +55,14 @@ function add(a: TokenCounts, b: TokenCounts) {
   }
 }
 
-export function pipelineMeter() {
+export function pipelineMeter(now=Date.now) {
   const totals: PipelineUsage = { calls: 0, reported: 0, input: 0, output: 0, phases: {} };
   return {
     restore(snapshot: PipelineUsage) { Object.assign(totals, snapshot); },
     begin(agent: string, phase?: RunPhase, fallback?: string) {
       if (fallback && !totals.fallbackModels?.includes(fallback)) (totals.fallbackModels ??= []).push(fallback);
       totals.calls++;
+      const started=now();
       let reported = false;
       return (line: string) => {
         if (reported) return;
@@ -67,6 +72,8 @@ export function pipelineMeter() {
         if (totals.reported++ === 0) Object.assign(totals, usage);
         else add(totals, usage);
         if (phase) {
+          const ms=totals.phaseMs ??= {};
+          ms[phase]=(ms[phase]??0)+Math.max(0,now()-started);
           const group = totals.phases[phase];
           if (!group) totals.phases[phase] = { ...usage, calls: 1 };
           else { add(group, usage); group.calls++; }

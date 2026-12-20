@@ -1,0 +1,208 @@
+// Index only text already admitted by the caller. The durable records are the
+// fingerprinted text, page units and timed clips. No second copy of a textbook.
+import type { Concept, Unit } from "./pipeline.ts";
+import type { PageUnit } from "./pages.ts";
+import type { InkRun } from "./handwriting.ts";
+
+const stop = new Set(
+  "the for with that this are and from using how what where when into its these their they which your introduction chapter lecture week example".split(
+    " ",
+  ),
+);
+const words = (s: string) =>
+  (
+    s
+      .normalize("NFKC")
+      .toLowerCase()
+      .match(/[\p{L}\p{N}]{3,}/gu) ?? []
+  )
+    .filter((w) => !stop.has(w) && !/^\d+$/.test(w))
+    .map((w) => w.replace(/(?<=\w{4})s$/, ""));
+
+// Rare words count more. Require whole label coverage for automatic filing.
+// Related topics can help rank a search, never assign a page by themselves.
+export function indexText(pages: string[]) {
+  const postings = new Map<string, Map<number, number>>();
+  for (const [i, body] of pages.entries()) {
+    for (const w of words(body)) {
+      let hits = postings.get(w);
+      if (!hits) postings.set(w, (hits = new Map()));
+      hits.set(i, (hits.get(i) ?? 0) + 1);
+    }
+  }
+  return (query: string, complete = false) => {
+    const keys = new Set(words(query));
+    const scores = new Map<number, number>();
+    for (const k of keys) {
+      const hits = postings.get(k);
+      if (!hits) continue;
+      const weight = Math.log(1 + pages.length / hits.size);
+      for (const [i, count] of hits) scores.set(i, (scores.get(i) ?? 0) + weight * (1 + Math.log(count)));
+    }
+    return [...scores]
+      .filter(([i]) => !complete || [...keys].every((k) => postings.get(k)?.has(i)))
+      .sort((a, b) => b[1] - a[1] || a[0] - b[0])
+      .map(([i]) => i);
+  };
+}
+
+type Topic = Pick<Concept, "id" | "label">;
+export function mapPassages(pages: string[], topics: Topic[], perTopic?: number) {
+  const search = indexText(pages);
+  const selected = new Map<number, string[]>();
+  for (const topic of topics) {
+    const matches = search(topic.label, true).filter((i) => {
+      const body = pages[i];
+      const tokens = words(topic.label);
+      if (!tokens.length || body.length < 50 || /(?:\.{4,}|…{3,})/.test(body)) return false;
+      const plain = " " + words(body).join(" ") + " ";
+      const phrase = " " + tokens.join(" ") + " ";
+      return (
+        plain.includes(phrase) &&
+        (tokens.length > 1 ||
+          (tokens[0].length >= 5 &&
+            (plain.indexOf(phrase) < 80 || plain.indexOf(phrase) !== plain.lastIndexOf(phrase))))
+      );
+    });
+    if (perTopic && !matches.length) return; // incomplete book map → outline reader
+    for (const i of matches.slice(0, perTopic)) {
+      const list = selected.get(i + 1) ?? [];
+      list.push(topic.id);
+      selected.set(i + 1, list);
+    }
+  }
+  return selected;
+}
+
+// Preserve exact questions, answers, notation, proofs and graded work in all modes.
+export const protectedSource = (path: string) =>
+  /(?:^|[^a-z])(?:exam|test|quiz|tutorial|solution|soln|qns?|question|assignment|exercise|problem|practice|answer|marking|homework|past.?year|worksheet|proof)s?(?:[^a-z]|$)/i.test(
+    path,
+  );
+export const protectedText = (s: string) =>
+  /[?]|\b(?:q\d|marks?|prove|proof|lemma|theorem|notation|definition|graded|differentiate|evaluate|question|exercise|solution|answer|show that|find the)\b|^\s*(?:\d+[.)]|\([a-h]\))\s/im.test(
+    s,
+  );
+
+export function lectureClips(pages: string[], times: [number, number][], topics: Topic[], id: (s: string) => string) {
+  if (pages.length !== times.length) return [];
+  const clips: { quote: string; t: number; tEnd: number }[] = [];
+  for (let i = 0; i < pages.length;) {
+    const start = i++;
+    while (
+      i < pages.length &&
+      times[i][1] - times[start][0] <= 65 &&
+      times[i][0] - times[i - 1][1] <= 6 &&
+      pages.slice(start, i + 1).join(" ").length <= 1250
+    )
+      i++;
+    clips.push({ quote: pages.slice(start, i).join(" ").trim(), t: times[start][0], tEnd: times[i - 1][1] });
+  }
+  const matches = mapPassages(
+    clips.map((c) => c.quote),
+    topics,
+  )!;
+  const used = new Set<string>();
+  const result: Unit[] = [];
+  for (const [n, concepts] of matches) {
+    const clip = clips[n - 1];
+    if (
+      used.has(clip.quote) ||
+      clip.quote.length > 1600 ||
+      result.filter((u) => u.concepts[0] === concepts[0]).length >= 3
+    )
+      continue;
+    used.add(clip.quote);
+    result.push({ ...clip, kind: "passage", id: id(clip.quote), concepts });
+  }
+  return result.sort((a, b) => a.t! - b.t!);
+}
+
+type Lookup = { ids: Map<string, PageUnit>; rest: PageUnit[] };
+export type ReadPage = (unit: PageUnit) => Promise<string | undefined>;
+export type Inspect = (unit: PageUnit, region?: number[]) => Promise<Uint8Array | undefined>;
+export const toolGuide = [
+  'If essential context is missing, instead of drafting you may return {"requests":[{"concept":"C1","tool":"read_pages","id":"s1","query":"…"}]}. One round, at most 4 requests.',
+  "Tools use only supplied concept-local IDs. search_sources and find_related_problems take a query. read_pages expands a quote or question. inspect_figure or transcribe_region takes an ID and optional region [left,top,right,bottom] in fractions. check_equation takes a problem ID and a LaTeX line. get_previous_explanation returns retained writing. Images are context only. Never treat your interpretation as original working.",
+].join("\n");
+
+// IDs never address disk. The writer can only expand the current concept's
+// admitted evidence. No tool can read another week's files or write a key.
+export async function retrieve(
+  requests: unknown[],
+  batch: { c: Topic; ev: Lookup; keep?: { body: unknown[] } }[],
+  inspect?: Inspect,
+  ink?: InkRun,
+  readPage?: ReadPage,
+) {
+  const results: unknown[] = [];
+  const images: Record<string, Uint8Array> = {};
+  for (const request of requests.slice(0, 4)) {
+    const r = request as Record<string, unknown>;
+    const item = batch.find((t) => t.c.id === r?.concept);
+    if (!item || typeof r.tool !== "string") continue;
+    const { ev } = item;
+    const query = typeof r.query === "string" ? r.query.slice(0, 160) : "";
+    const ref = typeof r.id === "string" ? ev.ids.get(r.id) : undefined;
+    const key = { concept: r.concept, tool: r.tool, id: r.id };
+    if (r.tool === "get_previous_explanation") {
+      if (item.keep) results.push({ ...key, body: JSON.stringify(item.keep.body).slice(0, 2000) });
+    } else if (r.tool === "search_sources" || r.tool === "find_related_problems") {
+      const pool = [...ev.ids.values(), ...ev.rest].filter(
+        (u) => r.tool === "search_sources" || u.kind === "problem" || u.kind === "exercise",
+      );
+      const rank = indexText(pool.map((u) => [u.title, u.quote, u.role].join(" ")));
+      for (const i of rank(query || item.c.label).slice(0, 3)) {
+        const u = pool[i];
+        const id = [...ev.ids].find(([, v]) => v === u)?.[0] ?? "s" + (ev.ids.size + 1);
+        ev.ids.set(id, u);
+        results.push({ ...key, id, page: u.page, at: u.t, from: u.sourceName, text: u.quote.slice(0, 1800) });
+      }
+    } else if (ref && r.tool === "read_pages") {
+      results.push({
+        ...key,
+        page: ref.page,
+        at: ref.t,
+        text: ref.quote.slice(0, 3200),
+        context: (await readPage?.(ref))?.slice(0, 3200),
+        solution: ref.solution?.slice(0, 2200),
+      });
+    } else if (
+      ref &&
+      (r.tool === "inspect_figure" || r.tool === "transcribe_region") &&
+      inspect &&
+      Object.keys(images).length < 2
+    ) {
+      const box = r.region;
+      if (
+        box !== undefined &&
+        !(
+          Array.isArray(box) &&
+          box.length === 4 &&
+          box.every((x) => Number.isFinite(x) && x >= 0 && x <= 1) &&
+          box[0] < box[2] &&
+          box[1] < box[3]
+        )
+      )
+        continue;
+      const bytes = await inspect(ref, box as number[] | undefined).catch(() => undefined);
+      if (bytes && bytes.byteLength <= 4_000_000) {
+        const image = "detail-" + Object.keys(images).length + ".jpg";
+        images[image] = bytes;
+        results.push({ ...key, image });
+      }
+    } else if (
+      ref?.kind === "problem" &&
+      r.tool === "check_equation" &&
+      ink &&
+      typeof r.line === "string" &&
+      r.line.length <= 260
+    ) {
+      const answer = await ink<{ check: string }[]>({ validate: [{ question: ref.quote, line: r.line }] }).catch(
+        () => [],
+      );
+      results.push({ ...key, line: r.line, check: answer[0]?.check ?? "unknown" });
+    }
+  }
+  return { results, images };
+}

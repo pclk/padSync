@@ -80,3 +80,15 @@ it("reserves recordings behind slides unless the user allows both", async () => 
   expect((await run()).files.map(f=>f.use)).toEqual(["read","reserve"]);
   expect((await run(true)).files.map(f=>f.use)).toEqual(["read","read"]);
 });
+
+it("honours a fixed set locally and stops coverage when there is no action left",async()=>{
+  const fixed={...planning,locked:true,requireAll:true,instructions:"Read all files",criteria:["Show steps"]};
+  const inputs:PipelineSource[]=["a","b"].map(id=>({id,path:id,name:id,fingerprint:id,class:"readable",state:"new",modifiedAt:1}));
+  const agent=vi.fn(async()=>{throw new Error("unnecessary call")});
+  const plan=await proposeSources(inputs,topics,fixed,async()=>({week:1}),{agent,progress},[]);
+  expect(plan.files.map(f=>f.use)).toEqual(["read","read"]);
+  expect(plan.criteria).toEqual(fixed.criteria);
+  const result=await fillGaps(plan,topics,evidence,fixed,async()=>{}, {agent,progress},true);
+  expect(result.gaps.length).toBeGreaterThan(0);
+  expect(agent).not.toHaveBeenCalled();
+});

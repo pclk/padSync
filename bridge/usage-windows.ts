@@ -44,7 +44,20 @@ export function blockedUntil(u: UsageReading): number | undefined {
   return resets.length ? Math.max(...resets) : undefined;
 }
 
-/** Each window with what's left of it; while the login is at its limit, nothing is left of any. */
+/** A reserve is advisory between invocations. Unknown or expired reset
+ * times must not leave a login parked forever. Respect model-specific windows. */
+export function reserveUntil(reading:UsageReading|undefined, percent:number, model="", now=Date.now()) {
+  if(!reading || !Number.isFinite(percent) || percent<0 || percent>50)return 0;
+  let until=0;
+  for(const w of reading.windows){
+    const family=/_(opus|sonnet)$/.exec(w.id)?.[1];
+    if(family && !model.toLowerCase().includes(family))continue;
+    if(w.usedPercent>=100-percent && w.resetsAt && w.resetsAt>now)until=Math.max(until,w.resetsAt);
+  }
+  return until;
+}
+
+/** How much each window has left. A blocked login has no available capacity. */
 export function effectiveWindows(u: UsageReading): EffectiveWindow[] {
   const until = blockedUntil(u);
   const blocked = atLimit(u);
