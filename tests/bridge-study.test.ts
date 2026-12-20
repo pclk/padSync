@@ -2,6 +2,8 @@ import { mkdtemp, mkdir, writeFile, rm, symlink } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { expect, it } from "vitest";
+import { StudyCitations } from "../bridge/study-citations";
+import { splitCitations } from "../src/lib/citations";
 import { searchLibrary } from "../bridge/library-search";
 import { chooseModel, observeLatency, warmEligible } from "../bridge/study-chat";
 import { resolvePolicy } from "../bridge/subagent-policy";
@@ -47,4 +49,16 @@ it("searches notes and extracted pages across courses, ignoring symlinks and hid
     expect(result.hits).toContainEqual(expect.objectContaining({ course: "A", page: 2 }));
     expect(JSON.stringify(result)).not.toContain("private");
   } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+it("binds citations to actual excerpts and page IDs, preserving other valid anchors", () => {
+  const refs = new StudyCitations();
+  const token = refs.register("notes.md", "A forest has n-c edges.\n```");
+  const page = refs.register("Definitions", "Tree", { notebook: "Book", notebookId: "nb", page: "p", title: null, excerpt: "Tree" });
+  const answer = refs.finish(token + " " + page + ' [cite:c1] [cite:src99]\n\n```padsync-citations\n{"src1":{"kind":"section","label":"wrong"},"c1":{"kind":"pdf","page":1,"label":"textbook"}}\n```');
+  const { anchors, text } = splitCitations(answer);
+  expect(anchors.get("src1")).toEqual({ kind: "excerpt", label: "notes.md", quote: "A forest has n-c edges.\n```" });
+  expect(anchors.get("src2")).toMatchObject({ kind: "section", notebookId: "nb", sectionId: "p" });
+  expect(anchors.get("c1")?.kind).toBe("pdf");
+  expect(text).not.toContain("src99");
 });

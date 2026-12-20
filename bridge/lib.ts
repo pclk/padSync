@@ -1324,7 +1324,7 @@ export class BridgeApi {
   }
 
   library(jobId: string, query: string, fingerprints: string[], signal: AbortSignal) {
-    return this.call<{ notebooks: unknown[]; sources: { hash: string; name: string }[] }>("POST", `/api/bridge/jobs/${encodeURIComponent(jobId)}/library`, { ...this.lease(jobId), query, fingerprints }, { signal, timeoutMs: 8000 });
+    return this.call<{ notebooks: import("./study-citations.ts").NotebookHit[]; sources: { hash: string; name: string }[] }>("POST", `/api/bridge/jobs/${encodeURIComponent(jobId)}/library`, { ...this.lease(jobId), query, fingerprints }, { signal, timeoutMs: 8000 });
   }
 
   catalog(accounts: CatalogAccount[]) {
@@ -1346,8 +1346,8 @@ export class BridgeApi {
   }
 
   /** Background sub-agents' answers, back to the lead as a new turn of its chat. */
-  followUp(jobId: string, results: string, subtasks: Subtask[]) {
-    return this.call<{ ok: true; turn?: number }>("POST", `/api/bridge/jobs/${encodeURIComponent(jobId)}/followup`, { ...this.lease(jobId), results, subtasks: subtasks.map((s) => s.id) });
+  followUp(jobId: string, results: string, subtasks: Subtask[], studyPack = false) {
+    return this.call<{ ok: true; turn?: number }>("POST", `/api/bridge/jobs/${encodeURIComponent(jobId)}/followup`, { ...this.lease(jobId), results, ...(studyPack ? { studyPack } : {}), subtasks: subtasks.map((s) => s.id) });
   }
 
   /** How much of each Claude and Codex login's plan is used (bridge/usage.ts). */

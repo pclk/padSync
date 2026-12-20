@@ -843,7 +843,7 @@ export const jobs: Area = {
         union all
         select notebook_id, parent_id, json_extract(data, '$.text') from entities where kind = 'textbox' and deleted = 0
       )
-      select substr(json_extract(n.data, '$.title'),1,160) as notebook,
+      select substr(json_extract(n.data, '$.title'),1,160) as notebook, p.nb as notebookId,
              substr(json_extract(s.data, '$.title'),1,160) as title, page,
              substr(body, max(1, instr(lower(body),lower(?))-160), 500) as excerpt
       from passages p join entities n on n.id=p.nb and n.kind='notebook' and n.deleted=0

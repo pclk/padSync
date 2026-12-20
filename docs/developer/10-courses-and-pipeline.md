@@ -229,7 +229,7 @@ on this device.
 - **Hold PDFs when at least half the pages needed OCR** to inspect scans before spending
   model calls on them. A good scan can also meet this threshold. Check the original,
   replace it with a searchable PDF or turn off the hold and select it again.
-- **New maths pages per PDF** counts selected pages that still need image transcription.
+- **New maths pages per PDF** in Source-faithful mode counts selected pages that still need image transcription.
   A limit of 6 allows one initial batch per PDF. Zero holds any PDF needing a new reading.
   **No limit** removes the check. A page can still take up to three readings. Textbook
   mapping can use calls before this check. Use the separate job limits for total calls
@@ -238,7 +238,7 @@ on this device.
 The Mac leaves the whole file pending when a check holds it. The run reports why and
 continues with the other files. The estimate includes text for possible holds because
 only the bridge knows the page contents and cache. Empty text files and PDFs with no
-readable text after local OCR fail before a model call. Standalone pictures can still be
+readable text after local OCR normally stop before a model call. In study modes you can turn off the damaged scan hold to give the writer original images. Standalone pictures can still be
 indexed without text.
 
 The bridge reuses checked extractions for pending files when the content, concept tree
@@ -251,7 +251,7 @@ with the same inputs verifies those selections again locally.
 For long documents and recordings, the model can return pairs of block numbers for
 passages and answers. The Mac restores the text, verifies it against the source and
 looks up page numbers and timestamps. For a partial block it can specify unique opening and closing words or quote it verbatim.
-The bridge removes white margins from maths images. On unrotated, searchable
+In Source-faithful mode the bridge removes white margins from maths images. On unrotated, searchable
 pages it can also omit an introductory paragraph when both text extractions agree and
 a clear gap separates plain prose from the rest. It restores that paragraph after checking
 the transcription. Scans retain the full page. Select full maths pages to disable cropping.
@@ -290,7 +290,7 @@ or the browser’s **Controls** to resume.
 
 Open **Strategy & model roles** in Sources on the Mac, or in **Study pages** in a
 browser. Settings, approvals and reports stay on the device that starts the update,
-per course. **Manual** initially keeps the existing processing preset. You can still
+per course. **Autonomous** is the initial setting. Saved strategies and explicit manual selections are preserved. **Manual** uses the processing preset. You can still
 turn on separate models in Manual. **Assisted** asks for approval before reading.
 **Autonomous** runs the plan immediately. Both use the following defaults.
 
@@ -360,18 +360,27 @@ deferred set and reconsider it when later material arrives. A manual run can ret
 ### Reference writing and source reuse
 
 Open **Inspect sources → Source quality and reuse → Reference writing** on the Mac
-or in the browser. **Balanced** is the default for new and previously saved plans.
-It lets the writer derive missing steps from explicit givens. **Learning-first**
-encourages original examples. **Source-faithful** keeps the full passage-selection
-and transcript checks and restricts teaching to the evidence. Handwriting detail
-and verification apply separately in all three modes.
+or in the browser. **Balanced** is the default when no mode is saved. The writer
+reads original material and can derive answers. **Learning-first** also encourages
+new examples. In both modes, questions are solved from their printed givens. A
+missing key or a different expression on an answer sheet is reported as a gap.
+Open an AI practice question to reveal the working. These answers never become
+grading keys. Original images remain available in the Reference when they fit.
 
-Balanced and Learning-first search the fingerprinted text and existing units locally
-(bridge/source-library.ts). The index ranks terms by frequency and rarity. A short
-clean passage with one clear syllabus match can be cited directly. A matched
-maths slide with a clean heading can keep the picture instead of transcribing its
-formulas. Ambiguous pages, assessed work, proofs and lecturer notation keep the
-usual reading path. For long books without explicit ranges, a complete match for
+**Source-faithful** enables separate maths transcription, handwriting controls and
+independent review of all claims. Choose it to recover supplied grading keys.
+Reprocess the relevant files after switching modes. A page rebuild alone uses
+the evidence already on disk. Existing manual review decisions are separate.
+
+In the two study modes the bridge indexes text locally (`bridge/source-library.ts`).
+It can directly cite short, clean matches to the syllabus. For scans, formulas,
+figures and question or solution sheets, the writer gets original images without
+a preliminary maths reading or handwriting review. A short list of plausible topics
+in one approved week can share an image. If the scope is wider, a reader can route
+unmatched images from short text hints. Files with unresolved pages stay pending.
+The bridge sends each original once per batch of up to twelve images and splits
+longer sheets into further batches. The selected writer must accept images.
+For long books without explicit ranges, a complete match for
 every selected leaf topic can replace outline mapping. Balanced selects up to five
 matching pages per topic, Learning-first up to three. Explicit ranges and the
 whole-book override take priority. This lookup uses words and syllabus labels.
@@ -464,7 +473,7 @@ one pass over just those files after reading the others. Once the run finishes,
 The panel estimates tokens for selected files, or all pending files when none are selected.
 Input includes source text at roughly four characters per token, prompts, topics and repeated
 evidence. Output assumes 10–35% of the text becomes passages, plus 400–1,200 tokens per
-topic for explanations. Maths transcription has a separate all-pages scenario. Time estimates use the mean duration per stage after at least three
+topic for explanations. Study estimates range from local indexing and combined writing to additional selection, images and targeted checks. Only Source-faithful includes a separate maths transcription scenario. Time estimates use the mean duration per stage after at least three
 reported calls from matching jobs with the same selected model, login and effort.
 Other stages assume 45 seconds per call. Estimates allow parallel work and exclude
 waiting for login resets. The Inspector shows seconds per reported call. A cached
@@ -496,7 +505,7 @@ For each new, changed or previously failed file, the Mac:
      verification. A drawing without readable text can be indexed as a figure.
    - Recordings are transcribed on the Mac with [[parakeet]], with sentence and word timings (about a
      minute per lecture hour once loaded).
-   - **Maths read from the page** (`bridge/math-pages.ts`). A PDF's text layer flattens maths
+   - **Source-faithful maths transcription** (`bridge/math-pages.ts`). A PDF's text layer flattens maths
      (21/41 comes out as `21 41`, 10² as `102`) and turns formulas in maths fonts into noise. A page
      that looks like that is rendered and transcribed to Markdown with LaTeX. A long,
      unambiguous transcription matching the ordered PDF text including punctuation needs
@@ -554,7 +563,7 @@ concept clip. A recording Lectern already has (same length within two seconds) i
 
 ### Handwritten solutions
 
-**Inspect sources → Handwriting verification** controls how the Mac reads an
+In Source-faithful mode **Inspect sources → Handwriting verification** controls how the Mac reads an
 annotated PDF with a paired question sheet. Choose a mode before processing.
 Reprocess older pairs together once to create the review index. The feature
 needs an image-capable reader. The ordinary text matching rules still govern
@@ -660,16 +669,16 @@ summary use a separate summary call. The parts of a page follow.
    easiest first. For the Overview: a two-sentence **preview**, a **question to guess** before the
    lecture (answered in the Reference) and what to **watch for**.
 2. **The week**: a summary, why it matters, and the week's one idea.
-3. **The check** verifies citations locally. In Balanced and Learning-first,
-   exact simple restatements and a short list of navigation cues can pass locally.
-   The reviewer checks new claims against the full cited text. It independently
-   checks labelled AI examples and derivations for correctness, including supported
-   equation checks with the local calculus checker. Neither kind of addition enters
-   the answer key. An unknown symbolic result supplies no confirmation. Code has already dropped any sentence citing nothing, or citing a source the
-   concept doesn't have. Rejected sentences are left out and counted; writing that couldn't be
-   checked isn't shown. A rejected preview also removes weekly text that cites it.
-   The Mac reuses passed and rejected verdicts only for matching claims, full citations,
-   checking instructions and reviewer settings. An incomplete check saves no new verdicts.
+3. **Checks** match citations to the supplied material locally. Balanced and
+   Learning-first also run supported symbolic checks on derivations. A detected
+   mismatch removes the claim. An unknown result gives no assurance. Ordinary
+   explanations, original examples and calculations require no second model.
+   The writer can flag uncertainty. The bridge also looks for claims about grading,
+   official answers and exam requirements. It sends those claims with their own
+   evidence to the reviewer. A failed targeted review withholds the flagged
+   claims and leaves them eligible for retry. A rejected preview removes summaries
+   that depend on it. Source-faithful requires a completed independent check
+   for every new claim. Citation matches alone cannot establish correctness.
 4. **Caching**: checked writing is cached by its inputs, so **Render all pages again** writes nothing
    new unless a concept's sources changed. Each entry is also kept under its evidence alone, whatever
    recipe (`COMPOSE_VERSION`) wrote it, for the run's time budget below.

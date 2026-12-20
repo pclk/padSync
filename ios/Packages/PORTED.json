@@ -7,7 +7,7 @@
         "ios/Packages/PadModel/Sources/PadModel/Cards.swift",
         "ios/Packages/PadModel/Sources/PadModel/FSRS.swift"
       ],
-      "sha256": "49e6fa0078e9b9a9c57730dc4140b1df88250d2b1a24d9cacfe34e49dedbec53"
+      "sha256": "131fd39318521bc9af1fac999730e65d82a4e812d37f2af8365eca8f6db0f400"
     },
     {
       "ts": "src/lib/library.ts",
@@ -118,7 +118,7 @@
     {
       "ts": "src/lib/citations.ts",
       "swift": "ios/Packages/PadModel/Sources/PadModel/Citations.swift",
-      "sha256": "085294cc4988cf3698fb0214847a6606264f931423f4b0b01f0fb213b6e8ba23"
+      "sha256": "c9f048cce8ae60b45f5ab186a6a67191524627e9615a91c37aeb057a278051cb"
     },
     {
       "ts": "src/lib/layout-revision.ts",

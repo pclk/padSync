@@ -123,6 +123,7 @@ struct MacSourceViewer: View {
     @State private var retry = 0
     @State private var recording = false
     @State private var quoteHeight: CGFloat = 84
+    private var excerpt: Bool { Citations.parseAnchor(reference)?["kind"]?.string == "excerpt" }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -132,11 +133,13 @@ struct MacSourceViewer: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .onGeometryChange(for: CGFloat.self) { min(84, $0.size.height.rounded(.up)) } action: { quoteHeight = $0 }
                 }
-                .frame(height: quoteHeight)
+                .frame(height: excerpt ? nil : quoteHeight)
                 .padding(.leading, 10)
                 .overlay(alignment: .leading) { Capsule().fill(Pad.accent).frame(width: 3) }
             }
-            if !reason.isEmpty {
+            if excerpt {
+                Text("Excerpt saved with this answer").font(.caption).foregroundStyle(.secondary)
+            } else if !reason.isEmpty {
                 PadInlineError(message: reason, fixTitle: "Retry") { retry += 1 }
             } else if let section {
                 ScrollView {
@@ -166,6 +169,7 @@ struct MacSourceViewer: View {
             reason = "This reference doesn’t give a usable source location."
             return
         }
+        if excerpt { return }
         let (source, sec) = try await app.store.database.writer.read { db in
             (try anchor["sourceId"]?.string.flatMap { try Entity.filter(key: $0).fetchOne(db) },
              try anchor["sectionId"]?.string.flatMap { try Entity.filter(key: $0).fetchOne(db) })
@@ -183,6 +187,7 @@ struct MacSourceViewer: View {
         }
         switch resolution {
         case .unavailable(let error): reason = error
+        case .ready("excerpt"): return
         case .ready("section"): section = sec
         case .ready("recording"): recording = true
         case .ready(let via):

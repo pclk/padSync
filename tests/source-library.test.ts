@@ -159,7 +159,8 @@ it("writes a small overview in the same call and checks original teaching withou
     if (task.phase === "check") {
       const input = JSON.parse(String(task.files["claims.json"]));
       expect(input.claims.map((c: { origin?: string }) => c.origin)).toContain("derived");
-      expect(input.claims.map((c: { origin?: string }) => c.origin)).toContain("generated");
+      expect(input.claims).toHaveLength(1);
+      expect(input.claims[0].text).toBe("Never true.");
       expect(JSON.stringify(input.claims)).not.toContain("Try it.");
       return { reject: [{ key: "C1/body/4", why: "Invented fact." }] };
     }
@@ -172,7 +173,7 @@ it("writes a small overview in the same call and checks original teaching withou
           { t: "say", text: "Try it.", cite: ["s1"] },
           { t: "say", origin: "generated", text: "Consider a sorted list of eight words.", cite: ["s1"] },
           { t: "say", origin: "derived", text: "Three halvings reduce eight candidates to one.", cite: ["p1", "s1"] },
-          { t: "say", origin: "derived", text: "Never true.", cite: ["p1"] },
+          { t: "say", origin: "derived", text: "Never true.", uncertain:true, cite: ["p1"] },
           { t: "say", origin: "derived", text: "Unknown source.", cite: ["p1", "s99"] },
         ],
         preview: { text: "Search sorted arrays and count the steps.", cite: ["s1", "p1"] },
@@ -215,11 +216,11 @@ it("writes a small overview in the same call and checks original teaching withou
   await writeWeek(options);
   expect(stages).toHaveLength(3);
   expect(needsReview({ key: "a", text: "Try it.", origin: "generated", cites: [{ source: "s", text: quote }] })).toBe(
-    true,
+    false,
   );
 });
 
-it("keeps an independent check on derived maths and drops symbolic contradictions", async () => {
+it("drops symbolic contradictions locally without asking another model", async () => {
   const question: PageUnit = { ...unit, kind: "problem", quote: "Given y = x, find the derivative." };
   const writing = await writeWeek({
     teaching: "learning",
@@ -231,11 +232,123 @@ it("keeps an independent check on derived maths and drops symbolic contradiction
     warnings: [],
     label: "w",
     ink: async <T>() => [{ check: "mismatch" }] as T,
-    agent: async (task) =>
-      task.phase === "check"
-        ? { reject: [] }
-        : { C1: { body: [{ t: "say", origin: "derived", text: "\\(y'=2\\)", cite: ["p1"] }] } },
+    agent: async (task) => {
+      expect(task.phase).toBe("write");
+      return { C1: { body: [{ t: "say", origin: "derived", text: "\\(y'=2\\)", cite: ["p1"] }] } };
+    },
   });
   expect(writing.composed.get("C1")?.body).toEqual([]);
   expect(writing.composed.get("C1")?.report?.rejected[0].why).toContain("symbolic");
+});
+
+it.each(["balanced", "learning"])("sends only admitted images once and never builds grading keys in %s", async teaching => {
+  await mkdir(join(root, "T1"));
+  const sheets = ["Week 1 qns.pdf", "Week 1 solns.pdf"].map((name, i) => ({
+    ...source, name, path:name, id:String(i), fingerprint:createHash("sha256").update(name).digest("hex")
+  }));
+  for(const s of sheets) await writeFile(join(root, "T1", s.path), s.name);
+  const options = {
+    version:3, course:"T1", step:"process", teaching, commentary:true,
+    // Simulate a saved plan from before the change.
+    inkDetail:"complete", handwriting:"balanced", quality:{wholeMathsPages:true},
+    sources:sheets, weeks:[{n:1},{n:2}], concepts:[topic,second], weekScope:[1],
+    pageRanges:{"0":"2","1":"2"}, sourceWeeks:{"0":1,"1":1}
+  };
+  const stages:string[] = [];
+  const renders:number[][]=[];
+  const deps = {
+    root, progress,
+    extract:async()=>({pages:["NEVER send this page", "This is OCR, with a corrupted formula x = 2 and one more sentence."],ocr:[2]}),
+    pdfPages:async(file:string,pages:number[])=>{
+      renders.push(pages);
+      return {"page-2.jpg":Buffer.from(file.endsWith("qns.pdf")?"question":"answer")};
+    },
+    ink:async()=>{throw Error("Unexpected handwriting task")},
+    agent: (async task=>{
+      stages.push(task.phase!);
+      expect(task.images).toHaveLength(2);
+      expect(JSON.stringify(task.files)).not.toMatch(/NEVER|corrupted|Insertion sort/);
+      const [concept]=JSON.parse(String(task.files["concepts.json"]));
+      const pages=JSON.parse(String(task.files["pages.json"]));
+      const question=concept.sources.find((s:{pageIndex:number})=>pages[s.pageIndex-1].material==="question");
+      const answer=concept.sources.find((s:{pageIndex:number})=>pages[s.pageIndex-1].material==="answer");
+      expect(String(task.files[pages[question.pageIndex-1].image])).toBe("question");
+      return {C1:{body:[
+        {t:"say",origin:"derived",question:"Find the midpoint",text:"Halve the interval.",cite:[question.id]},
+        {t:"say",origin:"derived",question:"Copied key",text:"Bad answer",cite:[answer.id]},
+        {t:"say",text:"Invisible",cite:["s99"]}
+      ],preview:{text:"Find a midpoint.",cite:[question.id]}},week:{summary:{text:"Search.",cite:["C1"]}}};
+    }) as AgentTask
+  };
+  for(const step of ["process","process","pages"]){
+    const r=await runPipeline(step==="pages"?{...options,step,weeksToRender:[1],
+      sources:sheets.map(s=>({...s,processed:s.fingerprint,state:"processed",readParts:["2"]}))}:options,deps);
+    expect(r.failed).toEqual([]);
+    expect(r.inkReviews).toBeUndefined();
+    const ref=r.pages.find(p=>p.kind==="reference")!;
+    expect(ref?.html).toContain("AI practice");
+    expect(ref.html).toContain("AI derivation");
+    expect(ref.html).not.toMatch(/Bad answer|Invisible|corrupted|Insertion sort/);
+    expect(ref.solutions).toEqual({});
+    expect(r.report?.weeks[0].concepts[0].coverage).toMatchObject({practice:true,example:true});
+    expect(r.pages.every(p=>p.week===1)).toBe(true);
+  }
+  expect(stages).toEqual(["write"]);
+  expect(renders).toEqual([[2],[2]]);
+});
+
+it("bounds a long worksheet without losing later questions or caching a partial failure", async()=>{
+  const units:PageUnit[]=Array.from({length:14},(_,i)=>({...unit,id:"u"+i,kind:"figure",quote:"",visual:"question",image:"data:image/jpeg;base64,YQ==",page:i+1}));
+  const seen:number[][]=[];
+  let broken=true;
+  const opts={
+    concepts:[topic],tree,units:()=>units,cacheDir:root,progress,warnings:[],label:"Test",writers:1,
+    teaching:"balanced" as const,inspect:async(u:PageUnit)=>Buffer.from([u.page!]),
+    agent:(async task=>{
+      expect(task.phase).toBe("write");
+      const numbers=task.images!.map(n=>(task.files[n] as Uint8Array)[0]);
+      seen.push(numbers);
+      if (broken && seen.length===2) throw Error("simulated timeout");
+      const [row]=JSON.parse(String(task.files["concepts.json"]));
+      return {C1:{body:row.sources.map(({id,pageIndex}:{id:string;pageIndex:number})=>({
+        t:"say",question:"Exercise "+numbers[pageIndex-1],origin:"derived",text:"Working.",cite:[id]
+      }))}};
+    }) as AgentTask
+  };
+  expect((await writeWeek(opts)).composed.get("C1")?.body.length).toBe(12);
+  broken=false;
+  seen.length=0;
+  const recovered=await writeWeek(opts);
+  expect(seen.map(v=>v.length)).toEqual([12,2]);
+  expect(seen.flat().sort((a,b)=>a-b)).toEqual(units.map(u=>u.page));
+  expect(recovered.composed.get("C1")?.body.length).toBe(14);
+  await writeWeek(opts);
+  expect(seen.length).toBe(2);
+});
+
+it("sends only the flagged image to the reviewer and retries a failed review on the next update", async()=>{
+  const units:PageUnit[]=[1,2].map(page=>({...unit,id:"u"+page,page,kind:"figure",visual:"page",quote:"",image:"data:image/jpeg;base64,YQ=="}));
+  const stages:string[]=[];
+  const options={
+    concepts:[topic],tree,units:()=>units,cacheDir:root,progress,warnings:[],label:"Test",
+    teaching:"learning" as const,inspect:async(u:PageUnit)=>Buffer.from([u.page!]),
+    agent:(async task=>{
+      stages.push(task.phase!);
+      if(task.phase==="check"){
+        expect(task.images).toHaveLength(1);
+        expect(task.files[task.images![0]]).toEqual(Buffer.from([2]));
+        if(stages.length===2)throw Error("simulated failure");
+        return {reject:[]};
+      }
+      return {C1:{body:[
+        {t:"say",text:"Routine calculation.",cite:["s1"]},
+        {t:"say",text:"The exam requires a proof.",cite:["s2"]}
+      ]}};
+    }) as AgentTask
+  };
+  const first=await writeWeek(options);
+  expect(first.composed.get("C1")?.body).toEqual([{t:"say",text:"Routine calculation.",cite:["u1"]}]);
+  expect((await writeWeek(options)).composed.get("C1")?.body).toHaveLength(2);
+  await writeWeek(options);
+  expect(stages).toEqual(["write","check","write","check"]);
 });

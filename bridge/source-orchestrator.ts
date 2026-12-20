@@ -183,7 +183,7 @@ export function evidenceSummary(topics: Topic[], units: Iterable<PageUnit>) {
     const row = rows.get(u.concepts[0]);
     if (!row || seen.has(u.id)) continue;
     seen.add(u.id);
-    const kind = u.originalPage ? "unverified image" : u.role || u.kind;
+    const kind = u.originalPage ? "unverified image" : u.visual ? "original page" : u.role || u.kind;
     row.counts[kind] = (row.counts[kind] ?? 0) + 1;
     if (u.solution && !u.originalPage) row.counts.solutions = (row.counts.solutions ?? 0) + 1;
     if (row.examples.length < 2 && !u.originalPage) row.examples.push(brief(u.title || u.quote, 95));
@@ -200,7 +200,7 @@ function readingWeight(file: Decision) {
 function localCoverage(topics: Topic[], summary: ReturnType<typeof evidenceSummary>, reason: string): Coverage {
   const parents = new Set(topics.map(t => t.parent));
   const covered = new Set(summary.filter(row =>
-    Object.keys(row.counts).some(k => k !== "unverified image")).map(row => row.topic));
+    Object.keys(row.counts).some(k => k !== "unverified image" && k !== "original page")).map(row => row.topic));
   const gaps = topics.filter(t => !parents.has(t.id) && !covered.has(t.id))
     .map(t => ({ topic: t.id, missing: "No checked source material" }));
   return { gaps, rounds: 0, added: [], reason: reason + " Checked for missing evidence locally. Depth was not assessed." };
@@ -266,7 +266,7 @@ export async function fillGaps(
       prompt: (dir) =>
         [
           "Assess the course-specific requirements against checked evidence in " + join(dir, "coverage.json") + ". " + rules,
-          "List remaining material gaps. Choose at most two reserve slots, only for explicit gaps they are likely to resolve. Stop when coverage is adequate or no reserve would help. Never assume an unverified image is correct.",
+          "List remaining material gaps. Choose at most two reserve slots, only for explicit gaps they are likely to resolve. Stop when coverage is adequate or no reserve would help. Original pages await the writer. Never assume an unverified image is correct.",
           'Write `out/coverage.json`: {"gaps":[{"topic":"C1","missing":"worked example"}],"retrieve":[{"slot":1,"topic":"C1"}],"reason":"why continue or stop"}. Use empty arrays when appropriate.',
         ].join("\n"),
     })) as { gaps?: Gap[]; retrieve?: { slot: number; topic: string }[]; reason?: string } | null;

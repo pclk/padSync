@@ -123,7 +123,7 @@ export function liveModels(catalog: Catalog) {
   })));
 }
 
-export function processingReview(catalog: Catalog, prefs: ProcessingPreferences, sources: SourceEntity[], concepts: CourseConcept[], runs: RunRecord[]) {
+export function processingReview(catalog: Catalog, prefs: ProcessingPreferences, sources: SourceEntity[], concepts: CourseConcept[], runs: RunRecord[], faithful=false) {
   const accounts = catalog.enabled.map(a => ({
     id: a.id, label: a.label, detail: a.detail, quota: quota(a, catalog.readings),
     models: a.models.map(m => ({ id: m.id, label: m.label })),
@@ -132,14 +132,14 @@ export function processingReview(catalog: Catalog, prefs: ProcessingPreferences,
     const config = processingFor(prefs, id);
     const choice = config.model ?? taskModel("pipeline");
     const { account, model, label, effort } = describeModel(catalog.accounts, choice);
-    const estimate = estimateRun(sources, concepts, { ...config, model: choice }, runs);
+    const estimate = estimateRun(sources, concepts, { ...config, model: choice }, runs, !faithful);
     const price = priceFor(catalog.prices, choice, account?.defaultModel);
     const costs = price && estimate.inputTokens.map((input, i) => formatUsd(input * price.input + estimate.outputTokens[i] * price.output));
     const suggestion = recommendation(catalog, id, account);
     const recommended = suggestion && describeModel(catalog.accounts, suggestion);
     return {
       ...config,
-      mathsLimits: PDF_MATHS_LIMITS,
+      mathsLimits: faithful ? PDF_MATHS_LIMITS : [],
       fallbacks: (config.fallbacks ?? []).map(c => {
         const item = describeModel(catalog.enabled, c);
         return { label: item.label, model: c.options.model, account: c.options.account ?? c.agent,

@@ -546,6 +546,38 @@ describe("sub-agents (docs/developer/09-chat-and-voice.md)", () => {
     expect((await save(job.id, [])).body.cancel).toEqual([]);
   });
 
+  it("publishes one finished study pack under the original lease with its source material", async () => {
+    const th = await newThread();
+    const note = { path: "notes.md", mime: "text/markdown", text: "The forest has three components." };
+    await send(th.id, { question: "/study forests", files: [note] });
+    const job = await claim();
+    await update(job.id, { status: "done", output: "Started", sessionId: "old" });
+    const publish = (claimId: string) => call(t, "POST", `/api/bridge/jobs/${job.id}/followup`,
+      { claimId, results: "A forest has n-c edges.", studyPack: true, subtasks: ["t1"] }, { bearer: mac.token });
+    expect((await publish("clm_stale")).status).toBe(409);
+    expect((await publish(job.claimId)).body.turn).toBe(2);
+    expect((await publish(job.claimId)).body.turn).toBe(2);
+    const rows = await turns(th.id);
+    expect(rows).toHaveLength(2);
+    expect(rows[1]).toMatchObject({ status: "done", output: "A forest has n-c edges.", question: "Study pack" });
+    expect(await claim()).toBeNull();
+    expect(session(th.id)).toBeNull();
+    expect(JSON.parse(row("select chat_files from jobs where id = ?", rows[1].jobId)[0].chat_files)).toEqual([note]);
+  });
+
+  it("keeps the original attachment alongside ordinary background results", async () => {
+    const th = await newThread();
+    const note = { path: "notes.md", mime: "text/markdown", text: "Check me" };
+    await send(th.id, { question: "look this up", files: [note] });
+    const job = await claim();
+    await update(job.id, { status: "done", output: "Started" });
+    const body = { claimId: job.claimId, results: "Answer", subtasks: ["t1"] };
+    const url = `/api/bridge/jobs/${job.id}/followup`;
+    expect((await call(t, "POST", url, { ...body, studyPack: true }, { bearer: mac.token })).status).toBe(409);
+    await call(t, "POST", url, body, { bearer: mac.token });
+    expect((await claim()).files).toEqual([expect.objectContaining({ path: "subagent-results.md" }), note]);
+  });
+
   it("hands background answers back to the lead as a new turn with the same model", async () => {
     const th = await newThread({ agent: "codex" });
     await send(th.id, { options: { model: "gpt-6.2", effort: "high", dialogue: true } });
@@ -750,7 +782,7 @@ it("limits notebook excerpts to an active opted-in chat lease and excludes hidde
     JSON.stringify({ title: "Statistics" }), JSON.stringify({ blocks: [{ type: "markdown", text: "Bayes rule" }], solution: "Bayes secret" }));
   expect((await search(other)).status).toBe(403);
   expect((await search(mac, "clm_wrong")).status).toBe(403);
-  expect((await search()).body).toEqual({ sources: [], notebooks: [{ notebook: "Statistics", title: null, page: "page", excerpt: "Bayes rule" }] });
+  expect((await search()).body).toEqual({ sources: [], notebooks: [{ notebook: "Statistics", notebookId: "book", title: null, page: "page", excerpt: "Bayes rule" }] });
   await update(a.jobId, { status: "done", output: "ok" });
   expect((await search()).status).toBe(403);
 });

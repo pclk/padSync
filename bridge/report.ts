@@ -77,12 +77,13 @@ const words = (s: string) => (s.match(/\S+/g) ?? []).length;
 /** A concept's coverage, from its own units (primary concept) and its writing. */
 export function coverageOf(units: PageUnit[], writing?: Composed): Record<CoverageRole, boolean> {
   const own = units;
+  const practice = !!writing?.body.some(b=>b.t==="say" && b.origin==="derived" && b.question);
   const roles = new Set(own.filter((u) => u.kind === "passage").map((u) => u.role));
   return {
     definition: roles.has("definition") || roles.has("theorem"),
-    intuition: roles.has("intuition") || roles.has("motivation") || own.some((u) => u.kind === "figure") || own.some((u) => u.t !== undefined && u.kind === "passage"),
-    example: roles.has("worked-example") || !!writing?.body.some((b) => b.t === "example") || own.some((u) => (u.kind === "problem" || u.kind === "exercise") && !!u.solution),
-    practice: own.some((u) => u.kind === "problem" || u.kind === "exercise"),
+    intuition: roles.has("intuition") || roles.has("motivation") || own.some((u) => u.kind === "figure" && !u.visual) || own.some((u) => u.t !== undefined && u.kind === "passage"),
+    example: practice || roles.has("worked-example") || !!writing?.body.some((b) => b.t === "example") || own.some((u) => (u.kind === "problem" || u.kind === "exercise") && !!u.solution),
+    practice: practice || own.some((u) => u.kind === "problem" || u.kind === "exercise"),
   };
 }
 
@@ -91,7 +92,7 @@ export function readingMinutes(units: PageUnit[], writing: Composed | undefined,
   let n = 0;
   if (writing) {
     for (const b of writing.body) {
-      if (b.t === "say" || b.t === "pitfall") n += words(b.text);
+      if (b.t === "say" || b.t === "pitfall") n += words(b.text) + words(b.question ?? "");
       else if (b.t === "compare") n += words(b.text) + b.ids.reduce((k, id) => k + words(byId.get(id)?.quote ?? ""), 0);
       else n += words(byId.get(b.id)?.quote ?? "") + words(byId.get(b.id)?.solution ?? "");
     }
