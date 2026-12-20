@@ -152,7 +152,7 @@ export function PipelinePanel({ course, sources, onError, picked = [], onPicked 
       {proposal && <Proposal course={course} proposal={proposal.result} onDone={() => setProposal(null)} onAgain={(note) => void start("concepts", { note, previous: proposal.result.proposal?.concepts })} busy={busy} />}
 
       {busy && <p className="px-3 pt-3 text-sm font-medium">Settings for future runs</p>}
-      <ProcessingPresets courseId={course.id} sources={review.estimates} concepts={selectedTopics(concepts,review.scope)} />
+      <ProcessingPresets faithful={review.plan.teaching==="faithful"} courseId={course.id} sources={review.estimates} concepts={selectedTopics(concepts,review.scope)} />
 
       <div className="p-3 text-sm text-slate-600">
         {!concepts.length && !proposal ? (

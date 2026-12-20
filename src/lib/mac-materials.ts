@@ -169,7 +169,7 @@ export async function macMaterials(request: Request) {
     const estimate = sourceSelection(all,plan,course,request.picked);
     const {rows,files,label,candidates} = sourceSelection(all,plan,course,request.picked,processingFor(prefs).excludeBookPdfs);
     return {
-      ...processingReview(catalog, prefs, estimateFiles(estimate), selectedTopics(concepts,estimate.scope), runs),
+      ...processingReview(catalog, prefs, estimateFiles(estimate), selectedTopics(concepts,estimate.scope), runs, plan.teaching==="faithful"),
       orchestration: {config:read(keys.workflow,defaultWorkflow), models:liveModels(catalog),
         defaults:roles.map(id => ({id,...roleDefaults[id]})), pending:read(keys.readingPlan,null), report:read(keys.readingReport,null)},
       inspection:{rows, label, ...learningSettings(plan), requireAll: !!plan.requireAll, ...handwritingSettings(plan), inkRetries:plan.inkRetries, inkBudget:plan.inkBudget, quality:qualityControls(plan), choices:plan.quality ?? {}, groups:estimate.groups, lectureGroup:plan.lectureGroup ?? 0, autoAssign:!!plan.autoAssign, candidates:candidates.length, ready:!!available.length, count:files.length, available:pickerWeeks(course,all,plan), mode:plan.mode, week:plan.week, lectures:plan.lectures},

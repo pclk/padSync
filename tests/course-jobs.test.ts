@@ -233,7 +233,7 @@ describe("course jobs", () => {
     writeValue(keys.schedule, "08:00");
     await scan(true);
     const request = posted.at(-1)!.pipeline!;
-    expect(request).toMatchObject({ version: 2, step: "assign" });
+    expect(request).toMatchObject({ version: 3, step: "assign", segment:true });
     expect(request.weekScope).toBeUndefined();
     const sent = request.sources as { id: string; path: string; fingerprint: string }[];
     expect(sent.map(s => s.path).sort()).toEqual(["mixed.pdf", "notes.pdf"]);
@@ -265,7 +265,7 @@ describe("course jobs", () => {
     writeValue(keys.schedule, "");
   });
 
-  it("uses the saved Mac lecture group even on all-week manual runs and page rebuilds", async () => {
+  it("uses automatic planning and the saved Mac lecture group on all-week runs and page rebuilds", async () => {
     const folder = await makeCourse("MA1521");
     const courseId = folder.id;
     const course = { code: "MA1521", concepts: [{ id: "C1", label: "Limits", week: 1 }] };
@@ -277,13 +277,21 @@ describe("course jobs", () => {
     await putEntities([{ ...folder, data: { ...folder.data, course } }, ...sources]);
     const review = await macMaterials({ courseId, action: "sourcePlan", edit: { lectureGroup: 1 } });
     expect(review).toMatchObject({ inspection: { groups: [1, 2], lectureGroup: 1, count: 2,
-      inkDetail: "complete", handwriting: "balanced" }, orchestration: { config: { mode: "manual" } } });
+      inkDetail: "complete", handwriting: "balanced" }, orchestration: { config: { mode: "auto" } } });
     await macMaterials({ courseId, action: "process", preset: "saver", pending: ["0", "1", "2"] });
-    expect(posted[0].pipeline).toMatchObject({ teaching:"balanced", reservePercent:0, inkDetail: "complete", handwriting: "balanced", only: ["0", "2"], sources: [{ id: "0" }, { id: "2" }] });
+    expect(posted[0].pipeline).toMatchObject({ teaching:"balanced", reservePercent:0, roles:{}, planning:{rounds:1}, only: ["0", "2"], sources: [{ id: "0" }, { id: "2" }] });
     finish(inFlight()[0].id, { ...proposal([]), step: "process", proposal: undefined, processed: [] });
     await pollCourseJobs();
     await macMaterials({ courseId, action: "pages" });
-    expect(posted.at(-1)?.pipeline).toMatchObject({ step: "pages", teaching:"balanced", inkDetail: "complete", handwriting: "balanced", sources: [{ id: "0" }, { id: "2" }] });
+    expect(posted.at(-1)?.pipeline).toMatchObject({ step: "pages", teaching:"balanced", sources: [{ id: "0" }, { id: "2" }] });
+    for(const {pipeline} of posted) {
+      expect(pipeline).not.toHaveProperty("handwriting");
+      expect(pipeline).not.toHaveProperty("inkDetail");
+    }
+    await cancelCourseJob(inFlight()[0].id);
+    await macMaterials({ courseId, action: "sourcePlan", edit: {teaching:"faithful"} });
+    await macMaterials({ courseId, action: "pages" });
+    expect(posted.at(-1)?.pipeline).toMatchObject({teaching:"faithful",inkDetail:"complete",handwriting:"balanced"});
     await cancelCourseJob(inFlight()[0].id);
   });
 
@@ -301,7 +309,7 @@ describe("course jobs", () => {
     const review=await macMaterials({courseId,action:"sourcePlan",edit:{id:"0",fingerprint:files[0].sha256,choice:{week:1,pages:"2-4"}}});
     expect(review).toMatchObject({inspection:{label:"Only Week 1",count:1}});
     await macMaterials({courseId,action:"process",preset:"saver",pending:["0","1"]});
-    expect(posted[0].pipeline).toMatchObject({version:2,only:["0"],sourceWeeks:{"0":1},pageRanges:{"0":"2-4"},weekScope:[1]});
+    expect(posted[0].pipeline).toMatchObject({version:3,only:["0"],sourceWeeks:{"0":1},pageRanges:{"0":"2-4"},weekScope:[1]});
     finish(inFlight()[0].id,{...proposal([]),step:"process",proposal:undefined,processed:[
       {id:"0",parts:["2-4"],fingerprint:files[0].sha256,units:1,dropped:0,events:0}
     ],writeNext:[1,2]});
@@ -335,6 +343,7 @@ describe("course jobs", () => {
       return original(url, init);
     });
     const folder = await makeCourse("CS2100");
+    writeValue(courseKeys(folder.id).workflow,{...defaultWorkflow, mode:"manual"});
     const courseId = folder.id;
     const sources = ["a", "b"].map(id => newEntity<"source", SourceData>("source", courseId, "", {
       name: id, path: id + ".txt", class: "readable", origin: "folder", fingerprint: id, size: 4000,
@@ -360,7 +369,8 @@ describe("course jobs", () => {
     await expect(macMaterials({ courseId, action: "process", preset: "high", pending: ["a", "b"], picked: [] })).rejects.toThrow("syncing");
     await macMaterials({ courseId, action: "process", preset: "high", pending: ["a", "b"], picked: ["a"] });
     expect(posted[0]).toMatchObject({ agent: "codex", options: { account: "work", model: "gpt-6.3-astra", effort: "medium" },
-      pipeline: { only: ["a"], reusePending: true, fullBooks: false, smallParts: true, holdScans: true, maxMathsPages: 0 } });
+      pipeline: { only: ["a"], reusePending: true, fullBooks: false, smallParts: true, holdScans: true, teaching:"balanced" } });
+    expect(posted[0].pipeline).not.toHaveProperty("maxMathsPages");
     finish(inFlight()[0].id, { ...proposal([]), step: "process", skipped: [{ id: "a", reason: "Check the scan" }] });
     await pollCourseJobs();
     expect(stored(courseKeys(courseId).pipelineLast)).toContain("a · Check the scan");
@@ -377,7 +387,9 @@ describe("course jobs", () => {
 
   it("keeps course presets independent and pins a run’s model and writing choices across follow-ups", async () => {
     const a = await makeCourse("CS3230");
+    writeValue(courseKeys(a.id).workflow,{...defaultWorkflow, mode:"manual"});
     const b = await makeCourse("MA1521");
+    writeValue(courseKeys(b.id).workflow,{...defaultWorkflow, mode:"manual"});
     const model = { agent: "codex", options: { account: "codex_work", model: "test-model", effort: "high" } };
     const fallbacks = [{ agent: "claude", options: { model: "sonnet" } }];
     writeValue(courseKeys(a.id).processing, { selected: "high", overrides: { high: { model, fallbacks } } });
@@ -426,6 +438,7 @@ describe("course jobs", () => {
 
   it("applies a processed result once, however many polls see it finish", async () => {
     const a = await makeCourse("CS2040S");
+    writeValue(courseKeys(a.id).workflow,{...defaultWorkflow, mode:"manual"});
     const id = await startPipeline(a, "process");
     finish(id, { ...proposal([]), step: "process", proposal: undefined, deferredWeeks: [3] });
     await Promise.all([pollCourseJobs(), pollCourseJobs(), pollCourseJobs()]);
@@ -512,6 +525,7 @@ describe("course jobs", () => {
 
   it("links finished process jobs directly to the generated week notebooks", async () => {
     const a = await makeCourse("CS2040S");
+    writeValue(courseKeys(a.id).workflow,{...defaultWorkflow, mode:"manual"});
     const id = await startPipeline(a, "process");
     const html = (concept: string) => `<section data-concept="${concept}"><h2>${concept}</h2><p>Content</p></section>`;
     finish(id, {
@@ -573,6 +587,7 @@ describe("course jobs", () => {
   // Pages sooner (docs/course-generation-plan.md 3.1, 3.2, 3.4).
   it("sends the weeks most urgent first and a Process run's new weeks plain first, then queues what a run left", async () => {
     const folder = await makeCourse("CS1231S");
+    writeValue(courseKeys(folder.id).workflow,{...defaultWorkflow, mode:"manual"});
     const now = Date.now();
     const monday = (days: number) => new Date(now + days * 86_400_000).toISOString().slice(0, 10);
     await putEntities([{ ...folder, data: { ...folder.data, course: { code: "CS1231S", concepts: [{ id: "C5", label: "R", week: 5 }], weeks: [{ n: 4, from: monday(-10) }, { n: 5, from: monday(-2) }, { n: 6, from: monday(5) }, { n: 3, from: monday(-17) }] } } }]);

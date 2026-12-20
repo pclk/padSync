@@ -225,6 +225,10 @@ export async function resumablePipeline(o: Options) {
           ? [...mechanical, ...route.choices.filter(c => !mechanical.some(m => key(m) === key(c)))]
           : route.choices);
         const eligible = pool.filter(c => !task.images?.length || c.agent !== "antigravity");
+        // An optional image check must not park an entire study job on a
+        // text-only reviewer. The caller withholds only the flagged claims.
+        if (task.phase==="check" && task.images?.length && !eligible.length)
+          throw new Error("Choose an image-capable reviewer to check flagged originals.");
         if (route.separateReview && task.phase === "check" && eligible.length > 1) eligible.push(eligible.shift()!);
         // Consume each explicit retry just once, including across a restart.
         if (route.retryToken && route.retryToken !== lastRetry && !route.error) {
