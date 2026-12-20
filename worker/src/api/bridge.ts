@@ -67,6 +67,11 @@ export const catalogSchema = z.object({
         defaultModel: z.string().regex(ID_RE).optional().catch(undefined),
         defaultEffort: EFFORT.optional().catch(undefined),
         models: z.array(modelSchema).max(40),
+        bridge: z.object({
+          library: z.boolean(), python: z.boolean(), web: z.boolean(), warm: z.boolean(),
+          canvas: z.boolean(), panopto: z.boolean(), calendar: z.boolean(), speech: z.boolean(), lectern: z.boolean(),
+          firstTextMs: z.number().int().nonnegative().optional(),
+        }).optional(),
       }),
     )
     .max(12),
@@ -279,6 +284,15 @@ export const bridge: Area = {
         if (r.ok) return json({ status: r.status, cancelled: false });
         if (r.reason === "cancelled") return json({ status: "cancelled", cancelled: true });
         return error(409, "job is not running on this device");
+      },
+    },
+    {
+      method: "POST", path: "/api/bridge/jobs/:id/library", auth: "device",
+      async handler(ctx) {
+        const parsed = z.object({ claimId: claimIdSchema, query: z.string().trim().min(2).max(200), fingerprints: z.array(z.string().regex(/^[a-f0-9]{64}$/)).max(12).default([]) }).safeParse(await ctx.req.json().catch(() => null));
+        if (!parsed.success) return error(400, "A search phrase and job lease are required");
+        const results = await ctx.room("jobs", "library", { id: ctx.params.id, deviceId: device(ctx).deviceId, ...parsed.data });
+        return results === null ? error(403, "Library access unavailable") : json(results);
       },
     },
     {

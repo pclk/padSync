@@ -738,3 +738,19 @@ describe("searching chats (PS-097)", () => {
     expect(await search("eigenval")).toEqual(["Live"]);
   });
 });
+
+it("limits notebook excerpts to an active opted-in chat lease and excludes hidden solutions", async () => {
+  const th = await newThread();
+  const a = await turnOf(th.id);
+  const job = await claim();
+  const search = (b = mac, claimId = job.claimId) => call(t, "POST", `/api/bridge/jobs/${a.jobId}/library`, { query: "bayes", claimId }, { bearer: b.token });
+  expect((await search()).status).toBe(403);
+  await call(t, "PUT", "/api/prefs", { key: "ai.subagents", value: { library: true, verify: true, warm: true, python: true, autoRoute: true } });
+  t.room.sql.exec("insert into entities(id,kind,notebook_id,data,hlc,seq) values('book','notebook','book',?,'a',1),('page','section','book',?,'b',2)",
+    JSON.stringify({ title: "Statistics" }), JSON.stringify({ blocks: [{ type: "markdown", text: "Bayes rule" }], solution: "Bayes secret" }));
+  expect((await search(other)).status).toBe(403);
+  expect((await search(mac, "clm_wrong")).status).toBe(403);
+  expect((await search()).body).toEqual({ sources: [], notebooks: [{ notebook: "Statistics", title: null, page: "page", excerpt: "Bayes rule" }] });
+  await update(a.jobId, { status: "done", output: "ok" });
+  expect((await search()).status).toBe(403);
+});

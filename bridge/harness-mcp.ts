@@ -5,8 +5,10 @@
 //   PADSYNC_HARNESS_URL    http://127.0.0.1:<port>/call
 //   PADSYNC_HARNESS_TOKEN  this run's token; it stops working when the lead's turn ends
 
-import { HARNESS_SERVER, HARNESS_TOOLS, MAX_WAIT_SEC, sortedTools } from "./harness-tools.ts";
+import { HARNESS_SERVER, HARNESS_TOOLS, STUDY_TOOLS, MAX_WAIT_SEC, sortedTools } from "./harness-tools.ts";
 
+const enabled = process.env.PADSYNC_STUDY_TOOLS?.split(",") ?? [];
+const tools = [...HARNESS_TOOLS, ...STUDY_TOOLS.filter(t => enabled.includes(t.name))];
 const url = process.env.PADSYNC_HARNESS_URL ?? "";
 const token = process.env.PADSYNC_HARNESS_TOKEN ?? "";
 
@@ -46,10 +48,10 @@ async function handle(m: Msg) {
     case "ping":
       return reply(m.id, {});
     case "tools/list":
-      return reply(m.id, { tools: sortedTools() });
+      return reply(m.id, { tools: sortedTools(tools) });
     case "tools/call": {
       const name = String(m.params?.name ?? "");
-      if (!HARNESS_TOOLS.some((t) => t.name === name)) return fail(m.id, -32602, `no tool ${name}`);
+      if (!tools.some((t) => t.name === name)) return fail(m.id, -32602, `no tool ${name}`);
       const r = await call(name, m.params?.arguments);
       // Pictures (a page, a finished figure) go as MCP image content, for the model to look at.
       return reply(m.id, { content: [{ type: "text", text: r.text }, ...(r.images ?? []).map((i) => ({ type: "image", data: i.base64, mimeType: i.mime }))], ...(r.isError ? { isError: true } : {}) });

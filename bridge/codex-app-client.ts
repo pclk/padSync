@@ -31,6 +31,9 @@ export interface CodexVoiceTurn {
   prefix: string;
   /** This turn's dynamic tail. */
   tail: string;
+  /** Typed chats restore saved history on a cold thread, then match only its actual successor. */
+  restore?: string;
+  nextKey?: (answer: string) => string;
   /** Absolute paths of images for this turn (localImage). */
   images?: string[];
   cwd: string;
@@ -267,6 +270,10 @@ export class CodexAppClient {
         clearTimeout(timer);
         t.signal?.removeEventListener("abort", onAbort);
         this.touch();
+        if (t.nextKey && this.thread?.id === threadId) {
+          if (r.status === "done") this.thread.key = t.nextKey(r.output);
+          else this.thread = null;
+        }
         resolve({ ...r, ...(usage ? { usage } : {}), started });
       };
       const onAbort = () => {
@@ -319,7 +326,7 @@ export class CodexAppClient {
         }
       };
       this.listeners.add(listen);
-      const input: unknown[] = [{ type: "text", text: t.tail, text_elements: [] }, ...(t.images ?? []).map((path) => ({ type: "localImage", path }))];
+      const input: unknown[] = [{ type: "text", text: (started ? t.restore ?? "" : "") + t.tail, text_elements: [] }, ...(t.images ?? []).map((path) => ({ type: "localImage", path }))];
       this.request("turn/start", { threadId, input, ...(t.effort ? { effort: t.effort } : {}), ...(t.model ? { model: t.model } : {}) })
         .then((r) => {
           turnId = (r as { turn?: { id?: string } })?.turn?.id ?? null;

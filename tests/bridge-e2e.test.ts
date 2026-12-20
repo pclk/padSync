@@ -31,6 +31,20 @@ const sawContext = fs.existsSync("context.md") && fs.readFileSync("context.md", 
 const byPath = prompt.includes("\`" + process.cwd() + "/section.png\`") && !prompt.includes("base64");
 const out = (o) => process.stdout.write(JSON.stringify(o) + "\\n");
 out({ type: "system", subtype: "init" });
+if (prompt.includes("study fixture") || prompt.includes("subagent-results.md")) {
+  let result = "Reviewer checked the draft";
+  if (prompt.includes("Prepare a summary")) result = "Practice questions ready";
+  else if (prompt.includes("subagent-results.md")) result = "Study follow-up delivered";
+  else if (process.argv.includes("--mcp-config")) {
+    const env = JSON.parse(process.argv[process.argv.indexOf("--mcp-config") + 1]).mcpServers.padsync.env;
+    const response = await fetch(env.PADSYNC_HARNESS_URL, { method: "POST", headers: { authorization: "Bearer " + env.PADSYNC_HARNESS_TOKEN },
+      body: JSON.stringify({tool: "search_library", args: {query:"study fixture"}}) });
+    const found = await response.json();
+    result = [env.PADSYNC_STUDY_TOOLS, prompt.includes("inline Markdown links"), found.text.includes("notebooks")].join(" ");
+  }
+  out({ type: "result", subtype: "success", is_error: false, result });
+  process.exit(0);
+}
 // A pipeline task (bridge/pipeline.ts): quote the file's first real line under the tree's second concept.
 if (fs.existsSync("source.txt")) {
   if (process.argv.includes("exhausted") || process.argv.includes("opus")) {
@@ -169,6 +183,27 @@ afterEach(async () => {
 });
 
 describe("bridge end to end", () => {
+  it("routes a cited chat, runs the library tool, verifies and hands off a study pack", async () => {
+    await startBridge();
+    await api.call("PUT", "/api/prefs", { key: "ai.subagents", value: { library: true, verify: true, autoRoute: true } });
+    const { thread } = (await api.call("POST", "/api/chat/threads", { notebookId: "nb", agent: "claude" })).body;
+    const url = "/api/chat/threads/" + thread.id;
+    const send = (question: string) => api.call("POST", url + "/turns", { question, files: [], uploads: [], options: { webSearch: true } });
+    const turns = async () => (await api.call("GET", url)).body.turns as { status: string; output: string }[];
+    await send("Prove the study fixture");
+    const [first] = await waitFor(turns, rows => rows[0]?.status === "done");
+    expect(first.output).toContain("Routed to");
+    expect(first.output).toContain("search_library true true");
+    expect(first.output).toContain("Reviewer checked the draft");
+    await send("/study study fixture");
+    const rows = await waitFor(turns, rows => rows[2]?.status === "done");
+    expect(rows[1].output).toContain("Study task started");
+    expect(rows[2].output).toContain("Study follow-up delivered");
+    await send("/research study fixture");
+    const research = await waitFor(turns, turns => turns[3]?.status === "done");
+    expect(research[3].output).toContain("No source links were returned");
+  }, 25000);
+
   it("claims a job, runs the agent with the section files, streams, and completes", async () => {
     await startBridge();
     const id = await ask("Is line 3 right?");

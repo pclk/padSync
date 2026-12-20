@@ -12,6 +12,11 @@ export interface EffortRange {
 
 /** The pref as saved. Unset `models`: the defaults below. */
 export interface SubagentPref {
+  library?: boolean;
+  warm?: boolean;
+  autoRoute?: boolean;
+  verify?: boolean;
+  python?: boolean;
   /** Off: no lead gets the sub-agent tools. Default on. */
   enabled?: boolean;
   /** account id → model id → allowed efforts. A model that isn't listed can't be a sub-agent. */

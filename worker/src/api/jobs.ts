@@ -193,7 +193,7 @@ export interface ClaimedJob extends Job {
   image: string | null;
   files: JobFile[];
   /** A chat turn's thread (its agent session) and earlier answers. */
-  thread?: { agent: string; agent_session: unknown };
+  thread?: { id?: string; agent: string; agent_session: unknown };
   history?: { question: string; output: string }[];
   /** A chat turn's sub-agent setting (bridge/subagent-policy.ts) and the models hidden from the chat. */
   subagents?: { pref: unknown; disabled: Record<string, string[]> };
@@ -671,7 +671,7 @@ export const jobs: Area = {
       // A chat turn also carries the thread's agent session and its earlier answers.
       const thread = room.sql.exec<{ agent: string; agent_session: string | null }>("select agent, agent_session from chat_threads where id = ?", r.thread_id).toArray()[0];
       const history = room.sql.exec<{ question: string; output: string }>("select question, output from jobs where thread_id = ? and turn < ? and status = 'done' order by turn", r.thread_id, r.turn).toArray();
-      return { ...job, ...(thread ? { thread: { agent: thread.agent, agent_session: parse(thread.agent_session, null) } } : {}), history, subagents: subagentPrefs(room) };
+      return { ...job, ...(thread ? { thread: { id: r.thread_id, agent: thread.agent, agent_session: parse(thread.agent_session, null) } } : {}), history, subagents: subagentPrefs(room) };
     },
     /**
      * A bridge update to a job it holds. Only the claiming device may write, and only while the job is
@@ -753,6 +753,10 @@ export const jobs: Area = {
         if (r.thread_id) {
           if (u.question !== undefined)
             room.sql.exec("update chat_threads set title = ?, updated_at = ? where id = ? and title = ''", cpLeft(u.question.split("\n")[0], 60), now, r.thread_id);
+          if (status === "done" && r.kind === "chat" && u.sessionId === undefined) {
+            // A warm, routed or reviewed reply exists only in history. Never resume a stale CLI session.
+            room.sql.exec("update chat_threads set agent_session = null where id = ?", r.thread_id);
+          }
           if (u.sessionId !== undefined && status === "done") {
             const account = parse<JobOptions>(r.options, {}).account;
             const session = { agent: r.agent, sessionId: u.sessionId, ...(account != null ? { account } : {}) };
@@ -820,7 +824,34 @@ export const jobs: Area = {
       chatHint(room, job.thread_id);
       return { ok: true, status: "queued", received, expected };
     },
-    /** One part of an upload, for the device that is running the job. */
+    /** An opted-in running chat can request short notebook excerpts. */
+    library(room: RoomContext, a: { id: string; deviceId: string; claimId: string; query: string; fingerprints: string[] }) {
+      const pref = subagentPrefs(room).pref as { library?: boolean; enabled?: boolean } | null;
+      if (!pref?.library || pref.enabled === false) return null;
+      if (!room.sql.exec("select 1 from jobs where id = ? and kind = 'chat' and claimed_by = ? and claim_id = ? and status = 'running'",
+        a.id, a.deviceId, a.claimId).toArray().length) return null;
+      // Project visible text explicitly. Hidden solutions, audio, ink and image data never leave the room.
+      const sources = a.fingerprints.length ? room.sql.exec<{ hash: string; name: string }>(
+        `select json_extract(data,'$.fingerprint') as hash, substr(json_extract(data,'$.name'),1,200) as name
+         from entities where kind='source' and deleted=0 and json_extract(data,'$.fingerprint') in (${a.fingerprints.map(() => "?").join(",")}) limit 12`,
+        ...a.fingerprints).toArray() : [];
+      const notebooks = room.sql.exec(`with passages as (
+        select e.notebook_id as nb, e.id as page, json_extract(b.value, '$.text') as body
+        from entities e, json_each(e.data, '$.blocks') b
+        where e.kind = 'section' and e.deleted = 0 and b.type = 'object'
+        and json_extract(b.value, '$.type') in ('markdown','callout','prompt','rewrite')
+        union all
+        select notebook_id, parent_id, json_extract(data, '$.text') from entities where kind = 'textbox' and deleted = 0
+      )
+      select substr(json_extract(n.data, '$.title'),1,160) as notebook,
+             substr(json_extract(s.data, '$.title'),1,160) as title, page,
+             substr(body, max(1, instr(lower(body),lower(?))-160), 500) as excerpt
+      from passages p join entities n on n.id=p.nb and n.kind='notebook' and n.deleted=0
+      join entities s on s.id=p.page and s.kind='section' and s.notebook_id=p.nb and s.deleted=0
+      where instr(lower(body),lower(?)) > 0 and json_extract(s.data,'$.orphaned') is null
+      and json_extract(s.data,'$.migrationPending') is null limit 8`, a.query, a.query).toArray();
+      return { notebooks, sources };
+    },
     getInput(room: RoomContext, a: { id: string; deviceId: string; claimId?: string; path: string; part: number }) {
       const row = room.sql.exec<{ data: string; claim_id: string | null }>(
         `select i.data, j.claim_id from job_inputs i join jobs j on j.id = i.job_id

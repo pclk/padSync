@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { LiveUsageChip } from "./UsageMeter";
 import * as api from "@/lib/chat-api";
 import type { CatalogAccount, DisabledModels } from "@/lib/chat-types";
 import { readStored, writeStored } from "@/lib/chat-ui";
@@ -67,7 +68,47 @@ export function SubagentSettings({ accounts, real, disabled }: { accounts: Catal
   };
   const allowedCount = Object.values(models).reduce((n, m) => n + Object.keys(m).length, 0);
 
+  const bridge = real ? accounts.find(a => a.bridge)?.bridge : undefined;
   return (
+    <>
+    <div className="mb-4 overflow-hidden rounded-xl border border-slate-200">
+      <div className="space-y-2 bg-slate-50 px-3 py-3">
+        <h3 className="text-sm font-semibold text-slate-800">Mac bridge</h3>
+        {!bridge ? <p className="text-xs text-slate-500">Waiting for a capability report from the Mac.</p> : <>
+          <div className="flex flex-wrap gap-1.5">
+            {(["speech", "lectern", "canvas", "panopto", "calendar"] as const).map(key =>
+              <span key={key} className={`rounded-md px-2 py-1 text-xs ${bridge[key] ? "bg-emerald-100 text-emerald-900" : "bg-slate-200 text-slate-600"}`}>
+                {key[0].toUpperCase() + key.slice(1)} · {bridge[key] ? "configured" : "off"}
+              </span>)}
+          </div>
+          <div className="space-y-1 text-xs text-slate-600">
+            {accounts.map(a => <div className="flex flex-wrap items-center justify-between gap-x-2" key={a.id}>
+              <span>{a.label}</span>
+              <LiveUsageChip account={a.id} />
+              <span>{a.models.length} models{a.bridge?.web && " · web"}{a.bridge?.warm && " · warm chat"}
+                {a.bridge?.firstTextMs != null && ` · ${(a.bridge.firstTextMs / 1000).toFixed(1)} s to first text`}</span>
+            </div>)}
+          </div>
+        </>}
+        <p className="text-xs text-slate-500">Last reported configuration. Plan readings appear when available. For a background study pack, attach material and send <code>/study topic</code>. For cited research, turn on Web search and send <code>/research topic</code>.</p>
+      </div>
+      {([
+        ["library", "Search across courses", "Share relevant excerpts from synced notebook text, local notes and cached course material with the chat model.", bridge?.library],
+        ["python", "Sandboxed Python", "Offer SymPy, NumPy and plots when Run code is on. Downloads packages on first use.", bridge?.python],
+        ["warm", "Keep Codex ready", "Reuse the Mac process for plain text chats with Web search and Run code off. These replies use no tools or edits. Turn off course search first.", accounts.some(a => a.bridge?.warm)],
+        ["autoRoute", "Choose a model automatically", "Overrides the typed chat model using difficulty, plan headroom and response time. May use any allowed account below.", !!bridge],
+        ["verify", "Check difficult answers", "Ask a different allowed model to review complex questions before showing the answer. Uses additional quota.", !!bridge],
+      ] as const).map(([key, label, hint, available]) => {
+        const needsAgents = key !== "warm";
+        const blocked = !available || (needsAgents && (!enabled || !allowedCount));
+        return <label key={key} className="flex items-center gap-3 border-t border-slate-100 px-3 py-2">
+          <span className="min-w-0 flex-1"><span className="block text-sm font-medium text-slate-800">{label}</span>
+            <span className="block text-xs text-slate-500">{hint} {blocked && (available ? "Requires Sub-agents below." : "Unavailable on this bridge.")}</span>
+          </span>
+          <input type="checkbox" aria-label={label} className="switch shrink-0" disabled={blocked && !pref?.[key]} checked={!!pref?.[key]} onChange={e => save({ ...pref, [key]: e.target.checked })} />
+        </label>;
+      })}
+    </div>
     <div className="mb-4 rounded-xl border border-slate-200" data-subagents>
       <div className="flex items-center gap-3 border-b border-slate-100 px-3 py-2">
         <span className="min-w-0 flex-1">
@@ -160,5 +201,6 @@ export function SubagentSettings({ accounts, real, disabled }: { accounts: Catal
       )}
       {error && <p className="px-3 pb-2 text-xs text-rose-700">{error}</p>}
     </div>
+    </>
   );
 }

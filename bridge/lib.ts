@@ -71,7 +71,7 @@ export interface ClaimedJob {
   /** Default "ask". "sources" scans a course folder (bridge/sources.ts) and runs no agent;
    *  "pipeline" processes a course's sources (bridge/pipeline.ts). */
   kind?: "ask" | "chat" | "sources" | "pipeline";
-  thread?: { agent: Agent; agent_session: {agent: Agent; sessionId: string; account?: string | null} | null };
+  thread?: { id?: string; agent: Agent; agent_session: {agent: Agent; sessionId: string; account?: string | null} | null };
   history?: {question:string;output:string}[];
   notebookId: string;
   sectionId: string | null;
@@ -827,6 +827,7 @@ export function claudeThinkingSupported(bin = "claude"): boolean {
 
 /** Where a lead model's harness tools are served (bridge/harness.ts): its MCP server passes calls there. */
 export interface HarnessLink {
+  studyTools?: string[];
   url: string;
   token: string;
 }
@@ -837,7 +838,7 @@ export const HARNESS_MCP_SCRIPT = join(dirname(fileURLToPath(import.meta.url)), 
 export const HARNESS_TOOL_TIMEOUT_S = 330;
 
 function harnessServer(h: HarnessLink) {
-  return { command: process.execPath, args: [HARNESS_MCP_SCRIPT], env: { PADSYNC_HARNESS_URL: h.url, PADSYNC_HARNESS_TOKEN: h.token } };
+  return { command: process.execPath, args: [HARNESS_MCP_SCRIPT], env: { PADSYNC_HARNESS_URL: h.url, PADSYNC_HARNESS_TOKEN: h.token, ...(h.studyTools?.length ? { PADSYNC_STUDY_TOOLS: h.studyTools.join(",") } : {}) } };
 }
 
 /**
@@ -1322,7 +1323,10 @@ export class BridgeApi {
     return res;
   }
 
-  /** What this Mac can run, for padSync's model picker (bridge/catalog.ts). */
+  library(jobId: string, query: string, fingerprints: string[], signal: AbortSignal) {
+    return this.call<{ notebooks: unknown[]; sources: { hash: string; name: string }[] }>("POST", `/api/bridge/jobs/${encodeURIComponent(jobId)}/library`, { ...this.lease(jobId), query, fingerprints }, { signal, timeoutMs: 8000 });
+  }
+
   catalog(accounts: CatalogAccount[]) {
     return this.call<{ ok: true }>("POST", "/api/bridge/catalog", { accounts });
   }
