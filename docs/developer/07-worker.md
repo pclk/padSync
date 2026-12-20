@@ -54,6 +54,12 @@ The room accepts two kinds of [[WebSocket|websocket]]:
   `page_callout` frames to devices. It uses authenticated HTTP for claims and results.
   Device sync messages are refused on this socket.
 
+A native app can request an additional iPad or Mac tag when connecting to
+`/ws`. The room issues a `nearby` message with temporary pairing credentials
+only to a single pair of these sockets. Changes in membership tell the iPad
+when to keep sending previews for other clients. The bridge cannot join a
+pair. See [Sync](#md-sync) for the direct connection.
+
 Sockets are tagged `device` or `bridge` when accepted, so the room can send to one group. They use
 [[hibernation]]: between messages, the room can be removed from memory while sockets stay connected,
 and Cloudflare wakes it when the next message arrives. A plain `"ping"` is answered `"pong"` by the

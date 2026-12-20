@@ -24,6 +24,10 @@
     "tip": "A saved copy of what a test produced last time. The test fails if the output changes, and you accept a deliberate change by updating the baseline.",
     "label": "baseline"
   },
+  "bonjour": {
+    "term": "Bonjour",
+    "tip": "Apple’s way for apps to find a service on the local network by name. padSync uses a temporary random name for each Mac and iPad pair."
+  },
   "block": {
     "term": "Block",
     "tip": "One piece of printed content on a page: a paragraph of Markdown, maths, a code listing, an image, a callout, or a study exercise such as a cloze or recall prompt.",

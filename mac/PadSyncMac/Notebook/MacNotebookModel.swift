@@ -149,6 +149,10 @@ final class MacNotebookModel {
                     self.title = nbTitle
                     self.sectionIndex = Dictionary(uniqueKeysWithValues: bundles.enumerated().map { ($1.id, $0) })
                     self.sections = bundles
+                    self.store.retireSavedInk(in: nbId) { section, stroke in
+                        guard let index = self.sectionIndex[section] else { return false }
+                        return bundles[index].strokeIDs.contains(stroke)
+                    }
                     self.sectionsRevision &+= 1
                     self.loaded = true
                     if self.activeSectionId == nil { self.activeSectionId = bundles.first?.id }

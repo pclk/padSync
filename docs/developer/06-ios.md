@@ -82,7 +82,7 @@ checked against, so a change to one fails `npm run check:ported` until the port 
 
 ```
 PencilKit draws on the page's PKCanvasView
-  ├─ LiveInk sends the points so far as "ink" frames, for a Mac that is following
+  ├─ LiveInk sends new points as "ink" frames over the direct link or cloud relay
   ▼
 SectionView.canvasViewDrawingDidChange → saveInk()
   ▼

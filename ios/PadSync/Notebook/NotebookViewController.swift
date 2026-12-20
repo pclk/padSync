@@ -75,8 +75,8 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
     private var presenceTimer: Timer?
     private var lastPresence = Date.distantPast
     /// Live follow frames (sendLiveView).
-    private var viewTimer: Task<Void, Never>?
-    private var lastViewSend: TimeInterval = 0
+    private let roomViewTimer = PreviewThrottle()
+    private let localViewTimer = PreviewThrottle()
     private var lastSectionId: String?
     /// The Handoff activity for this notebook (Handoff.swift): current while the editor shows.
     private var handoff: NSUserActivity?
@@ -779,7 +779,7 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
         presenceTimer?.invalidate()
         // Live follow (Settings → Performance "Scroll follow"): frames while scrolling, and the saved
         // place once it stops. Else at most one presence report every 800 ms (NotebookEditor.tsx).
-        let live = context.sync.config.followMs > 0
+        let live = context.sync.config.followMs > 0 || context.sync.socket?.nearby?.connected == true
         if live { sendLiveView() }
         let wait = live ? 1 : max(0, 0.8 - Date.now.timeIntervalSince(lastPresence))
         presenceTimer = Timer.scheduledTimer(withTimeInterval: wait, repeats: false) { [weak self] _ in
@@ -796,7 +796,11 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
         guard !tops.isEmpty else { return nil }
         let zoom = scrollView.zoomScale
         let top = scrollView.contentOffset.y / zoom
-        let probe = top + scrollView.bounds.height / zoom * 0.3
+        let idx = sectionIndex(at: top + scrollView.bounds.height / zoom * 0.3)
+        return (sections[idx].id, top - tops[idx])
+    }
+
+    private func sectionIndex(at probe: CGFloat) -> Int {
         var lo = 0, hi = tops.count - 1
         var idx = 0
         while lo <= hi {
@@ -808,7 +812,7 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
                 hi = mid - 1
             }
         }
-        return (sections[idx].id, top - tops[idx])
+        return idx
     }
 
     /// What the screen shows, zoom included: each section's visible part and the visible width.
@@ -816,7 +820,9 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
         let zoom = scrollView.zoomScale
         let top = scrollView.contentOffset.y / zoom, bottom = (scrollView.contentOffset.y + scrollView.bounds.height) / zoom
         var slices: [ScreenView.Slice] = []
-        for (i, s) in sections.enumerated() where i < tops.count {
+        for i in sectionIndex(at: top)..<tops.count {
+            if tops[i] >= bottom { break }
+            let s = sections[i]
             let h = heights[s.id] ?? SectionView.baseHeight(s, index: i)
             let y0 = max(top, tops[i]) - tops[i], y1 = min(bottom, tops[i] + h) - tops[i]
             if y1 > y0 { slices.append(.init(sectionId: s.id, y0: y0, y1: y1, h: h)) }
@@ -831,37 +837,38 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
     // MARK: Presence and position
 
     /// Where the iPad is, as presence data (PresenceData in src/lib/types.ts).
-    private func presenceData() -> [String: JSONValue]? {
+    private func presenceData(precise: Bool = false) -> [String: JSONValue]? {
         // "Where the iPad is" (the chat's This section, the web's follow mode): not the phone's reader.
         guard !context.readOnly, let (sectionId, offsetY) = currentSection() else { return nil }
         var data: [String: JSONValue] = ["device": .string(context.database.device), "deviceKind": .string("ipad"), "sectionId": .string(sectionId),
-                                         "offsetY": .int(Int64(offsetY.rounded())), "at": .int(Int64(Date.now.timeIntervalSince1970 * 1000))]
+                                         "offsetY": precise ? .double(Double(offsetY)) : .int(Int64(offsetY.rounded())), "at": .int(Int64(Date.now.timeIntervalSince1970 * 1000))]
         if let view = screenView() { data["view"] = view.json }
         return data
     }
 
-    /// The place while scrolling, over the sync socket at most every `followMs` (src/lib/live-view.ts),
-    /// the latest one last so the Mac ends where the iPad stopped.
+    /// Keep the cloud cadence independent of the local display cadence.
     private func sendLiveView() {
-        let interval = Double(context.sync.config.followMs) / 1000
-        guard interval > 0, viewTimer == nil else { return }
-        let wait = lastViewSend + interval - ProcessInfo.processInfo.systemUptime
-        if wait <= 0 { return flushLiveView() }
-        viewTimer = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(wait))
-            guard let self, !Task.isCancelled else { return }
-            self.viewTimer = nil
-            self.flushLiveView()
+        guard let socket = context.sync.socket else { return }
+        if socket.nearby?.connected == true {
+            localViewTimer.schedule(every: NearbyLink.interval) { [weak self] in self?.flushLiveView(local: true) }
+        }
+        if socket.nearby?.needsRelay != false {
+            roomViewTimer.schedule(every: Double(context.sync.config.followMs) / 1000) { [weak self] in
+                self?.flushLiveView(local: false)
+            }
         }
     }
 
-    private func flushLiveView() {
-        guard var data = presenceData() else { return }
-        // Stamped on the room's clock, so the Mac can time the lag.
-        if let now = context.sync.socket?.serverNow() { data["at"] = .int(now) }
+    private func flushLiveView(local: Bool) {
+        guard let socket = context.sync.socket, var data = presenceData(precise: local) else { return }
+        if let now = socket.serverNow() { data["at"] = .int(now) }
         var frame: [String: Any] = ["t": "view", "notebookId": context.notebookId]
         for (k, v) in data { frame[k] = v.any }
-        if context.sync.socket?.sendFrame(frame) == true { lastViewSend = ProcessInfo.processInfo.systemUptime }
+        if local {
+            if socket.nearby?.send(frame) == true { return }
+            guard context.sync.config.followMs > 0 else { return }
+        }
+        socket.sendFrame(frame)
     }
 
     /// The editor's writes made while scrolling (presence, the saved place), in order, off the

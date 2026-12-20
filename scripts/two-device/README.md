@@ -55,6 +55,15 @@ the running Worker for live drafts and publication, or let the verifier
 start a private Worker with
 `node .claude/skills/verify/scripts/verify.mjs --run --only dev:pipeline-workspace`.
 
+## Direct iPad connection
+
+On macOS, run `node .claude/skills/verify/scripts/verify.mjs --run --only nearby`.
+Two signed-in PadData clients pair through a private Worker, then use a real
+Bonjour and TLS connection on the same Mac. The test sends 240 previews paced
+at 120 Hz, transfers a shared PDF, checks the relay when a third client joins,
+disconnects, reconnects and signs out. This exercises the transport. Measuring
+Pencil-to-display latency still requires a physical iPad and Mac.
+
 ## Native to web sync
 
 `npm run check:native-web` (`native-web.mjs`, macOS with Xcode and an iPad simulator) checks the
