@@ -68,8 +68,14 @@
 	<false/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<false/>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_padsync-live._tcp</string>
+	</array>
 	<key>NSCameraUsageDescription</key>
 	<string>Capture takes a photo of a whiteboard or handout for a notebook page.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>padSync connects your iPad and Mac for live handwriting, scrolling, and shared PDF downloads.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Voice prompts and voice notes record a short message for the chat or a notebook page.</string>
 	<key>NSUserActivityTypes</key>

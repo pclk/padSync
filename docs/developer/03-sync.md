@@ -198,21 +198,53 @@ picture. Rather than letting one such row block every later change behind it, th
 to a [[quarantine]] (`meta "quarantine"`: id → stamp) and shows a warning badge. If the row is
 edited again (making a new stamp), it gets another try.
 
+## Direct iPad connection
+
+On a Mac, **Settings → Performance → Direct iPad connection** shows whether the
+native apps are connected. It starts on. Open both apps on the same network,
+sign in to the same account and allow Local Network access on both devices.
+
+When one native Mac and one native iPad are present, the authenticated room
+sends both a fresh random [[Bonjour|bonjour]] service name and a temporary TLS
+key. The Mac advertises only the name. The iPad connects and checks that the
+Mac answers over the encrypted connection before using it. The key stays in
+memory. A session change clears it. A brief loss of the room connection allows
+up to a minute of continued operation unless the other device gets a reset.
+
+- The iPad sends new Pencil points and scroll positions directly at up to 120
+  updates per second. Actual rates depend on input, network and display.
+  The Mac uses the latest local position on the next display tick.
+- The saved timing preset controls the cloud relay independently. A browser
+  or another device in the room still gets previews at those settings. If the
+  direct connection drops, the iPad uses the relay while it reconnects. A
+  zero cloud interval leaves that preview off during fallback.
+- For a shared PDF, the iPad still gets the size, digest and download URL
+  from the Worker. A matching copy on the Mac can supply the bytes locally.
+  The iPad verifies them before saving and uses the URL on a miss or transfer
+  failure. Originals imported as local only stay on the Mac.
+- Saved strokes, deletes, settings, chat and jobs keep their usual routes.
+  A preview cannot acknowledge an edit or advance a cursor.
+
+See `NearbyLink.swift` and `NearbyPDF.swift` in PadData, `worker/src/nearby.ts`
+and `ios/PadSync/Notebook/PreviewThrottle.swift`.
+
 ## Live frames
 
 Saved rows are the truth, but they arrive only after a stroke is finished and the send delay has
-passed. To make the Mac feel live, devices also send [[frame]]s: short messages the room passes to
-the other sockets without storing.
+passed. To make the Mac feel live, devices also send [[frame]]s: short messages sent directly or relayed by the room without storage.
 
-**Live ink** (`src/lib/live-ink.ts`, iOS `LiveInk.swift`). While you draw, the stroke so far is sent
-every `liveInkMs`. The Mac draws it as it grows, at the pace it was written (each point carries its
+**Live ink** (`src/lib/live-ink.ts`, iOS `LiveInk.swift`). On the cloud route, the iPad sends only the new points
+every `liveInkMs`. The browser draws the stroke as it grows, at the pace it was written (each point carries its
 time), slightly behind the frames to smooth out network jitter (`src/lib/follow-smooth.ts`). When
 the real stroke is saved, it reuses the live stroke's id (the iPad names it in `strokeId`), so the
-Mac removes the live copy at exactly the moment the saved stroke paints
+browser removes the live copy at exactly the moment the saved stroke paints
 (`InkController.ackPainted`). A live stroke nobody adds to for a while is treated as abandoned and
 removed, in case the drawing device lost its connection mid-stroke.
+The native Mac joins the points using their offsets, so overlapping packets from
+the two routes add each point once. The saved stroke replaces the preview when
+its page data is ready.
 
-**Scroll follow** (`src/lib/live-view.ts`). While the iPad scrolls, its position is sent every
+**Scroll follow** (`src/lib/live-view.ts`). While the iPad scrolls, its position goes to the room every
 `followMs`, and a following Mac scrolls with it, again smoothed by playing positions back about two
 frames behind. With live frames on, the saved [[presence]] row is written once scrolling stops
 instead of every 800 ms.

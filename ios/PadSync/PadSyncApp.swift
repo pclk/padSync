@@ -83,7 +83,10 @@ final class AppModel {
     var isStorageDurable: Bool { storageError == nil }
     @ObservationIgnored private let openDatabase: () throws -> AppDatabase
     @ObservationIgnored private let notifications = NotificationRouter()
-    @ObservationIgnored private let socket = SyncSocket()
+    @ObservationIgnored private let socket = SyncSocket(
+        nearbyRole: UIDevice.current.userInterfaceIdiom == .pad ? .ipad : nil,
+        makeRequest: { await Server.syncSocketRequest() }
+    )
     @ObservationIgnored private var foreground = true
     @ObservationIgnored private var backgroundedAt: Date?
     @ObservationIgnored private var handwriting: HandwritingIndex?
@@ -219,6 +222,7 @@ final class AppModel {
     /// Wires the socket to this store's sync engine.
     private func attach(_ sync: SyncEngine) {
         sync.socket = socket
+        Task { [socket] in await PDFStore.shared.useNearby(socket.nearby) }
         socket.onRows = { [sync] rows in
             var tagged = rows
             tagged.epoch = sync.epoch
@@ -432,6 +436,7 @@ final class AppModel {
     /// The sync socket stays open in the foreground, so other devices' ink lands as it's written.
     /// Unit tests run inside the app and must not reach the real server.
     private func updateSocket() {
+        socket.nearby?.enabled = isStorageDurable && foreground
         socket.active = isStorageDurable && foreground && ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil
     }
 
@@ -462,6 +467,7 @@ final class AppModel {
             handwriting?.update()
         case .background:
             foreground = false
+            socket.nearby?.enabled = false
             updateJobs()
             backgroundedAt = .now
             publishRecent()

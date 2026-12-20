@@ -323,7 +323,8 @@ struct MacNotebookView: View {
 
     private func jumpTo(sectionId: String, offsetY: Double, stamp: Int64? = nil) {
         scrollToken += 1
-        scrollTarget = MacNotebookCanvas.ScrollTarget(sectionId: sectionId, offsetY: offsetY, token: scrollToken, stamp: stamp)
+        scrollTarget = MacNotebookCanvas.ScrollTarget(sectionId: sectionId, offsetY: offsetY, token: scrollToken, stamp: stamp,
+                                                     direct: stamp != nil && store.latestRemoteView?.direct == true)
         model.activeSectionId = sectionId
     }
 }

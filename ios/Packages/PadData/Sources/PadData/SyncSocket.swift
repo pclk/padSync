@@ -134,9 +134,12 @@ public final class SyncSocket {
         }
     }
 
-    /// `makeRequest`: the socket's URL with a fresh ticket, or nil (offline, signed out).
-    public init(makeConnection: @escaping () -> RoomConnection = { URLSessionRoomConnection() },
+    public let nearby: NearbyLink?
+
+    /// `makeRequest`: the socket URL with a fresh ticket, or nil when offline or signed out.
+    public init(nearbyRole: NearbyLink.Role? = nil, makeConnection: @escaping () -> RoomConnection = { URLSessionRoomConnection() },
          makeRequest: @escaping () async -> URLRequest?) {
+        self.nearby = nearbyRole.map(NearbyLink.init)
         self.makeConnection = makeConnection
         self.makeRequest = makeRequest
     }
@@ -184,8 +187,8 @@ public final class SyncSocket {
         generation += 1
         let current = generation
         publish(.connecting)
-        Task {
-            guard let request = await makeRequest() else {
+        Task { [self] in
+            guard var request = await makeRequest() else {
                 // Offline or signed out: try again later. Signing in or coming online wakes it sooner.
                 guard current == generation else { return }
                 publish(.fallback)
@@ -203,6 +206,7 @@ public final class SyncSocket {
             conn.onText = { [weak self] text in self?.received(text, generation: current) }
             conn.onClose = { [weak self] reason in self?.lost(reason, generation: current) }
             connection = conn
+            if let nearby { request.setValue(nearby.role.rawValue, forHTTPHeaderField: "X-PadSync-Nearby") }
             conn.open(request)
         }
     }
@@ -223,7 +227,10 @@ public final class SyncSocket {
         guard let data = text.data(using: .utf8),
               let msg = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let kind = msg["t"] as? String else { return }
-        if kind == "rows" {
+        // Only the room can originate this prefix. Do not accept it hidden inside a relayed frame.
+        if kind == "nearby", text.hasPrefix(#"{"t":"nearby","#) {
+            nearby?.receivePairing(msg)
+        } else if kind == "rows" {
             guard let from = (msg["from"] as? NSNumber)?.int64Value, let to = (msg["to"] as? NSNumber)?.int64Value,
                   let changes = msg["changes"] as? [[String: Any]] else { return }
             onRows(RoomRows(from: from, to: to, changes: changes.compactMap(Entity.init(wire:)), generation: msg["generation"] as? String, mark: CursorMark(json: msg["mark"])))
@@ -275,6 +282,7 @@ public final class SyncSocket {
     }
 
     private func teardown(_ next: Status) {
+        if next == .suspended { nearby?.clear() } else { nearby?.roomLost() }
         generation += 1
         pinger?.cancel(); pongDue?.cancel(); retry?.cancel()
         let old = connection

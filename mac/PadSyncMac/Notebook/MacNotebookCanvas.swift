@@ -46,6 +46,7 @@ struct MacNotebookCanvas: NSViewRepresentable {
         let offsetY: Double
         let token: Int
         var stamp: Int64?
+        var direct = false
     }
 
     func makeCoordinator() -> Coordinator {
@@ -146,7 +147,7 @@ struct MacNotebookCanvas: NSViewRepresentable {
         coordinator.lastScrollToken = target.token
         if let stamp = target.stamp {
             if following {
-                coordinator.follow(scroll, y: y - 24, stamp: stamp, viewport: column.documentViewport(screen))
+                coordinator.follow(scroll, y: y - 24, stamp: stamp, viewport: column.documentViewport(screen), direct: target.direct)
             }
         } else {
             coordinator.stopPlayback()
@@ -162,16 +163,19 @@ struct MacNotebookCanvas: NSViewRepresentable {
     final class Coordinator: NSObject {
         private var playback = NotebookFollow()
         private var link: CADisplayLink?
+        private var directUntil = 0.0
         private weak var scrollView: NSScrollView?
 
-        func follow(_ scroll: NSScrollView, y: CGFloat, stamp: Int64, viewport: CGRect?) {
+        func follow(_ scroll: NSScrollView, y: CGFloat, stamp: Int64, viewport: CGRect?, direct: Bool) {
             guard !isLiveScrolling, !isLiveMagnifying else { return }
             scrollView = scroll
             settleTask?.cancel()
             sectionReportTask?.cancel()
             lastReportedSection = nil
             let rect = scroll.documentVisibleRect
-            playback.receive(y: y, stamp: stamp, now: CACurrentMediaTime(), current: rect.minY, screen: rect.height, viewport: viewport)
+            let now = CACurrentMediaTime()
+            directUntil = direct ? now + 0.04 : 0
+            playback.receive(y: y, stamp: stamp, now: now, current: rect.minY, screen: rect.height, viewport: viewport, direct: direct)
             guard link == nil, !playback.finished else { return }
             let display = scroll.displayLink(target: self, selector: #selector(tick(_:)))
             display.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 120, preferred: 120)
@@ -180,13 +184,13 @@ struct MacNotebookCanvas: NSViewRepresentable {
         }
 
         @objc private func tick(_ display: CADisplayLink) {
-            guard let scrollView, let y = playback.position(at: display.targetTimestamp) else {
-                stopPlayback()
-                return
+            guard let scrollView else { return stopPlayback() }
+            if let y = playback.position(at: display.targetTimestamp) {
+                move(scrollView, y: y)
+                column?.displayViewport(playback.viewport)
             }
-            move(scrollView, y: y)
-            column?.displayViewport(playback.viewport)
-            if playback.finished {
+            // Keep one display link alive across consecutive local samples.
+            if playback.finished && display.targetTimestamp >= directUntil {
                 link?.invalidate()
                 link = nil
                 scheduleSettleRefresh(for: scrollView)

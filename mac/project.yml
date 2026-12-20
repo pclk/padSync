@@ -74,6 +74,8 @@ targets:
         PadSyncHost: $(PADSYNC_HOST)
         PadSyncSyncHost: $(PADSYNC_SYNC_HOST)
         # Dialogue mode speaks with the AI through the microphone (docs/developer/09-chat-and-voice.md).
+        NSBonjourServices: ["_padsync-live._tcp"]
+        NSLocalNetworkUsageDescription: padSync connects your iPad and Mac for live handwriting, scrolling, and shared PDF downloads.
         NSMicrophoneUsageDescription: padSync listens while you talk to the AI in dialogue mode, and records voice notes.
         # padsync://notebook/<id>, the same links the iPad app's widget uses, and a few screens.
         CFBundleURLTypes:

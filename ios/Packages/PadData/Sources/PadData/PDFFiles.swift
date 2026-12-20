@@ -91,7 +91,7 @@ public enum PDFFiles {
     // MARK: Download
 
     /// The PDF's file, downloaded and checked unless it's already here.
-    public static func download(_ id: String, transport: SyncTransport,
+    public static func download(_ id: String, transport: SyncTransport, nearby: NearbyLink? = nil,
                                 fetch: @Sendable (URL) async throws -> (Data, Int) = PDFFiles.fetch) async throws -> URL {
         let file = localURL(id)
         if FileManager.default.fileExists(atPath: file.path) { return file }
@@ -106,9 +106,16 @@ public enum PDFFiles {
         guard status == 200, let urlString = info["url"] as? String, let url = URL(string: urlString) else {
             throw Failure.unavailable(info["error"] as? String ?? "PDF unavailable (it may be stored on another device only)")
         }
+        let size = (info["size"] as? NSNumber)?.intValue
+        let hash = info["sha256"] as? String
+        if let nearby, let size, let hash, let local = await nearby.sharedPDF(id: id, size: size, hash: hash),
+           (try? verify(local, size: size, sha256: hash)) != nil {
+            try local.write(to: file, options: .atomic)
+            return file
+        }
         let (bytes, code) = try await fetch(url)
         guard code == 200 else { throw Failure.unavailable("PDF download failed") }
-        try verify(bytes, size: (info["size"] as? NSNumber)?.intValue, sha256: info["sha256"] as? String)
+        try verify(bytes, size: size, sha256: hash)
         try bytes.write(to: file, options: .atomic)
         return file
     }

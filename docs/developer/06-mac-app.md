@@ -185,7 +185,9 @@ app continues in Safari instead. Handoff needs both apps signed by the same team
   offset, conversation and selected ink. Recordings open at the saved time with playback
   paused. If a recording is unavailable, you can retry it without leaving the page.
 - **Follow the iPad** in the reader. `NotebookFollow.swift` interpolates timestamped
-  positions across page boundaries. The viewport outline shows which part is on
+  positions received through the cloud across page boundaries. With **Settings → Performance → Direct
+  iPad connection** enabled, a nearby iPad can send ink and scrolling at up to
+  120 fps and fetch shared PDFs from this Mac. The viewport outline shows which part is on
   the iPad. Scroll here to pause following, then use Resume to rejoin it.
 - **Review AI results** in the chat. Inspect proposed card and page changes before applying
   them. If another device edited an item, reload the review before trying again.

@@ -1,5 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import type { Env } from "./api/types";
+import { MAC, PAD, nearbyRole, notifyNearby } from "./nearby";
 import { PROTOCOL } from "./auth";
 import { BRIDGE, DEVICE, handleWorkerRequest, RoomCore, SESSION_HEADER, sessionTag } from "./room";
 // padSync's sync server. Each user's notes live in one Durable Object (SyncRoom) with its own SQLite
@@ -32,6 +33,7 @@ export class SyncRoom extends DurableObject<Env> {
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
+    const refreshNearby = () => this.refreshNearby(true);
     this.core = new RoomCore<WebSocket>({
       sql: ctx.storage.sql as never,
       transaction: fn => ctx.storage.transactionSync(fn),
@@ -51,6 +53,7 @@ export class SyncRoom extends DurableObject<Env> {
       close(tag, code, reason) {
         const sockets = ctx.getWebSockets(tag);
         for (const ws of sockets) { try { ws.close(code, reason); } catch { /* already closed */ } }
+        if (sockets.length) refreshNearby();
         return sockets.length;
       },
     });
@@ -68,7 +71,10 @@ export class SyncRoom extends DurableObject<Env> {
       // Hibernation: the room can be evicted between messages while sockets stay open.
       // A native session's socket also carries its session (set by the front door), so a sign-out closes it.
       const sid = req.headers.get(SESSION_HEADER);
-      this.ctx.acceptWebSocket(server, [new URL(req.url).pathname === "/bridge" ? BRIDGE : DEVICE, ...(sid ? [sessionTag(sid)] : [])]);
+      const role = nearbyRole(req);
+      const tag = new URL(req.url).pathname === "/bridge" ? BRIDGE : DEVICE;
+      this.ctx.acceptWebSocket(server, [tag, ...(sid ? [sessionTag(sid)] : []), ...(role ? [role] : [])]);
+      if (tag === DEVICE) this.refreshNearby(!!role);
       return new Response(null, { status: 101, webSocket: client, headers: { "Sec-WebSocket-Protocol": PROTOCOL } });
     }
     return this.core.fetch(req);
@@ -78,7 +84,14 @@ export class SyncRoom extends DurableObject<Env> {
     this.core.webSocketMessage(ws, message);
   }
 
+  private refreshNearby(pairChanged: boolean, closed?: WebSocket) {
+    const active = (tag: string) => this.ctx.getWebSockets(tag).filter(s => s !== closed && s.readyState === WebSocket.OPEN);
+    notifyNearby(active(PAD), active(MAC), active(DEVICE).length, pairChanged);
+  }
+
   webSocketClose(ws: WebSocket, code: number) {
+    const tags = this.ctx.getTags(ws);
+    if (tags.includes(DEVICE)) this.refreshNearby(tags.includes(MAC) || tags.includes(PAD), ws);
     try { ws.close(code === 1005 ? 1000 : code); } catch { /* already closed */ }
   }
 }

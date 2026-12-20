@@ -30,7 +30,7 @@ struct MacHTTPTransport: SyncTransport {
     }
 }
 
-/// A live stroke arriving from another device (e.g. the iPad) over the sync WebSocket before it is saved.
+/// A live stroke arriving from another device (e.g. the iPad) before it is saved.
 struct LiveStrokeFrame: Sendable, Equatable, Identifiable {
     let id: String
     let notebookId: String
@@ -40,6 +40,7 @@ struct LiveStrokeFrame: Sendable, Equatable, Identifiable {
     let size: Double
     let pts: [Double]
     let updatedAt: Date
+    let savedID: String?
 }
 
 /// Live viewport / scroll position pushed by the iPad (`{t: "view"}`).
@@ -51,6 +52,7 @@ struct LiveViewFrame: Sendable, Equatable {
     let viewport: NotebookViewport
     let offsetY: Double
     let at: Int64
+    var direct = false
     var screen: [String: CGRect] { viewport.regions }
 }
 
@@ -66,6 +68,14 @@ final class MacStore {
     let socket: SyncSocket
     let transport: SyncTransport
 
+    private(set) var nearbyConnected = false
+    var nearbyEnabled = UserDefaults.standard.object(forKey: "padsync.mac.nearby") as? Bool ?? true {
+        didSet {
+            UserDefaults.standard.set(nearbyEnabled, forKey: "padsync.mac.nearby")
+            socket.nearby?.enabled = nearbyEnabled
+        }
+    }
+    @ObservationIgnored private var ended: [String: Date] = [:]
     private(set) var socketStatus: SyncSocket.Status = .suspended
     private(set) var pendingCardsCount: Int = 0
     private(set) var liveStrokes: [String: LiveStrokeFrame] = [:]
@@ -98,6 +108,7 @@ final class MacStore {
         self.transport = transport
         self.sync = SyncEngine(db: self.database, transport: transport)
         self.socket = socket ?? SyncSocket(
+            nearbyRole: .mac,
             makeConnection: { URLSessionRoomConnection() },
             makeRequest: { await Server.syncSocketRequest() }
         )
@@ -126,7 +137,7 @@ final class MacStore {
                 try? await Task.sleep(for: .seconds(5))
                 guard let self else { break }
                 self.pruneStaleLiveStrokes()
-                if self.liveStrokes.isEmpty {
+                if self.liveStrokes.isEmpty && self.ended.isEmpty {
                     self.staleStrokeCleaner = nil
                     break
                 }
@@ -146,12 +157,25 @@ final class MacStore {
         socket.active = false
         sync.stop()
         started = false
+        ended.removeAll()
+        liveStrokes.removeAll()
+        latestRemoteView = nil
+        lastRemoteActivityAt = nil
         start()
     }
 
     // MARK: - Socket wiring
 
     private func wireSocket() {
+        socket.nearby?.enabled = nearbyEnabled
+        socket.nearby?.onStatus = { [weak self] connected in self?.nearbyConnected = connected }
+        socket.nearby?.onPreview = { [weak self] msg in
+            switch msg["t"] as? String {
+            case "ink": self?.handleInkFrame(msg)
+            case "view": self?.handleViewFrame(msg, direct: true)
+            default: break
+            }
+        }
         socket.onStatus = { [weak self] status in
             guard let self else { return }
             self.socketStatus = status
@@ -185,30 +209,51 @@ final class MacStore {
     }
 
     private func handleInkFrame(_ msg: [String: Any]) {
-        guard let id = msg["id"] as? String else { return }
-        if (msg["done"] as? Bool) == true || (msg["cancel"] as? Bool) == true {
+        guard let id = msg["id"] as? String, ended[id] == nil else { return }
+        let end = msg["end"] as? String
+        if end == "dropped" || msg["done"] as? Bool == true || msg["cancel"] as? Bool == true {
             liveStrokes.removeValue(forKey: id)
+            ended[id] = .now
+            ensureStaleStrokeCleanerRunning()
             return
         }
         guard let notebookId = msg["notebookId"] as? String,
               let sectionId = msg["sectionId"] as? String,
               let rawPts = msg["pts"] as? [NSNumber] else { return }
-        let tool = msg["tool"] as? String ?? "pen"
-        let color = msg["color"] as? String ?? "#111827"
-        let size = (msg["size"] as? NSNumber)?.doubleValue ?? 3.2
-        let frame = LiveStrokeFrame(
-            id: id,
-            notebookId: notebookId,
-            sectionId: sectionId,
-            tool: tool,
-            color: color,
-            size: size,
-            pts: rawPts.map(\.doubleValue),
-            updatedAt: .now
+        // Both routes use offsets into the same point array. Ignore old data,
+        // append only the unseen suffix and never draw a line across a gap.
+        let offset = msg["from"] as? Int
+        let existing = offset == nil ? nil : liveStrokes[id]
+        let from = offset ?? 0
+        var points = existing?.pts ?? []
+        guard from >= 0, from <= points.count,
+              existing == nil || (existing?.notebookId == notebookId && existing?.sectionId == sectionId),
+              offset == nil || (from % 6 == 0 && rawPts.count % 6 == 0),
+              from + rawPts.count <= 600_000 else { return }
+        let overlap = points.count - from
+        guard rawPts.count > overlap || (end == "kept" && rawPts.count == overlap) else { return }
+        points.append(contentsOf: rawPts.dropFirst(overlap).map(\.doubleValue))
+        let style = msg["style"] as? [String: Any] ?? msg
+        let savedID = end == "kept" ? (msg["strokeId"] as? String ?? id) : nil
+        if savedID != nil { ended[id] = .now }
+        liveStrokes[id] = LiveStrokeFrame(
+            id: id, notebookId: notebookId, sectionId: sectionId,
+            tool: existing?.tool ?? style["tool"] as? String ?? "pen",
+            color: existing?.color ?? style["color"] as? String ?? "#111827",
+            size: existing?.size ?? (style["size"] as? NSNumber)?.doubleValue ?? 3.2,
+            pts: points, updatedAt: .now, savedID: savedID
         )
-        liveStrokes[id] = frame
         lastRemoteActivityAt = .now
         ensureStaleStrokeCleanerRunning()
+    }
+
+    /// Retire the preview only when its replacement is in the canvas data.
+    func retireSavedInk(in notebook: String, contains: (String, String) -> Bool) {
+        for (id, stroke) in liveStrokes where stroke.notebookId == notebook {
+            if let saved = stroke.savedID, contains(stroke.sectionId, saved) {
+                liveStrokes.removeValue(forKey: id)
+            }
+        }
     }
 
     /// The iPad might already be stationary when the Mac opens the notebook.
@@ -230,7 +275,7 @@ final class MacStore {
         } catch { if !Task.isCancelled { storageError = error.localizedDescription } }
     }
 
-    private func handleViewFrame(_ msg: [String: Any]) {
+    private func handleViewFrame(_ msg: [String: Any], direct: Bool = false) {
         guard let notebookId = msg["notebookId"] as? String,
               let sectionId = msg["sectionId"] as? String else { return }
         let deviceKind = msg["deviceKind"] as? String ?? ""
@@ -240,6 +285,7 @@ final class MacStore {
         let device = msg["device"] as? String ?? "ipad"
         let at = (msg["at"] as? NSNumber)?.int64Value ?? Int64(Date.now.timeIntervalSince1970 * 1000)
         guard at >= (latestRemoteView?.at ?? 0) else { return }
+        if !direct, latestRemoteView?.direct == true, at == latestRemoteView?.at { return }
         latestRemoteView = LiveViewFrame(
             device: device,
             deviceKind: deviceKind,
@@ -247,13 +293,14 @@ final class MacStore {
             sectionId: sectionId,
             viewport: NotebookViewport(msg["view"]),
             offsetY: offsetY,
-            at: at
+            at: at, direct: direct
         )
         lastRemoteActivityAt = .now
     }
 
     private func pruneStaleLiveStrokes() {
         let cutoff = Date.now.addingTimeInterval(-12)
+        ended = ended.filter { $0.value >= cutoff }
         for (id, frame) in liveStrokes where frame.updatedAt < cutoff {
             liveStrokes.removeValue(forKey: id)
         }

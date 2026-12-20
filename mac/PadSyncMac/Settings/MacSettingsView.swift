@@ -33,7 +33,7 @@ struct MacSettingsView: View {
         "writing": ["Touch gestures", "Lasso"],
         "ai": ["New chats", "Course pipeline", "Study record", "Account usage"],
         "agents": ["Let the chat model consult other models", "Allowed models"],
-        "performance": ["Usage and latency"], "canvas": ["Canvas token"], "advanced": ["Troubleshooting"]
+        "performance": ["Direct iPad connection", "Usage and latency"], "canvas": ["Canvas token"], "advanced": ["Troubleshooting"]
     ]
     private func matching(_ section: Section, _ query: String) -> [String] {
         (Self.settings[section.id] ?? []).filter { title in
@@ -60,7 +60,7 @@ struct MacSettingsView: View {
         Section(id: "writing", title: "Writing and gestures", icon: "pencil.tip", keywords: "touch lasso selection pencil actions web"),
         Section(id: "ai", title: "AI models", icon: "sparkles", keywords: "model chat default claude codex pipeline study record effort account"),
         Section(id: "agents", title: "Sub-agents", icon: "person.2", keywords: "ai consult limits parallel running turn subagents"),
-        Section(id: "performance", title: "Performance", icon: "speedometer", keywords: "sync timings stroke live ink save delay erase move scroll follow replies retry poll fast saver balanced"),
+        Section(id: "performance", title: "Performance", icon: "speedometer", keywords: "direct ipad local network lan 120 fps sync timings stroke live ink save delay erase move scroll follow replies retry poll fast saver balanced"),
         Section(id: "canvas", title: "NUS Canvas", icon: "graduationcap", keywords: "courses connection token"),
         Section(id: "advanced", title: "Advanced", icon: "wrench.and.screwdriver", keywords: "server data folder live updates tokens ai on this mac bridge troubleshooting full settings"),
     ]
@@ -202,6 +202,15 @@ struct MacSettingsView: View {
                 }.disabled(model.saving || model.loading)
             } else { unavailable }
         case "performance":
+            row("Direct iPad connection", detail: store.nearbyConnected
+                ? "Connected locally · Ink and scrolling up to 120 fps · Shared PDFs"
+                : store.nearbyEnabled
+                    ? "Open padSync on your iPad on the same network for ink and scrolling up to 120 fps and shared PDF downloads. Cloud timings apply while disconnected."
+                    : "Ink and scrolling use the cloud timings below.") {
+                Toggle("Direct iPad connection", isOn: Binding(get: { store.nearbyEnabled }, set: { store.nearbyEnabled = $0 }))
+                    .labelsHidden().toggleStyle(.switch)
+            }
+            divider
             if model.timings["followMs"] != nil {
                 MacTimingSettings(model: model)
                 divider

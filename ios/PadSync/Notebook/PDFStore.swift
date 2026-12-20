@@ -3,11 +3,13 @@ import PDFKit
 import UIKit
 import os
 
-/// PDF backgrounds for imported pages. Files download once through /api/pdfs and stay in
+/// PDF backgrounds for imported pages. Files download once from the Mac or /api/pdfs and stay in
 /// Application Support (PadData's PDFFiles); pages render with PDFKit, one at a time, into a
 /// memory-bounded cache.
 actor PDFStore {
     static let shared = PDFStore()
+    private weak var nearby: NearbyLink?
+    func useNearby(_ link: NearbyLink?) { nearby = link }
 
     typealias Failure = PDFFiles.Failure
 
@@ -158,7 +160,7 @@ actor PDFStore {
         let file = PDFFiles.localURL(id)
         if FileManager.default.fileExists(atPath: file.path) { return file }
         if let running = downloads[id] { return try await running.value }
-        let task = Task { try await PDFFiles.download(id, transport: HTTPTransport()) }
+        let task = Task { [nearby] in try await PDFFiles.download(id, transport: HTTPTransport(), nearby: nearby) }
         downloads[id] = task
         defer { downloads[id] = nil }
         return try await task.value

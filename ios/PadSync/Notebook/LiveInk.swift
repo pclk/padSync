@@ -1,7 +1,7 @@
 import UIKit
 
-/// Live ink from the iPad: the stroke the Pencil is drawing goes over the sync socket every few tens
-/// of milliseconds, so the Mac draws it before it is saved (src/lib/live-ink.ts has the format and
+/// Live ink from the iPad: new Pencil points travel over the local link or the room
+/// so the Mac draws them before the stroke is saved (src/lib/live-ink.ts has the format and
 /// the receiver). PencilKit shows a stroke only once it ends, so the points come from the Pencil's
 /// touches, watched by a recognizer that never takes them from the canvas. The frame names the saved
 /// stroke's id when it ends, and the Mac's copy goes once that stroke paints.
@@ -13,11 +13,13 @@ final class LiveInk {
     private var pts: [Double] = []
     private var style: [String: Any] = [:]
     private var started: TimeInterval = 0
-    private var sent = 0
-    private var lastSend: TimeInterval = 0
+    private var localSent = 0
+    private var localGeneration = 0
+    private var roomSent = 0
+    private let localTimer = PreviewThrottle()
+    private let roomTimer = PreviewThrottle()
     /// Room-clock ms when the oldest unsent point was drawn.
     private var waitingSince: Int64?
-    private var timer: Task<Void, Never>?
     /// The Pencil lifted; the canvas's next drawing change says which stroke it became.
     private var finishing: Task<Void, Never>?
     private var active = false
@@ -32,12 +34,10 @@ final class LiveInk {
     func began(_ touch: UITouch, in view: UIView) {
         end(as: nil)
         let tool = context.tool
-        guard interval > 0, tool.kind == .pen || tool.kind == .highlighter else { return }
+        guard interval > 0 || context.sync.socket?.nearby?.connected == true, tool.kind == .pen || tool.kind == .highlighter else { return }
         let hl = tool.kind == .highlighter
         id = newId()
         pts.removeAll(keepingCapacity: true)
-        sent = 0
-        lastSend = 0
         started = touch.timestamp
         style = ["tool": hl ? "highlighter" : "pen", "color": hl ? tool.hlColor : tool.penColor, "size": hl ? tool.hlSize : tool.penSize,
                  "t0": Int64((Date.now.timeIntervalSince1970 * 1000).rounded()), "input": "pen", "device": context.database.device]
@@ -82,51 +82,66 @@ final class LiveInk {
             pts.append(round3(Double(t.azimuthAngle(in: view))))
             pts.append(max(0, ((t.timestamp - started) * 1000).rounded()))
         }
-        // When the oldest point not yet sent was drawn, on the room's clock: how the Mac times the lag.
-        if waitingSince == nil { waitingSince = context.sync.socket?.serverNow() }
-        schedule()
-    }
-
-    private func schedule() {
-        guard timer == nil else { return }
-        let wait = lastSend + interval - ProcessInfo.processInfo.systemUptime
-        if wait <= 0 { return flush(end: nil) }
-        timer = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(wait))
-            guard let self, !Task.isCancelled else { return }
-            self.timer = nil
-            self.flush(end: nil)
+        guard let socket = context.sync.socket else { return }
+        if socket.nearby?.connected == true {
+            localTimer.schedule(every: NearbyLink.interval) { [weak self] in self?.flush(local: true) }
+        }
+        // A browser can join mid-stroke. Each route keeps its own offset so a
+        // late join or fallback starts with style and every point it missed.
+        if interval > 0 && (roomSent > 0 || socket.nearby?.needsRelay != false) {
+            if waitingSince == nil { waitingSince = socket.serverNow() }
+            roomTimer.schedule(every: interval) { [weak self] in self?.flush(local: false) }
         }
     }
 
     /// Finishes the stroke: kept under `strokeId`, or dropped (nil) when nothing was saved.
     private func end(as strokeId: String?) {
-        timer?.cancel(); timer = nil
+        localTimer.reset()
+        roomTimer.reset()
         finishing?.cancel(); finishing = nil
         active = false
         // Nothing was shown anywhere: nothing to finish.
-        if sent > 0 { flush(end: strokeId.map { ("kept", $0) } ?? ("dropped", nil)) }
+        let end: (String, String?) = strokeId.map { ("kept", $0) } ?? ("dropped", nil)
+        if localSent > 0 { flush(local: true, end: end) }
+        if roomSent > 0 || (localSent > 0 && context.sync.socket?.nearby?.needsRelay == true && interval > 0) {
+            flush(local: false, end: end)
+        }
         id = ""
         pts.removeAll(keepingCapacity: true)
-        sent = 0
+        localSent = 0
+        roomSent = 0
+        waitingSince = nil
     }
 
-    private func flush(end: (String, String?)?) {
-        guard !id.isEmpty else { return }
-        let fresh = Array(pts[sent...])
-        if fresh.isEmpty && end == nil { return }
-        var frame: [String: Any] = ["t": "ink", "id": id, "notebookId": context.notebookId, "sectionId": sectionId, "from": sent, "pts": fresh]
-        if sent == 0 { frame["style"] = style }
-        if let waitingSince, !fresh.isEmpty { frame["at"] = waitingSince }
-        if let (how, strokeId) = end {
-            frame["end"] = how
-            if let strokeId { frame["strokeId"] = strokeId }
+    private func flush(local: Bool, end: (String, String?)? = nil) {
+        guard !id.isEmpty, let socket = context.sync.socket else { return }
+        if local, let generation = socket.nearby?.generation, localGeneration != generation {
+            localGeneration = generation
+            localSent = 0
         }
-        // Not sent (socket closed): the next frame starts from the same place.
-        guard context.sync.socket?.sendFrame(frame) == true else { return }
-        sent = pts.count
-        lastSend = ProcessInfo.processInfo.systemUptime
-        waitingSince = nil
+        var from = local ? localSent : roomSent
+        guard from < pts.count || end != nil else { return }
+        // Bound a late join's catch-up below the room and LAN frame limits.
+        repeat {
+            let to = min(from + 1800, pts.count)
+            var frame: [String: Any] = ["t": "ink", "id": id, "notebookId": context.notebookId,
+                                        "sectionId": sectionId, "from": from, "pts": Array(pts[from..<to])]
+            if from == 0 { frame["style"] = style }
+            if !local, let waitingSince, from < to { frame["at"] = waitingSince }
+            if to == pts.count, let (how, strokeId) = end {
+                frame["end"] = how
+                if let strokeId { frame["strokeId"] = strokeId }
+            }
+            if local {
+                guard socket.nearby?.send(frame) == true else { return }
+                localSent = to
+            } else {
+                guard socket.sendFrame(frame) else { return }
+                roomSent = to
+                waitingSince = nil
+            }
+            from = to
+        } while from < pts.count
     }
 
     private func round2(_ v: CGFloat) -> Double { (Double(v) * 100).rounded() / 100 }

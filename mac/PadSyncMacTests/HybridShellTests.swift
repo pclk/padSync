@@ -507,6 +507,56 @@ final class HybridShellTests: XCTestCase {
         XCTFail("Peer did not receive Mac focus and dialogue status")
     }
 
+    func testDirectFollowUsesNewestSampleOnNextTick() {
+        var playback = NotebookFollow()
+        playback.receive(y: 100, stamp: 10, now: 0, current: 0, screen: 720)
+        for tick in 1...120 {
+            let now = Double(tick) / 120
+            let target = CGFloat(100 + tick)
+            playback.receive(y: target, stamp: 10 + Int64((now * 1000).rounded()), now: now,
+                             current: target - 1, screen: 720, direct: true)
+            XCTAssertEqual(playback.position(at: now), target)
+        }
+    }
+
+    func testSavedStrokeReplacesItsPreviewAndLateCopiesStayGone() throws {
+        let store = MacStore(database: try AppDatabase.inMemory(), transport: StubTransport())
+        let first: [String: Any] = ["id": "live", "notebookId": "nb", "sectionId": "s",
+                                    "from": 0, "pts": [1, 2, 0.5, 0, 0, 0]]
+        store.socket.onInk(first)
+        store.socket.onInk(["id": "live", "notebookId": "nb", "sectionId": "s", "from": 6, "pts": [],
+                            "end": "kept", "strokeId": "saved"])
+        store.retireSavedInk(in: "nb") { _, _ in false }
+        XCTAssertEqual(store.liveStrokes["live"]?.pts.count, 6)
+        store.retireSavedInk(in: "nb") { $0 == "s" && $1 == "saved" }
+        store.socket.onInk(first)
+        XCTAssertTrue(store.liveStrokes.isEmpty)
+    }
+
+    func testLivePencilDeltasKeepStyleAndSurviveOverlappingPaths() throws {
+        let store = MacStore(database: try AppDatabase.inMemory(), transport: StubTransport())
+        func send(_ from: Int, _ points: [Double], _ end: String? = nil) {
+            var frame: [String: Any] = ["t": "ink", "id": "live", "notebookId": "nb", "sectionId": "s",
+                                        "from": from, "pts": points]
+            if from == 0 { frame["style"] = ["tool": "highlighter", "color": "#ffcc00", "size": 12] }
+            if let end { frame["end"] = end }
+            store.socket.onInk(frame)
+        }
+        let a: [Double] = [10, 20, 0.5, 0, 0, 0]
+        let b: [Double] = [40, 50, 0.6, 0, 0, 8]
+        send(0, a)
+        send(6, b)
+        XCTAssertEqual(store.liveStrokes["live"]?.pts, a + b)
+        XCTAssertEqual(store.liveStrokes["live"]?.tool, "highlighter")
+        XCTAssertEqual(store.liveStrokes["live"]?.color, "#ffcc00")
+        XCTAssertEqual(store.liveStrokes["live"]?.size, 12)
+        send(0, a) // late copy from the room
+        send(18, b) // cannot append across a gap
+        XCTAssertEqual(store.liveStrokes["live"]?.pts, a + b)
+        send(12, [], "dropped")
+        XCTAssertNil(store.liveStrokes["live"])
+    }
+
     func testMacStoreLiveInkAndRemoteViewFollow() throws {
         let db = try AppDatabase.inMemory()
         let store = MacStore(database: db, transport: StubTransport())
