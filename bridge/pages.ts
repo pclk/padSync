@@ -37,6 +37,8 @@ export interface PageUnit {
   tEnd?: number;
   /** A figure's picture, or a clip's key frame, as a data:image/jpeg URL. */
   image?: string;
+  /** Whole page offered to the study writer. Never an extracted answer. */
+  visual?: "question" | "answer" | "page";
   /** The page couldn't be read reliably: its picture is shown instead of the text. */
   originalPage?: boolean;
   /** Where the clip plays in Lectern: /watch/<module>/<id>?t=…, as data-watch (pages can't link out;
@@ -374,6 +376,9 @@ function block(b: Block, ctx: PageContext): PageNode {
   const u = (id: string) => ctx.byId?.get(id);
   switch (b.t) {
     case "say":
+      if (b.question && b.origin==="derived") {
+        return recall("AI practice · "+b.question, written({...b,text:"AI derivation · "+b.text},ctx.byId,"ai","say"));
+      }
       return written(b.origin ? {...b, text:(b.origin==="derived" ? "AI derivation · " : "AI example · ")+b.text} : b, ctx.byId, "ai", "say");
     case "pitfall":
       return written(b, ctx.byId, "ai pitfall", "pitfall", label("Watch out"));
@@ -431,7 +436,7 @@ function writtenSection(c: ConceptNode, w: Composed, ctx: PageContext): Child[] 
   // What the model wasn't shown, and what it chose not to show: nothing is lost, it's folded away.
   const folded = new Set([...(ctx.writing?.alsoIn.values() ?? [])].flat().map((a) => a.id));
   const more = (ctx.writing?.rest.get(c.id) ?? []).concat(units.filter((u) => (u.kind === "passage" || u.kind === "figure") && u.concepts[0] === c.id && !used.has(u.id) && !folded.has(u.id)))
-    .filter((u, i, all) => all.findIndex((x) => x.id === u.id) === i && !used.has(u.id))
+    .filter((u, i, all) => (!u.visual || u.concepts[0]===c.id) && all.findIndex((x) => x.id === u.id) === i && !used.has(u.id))
     .sort(byPriority);
   const checks = [
     ...(w.prequestion ? [{ q: w.prequestion.q, a: w.prequestion, label: "From the Overview" }] : []),
@@ -507,7 +512,7 @@ export function referencePage(ctx: PageContext & { review?: boolean }) {
   if (ctx.concepts.length && ctx.review !== false) trees.push(reviewNode(ctx));
   const additions = [...ctx.writing?.composed.values() ?? []].some(c=>c.body.some(b=>"origin" in b && b.origin));
   const keyText = additions ? "Shaded blocks come from your sources. Labelled AI derivations and examples explain the material and are excluded from grading." :
-    "Shaded blocks are your sources, word for word. Plain text joining them is written by AI from the sources named after it, and was checked against them.";
+    "Shaded blocks are your sources, word for word. AI explanations cite the material they use. Check important details against the originals.";
   const key = ctx.writing?.composed.size ? `${toHtml(frame("p", { class: "key", "data-frame": true }, keyText, keyText))}\n` : "";
   const title = `${ctx.course} · ${weekTitle(ctx)} Reference`;
   return { html: `${head(title, ctx.doc ?? "", 0.55)}${key}${trees.map((t) => toHtml(t)).join("\n")}\n</body>\n</html>\n`, solutions, sections: sectionsOf(trees) };
@@ -556,7 +561,7 @@ function madeNode(r: ConceptReport | undefined): PageNode {
   const summary: string[] = [];
   if (r.written) {
     summary.push(`from ${plural(r.sources, "source")}`);
-    notes.push(`Written by AI from ${plural(r.sources, "of your sources", "of your sources")}${r.problems ? ` and ${plural(r.problems, "problem")}` : ""}, then checked sentence by sentence against what each sentence cites.${r.rewritten ? " Written again for what students who read it still found hard." : ""}`);
+    notes.push(`Written by AI from ${plural(r.sources, "of your sources", "of your sources")}${r.problems ? ` and ${plural(r.problems, "problem")}` : ""}. Citations were matched to the sources.${r.rewritten ? " Written again for what students who read it still found hard." : ""}`);
     if (r.rest) notes.push(`${plural(r.rest, "source")} more ${r.rest === 1 ? "was" : "were"} not given to the AI (it sees at most 36 per concept); ${r.rest === 1 ? "it is" : "they are"} under <i>More from your sources</i>.`);
     if (r.folded) notes.push(`${plural(r.folded, "near-identical copy", "near-identical copies")} (another lecture group's slide, a summary repeating the notes) ${r.folded === 1 ? "is" : "are"} folded into the copy shown, named as <i>also in</i>.`);
   } else {
@@ -580,7 +585,7 @@ export const madeBlock = (r: ConceptReport | undefined) => toHtml(madeNode(r));
 function weekMadeNode(r: WeekReport | undefined): PageNode {
   if (!r) return "";
   const written = r.concepts.filter((c) => c.written).length;
-  const notes = ["The summary and why it matters are written by AI from the concepts' previews, which were checked against your sources; then the summary itself was checked against them."];
+  const notes = ["AI wrote this summary from the cited concept previews. Check important details against the original sources."];
   if (r.rejected.length) notes.push(`The check rejected ${plural(r.rejected.length, "sentence")} of this summary, left out here; ${r.rejected.length === 1 ? "its" : "their"} words and the reasons are in the run's steps on the course's Sources page.`);
   notes.push("Each concept's section on the Reference says how it was made, at its end.");
   return madeDetails(`How this page was made · ${written} of ${plural(r.concepts.length, "concept")} written${r.rejected.length ? ` · ${plural(r.rejected.length, "sentence")} rejected` : ""}`, notes);
@@ -752,7 +757,7 @@ export function overviewPage(ctx: PageContext) {
     const flagText = "High priority: important in the course, examined soon, and not yet known well";
     const flag = level === "high" ? [frame("p", { class: "tag-line", "data-frame": true }, flagText, h("span", { class: "tag pri" }, "High priority"), " important in the course, examined soon, and not yet known well"), "\n"] : "";
     // Figures first: up to two from the course's files, else a key frame from the lecture.
-    const figs = !pictures ? [] : [...units.filter((u) => u.kind === "figure" && u.image)].sort(byPriority).slice(0, w ? 1 : 2);
+    const figs = !pictures ? [] : [...units.filter((u) => u.kind === "figure" && u.image && !u.visual)].sort(byPriority).slice(0, w ? 1 : 2);
     const frameUnit = !pictures || figs.length ? undefined : units.find((u) => isClip(u) && u.image);
     const keyFrame = frameUnit
       ? mark(h("figure", { class: "fig", "data-source": frameUnit.sourceId, "data-unit": frameUnit.id, "data-source-page": frameUnit.page },

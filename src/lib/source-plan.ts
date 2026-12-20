@@ -35,7 +35,7 @@ export const qualityOptions: { key: keyof QualitySettings; label: string; initia
   { key: "disablePageReuse", label: "Disable page reuse across revised and shared PDFs", initial: false },
 ];
 export function qualityControls(plan: SourcePlan) {
-  return qualityOptions.map(({ key, label, initial }) => ({key, label, enabled: plan.quality?.[key] ?? initial}));
+  return qualityOptions.filter(o=>plan.teaching==="faithful" || (o.key!=="wholeMathsPages" && o.key!=="disablePageReuse")).map(({ key, label, initial }) => ({key, label, enabled: plan.quality?.[key] ?? initial}));
 }
 
 export const defaultHandwriting = { inkDetail: "complete", handwriting: "balanced" } as const;

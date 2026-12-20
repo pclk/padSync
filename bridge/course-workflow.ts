@@ -63,7 +63,7 @@ export type Workflow = {
   locked: boolean;
 };
 export const defaultWorkflow: Workflow = {
-  mode: "manual",
+  mode: "auto",
   useRoles: false,
   roles: {},
   escalate: true,

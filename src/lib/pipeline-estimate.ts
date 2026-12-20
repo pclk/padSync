@@ -45,7 +45,7 @@ export interface RunEstimate {
 const pagesOf = (size: number) => Math.max(1, Math.round(size / PDF_PAGE_BYTES));
 
 /** The AI calls and minutes processing these sources will take, low to high, with the weeks they touch written again. */
-export function estimateRun(sources: (SourceEntity & {readingPages?:string})[], concepts: CourseConcept[], settings: Processing = PRESETS.moderate, runs: RunRecord[] = []): RunEstimate {
+export function estimateRun(sources: (SourceEntity & {readingPages?:string})[], concepts: CourseConcept[], settings: Processing = PRESETS.moderate, runs: RunRecord[] = [], direct = false): RunEstimate {
   const included = settings.excludeBookPdfs ? sources.filter(s => s.readingPages || !bookPdf(s.data.path)) : sources;
   let reading = 0;
   let mathsHigh = 0;
@@ -56,6 +56,7 @@ export function estimateRun(sources: (SourceEntity & {readingPages?:string})[], 
   let outlinePages = 0;
   let outlineCalls = 0;
   let mathsPages = 0;
+  let originals = 0;
   const partSize = settings.smallParts ? PART_CHARS / 2 : PART_CHARS;
   for (const { data: d, readingPages } of included) {
     const pdf = /\.pdf$/i.test(d.path);
@@ -74,7 +75,8 @@ export function estimateRun(sources: (SourceEntity & {readingPages?:string})[], 
       outlinePages += pages;
       outlineCalls += Math.ceil(pages / 120);
     }
-    if ((pdf || still) && d.class !== "admin" && !video && settings.model?.agent !== "antigravity") {
+    if (direct && (pdf || still) && d.class!=="admin") originals += read;
+    if (!direct && (pdf || still) && d.class !== "admin" && !video && settings.model?.agent !== "antigravity") {
       // We cannot know which PDFs will be held until the Mac reads them.
       // Bound only the transcription scenario. Keep the text forecast intact.
       const images = pdf ? Math.min(read, settings.maxMathsPages ?? read) : read;
@@ -87,9 +89,11 @@ export function estimateRun(sources: (SourceEntity & {readingPages?:string})[], 
   const touched = included.length ? Math.min(weekCount, Math.ceil(included.length / 3)) : 0;
   // compose.ts packs up to four concepts per call, then summarises and checks each week.
   // Use two per batch as a midpoint, since evidence size is unknown before reading.
-  const batches = weekCount ? Math.ceil(concepts.length / weekCount / 2) : 0;
+  const batches = weekCount ? Math.ceil(concepts.length / weekCount / (direct ? 7 : 2)) : 0;
   const writingWeeks = settings.commentary ? touched : 0;
-  const writingCalls = writingWeeks * (batches + 2);
+  const summaries = direct && batches===1 ? 0 : writingWeeks;
+  const checks = direct ? 0 : writingWeeks;
+  const writingCalls = writingWeeks * batches + summaries + checks;
   const calls = reading + outlineCalls + writingCalls;
   // Workload scenarios, not billing limits. Reading repeats the topic tree and
   // instructions per part. Book outlines sample up to 600 characters per page.
@@ -102,13 +106,23 @@ export function estimateRun(sources: (SourceEntity & {readingPages?:string})[], 
   function workload(dense: boolean) {
     const passages = Math.ceil(sourceTokens * (dense ? 0.35 : 0.1)) + reading * 100;
     const prose = topics * (dense ? 1200 : 400);
+    // Study writing can start from local indexing alone. The high
+    // scenario includes selection, original images and a targeted review.
+    if (direct) {
+      const images = Math.min(originals, writingWeeks*batches*12);
+      const input = writingCalls*1200 + (writingWeeks ? passages : 0);
+      return {
+        input: input + (dense ? textIn + images*1600 + writingWeeks*800 : 0),
+        output: prose + (dense ? passages + outlinePages*10 + writingWeeks*300 : 0),
+      };
+    }
     const writingIn = writingWeeks ? 2 * passages + prose + writingWeeks * (batches * 1200 + 600) : 0;
     return { input: textIn + writingIn, output: passages + outlinePages * 10 + prose + writingWeeks * (dense ? 900 : 300) };
   }
   const low = workload(false);
   const high = workload(true);
   const reasoningTokens = estimateReasoning(settings, runs, {
-    breakdown: reading, outline: outlineCalls, write: batches * writingWeeks, summary: writingWeeks, check: writingWeeks,
+    breakdown: direct ? 0 : reading, outline: direct ? 0 : outlineCalls, write: batches * writingWeeks, summary: summaries, check: checks,
   });
   // Use stage-specific rates on this course and login. Avoid extrapolating
   // from one unusually fast response or time spent queued for a plan reset.
@@ -125,10 +139,10 @@ export function estimateRun(sources: (SourceEntity & {readingPages?:string})[], 
     return samples>=3 ? ms/(samples*1000) : SECONDS_PER_CALL;
   };
   const minutes = (maths: number) => calls ? Math.max(1, Math.round(
-    (Math.max(longestRead, Math.ceil((reading + outlineCalls) / 2))*seconds("breakdown") + maths / 3 * seconds("maths") +
-      writingWeeks * (Math.ceil(batches / WRITERS)*seconds("write") + seconds("summary") + seconds("check"))) / 60,
+    ((direct && !maths ? 0 : Math.max(longestRead, Math.ceil((reading + outlineCalls) / 2))*seconds("breakdown")) + (direct ? maths*seconds("check") : maths / 3 * seconds("maths")) +
+      writingWeeks * Math.ceil(batches / WRITERS)*seconds("write") + summaries*seconds("summary") + checks*seconds("check")) / 60,
   )) : 0;
-  return { excludedBooks: sources.length - included.length, calls: [calls, calls + mathsHigh], minutes: [minutes(0), minutes(mathsHigh)], weeks: touched,
+  return { excludedBooks: sources.length - included.length, calls: [direct ? writingCalls : calls, calls + (direct ? writingWeeks : mathsHigh)], minutes: [direct && !writingCalls ? 0 : minutes(0), minutes(direct ? writingWeeks : mathsHigh)], weeks: touched,
     sourceTokens, writingCalls, inputTokens: [low.input, high.input], outputTokens: [low.output, high.output], reasoningTokens,
     // Same 1,600 tokens per image as chat-cost.ts. Keep this scenario separate
     // so a regular PDF is not automatically priced as a scan.

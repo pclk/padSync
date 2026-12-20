@@ -115,3 +115,10 @@ it("calibrates reading time only from complete runs with matching model, login a
   expect(estimateRun(files,concepts,settings,[receipt]).minutes[0]).toBeLessThan(baseline);
   expect(estimateRun(files,concepts,settings,[{...receipt,model:{...model,options:{...model.options,account:"work"}}}]).minutes[0]).toEqual(baseline);
 });
+
+it("allows a combined writer with local indexing and no transcription in study mode",()=>{
+  const estimate=estimateRun([src("sheet.pdf",100000)],concepts,PRESETS.moderate,[],true);
+  expect(estimate.writingCalls).toBe(1);
+  expect(estimate.calls[0]).toBe(1);
+  expect(estimate.mathsTokens).toEqual({input:0,output:0});
+});
