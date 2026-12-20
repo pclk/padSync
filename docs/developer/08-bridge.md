@@ -87,8 +87,11 @@ Try `/research compare two explanations of the central limit theorem` with Web s
 on Claude or Codex. The bridge requests primary sources with inline links and flags a response
 without URLs. It does not independently validate those links. For a background task, attach
 material and send `/study prepare me for the midterm`. The study agent gets the conversation
-and up to 20 attached files, then returns its summary, gaps and practice questions to this chat
-through the existing follow-up queue. Keep the Mac awake. Library search, Python, automatic
+and up to 20 attached files. It writes directly for the student, and the Worker publishes the
+finished pack in the same chat without a second model call. Other background answers return
+to the lead with available original inputs from the triggering turn. Short source tokens
+in a study pack or library answer open the notebook page when the bridge has its IDs.
+For plain files the viewer shows the saved excerpt, including older quotes missing page IDs. Keep the Mac awake. Library search, Python, automatic
 routing, checks and study packs require Sub-agents to be enabled with an allowed model.
 They can use work logins only when explicitly allowed for sub-agent use.
 

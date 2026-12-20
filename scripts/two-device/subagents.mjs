@@ -113,6 +113,22 @@ try {
     const got = await until(async () => (await d.page.getByText("The background sub-agent finished: its answer is attached.").count()) > 0, 15_000);
     check(!!got, `the ${name} shows the follow-up turn`, got ? `${got.ms} ms` : "missing");
   }
+  // A finished study pack is delivered directly. Its citation must open on both signed-in devices.
+  const pending = await api("POST", "/api/bridge/claim", { agents: ["claude", "codex", "antigravity"], features: ["chat"], notebookId: id }, bridge);
+  await api("POST", `/api/bridge/jobs/${pending.job.id}`, { status: "done", output: "Follow-up complete." }, bridge);
+  await api("POST", `/api/chat/threads/${thread.id}/turns`, { question: "/study forests", files: [], uploads: [] });
+  const pack = (await api("POST", "/api/bridge/claim", { agents: ["claude", "codex", "antigravity"], features: ["chat"], notebookId: id }, bridge)).job;
+  await api("POST", `/api/bridge/jobs/${pack.id}`, { status: "done", output: "Study task started." }, bridge);
+  const results = 'Forest rule [cite:src1]\n\n```padsync-citations\n{"src1":{"kind":"excerpt","label":"notes.md","quote":"A forest has n-c edges."}}\n```';
+  await api("POST", `/api/bridge/jobs/${pack.id}/followup`, { claimId: pack.claimId, studyPack: true, results, subtasks: ["t1"] }, bridge);
+  for (const [name, d] of [["Mac", mac], ["iPad", ipad]]) {
+    const chip = d.page.locator('button.citation-chip[data-cite-kind="excerpt"]').last();
+    await chip.click({ timeout: 15000 });
+    const viewer = d.page.locator('[data-citation-viewer="excerpt"]');
+    await viewer.getByText("A forest has n-c edges.").waitFor({ timeout: 10000 });
+    check(true, `the ${name} opens the study pack's saved excerpt`);
+    await viewer.locator("[data-citation-back]").click();
+  }
   await mac.page.screenshot({ path: path.join(shots, "mac-done.png") });
   await ipad.page.screenshot({ path: path.join(shots, "ipad-done.png") });
 } finally {

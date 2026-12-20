@@ -1,10 +1,10 @@
 import { z } from "zod";
-import { VOICE_PATH_RE } from "../../../src/lib/bundle";
+import { VOICE_PATH_RE, MAX_BUNDLE_BYTES, MAX_BUNDLE_FILES, fileBytes } from "../../../src/lib/bundle";
 import type { ThreadSummary, Turn } from "../../../src/lib/chat-types";
 import { MAX_TOTAL_CHARS, MAX_UPLOAD_FILES, type UploadSpec } from "../../../src/lib/uploads";
 import type { SqlValue } from "../core";
 import {
-  ACTIVE, ACTIVE_SQL, AGENTS, bridgeSeenAt, chatHint, cpLeft, cpLength, cpSlice, holdsClaim, insertJob, iso, jobFilesSchema, jobOptionsSchema, parse,
+  ACTIVE, ACTIVE_SQL, AGENTS, MAX_OUTPUT, keepChatInputs, bridgeSeenAt, chatHint, cpLeft, cpLength, cpSlice, holdsClaim, insertJob, iso, jobFilesSchema, jobOptionsSchema, parse,
   subtasksOf, subtasksOfThread, traceSchema, uploadSchema, wakeBridge, type JobFile, type JobOptions, type JobRow,
 } from "./jobs";
 import { error, json, type Area, type RoomContext } from "./types";
@@ -234,7 +234,7 @@ function replayGap(uploads: UploadSpec[], parts: ReplayPart[], chatFiles: JobFil
  * parts go in with it and it is queued at once, in one transaction: never a turn left "uploading"
  * that nothing will upload to, which would hold up every later turn of its thread.
  */
-function createTurn(room: RoomContext, threadId: string, input: TurnInput, expectedLastTurn?: number, receivedAt = room.now(), parts?: ReplayPart[]): Turn | null {
+function createTurn(room: RoomContext, threadId: string, input: TurnInput, expectedLastTurn?: number, receivedAt = room.now(), parts?: ReplayPart[], completed?: string): Turn | null {
   const now = room.now();
   const t = room.sql.exec<ThreadRow>("select * from chat_threads where id = ? and deleted_at is null", threadId).toArray()[0];
   if (!t || (expectedLastTurn !== undefined && t.next_turn !== expectedLastTurn)) return null;
@@ -257,9 +257,19 @@ function createTurn(room: RoomContext, threadId: string, input: TurnInput, expec
       trace: JSON.stringify({ ...(input.trace ?? {}), "server.received": receivedAt, "server.created": now }),
     });
     if (parts) copyParts(room, jobId, parts);
+    // A /study worker has already read the originals and written the student-facing answer.
+    // Publish it atomically so another bridge cannot claim it for a second model call.
+    if (completed !== undefined) {
+      room.sql.exec("update jobs set status = 'done', output = ?, finished_at = ? where id = ?", completed, now, jobId);
+      room.sql.exec("update chat_threads set agent_session = null where id = ?", threadId);
+      if (parts) {
+        keepChatInputs(room, { id: jobId, thread_id: threadId, turn });
+        room.sql.exec("delete from job_inputs where job_id = ?", jobId);
+      }
+    }
     pruneReplay(room, threadId);
   });
-  if (!input.uploads.length || parts) wakeBridge(room);
+  if (completed === undefined && (!input.uploads.length || parts)) wakeBridge(room);
   chatHint(room, threadId);
   return getTurns(room, threadId, undefined, "", jobId)[0];
 }
@@ -405,18 +415,41 @@ export const chat: Area = {
      * Background sub-agents' answers, handed back to the lead that started them as a new turn of
      * its chat (bridge/harness.ts), with the same model. Only for a chat turn the device claimed.
      */
-    followUp(room: RoomContext, a: { jobId: string; deviceId: string; claimId?: string; results: string; count: number }): Turn | null {
+    followUp(room: RoomContext, a: { jobId: string; deviceId: string; claimId?: string; results: string; count: number; studyPack?: boolean }): Turn | null {
       const r = room.sql.exec<JobRow>("select * from jobs where id = ? and claimed_by = ? and kind = 'chat' and thread_id is not null", a.jobId, a.deviceId).toArray()[0];
       if (!r || !holdsClaim(r, a.claimId)) return null;
       const options = { ...parse<JobOptions>(r.options, {}), followup: true };
       delete options.dialogue;
       delete options.dialogueVisual;
+      if (a.studyPack && (!a.claimId || r.claim_id !== a.claimId || !/^\/study\s+/i.test(r.question) ||
+          a.count !== 1 || !["running", "done"].includes(r.status) || a.results.length > MAX_OUTPUT)) return null;
+
+      // Reuse only the triggering turn's inputs, never a newer message's. Preserve the
+      // normal replay lifetime and do not copy partial uploads or voice recordings.
+      const files = withoutVoice(parse<JobFile[]>(r.chat_files, []));
+      const uploads = withoutVoice(parse<UploadSpec[]>(r.uploads, []))
+        .filter(f => a.studyPack || f.path.toLowerCase() !== "subagent-results.md");
+      const parts = uploads.length ? withoutVoice(replayParts(room, r.thread_id!, r.turn!)) : [];
+      const complete = uploads.filter(u => !replayGap([u], parts, [], []));
+      const available = parts.filter(p => complete.some(u => u.path === p.path));
+      if (!a.studyPack) {
+        const result: JobFile = { path: "subagent-results.md", mime: "text/markdown", text: a.results };
+        const originals = files.filter(f => f.path.toLowerCase() !== result.path);
+        files.splice(0, files.length, result);
+        let budget = MAX_BUNDLE_BYTES - fileBytes(result);
+        for (const f of originals) {
+          if (files.length >= MAX_BUNDLE_FILES) break;
+          const size = fileBytes(f);
+          if (size > budget) continue;
+          files.push(f);
+          budget -= size;
+        }
+      }
       return createTurn(room, r.thread_id!, {
-        question: a.count === 1 ? "The background sub-agent finished: its answer is attached." : `The ${a.count} background sub-agents finished: their answers are attached.`,
-        files: [{ path: "subagent-results.md", mime: "text/markdown", text: a.results }],
-        uploads: [],
-        options,
-      });
+        question: a.studyPack ? "Study pack" : a.count === 1 ? "The background sub-agent finished: its answer is attached." : `The ${a.count} background sub-agents finished: their answers are attached.`,
+        files, uploads: complete, options,
+        ...(a.studyPack ? { clientRequestId: "study_" + r.id } : {}),
+      }, undefined, room.now(), available.length ? available : undefined, a.studyPack ? a.results : undefined);
     },
     /**
      * Runs the last turn again as a new turn; null unless `turn` is the last. Its inputs must all

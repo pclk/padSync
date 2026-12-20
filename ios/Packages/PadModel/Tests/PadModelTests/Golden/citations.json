@@ -217,6 +217,50 @@
       "input": {
         "op": "parse",
         "anchor": {
+          "kind": "section",
+          "label": "lab.md",
+          "quote": "18 seeds germinated"
+        }
+      },
+      "output": {
+        "kind": "excerpt",
+        "label": "lab.md",
+        "quote": "18 seeds germinated"
+      }
+    },
+    {
+      "name": "parse-12",
+      "input": {
+        "op": "parse",
+        "anchor": {
+          "kind": "excerpt",
+          "label": "notes.md",
+          "quote": "A forest has n-c edges."
+        }
+      },
+      "output": {
+        "kind": "excerpt",
+        "label": "notes.md",
+        "quote": "A forest has n-c edges."
+      }
+    },
+    {
+      "name": "parse-13",
+      "input": {
+        "op": "parse",
+        "anchor": {
+          "kind": "excerpt",
+          "label": "empty",
+          "quote": " "
+        }
+      },
+      "output": null
+    },
+    {
+      "name": "parse-14",
+      "input": {
+        "op": "parse",
+        "anchor": {
           "kind": "pdf",
           "page": 1
         }
@@ -224,7 +268,7 @@
       "output": null
     },
     {
-      "name": "parse-12",
+      "name": "parse-15",
       "input": {
         "op": "parse",
         "anchor": {
@@ -235,7 +279,7 @@
       "output": null
     },
     {
-      "name": "parse-13",
+      "name": "parse-16",
       "input": {
         "op": "parse",
         "anchor": "not an object"
@@ -243,7 +287,7 @@
       "output": null
     },
     {
-      "name": "parse-14",
+      "name": "parse-17",
       "input": {
         "op": "parse",
         "anchor": null
@@ -251,7 +295,7 @@
       "output": null
     },
     {
-      "name": "parse-15",
+      "name": "parse-18",
       "input": {
         "op": "parse",
         "anchor": {
@@ -569,6 +613,62 @@
       "input": {
         "op": "resolve",
         "anchor": {
+          "kind": "excerpt",
+          "label": "lab.md",
+          "quote": "18 seeds germinated"
+        },
+        "env": {
+          "sources": {
+            "src1": "live",
+            "s9": "live"
+          },
+          "cached": [
+            "doc1"
+          ],
+          "bridge": true,
+          "sections": [
+            "nb/s"
+          ]
+        }
+      },
+      "output": {
+        "status": "ready",
+        "via": "excerpt"
+      }
+    },
+    {
+      "name": "resolve-0-8",
+      "input": {
+        "op": "resolve",
+        "anchor": {
+          "kind": "excerpt",
+          "label": "notes.md",
+          "quote": "A forest has n-c edges."
+        },
+        "env": {
+          "sources": {
+            "src1": "live",
+            "s9": "live"
+          },
+          "cached": [
+            "doc1"
+          ],
+          "bridge": true,
+          "sections": [
+            "nb/s"
+          ]
+        }
+      },
+      "output": {
+        "status": "ready",
+        "via": "excerpt"
+      }
+    },
+    {
+      "name": "resolve-0-9",
+      "input": {
+        "op": "resolve",
+        "anchor": {
           "kind": "pdf",
           "path": "pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp",
           "page": 1,
@@ -777,6 +877,52 @@
     },
     {
       "name": "resolve-1-7",
+      "input": {
+        "op": "resolve",
+        "anchor": {
+          "kind": "excerpt",
+          "label": "lab.md",
+          "quote": "18 seeds germinated"
+        },
+        "env": {
+          "sources": {
+            "src1": "deleted"
+          },
+          "cached": [],
+          "bridge": false,
+          "sections": []
+        }
+      },
+      "output": {
+        "status": "ready",
+        "via": "excerpt"
+      }
+    },
+    {
+      "name": "resolve-1-8",
+      "input": {
+        "op": "resolve",
+        "anchor": {
+          "kind": "excerpt",
+          "label": "notes.md",
+          "quote": "A forest has n-c edges."
+        },
+        "env": {
+          "sources": {
+            "src1": "deleted"
+          },
+          "cached": [],
+          "bridge": false,
+          "sections": []
+        }
+      },
+      "output": {
+        "status": "ready",
+        "via": "excerpt"
+      }
+    },
+    {
+      "name": "resolve-1-9",
       "input": {
         "op": "resolve",
         "anchor": {
@@ -1000,6 +1146,56 @@
       "input": {
         "op": "resolve",
         "anchor": {
+          "kind": "excerpt",
+          "label": "lab.md",
+          "quote": "18 seeds germinated"
+        },
+        "env": {
+          "sources": {},
+          "cached": [
+            "deck"
+          ],
+          "bridge": false,
+          "sections": [
+            "nb/s"
+          ]
+        }
+      },
+      "output": {
+        "status": "ready",
+        "via": "excerpt"
+      }
+    },
+    {
+      "name": "resolve-2-8",
+      "input": {
+        "op": "resolve",
+        "anchor": {
+          "kind": "excerpt",
+          "label": "notes.md",
+          "quote": "A forest has n-c edges."
+        },
+        "env": {
+          "sources": {},
+          "cached": [
+            "deck"
+          ],
+          "bridge": false,
+          "sections": [
+            "nb/s"
+          ]
+        }
+      },
+      "output": {
+        "status": "ready",
+        "via": "excerpt"
+      }
+    },
+    {
+      "name": "resolve-2-9",
+      "input": {
+        "op": "resolve",
+        "anchor": {
           "kind": "pdf",
           "path": "pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp",
           "page": 1,
@@ -1191,6 +1387,48 @@
     },
     {
       "name": "resolve-3-7",
+      "input": {
+        "op": "resolve",
+        "anchor": {
+          "kind": "excerpt",
+          "label": "lab.md",
+          "quote": "18 seeds germinated"
+        },
+        "env": {
+          "sources": {},
+          "cached": [],
+          "bridge": true,
+          "sections": []
+        }
+      },
+      "output": {
+        "status": "ready",
+        "via": "excerpt"
+      }
+    },
+    {
+      "name": "resolve-3-8",
+      "input": {
+        "op": "resolve",
+        "anchor": {
+          "kind": "excerpt",
+          "label": "notes.md",
+          "quote": "A forest has n-c edges."
+        },
+        "env": {
+          "sources": {},
+          "cached": [],
+          "bridge": true,
+          "sections": []
+        }
+      },
+      "output": {
+        "status": "ready",
+        "via": "excerpt"
+      }
+    },
+    {
+      "name": "resolve-3-9",
       "input": {
         "op": "resolve",
         "anchor": {

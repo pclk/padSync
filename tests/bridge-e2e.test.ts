@@ -198,7 +198,7 @@ describe("bridge end to end", () => {
     await send("/study study fixture");
     const rows = await waitFor(turns, rows => rows[2]?.status === "done");
     expect(rows[1].output).toContain("Study task started");
-    expect(rows[2].output).toContain("Study follow-up delivered");
+    expect(rows[2].output).toBe("Practice questions ready");
     await send("/research study fixture");
     const research = await waitFor(turns, turns => turns[3]?.status === "done");
     expect(research[3].output).toContain("No source links were returned");

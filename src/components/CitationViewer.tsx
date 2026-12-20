@@ -75,6 +75,10 @@ function useResolution(anchor: CitationAnchor, host: LecternHost | null, hostKno
     if (!hostKnown) return;
     let live = true;
     void (async () => {
+      if (anchor.kind === "excerpt") {
+        setR({ status: "ready", via: "excerpt" });
+        return;
+      }
       const source = anchor.kind !== "section" && anchor.sourceId ? ((await db.entities.get(anchor.sourceId)) as SourceEntity | undefined) : undefined;
       const cached = anchor.kind !== "section" && anchor.kind !== "recording" && anchor.documentId ? await storedPdfs([anchor.documentId]) : new Set<string>();
       const section = anchor.kind === "section" ? await db.entities.get(anchor.sectionId) : undefined;
@@ -92,13 +96,13 @@ function useResolution(anchor: CitationAnchor, host: LecternHost | null, hostKno
 }
 
 export function CitationViewer({ anchor, onBack, backLabel }: { anchor: CitationAnchor; onBack(): void; backLabel: string }) {
-  const needsHost = anchor.kind === "recording" || (anchor.kind !== "section" && !!anchor.course && !!anchor.path);
+  const needsHost = anchor.kind === "recording" || (anchor.kind !== "section" && anchor.kind !== "excerpt" && !!anchor.course && !!anchor.path);
   const [hostState] = useLecternHost(needsHost);
   const host = hostState.status === "ready" ? hostState.host : null;
   const resolution = useResolution(anchor, host, !needsHost || hostState.status !== "loading");
   const page = anchorPage(anchor);
   const load = useMemo(() => {
-    if (anchor.kind === "recording" || anchor.kind === "section") return null;
+    if (anchor.kind === "recording" || anchor.kind === "section" || anchor.kind === "excerpt") return null;
     if (resolution?.status === "ready" && resolution.via === "cached-pdf" && anchor.documentId) return () => openPdf(anchor.documentId!);
     if (resolution?.status === "ready" && resolution.via === "bridge-file" && host && anchor.course && anchor.path) {
       const url = sourceFileUrl(host, anchor.course, anchor.path);
@@ -128,6 +132,8 @@ export function CitationViewer({ anchor, onBack, backLabel }: { anchor: Citation
               {anchor.quote && <blockquote className="border-l-2 border-amber-300 pl-2 text-slate-700">{anchor.quote}</blockquote>}
               <p className="text-xs text-slate-600">{resolution.reason}</p>
             </div>
+          ) : anchor.kind === "excerpt" ? (
+            <p className="text-xs text-slate-500">Excerpt saved with this answer</p>
           ) : anchor.kind === "recording" && host ? (
             <Suspense fallback={<p className="text-sm text-slate-500">Loading player…</p>}>
               <LecturePlayer host={host} target={{ module: anchor.module, id: anchor.recordingId, t: anchor.t, n: 1 }} order={[]} onOpen={() => {}} />
