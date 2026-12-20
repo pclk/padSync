@@ -1,6 +1,6 @@
 import type { PipelineProgress } from "./pipeline-progress";
 import type { RecoveryControls, RecoveryStatus } from "../../bridge/live-routing";
-import type { PipelineResult } from "./pipeline";
+import { getPipelineJob, parseResult, type PipelineResult } from "./pipeline";
 import { PHASE_LABELS, RUN_PHASES } from "./run-steps";
 
 /** Sort by reported volume. Cached input and reasoning are subsets of these totals. */
@@ -16,6 +16,17 @@ export interface Snapshot {
   state: "draft" | "ready";
   warnings: string[];
 }
+
+/** Published pages fill gaps in the live workspace. Preserve reviewed snapshots. */
+export async function finishedPages(id: string, snapshots: Iterable<Snapshot>) {
+  const result = parseResult(await getPipelineJob(id));
+  if (!result) return;
+  const ready = new Set(Array.from(snapshots).filter(s => s.state === "ready").map(s => s.page.doc));
+  const pages = result.pages.filter(page => !ready.has(page.doc))
+    .map(page => ({ page, state: "ready" as const, warnings: result.warnings ?? [] }));
+  return { pages, usage: result.tokenUsage };
+}
+
 export interface Controls extends RecoveryControls {
   reviews?: Record<string, "approve" | "hold" | "reject">;
   maxCalls?: number;

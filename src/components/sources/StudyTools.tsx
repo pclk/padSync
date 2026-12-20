@@ -1,11 +1,11 @@
 import { useLiveQuery } from "dexie-react-hooks";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { useEffect, useState } from "react";
-import { readJob } from "@/lib/ask-job";
-import { completeDiagnostic, parseDiagnostic, requestDiagnostic, type DiagnosticPlan } from "@/lib/diagnostics";
-import { dueFollowUps, materializeFollowUp, saveFollowUpProblem } from "@/lib/follow-ups";
+import { addStudyJob, pendingTools, pollStudyJob, removeStudyJob, type ToolJob as Pending } from "@/lib/study-jobs";
+import { completeDiagnostic, requestDiagnostic, type DiagnosticPlan } from "@/lib/diagnostics";
+import { dueFollowUps, materializeFollowUp } from "@/lib/follow-ups";
 import { courseStudy } from "@/lib/study";
-import { findPracticeProblem, requestTransferProblem, saveTransferProblem } from "@/lib/transfer-practice";
+import { findPracticeProblem, requestTransferProblem } from "@/lib/transfer-practice";
 import type { FolderEntity } from "@/lib/types";
 import { Dialog } from "../Dialog";
 
@@ -13,56 +13,45 @@ import { Dialog } from "../Dialog";
 // (FT-025), a problem in an unfamiliar setting (FT-026), and the delayed checks on corrected
 // misconceptions that are due (FT-027). Each asks the Mac and follows its job.
 
-type Pending = { kind: "diagnostic" | "transfer" | "followup" | "exam"; jobId: string; concept: string; checkId?: string; mode?: "practice" | "timed-mock" };
-const key = (courseId: string) => `padsync.studytools.${courseId}`;
-const load = (courseId: string): Pending[] => { try { return JSON.parse(localStorage.getItem(key(courseId)) ?? "[]"); } catch { return []; } };
-const store = (courseId: string, p: Pending[]) => { try { localStorage.setItem(key(courseId), JSON.stringify(p)); } catch {} };
-const FILE: Record<Pending["kind"], string> = { diagnostic: "diagnostic.json", transfer: "transfer.json", followup: "follow-up.json", exam: "exam.json" };
-
 export function StudyTools({ course }: { course: FolderEntity }) {
   const concepts = course.data.course?.concepts ?? [];
   // Started from Today's plan (daily-session.ts): ?tool=diagnostic|practice&concept=…[&exam=1].
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
   const [concept, setConcept] = useState(() => { const c = params.get("concept"); return c && concepts.some((x) => x.id === c) ? c : (concepts[0]?.id ?? ""); });
-  const [pending, setPending] = useState<Pending[]>(() => load(course.id));
+  const [pending, setPending] = useState<Pending[]>(() => pendingTools(course.id));
   const [status, setStatus] = useState("");
   const [made, setMade] = useState<{ notebookId: string; label: string } | null>(null);
-  const [diagnostic, setDiagnostic] = useState<{ concept: string; plan: DiagnosticPlan } | null>(null);
+  const [diagnostic, setDiagnostic] = useState<{ job: Pending; plan: DiagnosticPlan } | null>(null);
   // Read with the clock when the records change (not on every render).
   const due = useLiveQuery(async () => dueFollowUps(await courseStudy(course.id), Date.now()).filter((d) => !d.check.sectionId && !d.check.jobId), [course.id]) ?? [];
 
-  const add = (p: Pending) => setPending((all) => { const next = [...all, p]; store(course.id, next); return next; });
+  const add = (p: Pending) => {
+    addStudyJob(course.id, p);
+    setPending(pendingTools(course.id));
+  };
   useEffect(() => {
-    if (!pending.length) return;
+    if (!pending.length || diagnostic) return;
     let live = true;
     const t = setInterval(async () => {
       for (const p of pending) {
-        const r = await readJob(p.jobId, FILE[p.kind]);
-        if (!live || r.status === "running") continue;
-        setPending((all) => { const next = all.filter((x) => x.jobId !== p.jobId); store(course.id, next); return next; });
-        if (r.status === "failed") { setStatus(r.error); continue; }
         try {
-          if (p.kind === "diagnostic") {
-            const plan = parseDiagnostic(r.text);
-            if (!plan) setStatus("The Mac's diagnostic couldn't be read.");
-            else setDiagnostic({ concept: p.concept, plan });
-          } else if (p.kind === "exam") {
-            const { parseExam, createExamNotebook } = await import("@/lib/exams");
-            const paper = parseExam(r.text);
-            if (!paper) setStatus("The Mac's exam was incomplete (each question needs a solution and a scheme adding up to its marks).");
-            else setMade({ notebookId: await createExamNotebook(course, paper, p.mode ?? "practice"), label: paper.title });
-          } else if (p.kind === "transfer") {
-            setMade({ notebookId: await saveTransferProblem(course, p.concept, r.text), label: `${p.concept} in a new setting` });
-          } else {
-            const { notebookId } = await saveFollowUpProblem(course, p.concept, p.checkId!, r.text);
-            setMade({ notebookId, label: `Follow-up check on ${p.concept}` });
+          const result = await pollStudyJob(course, p);
+          if (!live) return;
+          if (!result) continue;
+          if (result.kind === "diagnostic") {
+            setDiagnostic({ job: p, plan: result.plan });
+            return;
           }
-        } catch (e) { setStatus((e as Error).message); }
+          setPending(pendingTools(course.id));
+          if (result.kind === "failed") setStatus(result.error);
+          if (result.kind === "notebook") setMade(result);
+          return;
+        } catch (e) { if (live) setStatus((e as Error).message); }
       }
     }, 4000);
     return () => { live = false; clearInterval(t); };
-  }, [pending, course]);
+  }, [pending, course, diagnostic]);
 
   const run = (kind: Pending["kind"], ask: () => Promise<string>, extra: Partial<Pending> = {}) => async () => {
     setStatus("");
@@ -112,7 +101,11 @@ export function StudyTools({ course }: { course: FolderEntity }) {
       {pending.length > 0 && <p className="text-xs text-slate-500">Waiting for the Mac: {pending.map((p) => `${p.kind} on ${p.concept}`).join(", ")}</p>}
       {status && <p role="status" className="text-xs text-slate-600">{status}</p>}
       {made && <Link className="text-xs font-medium text-brand-700 underline" to={`/notebook?id=${made.notebookId}`}>{made.label}</Link>}
-      {diagnostic && <DiagnosticRunner course={course} {...diagnostic} onClose={() => setDiagnostic(null)} onExercise={(id, label) => setMade({ notebookId: id, label })} />}
+      {diagnostic && <DiagnosticRunner course={course} concept={diagnostic.job.concept} plan={diagnostic.plan} onClose={() => {
+        removeStudyJob(course.id, diagnostic.job);
+        setPending(pendingTools(course.id));
+        setDiagnostic(null);
+      }} onExercise={(id, label) => setMade({ notebookId: id, label })} />}
     </section>
   );
 }

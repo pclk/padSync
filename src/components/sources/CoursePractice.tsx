@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
-import { savePractice, startPractice, type Difficulty } from "@/lib/inferred-practice";
+import { addStudyJob, pendingPractice, pollStudyJob } from "@/lib/study-jobs";
+import { startPractice, type Difficulty } from "@/lib/inferred-practice";
 import { buildMistakeWorksheet, collectCourseMistakes, type MistakeItem } from "@/lib/review-worksheet";
 import type { FolderEntity } from "@/lib/types";
 import { Dialog } from "../Dialog";
@@ -8,12 +9,8 @@ import { Dialog } from "../Dialog";
 // Practice on the course page: new problems on the difficulties your conversations keep showing
 // (FT-019), and a worksheet to redo past mistakes (FT-041).
 
-const pendingKey = (courseId: string) => `padsync.practice.job.${courseId}`;
-const read = (k: string) => { try { return localStorage.getItem(k); } catch { return null; } };
-const write = (k: string, v: string | null) => { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch {} };
-
 export function CoursePractice({ course }: { course: FolderEntity }) {
-  const [job, setJob] = useState<string | null>(() => read(pendingKey(course.id)));
+  const [job, setJob] = useState<string | null>(() => pendingPractice(course.id));
   const [status, setStatus] = useState("");
   const [made, setMade] = useState<{ notebookId: string | null; difficulties: Difficulty[]; label: string } | null>(null);
   const [mistakes, setMistakes] = useState<MistakeItem[] | null>(null);
@@ -24,14 +21,13 @@ export function CoursePractice({ course }: { course: FolderEntity }) {
     if (!job) return;
     let live = true;
     const tick = async () => {
-      const r = await fetch(`/api/jobs/${encodeURIComponent(job)}`).catch(() => null);
-      const d = r?.ok ? await r.json().catch(() => null) : null;
-      if (!live || !d?.job || !["done", "error", "cancelled"].includes(d.job.status)) return;
-      write(pendingKey(course.id), null);
-      setJob(null);
-      const file = (d.job.resultFiles as { path: string; text?: string }[] | undefined)?.find((f) => f.path.endsWith("practice.json"));
-      if (d.job.status !== "done" || !file?.text) { setStatus(d.job.error || "The Mac couldn't write the practice."); return; }
-      const saved = await savePractice(course, file.text);
+      const saved = await pollStudyJob(course, { kind: "practice", jobId: job, concept: "" }).catch((e: Error) => {
+        if (live) setStatus(e.message);
+      });
+      if (!live || !saved) return;
+      setJob(pendingPractice(course.id));
+      if (saved.kind === "failed") setStatus(saved.error);
+      if (saved.kind !== "practice") return;
       setMade({ ...saved, label: saved.notebookId ? "Practice from your questions" : "No recurring difficulty found in your conversations." });
     };
     void tick();
@@ -43,7 +39,7 @@ export function CoursePractice({ course }: { course: FolderEntity }) {
     setStatus("");
     try {
       const id = await startPractice(course.id);
-      write(pendingKey(course.id), id);
+      addStudyJob(course.id, { kind: "practice", jobId: id, concept: "" });
       setJob(id);
     } catch (e) {
       setStatus((e as Error).message);

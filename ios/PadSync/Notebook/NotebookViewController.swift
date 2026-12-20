@@ -72,6 +72,7 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
     private var dialogueFrame: JSONValue?
     private let subtitles = DialogueSubtitleView()
     private var restored = false
+    private lazy var activity = NotebookActivity(context: context)
     private var presenceTimer: Timer?
     private var lastPresence = Date.distantPast
     /// Live follow frames (sendLiveView).
@@ -772,7 +773,7 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
         if current != lastSectionId {
             lastSectionId = current
             if let handoff { Handoff.update(handoff, notebookId: context.notebookId, sectionId: current) }
-            if let current { logLater(event(type: "focus", sectionId: current)) }
+            if let current { activity.logLater(event(type: "focus", sectionId: current)) }
             reportPosition()
             countAsRead(current)
         }
@@ -871,72 +872,21 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
         socket.sendFrame(frame)
     }
 
-    /// The editor's writes made while scrolling (presence, the saved place), in order, off the
-    /// main thread: a SQLite write there cost a frame now and then (plan 13.2). Each kind is one
-    /// row, so a queued write a newer one of its kind has overtaken (closing writes at once) is
-    /// skipped rather than landing after it.
-    private var backgroundWrites: Task<Void, Never>?
-    private let writeOrder = WriteOrder()
-
-    private func write(_ kind: String, now: Bool, _ work: @escaping @Sendable (_ current: @Sendable () -> Bool) -> Void) {
-        let n = writeOrder.next(kind)
-        let order = writeOrder
-        let current: @Sendable () -> Bool = { order.isLatest(kind, n) }
-        if now {
-            work(current)
-            return
-        }
-        let previous = backgroundWrites
-        backgroundWrites = Task.detached(priority: .utility) {
-            await previous?.value
-            if current() { work(current) }
-        }
-    }
-
-    /// An event for the log, queued with the other background writes (in order, never skipped):
-    /// written on the main thread, each page change while scrolling cost a frame (plan 13.2).
-    private func logLater(_ e: PadEvent) {
-        let db = context.database
-        let previous = backgroundWrites
-        backgroundWrites = Task.detached(priority: .utility) {
-            await previous?.value
-            try? db.log(e)
-        }
-    }
-
     private func publishPresence(now: Bool = false) {
         guard let data = presenceData() else { return }
         lastPresence = .now
-        let db = context.database, sync = context.sync
-        let presence = Entity(id: "presence-\(db.device)", kind: .presence, notebookId: context.notebookId, parentId: "",
-                              data: .object(data),
-                              hlc: "", deleted: false, dirty: true)
-        write("presence", now: now) { _ in
-            _ = try? db.save([presence])
-            // Almost at once, so a following Mac keeps up (PRESENCE_SYNC_MS in src/lib/store.ts).
-            Task { @MainActor in sync.requestSync(after: 0.25, reason: "presence") }
-        }
+        activity.publishPresence(data, now: now)
     }
-
-    private var positionKey: String { "position:\(context.notebookId)" }
 
     private func savePosition(now: Bool = false) {
         guard restored, let (sectionId, offsetY) = currentSection() else { return }
-        let key = positionKey, writer = context.database.writer
-        write("position", now: now) { current in
-            try? writer.write { db in
-                // Checked inside the write: the store takes one writer at a time, so a newer place
-                // written meanwhile is never overwritten by this one.
-                guard current() else { return }
-                try AppDatabase.setMeta(db, key, .object(["sectionId": .string(sectionId), "offsetY": .double(Double(offsetY))]))
-            }
-        }
+        activity.savePosition(sectionId: sectionId, offsetY: offsetY, now: now)
     }
 
     private func restorePosition() {
         restored = true
         if let t = pendingTarget?.target, sections.contains(where: { $0.id == t.sectionId }) { return }
-        let key = positionKey
+        let key = activity.positionKey
         guard let saved = try? context.database.writer.read({ db in try AppDatabase.meta(db, key) }),
               let sectionId = saved["sectionId"]?.string, let i = sections.firstIndex(where: { $0.id == sectionId }) else { return }
         let y = (tops[i] + CGFloat(saved["offsetY"]?.double ?? 0)) * scrollView.zoomScale
@@ -3208,12 +3158,4 @@ private final class MountTick: NSObject {
     weak var owner: NotebookViewController?
     init(_ owner: NotebookViewController) { self.owner = owner }
     @objc func tick() { owner?.mountTick() }
-}
-
-/// The newest write asked for, per kind (NotebookViewController.write).
-private final class WriteOrder: @unchecked Sendable {
-    private let lock = NSLock()
-    private var latest: [String: Int] = [:]
-    func next(_ kind: String) -> Int { lock.withLock { latest[kind, default: 0] += 1; return latest[kind]! } }
-    func isLatest(_ kind: String, _ n: Int) -> Bool { lock.withLock { latest[kind] == n } }
 }

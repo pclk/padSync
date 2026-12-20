@@ -1,5 +1,6 @@
 // Data and commands for the SwiftUI workspace. No routing or mounted React views.
 // The job owner, browser and native client share one review and publication path.
+import { fetchPipelineRuns, pipelineRuns } from "./pipeline-runs";
 import { db } from "./db";
 import {
   activeCourseJobs,
@@ -12,7 +13,7 @@ import {
   recordApplied,
   startPipeline,
   writeValue,
-  type PendingReview,
+  removeReview,
   type RunRecord,
 } from "./course-jobs";
 import { applyCourseRefresh, planCourseRefresh, planSignature } from "./course-refresh";
@@ -22,6 +23,7 @@ import { liveModels, processingCatalog } from "./mac-processing";
 import { fetchRunSteps, mergeSteps, type RunStep } from "./run-steps";
 import {
   changeControls,
+  finishedPages,
   initialControls,
   pageRevision,
   readWorkspace,
@@ -30,7 +32,7 @@ import {
   type Controls,
   type Snapshot,
 } from "./pipeline-workspace";
-import { approveLink, dismissLink, getPipelineJob, parseResult, suggestedLinks, type PipelineJob } from "./pipeline";
+import { approveLink, dismissLink, suggestedLinks } from "./pipeline";
 import {
   courseNotebooks,
   courseSources,
@@ -71,7 +73,7 @@ interface NativeRequest {
   from?: string;
 }
 
-type Remote = PipelineJob & { kind: string; question: string };
+
 function stateFor(id: string) {
   return {
     id,
@@ -179,8 +181,7 @@ export async function nativeSources(r: NativeRequest) {
         })),
       };
     }
-    const legacy = read<PendingReview | null>(k.refresh, null);
-    const queue = [...(legacy ? [legacy] : []), ...(await pendingReviews(id))];
+    const queue = await pendingReviews(id);
     if (["reviewPlan", "apply", "discard"].includes(r.op)) {
       const entry = queue.find((a) => a.jobId === r.jobId);
       if (!entry) throw new Error("This review is no longer pending.");
@@ -203,12 +204,7 @@ export async function nativeSources(r: NativeRequest) {
         if (signature !== r.signature) throw new Error("The notebook changed. Preview the impact again.");
         await recordApplied(id, await applyCourseRefresh(plan, entry.result), entry.result);
       }
-      if (legacy?.jobId === entry.jobId) writeValue(k.refresh, null);
-      else
-        await db.transaction("rw", db.meta, async () => {
-          const rows = (await pendingReviews(id)).filter((a) => a.jobId !== entry.jobId);
-          await db.meta.put({ key: k.refresh, value: rows });
-        });
+      await removeReview(id, entry.jobId);
       return;
     }
     if (r.op === "render" || r.op === "create") {
@@ -221,29 +217,16 @@ export async function nativeSources(r: NativeRequest) {
           : {}),
       });
     }
-    const local = activeCourseJobs(id).filter((j) => j.kind !== "scan");
-    const history = read<RunRecord[]>(k.runs, []);
     const books = (await courseNotebooks(id)).filter((b) => b.data.doc);
-    const response = await fetch("/api/jobs?notebookId=" + encodeURIComponent(id), { cache: "no-store" }).catch(() => null);
-    const remote: Remote[] = response?.ok ? (await response.json()).jobs.filter((j: Remote) => j.kind === "pipeline") : [];
-    const jobs = remote.map((j) => ({ id: j.id, status: j.status, title: j.question, time: j.createdAt }));
-    for (const j of history)
-      if (!jobs.some((a) => a.id === j.jobId))
-        jobs.push({
-          id: j.jobId,
-          status: local.some((a) => a.id === j.jobId) ? "running" : "done",
-          title: j.kind,
-          time: new Date(j.at).toISOString(),
-        });
-    for (const j of local) {
-      if (!jobs.some((a) => a.id === j.id))
-        jobs.unshift({ id: j.id, status: "running", title: j.kind, time: new Date(j.at).toISOString() });
-    }
-    const jobId =
-      r.jobId || local.at(-1)?.id || jobs.find((j) => ["running", "queued"].includes(j.status))?.id || jobs[0]?.id || "";
-    if (jobId && !jobs.some((j) => j.id === jobId) && !local.some((j) => j.id === jobId))
-      throw new Error("Select a run from this course.");
-    const job = remote.find((j) => j.id === jobId);
+    const remote = await fetchPipelineRuns(id).catch(() => []);
+    const { runs, selected } = pipelineRuns(read<RunRecord[]>(k.runs, []), activeCourseJobs(id), remote, r.jobId);
+    if (r.jobId && selected?.jobId !== r.jobId) throw new Error("Select a run from this course.");
+    const jobs = runs.map(run => ({
+      id: run.jobId, status: run.status, title: run.title, time: new Date(run.at).toISOString(),
+    }));
+    const jobId = selected?.jobId ?? "";
+    const status = selected?.status;
+    const output = selected?.output || selected?.summary;
     if (r.op === "control" && jobId && r.control) return await changeControls(jobId, r.control);
     if (r.op === "cancel" && jobId) return await cancelCourseJob(jobId);
     if (r.op === "inspect" && jobId && r.step) {
@@ -280,12 +263,10 @@ export async function nativeSources(r: NativeRequest) {
           }
           run.since = delta.since;
         }
-        if (job?.status === "done" || (!job && !local.some((j) => j.id === jobId))) {
-          const result = parseResult(await getPipelineJob(jobId));
-          if (result?.tokenUsage) run.usage = result.tokenUsage;
-          for (const page of result?.pages ?? [])
-            if (run.pages.get(page.doc)?.state !== "ready")
-              run.pages.set(page.doc, { page, state: "ready", warnings: result?.warnings ?? [] });
+        if (status === "done") {
+          const result = await finishedPages(jobId, run.pages.values());
+          if (result?.usage) run.usage = result.usage;
+          for (const snapshot of result?.pages ?? []) run.pages.set(snapshot.page.doc, snapshot);
           run.finished = !!result;
         }
       } catch (e) {
@@ -294,8 +275,6 @@ export async function nativeSources(r: NativeRequest) {
     }
     const snapshots = [...run.pages.values()];
     // Never serve the previous selection when a page disappears between a click and a refresh.
-    const status = job?.status ?? jobs.find((j) => j.id === jobId)?.status;
-    const output = job?.error || job?.output || history.find((h) => h.jobId === jobId)?.summary;
     const activity = status === "running" ? run.activity ?? pipelineProgress(output ?? "", run.control, run.recovery,
       run.steps.filter(s => s.status === "running" && !s.id.includes("t")).reverse()) : undefined;
     const latest = snapshots.at(-1);

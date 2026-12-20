@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { askForJson, type Submit } from "./ask-job";
+import { askForJson, InvalidJobResult, type Submit } from "./ask-job";
 import type { BundleFile } from "./context";
 import { db } from "./db";
 import { htmlText } from "./html-page";
@@ -203,7 +203,7 @@ export function transferSection(concept: string, p: TransferProblem, familiar: s
 
 export async function saveTransferProblem(course: FolderEntity, concept: string, json: string) {
   const p = parseTransferProblem(json);
-  if (!p) throw new Error("The Mac's problem was incomplete (it needs a solution and at least two checkpoints).");
+  if (!p) throw new InvalidJobResult("The Mac's problem was incomplete (it needs a solution and at least two checkpoints).");
   const familiar = await collectFamiliarContexts(course.id, concept);
   return createNotebook(`${course.data.name} · ${concept} in a new setting: ${p.novelDomain}`, [transferSection(concept, p, familiar)], undefined, undefined, undefined, course.id);
 }

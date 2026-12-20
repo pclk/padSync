@@ -1,6 +1,6 @@
 import { defaultWorkflow, type Workflow, type Use, type SourceProposal, type Coverage } from "../../bridge/course-workflow";
 import { useLiveQuery } from "dexie-react-hooks";
-import { useMemo, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { defaultPlan, handwritingSettings, learningSettings, inLectureGroup, selectedTopics, sourceSelection, syllabusKey } from "./source-plan";
 import { DEFAULT_PROCESSING, processingFor, type Processing } from "./course-processing";
 import { describeEstimate, estimateRun } from "./pipeline-estimate";
@@ -149,37 +149,56 @@ export const courseKeys = (courseId: string) => ({
   runs: `padsync.pipeline.runs.${courseId}`,
 });
 
-export type PendingReview = { jobId:string; result:PipelineResult };
+export type PendingReview = { jobId: string; result: PipelineResult };
 
-// Independent rewrites can finish back to back. Keep large results out of localStorage
-// and delete only the job the user actually saw, even if another tab advanced the queue.
-export async function pendingReviews(courseId:string) {
-  return ((await db.meta.get(courseKeys(courseId).refresh))?.value as PendingReview[] | undefined) ?? [];
+async function reviewRows(key: string): Promise<PendingReview[]> {
+  return ((await db.meta.get(key))?.value as PendingReview[] | undefined) ?? [];
 }
 
-export async function queueReview(courseId:string, entry:PendingReview) {
+// Import the former single review before exposing the queue. A crash between the
+// two stores is safe because the retry deduplicates by job id.
+async function migrateReview(courseId: string) {
+  const key = courseKeys(courseId).refresh;
+  const old = read<PendingReview | null>(key, null);
+  if (!old?.jobId) return;
   await db.transaction("rw", db.meta, async () => {
-    const rows = await pendingReviews(courseId);
-    if (!rows.some(row=>row.jobId===entry.jobId)) await db.meta.put({key:courseKeys(courseId).refresh,value:[...rows,entry]});
+    const rows = await reviewRows(key);
+    // Another tab might have imported and removed it while we waited for the lock.
+    if (!localStorage.getItem(key)) return;
+    if (!rows.some(row => row.jobId === old.jobId)) await db.meta.put({ key, value: [old, ...rows] });
+  });
+  writeValue(key, null);
+}
+
+export async function pendingReviews(courseId: string) {
+  await migrateReview(courseId);
+  return reviewRows(courseKeys(courseId).refresh);
+}
+
+export async function queueReview(courseId: string, entry: PendingReview) {
+  const key = courseKeys(courseId).refresh;
+  await db.transaction("rw", db.meta, async () => {
+    const rows = await reviewRows(key);
+    if (!rows.some(row => row.jobId === entry.jobId)) await db.meta.put({ key, value: [...rows, entry] });
   });
 }
 
-export function useReviewQueue(courseId:string) {
+export async function removeReview(courseId: string, jobId: string) {
   const key = courseKeys(courseId).refresh;
-  const [legacy,clearLegacy] = useCourseValue<PendingReview|null>(key,null);
-  const queue = useLiveQuery(async()=>({courseId,rows:await pendingReviews(courseId)}),[courseId]);
-  const rows = queue?.courseId===courseId ? queue.rows : [];
-  const first = legacy ?? rows[0];
-  const remove = async () => {
-    if(!first) return;
-    if(legacy) return clearLegacy(null);
-    await db.transaction("rw",db.meta,async()=>{
-      const rest = (await pendingReviews(courseId)).filter(r=>r.jobId!==first.jobId);
-      if(rest.length) await db.meta.put({key,value:rest});
-      else await db.meta.delete(key);
-    });
-  };
-  return {first, count:rows.length+Number(!!legacy), remove};
+  await db.transaction("rw", db.meta, async () => {
+    const rest = (await reviewRows(key)).filter(row => row.jobId !== jobId);
+    if (rest.length) await db.meta.put({ key, value: rest });
+    else await db.meta.delete(key);
+  });
+}
+
+export function useReviewQueue(courseId: string) {
+  // Dexie live queries are read-only, so run the one-time import outside them.
+  useEffect(() => { void migrateReview(courseId); }, [courseId]);
+  const queue = useLiveQuery(async () => ({ courseId, rows: await reviewRows(courseKeys(courseId).refresh) }), [courseId]);
+  const rows = queue?.courseId === courseId ? queue.rows : [];
+  const first = rows[0];
+  return { first, count: rows.length, remove: async () => { if (first) await removeReview(courseId, first.jobId); } };
 }
 
 /** A pipeline run whose steps the Sources page can show again. */
