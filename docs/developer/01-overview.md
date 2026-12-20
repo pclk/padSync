@@ -1,184 +1,122 @@
 # Overview
 
-padSync is a study notebook that lives on two devices at once. You write with the Apple Pencil on an
-**iPad**, and every stroke appears a moment later on a **Mac**. On the Mac a side panel follows
-whatever page the iPad is on, and from there you can hand that page to an AI model (Claude Code,
-Codex or Antigravity), which runs on the Mac itself under your own subscription. Around that core
-the app has grown a course library, generated weekly study pages, flashcards with spaced
-repetition, spoken conversations with the AI, and practice tools built from your own mistakes.
+Draw a line on the iPad. The Mac can show the tip moving before you lift the Pencil. Close
+the notebook and open it tomorrow, and the line is still there. Two different paths make
+this work. A live message carries the moving tip. A saved [[entity]] carries the finished
+stroke. Only the second path can restore a page after a disconnect.
 
-This guide explains how all of that works inside. It is written for someone who wants to understand
-the app well enough to change it: which program does what, where the data lives, how it moves
-between devices, and why things were built the way they were. It was assembled from every design
-note, handoff and README in the repository and checked against the code as it is today. When an
-older note and the code disagreed, the code won.
-
-Terms with a dotted underline, such as [[entity]] or [[hlc]], have a short explanation: hover over
-them, focus them with the keyboard, or tap them on a touch screen. The [Glossary](#md-glossary) at
-the end lists them all.
+This guide follows those paths through the code. For the design priorities and the role of
+each device, start with [Philosophy](#md-philosophy). For a first local run, see
+[Testing and operations](#md-testing-and-operations). In the browser, hover, tap or focus a
+dotted term for its definition. The web glossary collects them all. The Mac app
+includes a searchable copy of the chapters under Help → Help and Developer Documentation.
 
 ## The five programs
 
-padSync is not one program but five, written in three languages, that agree on one shared data
-format. Knowing which of the five you are looking at is the first step to understanding any piece
-of code.
+| Program | Responsibility | Start reading here |
+| --- | --- | --- |
+| iPad and iPhone app | SwiftUI and UIKit screens, [[PencilKit|pencilkit]] writing, card review, captures, offline files and changes | `ios/PadSync/PadSyncApp.swift` and `ios/PadSync/Shell/AppShell.swift` |
+| Mac app | Native library, reader, chat, dialogue, review, course management, settings and window lifecycle | `mac/PadSyncMac/App/AppDelegate.swift` and `mac/PadSyncMac/Shell/MacShellView.swift` |
+| Web app | The browser UI, installable [[PWA|pwa]], optional Mac writing editor and services used by native Mac tools | `src/main.tsx` and `src/components/AppShell.tsx` |
+| Cloudflare [[Worker|worker]] | Static site, sign-in, sync, chat, job queue, file access and live message routing | `worker/src/index.ts`, `worker/src/room.ts` and `worker/src/api/` |
+| Mac [[bridge]] | Runs local commands, reads course files, calls signed-in AI tools and reports results | `bridge/padsync-bridge.ts`, `bridge/lib.ts` and `bridge/pipeline.ts` |
 
-### 1. The web app (`src/`)
-
-Every screen you see in a browser is the web app: the library of notebooks, the notebook editor,
-the Mac's side panel and chat, the flashcards, the course pages and the settings. It is a
-React [[single-page-app]] built with [[vite]], as a [[static-export]], meaning
-`npm run build` produces a folder of plain HTML, JavaScript and CSS files with no server code at
-all. Every piece of user data is read in the browser, from the device's own database
-([[indexeddb]], accessed through the [[dexie]] library).
-
-The same web app runs in five places: in the Mac app, in a Mac browser, as a [[pwa]] on the iPad
-(the original way padSync ran on the iPad, still supported), on an iPhone, and inside the native iOS
-app, where it provides every screen except the notebook editor.
-
-### 2. The iOS app (`ios/`)
-
-A native app for the 13" iPad Pro, written in Swift. It exists because handwriting needs to feel
-instant and because Apple Pencil Pro features (squeeze, barrel roll, hover) are only available to
-native code. The app is a **hybrid**: the notebook editor is native, drawing with Apple's
-[[pencilkit]] and storing data in its own [[sqlite]] database (through [[grdb]]), while the library,
-chat, cards and settings are the web app shown inside a [[wkwebview]]. The same build installs on an
-iPhone, where it becomes a read-only reader and a flashcard reviewer.
-
-### 3. The Worker (`worker/`)
-
-The server. It is a Cloudflare [[worker]], a small program that runs on Cloudflare's network close
-to wherever the request comes from. It does three jobs: it serves the web app's static files, it
-answers the HTTP API (`/api/...`), and it hosts each user's [[durable-object]], a single long-lived
-object that owns that user's entire database. PDFs are stored separately in Cloudflare's [[r2]]
-file storage. Everything is deployed at `p.siew.dev`.
-
-### 4. The Mac bridge (`bridge/`)
-
-A Node.js program that runs in the background on your Mac (installed as a [[launchd]] agent, so it
-starts at login). The Worker never calls an AI model itself. Instead, when you ask a question, the
-Worker records a [[job]], and the [[bridge]] on your Mac picks it up, runs the AI command-line tool
-you are signed in to, and streams the answer back. The bridge also does the heavy course work:
-scanning course folders, reading PDFs and lecture recordings, writing study pages, speech
-recognition and speech synthesis for spoken conversations, and serving lecture videos.
-
-### 5. The Mac app (`mac/`)
-
-The Mac app runs the Library, notebook reader, Cards, Sources, chat and Settings in Swift.
-It follows the iPad even while hidden. It also handles notifications, the Dock badge, the bridge
-menu and [[handoff]]. Cards Chat and review run in SwiftUI. A [[wkwebview]] runs the optional web editor.
-The browser tab stays supported. See [The Mac app](#md-the-mac-app).
+The **Mac app and the bridge are separate processes**. The bridge can keep taking jobs after
+the window closes or the app quits. A working notebook connection tells you that sync can
+reach the server. It tells you nothing about the Mac's power state, the bridge token or the
+provider's login. Check those separately if a question stays queued.
 
 ## How they fit together
 
-```
- iPad app (native editor + web screens)        Mac app or browser (side panel, chat)
-   GRDB SQLite ─┐                                    ┌─ GRDB (Mac) or IndexedDB (web)
-                │  WebSocket /ws: push dirty rows,   │
-                └────── pull since cursor, ──────────┘
-                        rows of other devices pushed straight down
-                                    │
-             Cloudflare Worker ── static files (out/), HTTP API /api/*
-                 └── Durable Object "SyncRoom", one per user: its own SQLite
-                       entities · events · jobs · chats · prefs · tokens
-                 └── R2: notebook PDFs
-                                    │  /bridge socket ("a job was queued"), /api/bridge/*
-                                    ▼
-                    Mac bridge (bridge/padsync-bridge.ts)
-                      ├── claude / codex / agy CLIs, each in a throwaway job folder
-                      ├── course folders ~/padSync/Courses/<CODE>/ → the pipeline
-                      ├── Lectern lecture library, served over a Cloudflare tunnel
-                      └── speech: Whisper and Parakeet (in), Kokoro (out)
+```text
+iPad / iPhone         Mac native                 Browser / Mac editor
+PadData + GRDB        PadData + GRDB             Dexie + IndexedDB
+     |                     |                              |
+     +---------- HTTPS /api/* and /ws --------------------+
+                           |
+               Worker → SyncRoom per account
+                 |         |                 |
+            assets      SQLite              R2
+            out/        rows, jobs,         uploaded PDFs,
+                        chats, prefs        layout files
+                           |
+                /bridge and /api/bridge/*
+                           |
+               Mac bridge → local files, AI tools, speech
 ```
 
-Follow one stroke through this picture. You draw it on the iPad. The iOS app saves it to its own
-SQLite database at once, marked as not yet sent. A moment later the app's sync engine sends it up
-its [[websocket]] to your [[room]] in the Worker. The room stores it and immediately sends it down
-every other open socket, so the Mac's browser receives it, saves it in IndexedDB and draws it. If
-you then ask the AI about that page, the Mac's browser packages the page into a [[bundle]] and
-creates a job; the room tells the bridge over the bridge's own socket; the bridge runs Claude Code
-on the bundle in a temporary folder and streams the answer back through the Worker to the chat.
+For a signed-in user, the [[room]] is a Cloudflare [[Durable Object|durable-object]].
+The room owns the account's [[SQLite|sqlite]] tables and connected sockets. The Worker
+serves the site at `p.siew.dev` and also accepts connections at `sync.siew.dev`.
+The browser and the native apps each keep their own database. Even on one Mac, reading a
+row from the native store and reading it from the web editor are different operations.
+
+### Trace a stroke
+
+1. The iPad's canvas draws locally. While the Pencil moves, `LiveInk.swift` can send a
+   temporary [[frame]] over the room's [[WebSocket|websocket]]. A following Mac can draw
+   that preview immediately.
+2. The iPad encodes the stroke and saves it in a local transaction. A [[dirty]] flag means
+   this version still needs acknowledgement. The editor can do this offline.
+3. `SyncEngine.swift` exchanges changes with the room. The room accepts newer versions,
+   assigns sequence numbers and sends changes to connected peers. A peer that missed
+   messages pulls the gap from its saved position.
+4. The Mac commits the row through [[GRDB|grdb]]. A browser uses [[Dexie|dexie]] over
+   [[IndexedDB|indexeddb]]. Each renders the saved ink in the page's coordinates. A lost
+   preview cannot erase the saved line.
+
+### Trace a question
+
+1. A prompt on the iPad can target the chat open on the Mac. The sending device builds a
+   [[bundle]] from the selected page, ink and context. An offline prompt waits in its outbox.
+2. The room records the turn and its [[job]]. The bridge hears about queued work, claims it
+   and runs the selected tool. The provider may receive the supplied context. Running the
+   command on the Mac does **not** mean the model runs offline.
+3. The bridge sends progress, answer text and any result files back through the Worker.
+   A chat can show text as it arrives. Applying proposed edits is a separate operation.
+   Once accepted, notebook and card edits travel by ordinary sync.
 
 ## The ideas everything rests on
 
-These six technical ideas follow from the priorities in [Philosophy](#md-philosophy) (speed and not
-disrupting the user above all), and explain most of the design decisions you will meet in the code.
-
-1. **Everything is an entity.** Notebooks, pages, strokes, text boxes, pictures, device positions,
-   folders, flashcards, card schedules, course files and study records are all stored the same
-   way: as a small JSON document with an id, a kind, a parent and a timestamp. One table holds them
-   all, on every device and on the server. Adding a new kind of thing to padSync means adding a new
-   kind of entity, not a new table. See [Data model](#md-data-model).
-2. **Offline first.** Every change is written to the device's own database before anything else
-   happens, and the screen updates from that database. The network is only used afterwards, in the
-   background, to exchange changes with the server. Nothing you do waits for the network, and the
-   iPad works fully on a plane.
-3. **The newest change wins, per entity.** Each entity carries a [[hlc]] timestamp. When two
-   devices change the same entity, the one with the newer timestamp wins everywhere
-   ([[lww]]). This is simple and predictable, and works well because entities are small: two
-   devices drawing on the same page create different strokes, so they never conflict.
-4. **Nothing is really deleted.** Deleting something writes it again with a "deleted" flag
-   ([[soft-delete]]). That is what makes undo, page history and *Recently deleted* possible, and it
-   is how a delete reaches devices that were offline when it happened.
-5. **One room per user.** The server keeps each user's data in a single [[durable-object]]. Because
-   one object handles one request at a time, there are no race conditions between devices on the
-   server, and because it holds every device's socket, it can pass live messages between them (ink
-   still being drawn, the iPad's scroll position, spoken subtitles) without storing them.
-6. **The Mac does the thinking.** No AI provider is ever called from the server. Jobs wait in the
-   room until a bridge claims them. That keeps API keys off the server, uses your existing
-   subscriptions instead of paid API credits, and lets the AI read files that only exist on your
-   Mac (course folders, lecture recordings).
-
-There is one more rule that follows from the first: **three runtimes, one schema**. The web app, the
-Worker and the iOS app each have their own copy of the entity format. A new entity kind or a new
-field that has to travel between devices must be added to all three together: the web app
-(`src/lib/types.ts`, `src/lib/db.ts`, `src/lib/sync.ts`), the Worker (`worker/src/core.ts`) and iOS
-(`ios/Packages/PadData`: `Records.swift`, `AppDatabase.swift`, `SyncEngine.swift`). The Worker
-rejects a whole upload if it contains a kind it doesn't recognise, so the Worker has to be deployed
-first.
+- **Local writes come first.** Writing and reviewing downloaded material can continue
+  offline. A notebook's row can arrive before its PDF. Check file availability separately
+  before relying on a course offline. Guest data stays in a separate local store.
+- **Conflicts are per row.** The higher [[hybrid logical clock|hlc]] stamp wins
+  ([[last writer wins|lww]]). Two new strokes usually have different ids. Two edits to
+  the same text box compete for one row. A [[soft delete|soft-delete]] travels like an edit.
+- **Different records have different lifetimes.** The room stores notebook rows, chat turns
+  and job state. A live view message is disposable. Original course files can stay on the
+  Mac. Uploaded PDFs and shared page layouts live in [[R2|r2]].
+- **Printed content and handwriting must line up.** Devices share a page width and can
+  reuse a [[layout artifact|artifact]] for a given revision. Changing fonts or page layout
+  can affect existing annotations. See [The iOS app](#md-the-ios-app).
+- **Shared behaviour has two implementations.** Both native apps use the Swift packages in
+  `ios/Packages/`. TypeScript implements the browser side. Tests compare their answers
+  on shared examples. The Worker validates what can travel between them.
 
 ## Who uses which device
 
-The roles are deliberate, and they shape many decisions:
-
-- **iPad: where you study.** Writing happens here, in the native app. It is the device that
-  publishes "where I am" for others to follow.
-- **Mac: where you manage and talk to the AI.** Its side panel follows the iPad, shows the chat,
-  and its bridge runs every AI job. The Mac app keeps all of that working while its window is put
-  away. The Mac can write too (with a mouse or trackpad) in the web
-  editor, but it is not the main writing device.
-- **iPhone: reading and reviewing.** A read-only reader for notebooks, the flashcard reviewer, a
-  remote control for reviewing cards on the Mac's big screen, and a camera for capturing whiteboard
-  photos onto the page you are on.
+| Device | Main work | Where to look when a change spans devices |
+| --- | --- | --- |
+| iPad | Study, annotate, send a selection, inspect a reply | `ios/PadSync/Notebook/`, `ios/PadSync/Chat/` |
+| Mac | Follow, manage files, talk to the AI, inspect results, run courses | `mac/PadSyncMac/Notebook/`, `mac/PadSyncMac/Chat/`, `mac/PadSyncMac/Sources/` |
+| iPhone | Review and approve cards, send a capture, read on the go | `ios/PadSync/Cards/`, `ios/PadSync/Capture/` |
+| Browser | Study, edit and manage from a tab, including on a Mac without the app | `src/components/`, `src/lib/`, `src/ink/` |
 
 ## Repository map
 
-| Path | What's there |
+| If you want to change… | Follow the code through… |
 | --- | --- |
-| `src/main.tsx` | The web app's entry: its routes, one per screen, each loaded on first use, inside `src/components/AppShell.tsx`. `/doc` is this guide (`src/components/doc/`). |
-| `src/components/` | React components: `Library.tsx`, `NotebookEditor.tsx`, `SectionView.tsx`, `SidePanel.tsx`, and folders for `chat/`, `cards/`, `sources/` (courses) and `lecture/`. |
-| `src/lib/` | Everything that isn't drawing UI: the local database, sync, timestamps, AI bundles, the chat API, cards, the course pipeline's client side, study logic. About 150 small modules; each starts with a comment saying what it's for, which is the fastest way to find your way around. |
-| `src/ink/` | The web's handwriting engine: pointer input, stroke clean-up, rendering into tiles, pen settings, and recording and replaying Pencil input for tests. |
-| `worker/src/` | The server: `index.ts` (entry point and the socket message format), `room.ts` (routing and sockets), `core.ts` (the sync store), `schema.ts` (database migrations), and `api/` with one module per area of the API. |
-| `bridge/` | The Mac bridge: `padsync-bridge.ts` (the command-line tool and job loop), `lib.ts` (running agents), `harness*.ts` (sub-agents), `pipeline.ts` and its helpers (courses), `speech*.ts` (voice), `lectern*.ts` (lectures). |
-| `mac/` | The Mac app: `PadSyncMac/` with `App`, `Web`, `Window`, `Bridge` and `Debug`, plus unit tests. |
-| `ios/` | The native app: `PadSync/` with `Notebook`, `Store`, `Sync`, `Web`, `Controls`, `Chat` and `Cards`, the `PadModel` and `PadData` packages in `Packages/`, plus the share extension, the widget, unit tests and the bundled web renderer. |
-| `scripts/` | Build helpers, the two-device and native test harnesses, the pipeline evaluator, the staging check, Pencil latency and profiling tools. |
-| `tests/` | About 190 [[vitest]] test files: the app's logic, the bridge end to end with fake AI tools, and the Worker's API running in-process. |
-| `docs/` | This guide's source (`docs/developer/`), the implementation sequence (the plan of record for fixes and features), and a manual accessibility checklist. |
+| A synced field | `src/lib/types.ts` → the writer and reader in `src/lib/` → `ios/Packages/PadModel/` and `ios/Packages/PadData/` → the wire checks in `worker/src/core.ts` |
+| A screen | The route in the relevant shell → its view and model → the store or HTTP client. A change to a React screen alone reaches only callers of that screen. |
+| Course output | `src/lib/course-processing.ts` → `bridge/pipeline.ts` → `src/lib/pipeline.ts` and `src/lib/course-jobs.ts` |
+| The printed layout | `ios/renderer/` → generated `ios/PadSync/Renderer/` → `mac/PadSyncMac/Web/ArtifactMaker.swift` and the page readers |
+| A regression | `tests/` for [[Vitest|vitest]], Swift package and app tests for native behaviour, `scripts/two-device/` for real exchanges |
+| This guide | `docs/developer/`, `src/components/doc/guide.ts` and `mac/PadSyncMac/Shell/MacTools.swift` |
 
 ## Reading order
 
-Each chapter stands on its own, but they build on each other. [Philosophy](#md-philosophy) comes
-first because it explains the priorities behind every design decision in the rest.
-
-- **The core**: [Data model](#md-data-model) → [Sync](#md-sync) → [The web app](#md-the-web-app) →
-  [Ink and the notebook editor](#md-ink-and-the-notebook-editor) → [The iOS app](#md-the-ios-app).
-- **The server and the AI**: [The Worker](#md-the-worker) →
-  [The Mac bridge and AI jobs](#md-the-mac-bridge-and-ai-jobs) →
-  [Chat, sub-agents and voice](#md-chat-sub-agents-and-voice).
-- **Studying**: [Courses and the pipeline](#md-courses-and-the-pipeline) →
-  [Studying](#md-studying).
-- **Working on the code**: [Testing and operations](#md-testing-and-operations) and
-  [History and decisions](#md-history-and-decisions), which explains how padSync got to its current
-  shape and why some things that look odd are the way they are.
+- **Storage and transport** → [Data model](#md-data-model), [Sync](#md-sync), [The Worker](#md-the-worker).
+- **Screens and writing** → [The web app](#md-the-web-app), [Ink and the notebook editor](#md-ink-and-the-notebook-editor), [The iOS app](#md-the-ios-app), [The Mac app](#md-the-mac-app).
+- **AI and study** → [The Mac bridge and AI jobs](#md-the-mac-bridge-and-ai-jobs), [Chat, sub-agents and voice](#md-chat-sub-agents-and-voice), [Courses and the pipeline](#md-courses-and-the-pipeline), [Studying](#md-studying).
+- **Contributing** → [Testing and operations](#md-testing-and-operations), [History and decisions](#md-history-and-decisions).

@@ -1,31 +1,29 @@
 # The Mac app
 
-The Mac is the hub: it follows the iPad, holds the conversation with the AI and runs the long work
-in the background ([Philosophy](#md-philosophy), "The role of each device"). The **Mac app**
-(`mac/`) is a **native macOS shell**: it runs all core study and hub screens—Library, Books,
-Flashcards & keyboard Approval Queue (with native `SwiftMath` LaTeX), the PDFKit / canonical-artifact
-Notebook viewer with viewport windowing, live iPad following, and **native SwiftUI AI Chat &
-AVAudioEngine/AVSpeechSynthesizer Dialogue**, **native Settings (`⌘,`)**, and **native Course
-Sources**. Library and notebook data use the shared PadModel and PadData packages.
-The SwiftUI course board, live pipeline, reviews and study tools share a background
-WebKit job service with the browser implementation. Native mode keeps the Sources
-route out of the web shell. PDFKit and AVKit open original files from disk. Separate
-local readers display Markdown, generated notebook content and interactive activities.
-The Mac bundles a searchable Developer Guide. Cards Chat, import options, source viewing,
-session restore and AI result review use native windows. WebKit renders interactive content
-and runs the HTML sanitizer in a disposable document. Choose Write on This Mac for the
-web editor or ⌘⌥W for full Web Mode.
+The Mac follows the iPad, manages materials and runs the conversation. Its normal
+window uses SwiftUI and AppKit. The separate [Mac bridge](#md-the-mac-bridge-and-ai-jobs)
+runs AI jobs. Start with `mac/PadSyncMac/Shell/MacShellView.swift` to find the view
+for a route and `mac/PadSyncMac/App/MainMenu.swift` for keyboard commands.
+
+| Surface | What runs there |
+| --- | --- |
+| Native window | Library, Books, Cards and approvals, Chats, notebook reader and chat, Sources, Settings, imports, result review and this guide |
+| Document views | PDFKit, AVKit, native rich text and isolated web views for content such as interactive activities |
+| Background web service | Shares course processing, revision requests, forecasts and writing preferences with the web code |
+| Write on this Mac | Opens the web notebook editor in a scoped [[WKWebView|wkwebview]] |
+| Browser tab | Runs the independent React app. It can sync with the native store through the Worker. |
+
+Full Web Mode remains available for compatibility and testing. The Debug harness
+can start it with `-webShell`. For ordinary writing use **Write on this Mac**.
 
 ## Why an app at all
 
-A browser tab is a poor hub, because browsers put away what they can't see. While a padSync tab is
-hidden, the web app closes its sync [[websocket]] and the chat stops checking for replies, so the
-Mac learns about the iPad's ink and the AI's answer only when you look again. Even with the socket
-left open, WebKit throttles a hidden page: timers at most once a second at first, and after about
-four minutes much harder, with socket messages held back until the page is shown
-(`docs/mac-app-plan.md`, §7, measured).
+The native store maintains its own [[WebSocket|websocket]] and can receive changes
+without loading the web editor. Browser tabs close the sync socket when hidden and
+can be throttled. A loaded Mac web view also needs protection from throttling.
+The original timing measurements are in `docs/mac-app-plan.md`.
 
-The app fixes that, and adds what a tab can't do:
+The app adds several system integrations.
 
 - **The window stays awake out of sight**: the stroke drawn on the iPad and the reply the AI
   writes reach the Mac at once, however long it was put away.
@@ -34,21 +32,21 @@ The app fixes that, and adds what a tab can't do:
 - **A Dock badge** counting the cards waiting for approval.
 - **The bridge in the menu bar**: whether it runs, which AI tools it found, and set-up without
   pasting a token.
-- **padsync:// links and [[handoff]]** from the iPad's notebook editor.
+- **padsync:// links and [[Handoff|handoff]]** from the iPad's notebook editor.
 - **Dialogue audio** that starts without a click.
 
 ## How the app is put together
 
 ```
 ┌──────────── padSync.app (mac/) ─────────────────────────────────────────┐
-│ AppDelegate: menus (⌘1–⌘4, ⌘⌥W), links, Handoff, MacStore lifecycle     │
+│ AppDelegate: menus (⌘K, ⌘1–⌘4), links, Handoff, MacStore lifecycle     │
 │  ├─ MacStore (PadData GRDB SQLite + SyncEngine + SyncSocket + PDFFiles) │
 │  │    └─ stays awake natively; drives Dock badge, card notices & live   │
 │  │       iPad ink/scroll frames even when WebKit is unloaded            │
-│  ├─ MainWindowController: Hybrid Native Shell ↔ Web Mode (⌘⌥W)          │
+│  ├─ MainWindowController: native shell and web views                   │
 │  │    ├─ MacShellView (SwiftUI):                                        │
 │  │    │    • MacLibraryView (folders, search, Books, native PDF/EPUB)   │
-│  │    │    • MacCardsView (FSRS Review + keyboard Approval D/Q/W/E)     │
+│  │    │    • MacCardsView (FSRS Review + approval keys A/X/E      )     │
 │  │    │    • MacNotebookView (AppKit CATiledLayer PDFKit/Artifact +     │
 │  │    │      CoreGraphics ink + live iPad follow + Quartz PDF export +  │
 │  │    │      resizable SwiftUI Chat panel)                              │
@@ -63,7 +61,7 @@ The app fixes that, and adds what a tab can't do:
 
 | Path | What's there |
 | --- | --- |
-| `project.yml` | The [[xcodegen]] project description, linking `GRDB`, `PadModel` and `PadData`. |
+| `project.yml` | The [[XcodeGen|xcodegen]] project description, linking `GRDB`, `PadModel` and `PadData`. |
 | `Config/Base.xcconfig` | `PADSYNC_HOST`, `PADSYNC_SYNC_HOST` and the bundle id. A team in `Config/Local.xcconfig` is needed only for Handoff. |
 | `PadSyncMac/App/` | `AppDelegate` (start-up, links, Handoff, menu actions), `MainMenu`, `Server`, `Links`, `Notifier`. |
 | `PadSyncMac/Data/` | `MacAccount` (Keychain PKCE `Session-Token` + WebKit cookie fallback), `MacStore` (GRDB `AppDatabase`, `SyncEngine`, `SyncSocket`, live `ink`/`view` frames, native pending-card badge). |
@@ -74,25 +72,24 @@ The app fixes that, and adds what a tab can't do:
 | `PadSyncMac/Today/` | `MacTodayModel`: Today's study session and the "Continue where you were" banner, planned with PadModel `Today` as the iPad does. |
 | `PadSyncMac/Cards/` | `MacCardsModel` and `MacCardsView` (FSRS Review, keyboard Approval Queue, Browse/Edit). |
 | `PadSyncMac/Render/` | `MacRichText` (native Markdown, `SwiftMath` LaTeX, color spans, callouts, code blocks, tables, and lazy sandboxed `InteractiveWidgetWebView`). |
-| `PadSyncMac/Chat/` | `MacChatClient`, `MacChatModel`, `MacChatView`, and `MacDialogueEngine` (`AVAudioEngine` VAD + `AVSpeechSynthesizer` streaming TTS). |
+| `PadSyncMac/Chat/` | `MacChatClient`, `MacChatModel`, `MacChatView`, and `MacDialogueEngine` (audio capture and local speech through `LocalSpeech.swift`). |
 | `PadSyncMac/Settings/` | `MacSettingsModel` and `MacSettingsView` (`⌘,`) manage local appearance, library and notebook preferences, synced AI models and sub-agents, Canvas status and bridge tokens. `MacTimingSettings` edits shared sync presets and timings for admins. Native gesture and lasso controls configure this Mac’s web editor. |
 | `PadSyncMac/Sources/` | `MacSourcesModel` and `MacSourcesView` (GRDB course sources, direct-from-disk `PDFKit`/`AVKit`/`MacRichText` preview, Pipeline job runner & watcher). `MacSourceInspection` shares the browser’s week assignments, PDF ranges and file checks through the same job service. |
 | `PadSyncMac/Notebook/` | `MacNotebookModel`, `MacNotebookCanvas` (windowed `NSScrollView` + `CATiledLayer` + split settled/live CoreGraphics ink) and `MacNotebookView` (with native `MacChatView` split panel and Quartz vector PDF export). |
 | `PadSyncMac/Web/` | `WebController` (lazy scoped web view), `ArtifactMaker` (canonical layouts for iPad), `NativeBridge` (`padsyncMacNative` PDFKit/Quartz offloads) and `QuartzRenderer`. |
-| `PadSyncMac/Window/MainWindowController.swift` | Hybrid Native / Web window controller and parking when WebKit is active. |
+| `PadSyncMac/Window/MainWindowController.swift` | Window modes, parking, focus and visibility. |
 | `PadSyncMac/Bridge/` | Reading the bridge's status and steering it. |
 | `PadSyncMac/Debug/TestControlServer.swift` | Debug builds: the control server the end-to-end checks drive. |
 | `PadSyncMacTests/` | Unit tests (`BridgeTests`, `LinksTests`, `WebTests`, `NativeBridgeTests`, `HybridShellTests`). |
 
 ## The page and the app
 
-The app tells the page it's there with `window.padsyncMac` and listens on a message handler named
-`padsyncMac` (`src/lib/mac-app.ts`). It deliberately doesn't use the iPad app's `padsync` handler:
-the web app reads that one as "inside the iPad app" and would try to open notebooks in a native
-editor and use a native store the Mac doesn't have. In a browser every function in `mac-app.ts` does
-nothing.
+`WebController` injects `window.padsyncMac` and the matching message handler.
+`src/lib/mac-app.ts` checks for both. Without them the browser uses its own
+focus and visibility and skips native notices and badges. The native store
+manages its own card count and live changes independently.
 
-The page sends the app two messages:
+For notices and badges the page uses two messages.
 
 - `{type: "notify", kind, id, title, body, path?}` asks for a notification. `notifyMac` sends it
   only when the window isn't the one with the keyboard (the app keeps `window.padsyncMacFocused`
@@ -156,13 +153,14 @@ it has to run with no window open. The app only shows and steers it (`PadSyncMac
 
 - **Where it is**: the installed agent's plist (`~/Library/LaunchAgents/sg.padsync.bridge.plist`)
   names Node and the script exactly; before it's installed, you choose the padSync folder once.
-- **Status**: `node bridge/padsync-bridge.ts status --json` every minute and whenever the menu
-  opens: running or not (from `launchctl print`), the device token's check, the AI tools found and
-  their logins. The icon turns to a warning when it needs attention.
-- **Set Up Bridge…**: the signed-in page makes a device token with the same API as Settings → Mac
-  bridge tokens, the app passes it to `setup` on stdin and runs `install`. Nothing is pasted, and the
-  token never appears in a command line.
-- **Restart Bridge** (`launchctl kickstart -k`) and **Open Bridge Log**.
+- **Status** comes from `node bridge/padsync-bridge.ts status --json`. It checks
+  the agent, token and available AI tools. The menu refreshes every minute.
+  Reopening it within 30 seconds can reuse the previous result. Choose **Refresh
+  Status** to force a check after changing a login.
+- **Set Up AI on This Mac…** creates a device token with `POST /api/tokens` using
+  the native session or the signed-in web view. Setup receives it through standard
+  input and installs the launch agent.
+- **Restart AI on This Mac** restarts the agent. Wait for active jobs to finish first.
 
 ## Links and Handoff
 
@@ -184,6 +182,11 @@ app continues in Safari instead. Handoff needs both apps signed by the same team
 
 ## Working in the native window
 
+- **Help → Help and Developer Documentation** opens the offline guide in `MacTools.swift`.
+  The app loads bundled Markdown off the main thread on first use and caches
+  the chapters and sections in memory. Search filters whole chapters.
+  Rebuild and install after edits to refresh this copy. The browser's `/doc` updates
+  with the site deployment.
 - **Navigate** with ⌘K to find notebooks, conversations and commands. ⌃⌘S toggles the sidebar.
   ⌘[ and ⌘] step through history, including folder and deck selections.
 - **Import** with ⌘I. Direct PDF imports keep the original on this Mac. In **Import options**,
@@ -193,10 +196,14 @@ app continues in Safari instead. Handoff needs both apps signed by the same team
 - **Read** with ⇧⌘F to filter Contents. Chat remembers its width. Resume restores the page,
   offset, conversation and selected ink. Recordings open at the saved time with playback
   paused. If a recording is unavailable, you can retry it without leaving the page.
+- **Follow the iPad** in the reader. `NotebookFollow.swift` interpolates timestamped
+  positions across page boundaries. The viewport outline shows which part is on
+  the iPad. Scroll here to pause following, then use Resume to rejoin it.
 - **Review AI results** in the chat. Inspect proposed card and page changes before applying
   them. If another device edited an item, reload the review before trying again.
-- **Export as PDF** with ⌘E. Page display and export share a serial renderer. A missing PDF or
-  failed page stops export so you can retry without saving an incomplete document.
+- **Export as PDF** with ⌘E. A missing PDF or failed page stops export so you can
+  retry without saving an incomplete document. `MacPDFPageCache.swift` serialises
+  drawing for each PDF document.
 - **Account** offers sync recovery and **Manage devices**. Signing out another device stops
   sync there and leaves its local notebooks in place.
 
@@ -213,31 +220,43 @@ preferences that belong to the optional writing editor.
 - **Downloads** (PDF exports, worksheets, returned files) go to Downloads without overwriting
   anything, and bounce the Dock's Downloads stack.
 - **Links to other sites** open in the default browser.
-- **Dialogue audio** plays without a click (`mediaTypesRequiringUserActionForPlayback = []`), and
+- **In a web view**, dialogue audio plays without a click (`mediaTypesRequiringUserActionForPlayback = []`), and
   the microphone is granted to padSync's own pages only; macOS asks once, for the app.
 - The **window's place** is remembered, and Safari → Develop → padSync inspects the page.
 
-## Native PDFKit & Quartz offloads (`padsyncMacNative`)
+## PDF rendering and printed layouts
 
-Inside the Mac app's web views (background services or full Web Mode), `src/lib/mac-native.ts`
-talks to `PadSyncMac/Web/NativeBridge.swift` over `WKScriptMessageHandlerWithReply` to offload the
-heaviest browser bottlenecks to native macOS frameworks, with automatic browser-tab fallbacks:
+The Mac has three paths for pages. Identify the one in use before profiling
+a slow notebook or debugging a missing image.
 
-- **PDF import (`extractPdf`)**: `PDFKit` + `CryptoKit.SHA256` extract page geometry, text, hash
-  and page-1 preview (~26 ms for 20 pages vs. seconds in `pdf.js`).
-- **Vector PDF export (`exportVectorPdf`, `exportSheetsPdf`)**: `QuartzRenderer` builds true vector
-  PDFs via `CGPDFContext` for PDF-backed / ink notebooks (~107 ms for 20 pages) and `WKWebView.pdf`
-  + `PDFDocument` for printable workbooks and reference sheets, avoiding `html-to-image` JPEG
-  rasterization.
-- **Fast PDF viewing & PNG capture (`renderPdfPage`, `renderSectionPng`)**: Desktop browsers also
-  use `pdf.js` worker rendering + a GPU `ImageBitmap` LRU cache in `src/lib/pdf.ts` and
-  `PdfBackground.tsx` (skipping PNG `toBlob` round-trips), while `padSync.app` can offload page
-  renders directly to `PDFKit`.
+- **Native reader.** The notebook canvas uses the page cache and Quartz
+  for PDF pages and ink. It can reuse a bitmap while zooming and request
+  a sharper one when the view settles.
+- **Embedded editor.** `src/lib/mac-native.ts` talks to
+  `mac/PadSyncMac/Web/NativeBridge.swift` through `padsyncMacNative`.
+  `extractPdf` reads geometry and text, calculates the fingerprint and
+  prepares the first preview. `exportVectorPdf` and `exportSheetsPdf` use
+  Quartz and WebKit for different page types. `renderPdfPage` and
+  `renderSectionPng` return page images. A browser tab can use the web
+  implementations, including the PDF.js worker and bitmap cache in
+  `src/lib/pdf.ts`.
+- **Printed study pages.** `mac/PadSyncMac/Web/ArtifactMaker.swift` uses a
+  separate pool of two offscreen web views. Each loads the bundled renderer,
+  lays out a section at the canonical width and produces a vector PDF and
+  geometry. Native callers can use the PDF bytes directly. Web callers
+  receive base64 through `padsyncMacArtifact`. See [The iOS app](#md-the-ios-app)
+  for how that shared layout keeps ink on the right line.
 
 ## Building and testing
 
-Build with Xcode from `mac/` (`mac/README.md`): `xcodegen`, then ⌘R, or `xcodebuild` and copy the
-app to Applications. Without a team it's signed to run on this Mac only, and doesn't expire.
+Install root dependencies with `npm ci` before running XcodeGen. Its pre-generation
+step builds the local Markdown reader. Native dialogue uses [[Parakeet|parakeet]]
+and [[Kokoro|kokoro]] through the bundled Python helper. On Apple silicon, install
+[[uv]] and run `scripts/prepare-mac-speech.sh` from the repository root to prepare
+the models. System speech is also available for playback.
+
+Build with Xcode from `mac/` (`mac/README.md`): `xcodegen`, then ⌘R, or use the Release installer from the repository root with
+`node .claude/skills/ship/scripts/ship.mjs --targets mac --config Release`. Without a team it's signed to run on this Mac only, and doesn't expire.
 
 - **Unit tests** (`PadSyncMacTests/`): links and Handoff, bridge status, page notices, download
   names, `NativeBridgeTests` (PDFKit extraction, Quartz vector PDF export, PNG render) and

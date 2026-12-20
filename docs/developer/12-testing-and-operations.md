@@ -1,88 +1,122 @@
 # Testing and operations
 
-How to run padSync locally, how it is tested, how to measure it, and how it ships.
+## Start from a clean checkout
 
-## Everyday commands
+Run commands from the repository root. Use Node 26 as in the deployment
+workflow. The locked Worker CLI asks for at least 26.12 on that line. The web
+app and Worker have separate lockfiles. Install both even when you only plan
+to run the tests.
 
 ```bash
-npm install
-npm run dev          # http://localhost:3000: the web app alone, "Local only" (no server)
-npm run build        # the static files to out/, plus the service worker's file list
-npm test             # vitest: the app's logic, the bridge with fake AI tools, the Worker's API in-process
-npm run typecheck    # the app, the bridge, the Worker and the Worker's tests
-npm run lint
-cd worker && npm ci && npm run dev   # the whole app on a local Worker, serving the last build
+npm ci
+npm ci --prefix worker
+npm run dev
 ```
 
-`npm run dev` is enough for work on screens that don't need the server; open it from the iPad using
-the Mac's local network address. Anything involving sign-in, sync, the chat or the bridge needs the
-local Worker.
+Open `http://localhost:3000/doc` to read the guide, or
+`http://localhost:3000/?guest=1` to explore with local data. Use
+`npm run dev -- --host` on a trusted network for a browser on another device.
+[[Guest mode|guest-mode]] keeps data on that device. It cannot exercise sync,
+following, hand-off or the remote AI queue.
 
-One rule from `AGENTS.md` is worth repeating: **anything that crosses devices** (following, the side panel keeping up with the iPad, chat
-hand-off, synced settings) must be checked with two signed-in devices against a local Worker.
-[[guest-mode]] syncs nothing, so it can't show these bugs.
+For the API and built web assets, run `npm run build` and then
+`npm run dev --prefix worker`. Rebuild after changing the frontend.
+For socket tests use the two-device setup below.
+For native builds install Xcode and [[XcodeGen|xcodegen]], then follow
+`ios/README.md` or `mac/README.md`. The Mac bridge runs separately and
+needs its own login and tools. See [The Mac bridge and AI jobs](#md-the-mac-bridge-and-ai-jobs).
 
-## The test suites
+## Choose the checks
 
-| Suite | Command | What it covers |
-| --- | --- | --- |
-| **Unit and integration** | `npm test` | About 190 [[vitest]] files in `tests/`: sync, the store, cards, the chat, bundles, the pipeline, the bridge end to end (with fake `claude` and `codex` programs that print recorded output), and the Worker's API (`worker-*.test.ts`), run in-process on Node's built-in SQLite. |
-| **Pencil regression** | `npm run test:pencil` | Replays recorded and synthetic Pencil input through the real ink engine and compares the result with stored [[baseline]]s. |
-| **iOS unit tests** | `xcodebuild test -project ios/PadSync.xcodeproj -scheme PadSync -destination 'platform=iOS Simulator,name=iPad Pro 13-inch (M4)' CODE_SIGNING_ALLOWED=NO` | The store, the stroke codec, ink merging, the sync engine, PencilKit widths, accessibility labels. Use any installed iPad simulator. |
-| **Mac app unit tests** | `xcodebuild test -project mac/PadSyncMac.xcodeproj -scheme PadSyncMac -destination 'platform=macOS'` | Links and Handoff, the bridge's status and location, notices from the page, download names (`mac/PadSyncMacTests`). |
-| **Renderer freshness** | `npm run check:ios-renderer` | The committed page-renderer bundle (the Mac app makes artifacts with it) matches the web source. |
-| **Content fidelity** | in `npm test` | A corpus (`tests/fixtures/corpus`) with a scoring rubric: import and export quality across formats. |
-| **Two-device** | `npm run check:devices` | Real sync between two signed-in browsers (below). |
-| **Native harness** | `npm run check:native-harness`, `check:native-recovery`, `check:native-web` | The real iOS app in a simulator beside a Mac browser (below). |
-| **Mac app** | `npm run check:mac-app` | The real Mac app beside a touch "iPad" browser (below). |
+```bash
+node .claude/skills/verify/scripts/verify.mjs
+node .claude/skills/verify/scripts/verify.mjs --run --quick
+node .claude/skills/verify/scripts/verify.mjs --run
+```
+
+The first command lists checks for the changes since the merge base with
+`origin/main`, including local edits and new files. Use the second while
+iterating and the third before committing and shipping. Rules live in
+`.claude/skills/verify/verify-rules.json`. The runner builds the site for
+Worker checks and starts a private Worker. `--only` selects a specific
+check even in a clean checkout. `--include` adds one to the selected set.
+
+| Change | What to run and look for |
+| --- | --- |
+| Web, bridge or Worker logic | `npm test` runs [[Vitest|vitest]] with fake model programs, in-process Worker API tests using Node SQLite and the import/export corpus in `tests/fixtures/corpus/`. Run `npm run typecheck` and `npm run lint` too. |
+| Browser routes, offline assets or this guide | `npm run build` writes the production site to `out/`. Check the manifest generator with `npm test -- tests/offline-build.test.ts`. |
+| Web ink | `npm run test:pencil` compares recordings and synthetic input to stored [[baselines|baseline]]. |
+| Shared TypeScript and Swift logic | Run `npm run check:golden`, `npm run check:ported` and the Swift tests below. Inspect differences before updating fixtures or the port manifest. |
+| Printed page layout | `npm run check:ios-renderer` compares the checked-in bundle used by the Mac to the source. Regenerate with `npm run build:ios-renderer` and check placement on both devices. |
+| iPad or iPhone | Use the verifier with `--run --only ios-unit`. It generates the project and targets an iPad Pro 13-inch (M5) simulator. Set `PADSYNC_IOS_SIMULATOR` to another installed simulator's UDID if needed. |
+| Mac | Use `--run --only mac-unit` for Xcode tests and `--run --only mac-app` for the running app. |
+| Cross-device behaviour | Run `npm run check:devices` against a local Worker, plus the relevant native harness for Swift code. Compare what the other device sees after a real edit. |
+
+```bash
+swift test --package-path ios/Packages/PadModel
+swift test --package-path ios/Packages/PadData
+```
+
+For a deliberate change to shared behaviour, review the Swift counterpart,
+run `npm run golden:update` for new expected outputs and inspect the diff.
+`node scripts/check-ported.mjs --update` records the reviewed source versions.
+Run the checks again. Updating the expected data alone can hide a regression.
 
 ## Two-device checks
 
-Following, live ink, chat hand-off and settings that sync only break when real sync is involved, so
-they are checked with **two signed-in browsers against a local Worker** (`scripts/two-device/`,
-driven by [[playwright]]). A desktop "Mac" page and a touch "iPad" page run the web editor, which
-writes the same presence, chat and dialogue rows as the native app.
+The desktop and touch browser profiles in `scripts/two-device/` sign in to
+the same local room through [[Playwright|playwright]]. They exercise the
+web editor on both sides. Use the native harnesses below for PencilKit,
+the Swift store or an actual Mac window.
 
-Once:
+Create the ignored file named `.dev.vars` inside `worker/` if missing.
+Use local test values only. The test runner signs sessions locally.
 
-```bash
-# worker/.dev.vars, with test secrets only (it's gitignored; never the real ones):
+```dotenv
 SYNC_SECRET="local-sync-secret-for-testing-only"
 SESSION_SECRET="local-session-secret-for-testing-only"
 GITHUB_CLIENT_SECRET="unused"
-# and a Chromium:
-npx playwright install chromium
 ```
 
-Each time:
+Install Chromium with `npx playwright install chromium` or point `CHROME`
+at an installed executable. In the first terminal run
 
 ```bash
 npm run build
-npm run serve:devices     # a local Worker, Durable Object and R2 on http://localhost:8787; restart after rebuilding
-npm run check:devices     # in another terminal
+npm run serve:devices
 ```
 
-`serve:devices` keeps everything local, under `worker/.cloudflare`. Don't use plain `vite dev`: it
-drops WebSocket upgrades, so sync quietly falls back to polling and live features can't be tested. A
-second checkout can run its own with `PORT=8797`.
+Once the Worker answers at `http://localhost:8787`, run these in a second
+terminal from the same checkout.
 
-`check:devices` shares one Chromium process across scenarios, with separate browser contexts for
-each device. Run a subset with `npm run check:devices -- check ink`. The full suite runs, in turn: `check.mjs` (following, the side panel, settings that stick),
-`live.mjs` (how soon live following starts, stalled frames), `ink.mjs` (strokes drawn and erased on
-the iPad reach the Mac, no live copy left floating), `subagents.mjs` (sub-agent cards on both
-devices, a stop on the iPad reaching the bridge, background answers coming back), the card checks
-(`cards.mjs`, `cards-phone.mjs`, `cards-phone-deck.mjs`), `course-offline.mjs`, `citations.mjs`,
-`resume.mjs`, `capture.mjs` and `problem-sheet.mjs`. Each prints ✓ or ✗; the exit code is non-zero if
-any fails. `SHOTS=<dir>` keeps screenshots, `HEADED=1` shows the browsers.
+```bash
+npm run check:devices
+npm run check:devices -- check ink
+```
 
-Both devices get fresh browser profiles each run, because a kept profile keeps padSync's
-[[service-worker]], which serves the build it installed until every tab closes. Checks that change
-the room's sync settings put them back when they end, and checks that play the bridge claim only
-their own jobs.
+The first runs the suite. The second illustrates a focused rerun. The server
+keeps state under the ignored `.cloudflare` directory inside `worker/`.
+Restart it after rebuilding. Plain Vite development can drop socket upgrades.
+Polling can still deliver saved rows while live strokes never appear.
 
-To write more, `scripts/two-device/devices.mjs` gives `devices()` (the two signed-in pages),
-`importFile`, `until`, `sectionOnScreen` and `setSyncConfig`. Drive one device and assert on the
-other.
+`scripts/two-device/suite.mjs` runs the scenarios in order, sharing a Chromium
+process. Each gets fresh contexts so a [[service worker|service-worker]] from an earlier
+build cannot affect the result. The runner stops at the first failure and
+prints the rerun command. `SHOTS=<dir>` saves screenshots and `HEADED=1`
+shows the browsers.
+
+| Scenarios | What must travel between clients |
+| --- | --- |
+| `check`, `live`, `ink`, `resume` | Following, saved settings, live positions and strokes, edits after reconnecting |
+| `subagents`, `citations` | Model requests, stops, replies and links to the quoted material |
+| `cards`, `cards-phone`, `cards-phone-deck` | Proposals, grades and deck choices on desktop and phone |
+| `course-offline`, `capture`, `problem-sheet`, `study-questions`, `handwriting` | Downloaded material, captures, problems, questions and corrections to recognised handwriting |
+
+Live publication has its own check outside the suite. Run the verifier with
+`--run --only dev:pipeline-workspace`. When adding a scenario, use
+`devices()` in `scripts/two-device/devices.mjs` to drive a real action on one
+client and assert on the other. See `scripts/two-device/README.md` for
+configuration and failure diagnostics.
 
 ## The native harness
 
@@ -138,9 +172,13 @@ and plays the bridge with a device token, as `subagents.mjs` does. It checks tha
 6. the Dock icon brings the window back, shown;
 7. `padsync://cards` and `padsync://notebook/<id>?section=<id>` open where they say.
 
-The default check is silent and starts immediately after parking. Add `-- --soak` to park for ten
-minutes before drawing, or `-- --audio` for audible playback tests. Run the check after changing
-`mac/`, `src/lib/mac-app.ts` or anything `pageAwake()` gates.
+Run `node .claude/skills/verify/scripts/verify.mjs --run --only mac-app`
+after changing `mac/`, `src/lib/mac-app.ts` or anything gated by `pageAwake()`.
+A full run that includes this check covers it. Expect one visible, silent
+window. Leave the control port random. Inspect the log, exit code and signal
+before retrying a failure. Quitting by name or bundle id can close another
+checkout's test. Use the ten-minute park (`-- --soak`) or audible probes
+(`-- --audio`) with `npm run check:mac-app` only when requested.
 
 ## Pencil fixtures, latency and profiling
 
@@ -191,13 +229,22 @@ heavier or didn't finish.
 
 ## Measuring in the running app
 
-- **The sync debug overlay** (Settings → Troubleshooting): per-request timing and averages. See
-  [Sync](#md-sync).
-- **The latency report** (a chat's menu → *Copy latency report*): where each turn's time went, and
-  for spoken turns the steps from you stopping to the AI's voice. See
-  [Chat, sub-agents and voice](#md-chat-sub-agents-and-voice).
-- **Settings → Performance**: the sync timing presets with an estimate of their monthly Cloudflare
-  cost.
+For a repeatable web benchmark use a production build and a separate local
+Worker. The script seeds its own data and times user actions. Set
+`BENCH_PORT` if port 8791 is in use. Compare like-for-like runs and record
+the conditions and results alongside `PERF_LEDGER.md` and
+`docs/performance-plan.md`.
+
+```bash
+npm run build
+node scripts/benchmark-app.mjs --out /tmp/padsync-benchmark.json
+```
+
+For a slow update, compare the [sync timings](#md-sync) with the time spent
+drawing. For a slow answer, inspect the [reply timing](#md-chat-sub-agents-and-voice)
+and copy the diagnostic report. Distinguish waiting for the bridge, waiting
+for the first text and waiting for speech. Changing the room's sync preset
+affects every signed-in client and its Cloudflare usage.
 
 ## Staging checks
 
@@ -243,31 +290,56 @@ fixed format.
 
 ## CI and deploy
 
-- **Local verification** runs before pushing. The agent runs
-  `node .claude/skills/verify/scripts/verify.mjs --run` to select checks from the changed files.
-  Pull requests and pushes have no GitHub Actions test gate.
-- **Deploy** (`.github/workflows/deploy.yml`) builds `out/` once on relevant pushes to `main`,
-  stamps the version and deploys the Worker with `npx cf deploy` using the `CLOUDFLARE_API_TOKEN`
-  repository secret. iOS- and Mac-only pushes skip deployment.
-- **Ordering matters for new data.** The Worker must accept a new entity kind or job feature before
-  any client sends it, because an upload containing an unknown kind is rejected whole. Merging to
-  `main` deploys the Worker together with the web app, so they ship together. The iPad app needs a
-  rebuild to keep a new kind in its native store; until then its web screens keep their own copy.
-- **The iPad app** is installed from Xcode (see [The iOS app](#md-the-ios-app)), and so is the
-  **Mac app** (`mac/README.md`). The Mac app shows the deployed web app, so most changes reach it
-  with a deploy and a reload; only changes under `mac/` need a rebuild.
+Run full local verification before committing. GitHub Actions deploys the
+site and Worker on relevant pushes to `main`. The workflow in
+`.github/workflows/deploy.yml` installs both lockfiles, builds `out/`, stamps
+`/version.json` with the commit and runs `npx cf deploy` with the repository's
+`CLOUDFLARE_API_TOKEN` secret. It skips changes confined to iOS, Mac,
+other documentation and Markdown. **The developer guide is an exception.**
+Files under `docs/developer/` are part of the site and the Mac bundle.
 
-## How work is planned
+For a task on a branch, fetch `origin/main`, run the merge workflow in a
+temporary worktree, resolve any conflicts and verify the integrated result.
+The merge command’s `--verify` runs quick checks. Run full verification there
+before finishing the merge. Set `branch` to the task branch and
+`worktree` to the path printed by the merge command.
 
-Larger work is planned in a Markdown file under `docs/` (now `docs/course-generation-plan.md`, and
-`docs/native-app-plan.md` for the native app), in ordered steps. Each step names the principle it
-serves, lists what to deliver and the files involved, its acceptance checks and a verification gate
-(the exact commands to run), and ends in a checklist. An item is ticked only after recording the
-outcome, the changed files, the exact commands and their results beneath it. Checks that need a
-physical device, real credentials or a live model are recorded as **pending** and left unticked, so
-the next session knows what remains.
+```bash
+git fetch origin main
+node .claude/skills/merge-threads/scripts/merge-threads.mjs plan "$branch"
+node .claude/skills/merge-threads/scripts/merge-threads.mjs merge "$branch" --verify
+(cd "$worktree" && node .claude/skills/verify/scripts/verify.mjs --run)
+node .claude/skills/merge-threads/scripts/merge-threads.mjs finish "$worktree"
+```
 
-The first plan, `docs/implementation-sequence/` (46 work orders covering issues `PS-001` to `PS-112`
-in `project-issues.csv` and features `FT-001` to `FT-046` in `features.csv`), is complete and was
-removed. Its handoff evidence, including the device and live checks still pending for the owner, is
-in git history before its removal.
+If another checkout has `main` open, the script can decline to move it.
+Integrate the task in an isolated checkout, verify the result and
+fast-forward `main` in its own checkout. Keep unrelated edits intact.
+If the remote advances during verification, integrate again and recheck.
+
+From the integrated `main` checkout, inspect the targets and ship the ones
+affected. This example updates the online guide and the installed Mac copy.
+
+```bash
+node .claude/skills/ship/scripts/ship.mjs --targets auto --dry-run
+node .claude/skills/ship/scripts/ship.mjs --targets worker,mac --config Release
+```
+
+- Ship the **Worker** before clients that send a new kind or job format.
+  An unknown entity kind can cause rejection of the entire upload. Check
+  the remote commit and the deployed version, then reload stale browser tabs.
+- Restart the **bridge** for changes to the running Mac process. Check the
+  bridge status and its diagnostic log.
+- Rebuild **mac**, **ipad** and **iphone** as appropriate. Shared Swift
+  packages affect all three. The Mac also bundles the printed-page renderer,
+  local speech code and this guide. Use
+  `node .claude/skills/ship/scripts/install.mjs --list` for device discovery.
+  A Worker deployment cannot replace a native bundle.
+
+## Where to record the result
+
+For planned work, keep the acceptance criteria, changed files, checks and
+observed results together in the relevant plan. Leave physical-device,
+credentialled or live-model checks pending until someone runs them.
+Use [History and decisions](#md-history-and-decisions) for the rationale
+behind past designs and update the matching chapter when behaviour changes.

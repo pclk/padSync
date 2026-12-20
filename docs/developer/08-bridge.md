@@ -1,20 +1,13 @@
 # The Mac bridge and AI jobs
 
-Every AI answer in padSync is produced on your Mac. The Worker only queues [[job]]s; the
-**[[bridge]]** (`bridge/`), a Node.js program running in the background on the Mac, claims them and
-runs the AI command-line tools you're already signed in to: Claude Code (`claude`), Codex (`codex`)
-and Antigravity (`agy`).
+The [[bridge]] is a Node.js process on the Mac. It claims a [[job]] from the
+Worker, runs Claude Code (`claude`), Codex (`codex`) or Antigravity (`agy`), then
+reports progress and results. The Mac needs to be awake, online and signed in
+to an eligible tool. Local speech and file processing can run on the Mac, while
+AI commands may send supplied material to their providers.
 
-This design has several advantages. No AI API key is ever stored on a server. Answers use your
-existing subscriptions rather than paid API credits. The AI can read files that only exist on your
-Mac, such as course folders and lecture recordings. And the tools' own features (sessions, web
-search, sandboxes) come for free. The cost is that answers need the Mac to be awake; jobs asked
-while it sleeps wait in the queue until it wakes.
-
-This chapter covers the bridge itself, how a question travels to the AI and back, and how the AI is
-kept from doing anything it shouldn't. The chat built on top, sub-agents and voice are in
-[Chat, sub-agents and voice](#md-chat-sub-agents-and-voice); the course work is in
-[Courses and the pipeline](#md-courses-and-the-pipeline).
+Use [Chat, sub-agents and voice](#md-chat-sub-agents-and-voice) for the turn
+lifecycle and [Courses and the pipeline](#md-courses-and-the-pipeline) for course jobs.
 
 ## Installing and running the bridge
 
@@ -22,18 +15,21 @@ The bridge needs Node 22.18 or later. It uses Node's built-in TypeScript type st
 `.ts` files run directly with no build step; the catch is that they may only use TypeScript syntax
 that can be erased (no enums, no namespaces).
 
-With the Mac app ([The Mac app](#md-the-mac-app)), choose **Set Up Bridge…** in its menu-bar item or
-the padSync menu: it makes the token, runs `setup` and `install`, and shows the bridge's status from
-then on. By hand:
+In the Mac app, choose **padSync → Set Up AI on This Mac…**. The app creates a
+bridge token, runs setup and installs the background agent. For manual setup,
+create a token in the web settings, copy it once and run these from the repository
+root on the Mac that will run the jobs.
 
 ```bash
-# 1. padSync → Settings → Mac bridge tokens → Create token, and copy it. Then, in this repository:
 pbpaste | node bridge/padsync-bridge.ts setup --server https://p.siew.dev
-node bridge/padsync-bridge.ts install     # a launchd agent: runs in the background, starts at login
-node bridge/padsync-bridge.ts status      # agents found, token, calendar, Canvas, Panopto, uv, yt-dlp (--json: for the Mac app)
-node bridge/padsync-bridge.ts run         # or run in the foreground, for debugging
-node bridge/padsync-bridge.ts uninstall
+node bridge/padsync-bridge.ts install
+node bridge/padsync-bridge.ts status
 ```
+
+Use `status --json` for the readings behind the menu. For foreground debugging,
+stop the installed agent with `node bridge/padsync-bridge.ts uninstall` after active
+jobs finish, then run `node bridge/padsync-bridge.ts run`. Stop the foreground
+process and run `install` again to restore startup at login.
 
 - The token is read from [[stdin]], never from the command line, where other programs could see it
   in the process list.
@@ -50,7 +46,7 @@ course work off), `courseJobs` (how many courses may run side by side, 1 to 8, d
 `lectern` (the lecture server), `calendar` (Google Calendar), `subagents` (limits for sub-agents),
 `codexHomes` (extra Codex logins) and `liveVoice` (spoken turns on warm workers: `false` turns them
 off; they use the chat's own model unless `claudeModel`, `codexModel` or `effort` override it; see
-[Live voice](09-chat-and-voice.md)).
+the live voice section of [Chat, sub-agents and voice](#md-chat-sub-agents-and-voice)).
 
 ## Study tools in typed chat
 
@@ -118,22 +114,20 @@ padSync, and stops if its token is revoked.
 ## An "Ask", end to end
 
 ```
-Mac or iPad: buildBundle (src/lib/context.ts) ─▶ POST /api/chat/threads/:id/turns (+ input parts)
-                                                        │ job queued; the room sends {t:"jobs"} on /bridge
-                                                        ▼
-bridge: claim ─▶ a fresh private job folder with the bundle and an empty out/ ─▶ run the agent there
-                    │ the answer streams: output, thinking, sub-agent cards ─▶ POST /api/bridge/jobs/:id
-                    ▼ the agent exits
-              collect out/ (safe files only) ─▶ final update with resultFiles and the session id
-                    ▼
-devices: the chat shows the reply; a returned notebook.json → "Review changes" → apply ticked pages
+Browser or native app → selected files and question
+  → POST /api/chat/threads/:id/turns (chat) or POST /api/jobs (structured ask)
+  → room queues after any declared uploads finish
+  → bridge claims → prepares inputs → runs the chosen tool
+  → bridge reports progress and returns files with the final update
+  → client displays the answer or validates and applies a structured result
 ```
 
 ### What the AI sees: the bundle
 
-The AI doesn't get access to padSync. It gets a small folder of files, the **[[bundle]]**, built in
-the browser by `buildBundle` (`src/lib/context.ts`, with the browser-side gathering in
-`src/lib/ask-bundle.ts`):
+The default input is a [[bundle]] of selected files. The browser uses
+`src/lib/ask-bundle.ts` to gather data and `buildBundle` in `src/lib/context.ts`
+to assemble it. The native apps assemble their own inputs. Optional search
+tools can add further material. A notebook bundle can contain the following files.
 
 ```
 README.md          what each file is, and how to send changes back
@@ -163,19 +157,16 @@ is rebuilt and the preview refreshes.
 
 ### Choosing what to send
 
-The context picker in the chat (`ContextControls.tsx`, `chat/ContextPicker.tsx`) controls the
-bundle:
+The context chip selects a scope. Depending on the client, you can send the visible
+screen, a page, selected pages, a lasso selection, the notebook or no notebook
+context. A screen crop can span pages. Reading mode limits context to the furthest
+page reached. Preview attachments before sending.
 
-| Control | Default | Effect |
-| --- | --- | --- |
-| Scope: *None*, *This section*, *Sections…*, *Selection*, *Whole notebook* | This section | Which pages are included. A selection sends only its page plus the selection files. |
-| Recent only | off | Only pages with activity in the last 24 hours. |
-| Handwriting renders | on | One picture per page. Off sends text only. |
-| Typed notes | on | Text boxes. Off also hides them in the pictures. |
-| Hidden solutions | on | Sent, with an instruction not to reveal them. |
-| Embedded images | on | Off replaces them with `[image: alt]` and leaves them out of the pictures. |
-| Let AI edit a copy | on | The agent may write changed copies to `out/`. |
-| Allow running code | off | Claude also gets a shell, inside Claude Code's [[sandbox]]. |
+The browser's `DEFAULT_CONTEXT` enables renders, notes, solutions, images and
+edits to a copy. The calling screen supplies the scope. **Hidden solutions** can
+therefore travel to the model even while the answer stays folded in the UI.
+Recent only filters by activity in the past 24 hours. Running code starts off
+and the bridge checks permissions separately from the file selection.
 
 A summary line ("4 sections · 3 renders · ~12k tokens · 820 KB") is always visible, and **Preview**
 lists exactly the files that will be sent. Token counts are estimates: about 4 characters per token
@@ -185,7 +176,7 @@ says so. Larger inputs, such as lecture PDFs, are uploaded in parts instead.
 
 ### Running the agent in a private folder
 
-For each job the bridge (`withJobDir` in `bridge/lib.ts`):
+For a standard command-line run the bridge (`withJobDir` in `bridge/lib.ts`):
 
 1. creates a fresh temporary folder readable only by you (`0700`);
 2. writes the bundle's files into it, checking that every path stays inside the folder and never
@@ -198,13 +189,13 @@ For each job the bridge (`withJobDir` in `bridge/lib.ts`):
 
 How each agent is restricted:
 
-- **Claude Code**: by default only the `Read` tool and no [[mcp]] servers
+- **Claude Code**: by default only the `Read` tool and no [[MCP|mcp]] servers
   (`--tools Read --strict-mcp-config`). With *Let AI edit a copy*, also `Glob`, `Grep`, `Write` and
-  `Edit`, with edits auto-approved only inside the job folder (`--permission-mode acceptEdits`).
+  `Edit`, with edit approval configured for the run (`--permission-mode acceptEdits`).
   *Allow running code* adds `Bash` with Claude Code's sandbox switched on.
 - **Codex**: `--sandbox read-only`, or `--sandbox workspace-write` when editing, and it ignores your
   personal Codex configuration (`--ignore-user-config`).
-- **Antigravity**: run in print mode with permissions granted for that run only.
+- **Antigravity** runs in print mode with sandbox or accept-edits flags based on the job.
 - **All agents** start with padSync's own environment variables removed (`agentEnv`), so the token
   isn't visible to them.
 
@@ -215,11 +206,11 @@ in it: `out/` and any folder inside it must be real folders inside the job folde
 elsewhere); files are opened without following links and must be the same file that was listed; at
 most 20 files and 2 MB. They are sent with the final update and stored on the job as `resultFiles`.
 
-In padSync, returned files are listed under the reply (`ReturnedFiles.tsx`). A returned
-`out/notebook.json` gets a **Review changes** view (`src/lib/roundtrip.ts`): a summary of what changed
-on each page (title, content, solution), with a checkbox per page. Only ticked changes are applied
-(`applyNotebookChanges`); new pages are added at the end, unknown ids are ignored, and nothing is
-deleted. Pictures the agent refers to are resolved to inline images before applying.
+For a returned `notebook.json`, `src/lib/roundtrip.ts` compares the proposed
+pages with the notebook. The web review is `src/components/ReviewView.tsx`.
+Native Mac review is `mac/PadSyncMac/Chat/MacReviewSheet.swift`. Accept or
+reject the changes there. The client writes accepted edits into the store.
+A missing page in the returned file never requests deletion.
 
 When a notebook is generated from attached lecture PDFs, each page keeps a reference to the exact
 PDF and page numbers it came from, frozen when the job is created, so editing attachments later
@@ -242,7 +233,7 @@ Which model runs each of these is chosen per job type in Settings → AI models
 
 - **Catalog** (`bridge/catalog.ts`): on start-up and every 5 minutes, the bridge lists what this Mac
   can run: Claude Code's logins and models (from Claude Code's local model cache), every Codex
-  [[codex-home]] with a login (`~/.codex`, `~/.codex_personal`, `~/.codex_work`…), and Antigravity
+  [[Codex home|codex-home]] with a login (`~/.codex`, `~/.codex_personal`, `~/.codex_work`…), and Antigravity
   profiles. It reads only labels, model information and the account's email and plan; tokens never
   leave their files. The catalog is posted to `/api/bridge/catalog` when it changes, and the chat's
   model picker shows it.
@@ -254,21 +245,23 @@ Which model runs each of these is chosen per job type in Settings → AI models
 
 ## Known limits of the sandboxing
 
-This is restriction of the agents' tools, not isolation of the file system. A review of the bridge
-(checked against the installed Claude Code and Codex help text, without paid runs) concluded:
+A private job directory organises inputs and outputs. It does **not** confine
+every provider tool to those files. Read access depends on the process and
+tool. A shell [[sandbox]] does not automatically cover an [[MCP|mcp]] server.
+The bridge removes its own environment variables from agent processes. Its
+configuration and logs still need protection as local files. Review attachments
+and enabled tools before using sensitive material.
 
-- An agent allowed to read can read anything your user account can, including the bridge's own
-  config file. `--tools Read` limits which tools Claude has; it doesn't confine where they read.
-- Codex's `read-only` sandbox applies to the shell commands the model runs, not to MCP servers or
-  other integrations.
-- Two bridge processes sharing one token can't be told apart by the server beyond the claim
-  [[lease]].
-- A cookie-authenticated request from another site is refused; a request that slips through
-  `SameSite` from a hostile page on the same site would not be.
+## When a job appears stuck
 
-Fixed since the review: agents no longer inherit `PADSYNC_*` variables; session endpoints refuse
-cross-site changes; revoking a token stops a running bridge; `install` creates its folders first;
-the bridge caps answers before sending them. Still open, highest priority first: real file-system
-isolation for agents (and Claude's `--safe-mode`, Codex's `--ignore-rules`); redacting token-shaped
-strings from every log; bounding the memory used while parsing an agent's output; not restarting
-the launchd agent over and over after a token is revoked (it currently retries every 30 seconds).
+| Observation | First check |
+| --- | --- |
+| Uploading | Check which declared part is missing. A bridge cannot claim an incomplete upload. |
+| Waiting for the Mac | Check `status`, the configured server, token, available provider login and whether an earlier turn or course job is active. |
+| Running without new answer text | Inspect the activity and last [[heartbeat]]. A leased job may be waiting on a tool, quota or transcription. |
+| Pipeline paused | Inspect the run's model, limits and recovery controls before starting duplicate work. |
+| Done but no notebook change | Check returned-file validation, the review queue and the client collector. A finished job and an applied edit are separate events. |
+
+A [[lease]] identifies the current claim. Restarting the bridge interrupts active
+commands. Inspect the job and log first, and keep credentials and private excerpts
+out of shared reports.

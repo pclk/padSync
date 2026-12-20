@@ -1,47 +1,59 @@
-# padSync for iPad (native)
+# padSync for iPad and iPhone
 
-padSync for the 13" iPad Pro with Apple Pencil Pro, and the iPhone. Native Swift throughout: the
-notebook editor (PencilKit canvases, one per section), library, books, Today, cards, capture and
-settings, over the app's own SQLite store and sync; printed pages are drawn from the Mac app's
-canonical layout artifacts. No web screen ships. How it works inside (the layout of the code, a
-stroke end to end, PencilKit details, printed pages, the iPhone mode):
-[The iOS app](../docs/developer/06-ios.md) in the developer guide, also at `/doc` in the app.
+The iPad is the main study and writing device. The iPhone is for card
+review, approvals, captures and remote controls. Both run the same Swift
+app, store changes locally and sync when connected. The shared packages
+[PadModel](Packages/PadModel/) and [PadData](Packages/PadData/) also serve
+the Mac.
 
-## One-time setup (free Apple ID)
+Start with [the iOS app chapter](../docs/developer/06-ios.md) for PencilKit,
+printed layouts, offline packs and recovery. The app uses WebKit in limited
+places, including recovery from older builds and isolated course previews.
+The renderer under `ios/PadSync/Renderer/` ships with the Mac.
 
-1. Install Xcode, open it once, add your Apple ID in **Settings → Accounts**. A "Personal Team"
-   appears; that's the free signing team.
-2. `brew install xcodegen`
-3. `cp Config/Local.xcconfig.example Config/Local.xcconfig` and set `DEVELOPMENT_TEAM` to your
-   team id (Xcode → Settings → Accounts → your Apple ID shows it, or pick the team once in the
-   target's *Signing & Capabilities* tab and copy it from there).
-4. On the iPad: **Settings → Privacy & Security → Developer Mode** on (restarts). Connect it to
-   the Mac with USB-C and tap *Trust*.
+## Build and run
 
-## Build and install
+Install Xcode with iOS 26 support and add your Apple ID under **Settings →
+Accounts**. Run commands from the repository root.
 
 ```bash
-cd ios
-xcodegen                    # regenerate PadSync.xcodeproj after pulling or editing project.yml
-open PadSync.xcodeproj      # pick the iPad as the run destination, press ⌘R
+brew install xcodegen
+(cd ios && xcodegen)
+open ios/PadSync.xcodeproj
 ```
 
-First launch on the iPad says *Untrusted Developer*: **Settings → General → VPN & Device
-Management →** your Apple ID → **Trust**.
+Choose the PadSync scheme and an iPad or iPhone simulator, then press ⌘R.
+Regenerate the project after pulling changes to its sources or `ios/project.yml`.
 
-From the command line instead (iPad connected or on the same Wi-Fi after the first USB run):
+## Install on a device
+
+1. Copy `ios/Config/Local.xcconfig.example` to `ios/Config/Local.xcconfig`
+   and enter the signing team's id as `DEVELOPMENT_TEAM`.
+2. Enable Developer Mode in **Settings → Privacy & Security** on the device.
+   Connect by USB, unlock it and trust the Mac.
+3. List the available devices and install the relevant targets. Use
+   `--targets ipad` or `--targets iphone` for just one.
 
 ```bash
-xcodebuild -project PadSync.xcodeproj -scheme PadSync -destination 'platform=iOS,name=<iPad name>' \
-  -derivedDataPath build -allowProvisioningUpdates build
-xcrun devicectl device install app --device '<iPad name>' build/Build/Products/Debug-iphoneos/padSync.app
+node .claude/skills/ship/scripts/install.mjs --list
+node .claude/skills/ship/scripts/ship.mjs --targets ipad,iphone --config Release
 ```
 
-**Free accounts expire the install after 7 days.** The app then won't open; build and run again
-(data stays). At most 3 side-loaded apps per device.
+If prompted on first launch, trust the developer under **Settings → General
+→ VPN & Device Management**. A Personal Team build needs periodic
+reinstallation. Rebuild with the same app identity to keep local data.
 
-## Debugging
+## Test
 
-The native tests run with
-`xcodebuild test` on an iPad simulator; the cross-device harnesses that drive the app are described
-in [Testing and operations](../docs/developer/12-testing-and-operations.md).
+```bash
+swift test --package-path ios/Packages/PadModel
+swift test --package-path ios/Packages/PadData
+node .claude/skills/verify/scripts/verify.mjs --run --only ios-unit
+```
+
+Set `PADSYNC_IOS_SIMULATOR` to an available iPad simulator UDID to override
+the verifier's default. For changes to sync or recovery, follow the
+[two-device setup](../scripts/two-device/README.md) and
+[native harness instructions](../docs/developer/12-testing-and-operations.md).
+A simulator can exercise storage and sync. Check Pencil feel and hardware
+gestures on a physical iPad.

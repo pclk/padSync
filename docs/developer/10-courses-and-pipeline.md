@@ -1,32 +1,54 @@
 # Courses and the pipeline
 
-A **course** is a library folder with a course code, backed by a folder of files on the Mac. The
-**pipeline** turns those files (lecture slides, notes, recordings, tutorials, past papers) into two
-study pages per week inside padSync: an **Overview** to read before the lecture and a **Reference**
-to read after it. The design rule is that padSync asks and the Mac does the work, and that **every
-quote on a page is checked by code against the source file**, so the AI can choose and arrange
-material but can't invent it.
+A **course** connects a library folder to originals on the Mac. A scan finds
+files. An approved syllabus gives each topic a stable id. Processing then builds
+weekly study material, normally an **Overview** before the lecture and a
+**Reference** for study afterwards. Custom pages and interactive activities
+are separate outputs.
 
-Code in the app: `src/lib/sources.ts`, `src/lib/pipeline.ts`, `src/lib/pipeline-estimate.ts`,
-`src/lib/course-jobs.ts`, `src/lib/priority.ts`, `src/components/sources/`. On the Mac:
-`bridge/sources.ts`, `bridge/pipeline.ts` (the steps), `bridge/pages.ts` (the page template),
-`bridge/compose.ts` (writing), `bridge/math-pages.ts`, `bridge/book-outline.ts`, `bridge/pairs.ts`,
-`bridge/clips.ts`, `bridge/extract.py`, plus `bridge/calendar.ts`, `bridge/canvas.ts`,
-`bridge/panopto.ts` and `bridge/lectern-export.ts`.
+## Follow one update
 
-```
- Canvas, Panopto ──(Update sources)──▶ ~/padSync/Courses/CS1231S/ ◀── files you put there
-                                      │ scan: one source row per file: new / changed / gone
-                                      ▼
-  syllabus ──(Propose concepts)──▶ concept tree ──(you approve)──▶ stored on the course folder
-                                      │
-  new and changed files ──(Process)──▶ text ──▶ select evidence ──▶ code checks every quote
-                                      │            cached on the Mac by file fingerprint
-                                      ▼
-                     weeks touched ──▶ Overview and Reference pages (quotes cited, AI writing checked)
-                                      ▼
-            padSync: pages into the course's notebooks by concept · sources marked processed · calendar
-```
+Suppose you add a tutorial and its answer sheet for Week 5. Scan the folder,
+check the week and page ranges, and select both files. The existing syllabus
+determines which topics can receive the material. An ordinary study run can
+give the writer the original page images. To recover handwritten grading keys,
+choose Source-faithful before processing the pair. A derived practice answer
+does not become an official key.
+
+The first preview can arrive while the model is still writing. Wait for checks
+before studying the result as a notebook. The submitting client can publish
+new pages and sync them to the iPad. Changes to existing material go through
+review. Approving an update reuses the existing sections so your ink stays
+with the same concepts.
+
+| Operation | Code and result |
+| --- | --- |
+| Scan | A `sources` [[job]] runs `bridge/sources.ts`. The client reconciles paths and fingerprints with `source` entities. |
+| Propose topics | A `pipeline` job with step `concepts` returns a proposal. Approving it updates the course folder. |
+| Assign weeks | `assign` checks samples against approved topics in `bridge/week-assignment.ts`. It can split a PDF across weeks. |
+| Plan | `plan` returns a selection for approval. Autonomous processing can plan within `process`. See `bridge/source-orchestrator.ts`. |
+| Process | `process` reads eligible material, reuses checked work and writes affected weeks in `bridge/pipeline.ts` and `bridge/compose.ts`. |
+| Render | `pages` uses existing evidence for selected weeks. Use reprocessing when the original needs a new reading. |
+| Publish | `src/lib/course-jobs.ts` tracks the run, `src/lib/course-refresh.ts` calculates impact and `src/lib/pipeline.ts` handles the notebook content. |
+
+## Which settings change the result
+
+The following settings answer different questions. A course can use all these
+defaults together. Saved choices can differ between the Mac app and a browser
+profile on the same Mac.
+
+| Choice | Initial value | Effect |
+| --- | --- | --- |
+| Scope | All weeks and all lecture groups | Limits files, page ranges, topics and weeks. Held files and uncertain matches have separate rules. |
+| Workflow | Autonomous | Chooses whether planning runs automatically, needs approval or uses manual selections. |
+| Processing preset | Moderate | Controls commentary, chunk size and textbook coverage. |
+| Reference writing | Balanced | Uses scoped originals and targeted checks. Learning-first encourages additional examples. Source-faithful adds dedicated transcription and full claim review. |
+| Handwritten answers | Complete working with Balanced verification | Controls recovery of supplied working in Source-faithful mode. This is independent of Balanced reference writing. |
+| Model roles | Role defaults in automated workflows | Routes planning, reading, maths, writing and verification. The model actually used depends on the enabled logins, fallbacks and live overrides. |
+
+See `src/lib/source-plan.ts`, `src/lib/course-processing.ts` and
+`bridge/course-workflow.ts` for the defaults. To reproduce a run, record its scope,
+settings, selected inputs and model choices together.
 
 ## Making a course
 
@@ -49,17 +71,21 @@ The course code names its folder on the Mac.
 ```
 
 Notebooks inside the library folder (or any folder within it) are the course's notebooks. The
-course's data (its [[concept-tree]], weeks, assessments and statistics) is stored on the folder
+course's data (its [[concept tree|concept-tree]], weeks, assessments and statistics) is stored on the folder
 entity, so every device has it.
 
 ## Course jobs run on their own
 
-Scanning and every pipeline step are [[job]]s of kind `sources` or `pipeline`. Some take an hour, so
-they can't belong to the panel that started them. `src/lib/course-jobs.ts` tracks them for the whole
-app: start one, go elsewhere, start another course's, and checked new pages can publish during a run and each final result is reconciled when it arrives,
-wherever you are, with a notice linking back. The list of jobs and each course's latest results are
-kept in [[localstorage]], so a reload, another tab or the next visit picks them up. A result is
-applied exactly once, by whichever tab gets there first, under a [[web-locks]] lock.
+The bridge and client have different responsibilities. The bridge owns the
+running commands, local evidence and checkpoints. The Worker holds the job,
+step log and [[workspace]]. The client that submitted the run remembers the job
+and publishes results. Closing Sources leaves the app's collector running.
+Closing the client entirely can delay publication until it returns.
+
+The web collector uses [[localStorage|localstorage]] to remember jobs. Where
+supported, [[Web Locks|web-locks]] coordinates tabs in the same profile. A
+receipt guards against applying the same result twice. A separate browser or
+device can see a preview without owning the job.
 
 On the Mac, the bridge runs course jobs alongside chats, several courses side by side, and one
 course's jobs strictly one after another (they share its folder).
@@ -68,10 +94,9 @@ course's jobs strictly one after another (they share its folder).
 
 **Update sources** sends a `sources` job. The bridge (if linked) first downloads new files from
 Canvas and recordings from Panopto, then scans the course folder and returns, for each file, its
-path, size, modification time, [[sha256]] fingerprint and class. No AI runs, and no file leaves the
-Mac. Hidden files and links are skipped; at most 1,000 files per course.
+path, size, modification time, [[SHA-256|sha256]] fingerprint and class. The scan returns metadata. Any automatic week assignment runs as a separate job. Hidden files and links are skipped; at most 1,000 files per course.
 
-The device that asked compares the scan with the course's `source` rows:
+The submitting device compares the scan with the course's `source` rows:
 
 | Found in the scan | Becomes |
 | --- | --- |
@@ -95,13 +120,12 @@ the open preview. On the Mac, use **Processing & estimate** in the sidebar to ch
 the preset, login and model. In the browser, use **Study pages** for setup and processing.
 The panel also has the inspector, run controls, plan, chat and orphan tray.
 
-Files are read straight from the Mac through the bridge's file server (the same one, and the same
-ticket, as the lecture library), which serves only regular files inside that course's folder. PDFs
-render a page at a time as they scroll into view; Markdown reads as a formatted document with maths,
-an outline and links to other course files (`MarkdownPreview.tsx`, including pages saved from course
-websites with their tables and layouts, `src/lib/pandoc-blocks.ts`); pictures, video and audio play.
-The chat sends the file list and the file on screen: for a PDF, the text of the page you're on and
-its neighbours.
+The native Mac reads available originals from disk. Its SwiftUI views use PDFKit,
+AVKit and a local document reader. The browser uses the bridge's file server with
+a lecture ticket. It can display PDFs, Markdown with maths and course links,
+images, video and audio. `src/lib/pandoc-blocks.ts` handles converted tables and
+layouts. The Sources chat can include the file list and context from the open
+file, including nearby PDF pages. Check that selection before asking a question.
 
 ### Provenance and removing a source
 
@@ -128,10 +152,10 @@ approved concepts are kept as they are.
 
 ## Step 2: processing the files
 
-**Process N sources** sends the approved tree and the source rows (step `process`). Before it starts,
-padSync estimates the run (`src/lib/pipeline-estimate.ts`): the number of AI calls and minutes, as a
-range from "no page needs reading as maths" to "every page does", next to how much of the chosen
-login's plan is left.
+A processing job sends the approved tree, source metadata and choices for this
+run. See `PipelineRequest` in `bridge/pipeline.ts`. The client estimates the
+work from these inputs before the bridge sees its local cache. Estimates are
+ranges. A held file, reuse, retry or missing usage report can change the result.
 
 ### Choosing weeks and checking files
 
@@ -171,7 +195,8 @@ Model calls use the course settings and count toward this job's usage limits.
 
 Check **AI assigned** for the topic and PDF page, or **Unassigned** for uncertain files.
 Use the week menu to override a match or **Leave unassigned** to prevent automatic matching.
-Limited updates skip unassigned files. **All weeks** still includes them. Scans reuse even
+Limited updates skip unassigned files. **All weeks** can include files without a week.
+An uncertain AI match waits for review by default. Scans reuse even
 uncertain decisions on this device until the content, selected pages or approved syllabus
 change. **Assign weeks with AI** can retry uncertain files.
 
@@ -215,7 +240,7 @@ The same pages are never automatically queued again. Enter **all** to return to 
 the file under the preset's book settings. Requests with week limits or chapter selections
 require a bridge that understands them.
 
-### Keeping usage down
+## Keeping usage down
 
 In **Processing & estimate** on the Mac or **Study pages** in the browser, open
 **Customize** for the current preset. Three optional checks control the next update
@@ -286,7 +311,7 @@ finish and some providers omit counts. This is a soft limit per job,
 independent of the provider’s rolling account quota. Raise or clear it under **Direct**
 or the browser’s **Controls** to resume.
 
-### Strategy & model roles
+## Strategy and model roles
 
 Open **Strategy & model roles** in Sources on the Mac, or in **Study pages** in a
 browser. Settings, approvals and reports stay on the device that starts the update,
@@ -357,7 +382,7 @@ is one round. Choose zero to report gaps only, or two for more evidence. Inspect
 Skipped and unused reserve files stay pending. Scheduled scans skip an unchanged
 deferred set and reconsider it when later material arrives. A manual run can retry it.
 
-### Reference writing and source reuse
+## Reference writing and source reuse
 
 Open **Inspect sources → Source quality and reuse → Reference writing** on the Mac
 or in the browser. **Balanced** is the default when no mode is saved. The writer
@@ -403,7 +428,7 @@ and otherwise waits for the reset. The default uses provider limits. Unreported
 windows, stale readings and work already running can make the reserve approximate.
 A login that cannot renew can be changed in recovery without repeating completed calls.
 
-### Choosing a processing preset
+## Choosing a processing preset
 
 **Moderate** is the default. It reads syllabus-relevant sections of long textbooks, writes
 explanations and summaries, and checks the claims against their sources. Drafts appear in the workspace.
@@ -429,7 +454,7 @@ even if the list is empty, the job waits for the earliest known reset or retries
 five minutes for an unknown reset. You can cancel while it waits. Completed model calls
 are checkpointed on the Mac until delivery so the same bridge can resume a reclaimed job.
 
-### Reading live progress
+## Reading live progress
 
 The Mac sidebar and pipeline show the file or week in progress. **File 7 of 149** means
 six attempts finished. Several files may be in progress. The percentage counts finished attempts.
@@ -452,7 +477,7 @@ Active calls from the current bridge claim take precedence over an old usage mes
 progress log. When one parallel call waits and others continue, the run stays **Running**.
 A manual pause shows **Pausing** until active calls finish, then **Paused**.
 
-### Recovering an active run
+## Recovering an active run
 
 In **Sources**, use **Models & recovery** while a run is queued, running or paused. The Mac
 sidebar also has **Change model or recover**. Choose a login, pipeline model and effort.
@@ -475,6 +500,8 @@ File errors stay visible separately. While reading, **Retry failed files once** 
 one pass over just those files after reading the others. Once the run finishes,
 **Select only failed files** lets you review the selection before processing again.
 
+## Estimates and reported usage
+
 The panel estimates tokens for selected files, or all pending files when none are selected.
 Input includes source text at roughly four characters per token, prompts, topics and repeated
 evidence. Output assumes 10–35% of the text becomes passages, plus 400–1,200 tokens per
@@ -496,19 +523,24 @@ Thinking estimates use the last six jobs on this device and need at least three 
 with reported thinking for the same model and effort, covering every planned text stage.
 Each stage’s average is multiplied by its expected call count.
 
-For each new, changed or previously failed file, the Mac:
+## How the bridge reads a source
 
-1. **Checks the file still matches the scan.** If not, it asks you to update sources again.
-2. **Reads its text.**
+The bridge chooses a path per file and page. Local matches, original images,
+cached units and model extraction can contribute to the same week. A short
+document with a clear heading can reach the writer without a planning or
+extraction call. The following stages describe what happens when needed.
+
+1. **Check the fingerprint.** If the file changed after scanning, scan it again.
+2. **Read the original.**
    - PDF, DOCX and PPTX through `bridge/extract.py` ([[pypdf]], run with [[uv]]). PowerPoint slides
      are read in presentation order. Text and code files are read as they are; notebooks cell by
      cell.
-   - Scanned PDF pages are read by [[ocr]] (macOS's own Vision text recognition), and the result says
+   - Scanned PDF pages are read by [[OCR|ocr]] (macOS's own Vision text recognition), and the result says
      how many pages were, since OCR can misread.
    - JPEG, PNG, WebP and still GIF files up to 50 megapixels are read as one page.
      The Mac corrects orientation, runs local OCR and can attach the image for visual
      verification. A drawing without readable text can be indexed as a figure.
-   - Recordings are transcribed on the Mac with [[parakeet]], with sentence and word timings (about a
+   - Recordings are transcribed on the Mac with [[Parakeet|parakeet]], with sentence and word timings (about a
      minute per lecture hour once loaded).
    - **Source-faithful maths transcription** (`bridge/math-pages.ts`). A PDF's text layer flattens maths
      (21/41 comes out as `21 41`, 10² as `102`) and turns formulas in maths fonts into noise. A page
@@ -524,8 +556,9 @@ For each new, changed or previously failed file, the Mac:
      and only unrelated sections are skipped. The Mac saves each complete map of up to
      120 pages. A pending file can reuse it when the file, page samples, topics and
      instructions match. The Mac rechecks range coverage before reuse.
-3. **Asks the AI for [[unit]]s**, in parts of about 60,000 or 30,000 characters (split at a page, a heading or
-   a numbered item):
+3. **Collect [[units|unit]].** Local indexing can supply passages and figures directly.
+   When extraction is needed, the reader handles chunks of roughly 60,000 or 30,000
+   characters split near page, heading or item boundaries. It can return the following.
    - **passages**: definitions, theorems, explanations, each with a role (definition, intuition,
      theorem, proof, worked example, application, pitfall, notation, motivation, summary) and a
      level (first look, core, deeper);
@@ -536,7 +569,7 @@ For each new, changed or previously failed file, the Mac:
    - for a recording, **clips**: stretches where the lecturer explains a concept, quoted from the
      transcript with start and end times; admin talk and chatter are skipped.
    Each unit names the concepts it serves, primary first.
-4. **Checks every quote word for word** against the file (ignoring whitespace, curly quotes and
+4. **Verify extracted quotations** against the file (ignoring whitespace, curly quotes and
    hyphenation). A quote that isn't there, or names no concept from the tree, is dropped and counted.
    The page number (or a clip's time) recorded is where the quote was actually found, not what the AI
    claimed. A figure must be on a page that has one, with its caption on that page. A problem's
@@ -554,19 +587,19 @@ For each new, changed or previously failed file, the Mac:
      quotient rule,” is withheld. Check warnings and the original pages when
      solutions are missing. Rebuilding uses the saved extracts and applies these
      checks again before writing, rendering and grading.
-5. **Makes the pictures**: each figure cropped from its page (at most 900 px wide) and a key frame for
+5. **Prepare the pictures.** The bridge saves each figure cropped from its page (at most 900 px wide) and a key frame for
    each lecture clip (640 px wide), as small JPEGs embedded in the pages so they stay
    self-contained.
-6. **Caches the result** in `<course>/.padsync/units/<sha256>.json`, keyed by the file's fingerprint
-   (the folder is hidden, so scans skip it). An unchanged file is never read twice, a moved file
-   keeps its units, and unit ids come from the quote's text, so an edited file keeps the ids of what
-   didn't change.
+6. **Cache usable results.** The hidden `.padsync` folder holds units, text,
+   figures and checked writing. File identity, selected pages and the relevant
+   reading settings determine reuse. A move can preserve work. A changed syllabus,
+   explicit reprocessing or a different range can require a fresh pass.
 
 A processed recording is also added to Lectern (`~/Lectern/library/<CODE>/`), the lecture library the
 Lecture tab plays: linked rather than copied, with the transcript as subtitles and one chapter per
 concept clip. A recording Lectern already has (same length within two seconds) isn't added twice.
 
-### Handwritten solutions
+## Handwritten solutions
 
 In Source-faithful mode **Inspect sources → Handwriting verification** controls how the Mac reads an
 annotated PDF with a paired question sheet. Choose a mode before processing.
@@ -676,8 +709,8 @@ summary use a separate summary call. The parts of a page follow.
 2. **The week**: a summary, why it matters, and the week's one idea.
 3. **Checks** match citations to the supplied material locally. Balanced and
    Learning-first also run supported symbolic checks on derivations. A detected
-   mismatch removes the claim. An unknown result gives no assurance. Ordinary
-   explanations, original examples and calculations require no second model.
+   mismatch removes the claim. An unknown result gives no assurance. Routine
+   explanations and examples can pass without a second model.
    The writer can flag uncertainty. The bridge also looks for claims about grading,
    official answers and exam requirements. It sends these claims with their own
    evidence to the reviewer, including cited images where needed.
@@ -693,12 +726,14 @@ summary use a separate summary call. The parts of a page follow.
    preview removes summaries that depend on it. Source-faithful requires a
    completed independent check for every new claim. Citation matches alone
    cannot establish correctness.
-4. **Caching**: checked writing is cached by its inputs, so **Render all pages again** writes nothing
-   new unless a concept's sources changed. Each entry is also kept under its evidence alone, whatever
-   recipe (`COMPOSE_VERSION`) wrote it, for the run's time budget below. The first
-   processing run with targeted reasoning checks can reuse an exact match from
-   the previous writing policy as a draft. It applies the new checks before
-   caching that section again. A cache-only render cannot approve an old draft.
+4. **Reuse.** The writing cache considers the evidence, teaching mode, review
+   configuration and writing instructions. A changed note can invalidate one
+   concept while the rest of the week is reused. A cache hit does not mean
+   the bridge inspected the original again. The bridge also indexes writing
+   by evidence alone for the time budget below. An exact match from the
+   previous policy can serve as a draft on the first processing run with
+   targeted reasoning checks. The bridge checks the draft before caching
+   it under the new policy. A cache-only render cannot approve it.
 
 Unanswered questions remain available in practice. In a flexible writing mode,
 an ungraded question in lecture material can also anchor a labelled derivation. A matched solution
@@ -714,13 +749,12 @@ first.
 
 ### Pages sooner
 
-A run writes the weeks **most urgent first**: padSync sends the order (`src/lib/urgency.ts`): the
-week being taught and the ones coming up, then the weeks already taught, most recent first. After
-eight minutes of writing (`WRITE_BUDGET_MS`), the run writes nothing more. A later week renders from
-the cache if all of it is there, including writing from an earlier recipe (it was checked when
-written; the week is listed as stale), and otherwise waits. With the plain-first override, a **Process** run first returns every
-new week as **plain pages** (the sources as they are, no model) for weeks with no ink, and writes
-nothing; weeks with ink aren't rendered twice.
+The starting order in `src/lib/urgency.ts` favours current and upcoming weeks.
+Adaptive plans and live controls can change the order. After writing has begun,
+the default eight-minute writing budget is checked between weeks. Later weeks can
+render from cache or wait for a follow-up. The budget does not stop an active call.
+The optional plain-first path can publish source material before commentary for
+weeks without ink.
 
 What a run leaves (weeks past its budget, plain pages to write, stale writing) is queued as the next
 job the moment its result arrives (`chainedWeeks`, `src/lib/course-jobs.ts`), up to 20 jobs in a
@@ -741,7 +775,7 @@ What the pages contain:
 | Top | A key: shaded blocks are sources word for word; plain text is the AI's, from the sources it names | *Week N at a glance*: summary, why it matters, a map of the week's concepts and the earlier ones they build on, one refresh question per earlier concept, and the week's biggest past-paper question, not to try yet |
 | Per concept | The blended explanation (lecture clips with their key frame and a ▶ that plays it in the Lecture tab), *Check yourself* (answers folded), *Problems* with folded solutions, *More from your sources*, *Also uses* | The preview, a figure or key frame, *Guess before the lecture*, *Watch for in the lecture*, *Your questions* |
 | Last section | **Consolidation and Review** (`review-wNN`): the week's idea, how concepts connect, what past papers ask, *Can you do these now?*, and a problem from each earlier concept | — |
-| Solutions | Each page's solution is also stored as its hidden solution, for the AI to grade with | — |
+| Solutions | Checked source solutions can become grading keys. Practice derivations remain labelled separately. | — |
 
 Without writing (turned off, or it failed), a concept shows its sources as they are: figures, every
 passage, then its problems.
@@ -789,7 +823,9 @@ a concept is closed, its block goes on the next render; the record keeps everyth
 
 ## Step 4: back in padSync
 
-The device that asked applies the result:
+The submitting client reconciles the final result with any new notebooks already
+published from checked snapshots. A hold or manual review setting can keep a
+new page pending. The client calculates impact before changing existing work.
 
 - **Pages** go into the course's notebooks, one notebook per page, found by the page's `padsync-doc`
   id (`notebook.doc`); the first time, the notebook is created in the course folder. After that,
@@ -806,19 +842,11 @@ The device that asked applies the result:
   calendar: 3 added`. One result is limited to 2 MB; weeks that didn't fit get **Render weeks …**,
   and a week too big on its own leaves out pictures and says so.
 
-**The semantic tree** (`bridge/page-tree.ts`, plan 4.7). `bridge/pages.ts` builds each page as a
-tree, not a string: every piece is an element marked with what it is (a source's quote or a lecture
-clip, a claim the AI wrote with every source it rests on, a problem and where its solution came
-from, a fold, columns, a figure, the concept map, scaffolding). Everything else is derived from the
-tree in the same pass: the HTML (byte for byte what the template made before), the text the AI reads
-(`semanticText`: quotes as `> …` with their file and page, `[Written by AI from …]`, `[Folded: …]`)
-and a section's semantics, which travel in the result (`pages[].semantic`, per concept) and are kept
-as `html.semantic`. With them the AI's bundle, course retrieval, card jobs and the iPad's job
-collector read the pieces instead of stripping tags (`sideText`; the plain page text still checks a
-card's quote), removing a source drops what it fed from them too, and the iPad's VoiceOver reads a
-printed page piece by piece, saying whose words they are, where the artifact marks each one
-(`PageReading.swift`). A page imported from a file has no tree; an older pipeline section gets its
-semantics from the next pages run, written without a preview since nothing printed moves.
+**The semantic tree.** `bridge/page-tree.ts` and `bridge/pages.ts` distinguish
+quoted material, generated claims, solution sources, figures and folds. The same
+tree supplies HTML, text for the AI and per-concept metadata (`html.semantic`).
+The bundle, retrieval and card collectors can use that metadata instead of
+guessing structure from HTML. File imports and older pages can lack it.
 
 **Refreshing an annotated course** (`src/lib/course-refresh.ts`) first shows, without writing
 anything, what a finished job would change: pages added, updated, orphaned or removed, where the ink
@@ -1013,7 +1041,7 @@ The pipeline's pages are plain HTML files, which you can also write by hand and 
 | --- | --- |
 | `<section data-concept>` | Each top-level section becomes one padSync page, printed on the left with the pad on the right. The concept id is **stable**: never reuse or renumber ids. A page without any becomes one section. |
 | `data-title` | The page's title in padSync (else its first heading). |
-| `data-math` | [[latex]] rendered with [[katex]]: inline on a `span`, display on a `div` or with `data-math="display"`. `\( … \)` and `\[ … \]` work too; `$` doesn't (it's too common in prose). |
+| `data-math` | [[LaTeX|latex]] rendered with [[KaTeX|katex]]: inline on a `span`, display on a `div` or with `data-math="display"`. `\( … \)` and `\[ … \]` work too; `$` doesn't (it's too common in prose). |
 | `data-source` | Marks material from a course source, so removing the source removes it. |
 | `data-frame` | Scaffolding (headings, labels) that doesn't count as content when deciding whether a page is empty. |
 | `meta padsync-doc` | The page's identity: a re-rendered page with the same id updates the same notebook. |
@@ -1025,12 +1053,12 @@ Rules for what a page may contain:
   file is self-contained. Relative addresses are dropped.
 - **No scripts.** The page is rendered inline, not in a frame, so the lasso's *Copy image*, exports
   and the iPad renderer capture it like any other content. Scripts, frames, forms, event handlers and
-  `javascript:` links are removed by [[dompurify]] on import and again on every render. Fold-out
+  `javascript:` links are removed by [[DOMPurify|dompurify]] on import and again on every render. Fold-out
   `<details>` and links to a problem's sheet do respond to taps on the web. A fold opens **over** the
   page, in a card under its summary, instead of pushing the rest down, so handwriting near it never
   moves; one that starts open keeps its room when closed. The study blocks' Show chips (answers,
   reasons, definitions, recall) work the same way (`src/lib/page-taps.ts`, `StudyBlocks.tsx`).
-- **CSS is scoped** to the page column with [[scope-css]] (`@scope (.html-page)`), so a page can't
+- **CSS is scoped** to the page column with [[CSS scoping|scope-css]] (`@scope (.html-page)`), so a page can't
   restyle padSync. `html`, `body` and `:root` selectors mean the page column; `@import` is dropped;
   `url()` takes only `data:` and `https:`. padSync's own defaults have zero specificity, so the
   page's rules always win. Pages are light-themed, like paper.
@@ -1045,7 +1073,7 @@ forget (`src/lib/priority.ts`):
   concept gets. Neutral until something is processed.
 - **Urgency**: the next exam or quiz after the week the concept is taught: 1 on the day, ½ a week
   before, ⅓ two weeks before. Deadlines don't count.
-- **Mastery**: 60% your flashcards' current recall for the concept (from their [[fsrs]] state; a card
+- **Mastery**: 60% your flashcards' current recall for the concept (from their [[FSRS|fsrs]] state; a card
   never answered counts 0) and 40% the dialogues' verdict (satisfied by you and the AI, reviewed,
   minus open gaps). Without cards, nothing counts as learned.
 
@@ -1138,14 +1166,16 @@ page job sends the note, so the rewrite stays; **Undo rewrite** takes it away. *
 evaluation** downloads the scores, concept ids and numbers only, for `pipeline-eval compare
 --weights`.
 
-## Not done yet
+## Diagnosing a missing page
 
-The planned improvements are in `docs/course-generation-plan.md`.
+| Symptom | What to inspect |
+| --- | --- |
+| A new file appears in Finder only | Scan the configured course root. Check its path, extension and whether it is a hidden file or link. |
+| Scanned but still pending | Check lecture group, week, selected ranges, approval, duplicate, reserve and hold decisions. A partial reading can leave a file pending. |
+| The writer cannot use an answer | Inspect the original question, pairing warnings, selected writing mode and pending handwriting decisions. A practice derivation cannot replace a supplied grading key. |
+| Preview visible but no notebook | Check the page state, review controls and submitting client. Drafts are provisional. Check that the client has applied the result and synced. |
+| A rerun seems to ignore a new setting | Confirm which profile owns the job. Distinguish editing future defaults, rerouting an active job, rebuilding from saved evidence and explicitly reprocessing originals. |
 
-
-- Cuts and pause trimming for pipeline recordings in Lectern (a pipeline recording plays in full,
-  with chapters).
-- Figures from DOCX files, and shapes drawn in PowerPoint (export the slides to PDF for drawn
-  diagrams).
-- Survey questions filling *Your questions* on the Overview.
-- An evaluation of the concept-tree recipe on real courses before trusting it.
+Use `tests/bridge-pipeline.test.ts` for bridge examples and
+`scripts/two-device/pipeline-workspace.mjs` for publication across clients.
+The historical design and evaluation plan is in `docs/course-generation-plan.md`.

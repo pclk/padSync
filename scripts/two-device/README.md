@@ -1,49 +1,61 @@
 # Two-device checks
 
-padSync is used as an iPad (native app) beside a Mac (the web app). Following, the side panel keeping
-up with the iPad, chat hand-off and settings that sync can only be checked with **two signed-in
-devices syncing through a Worker**. Guest mode syncs nothing, and writing presence rows by hand
-skips the sync that breaks. These scripts run a desktop "Mac" and a touch "iPad" (the web editor,
-which writes the same presence, chat and dialogue rows as the native app) against a local Worker.
+Following, live ink, chat hand-off and synced settings need two signed-in
+clients in the same room. Guest mode keeps data local. Start with the web
+suite to exercise the protocol in a desktop and a touch browser. Use the
+[Mac app](#the-mac-app) or [native iPad harness](#the-three-store-harness-native-ipad--mac)
+to check the native client on that side.
 
 ## Run
 
-1. Once: `worker/.dev.vars` with test secrets (gitignored; never the real ones):
+From the repository root, install both sets of dependencies with `npm ci`
+and `npm ci --prefix worker`. Create `worker/.dev.vars` for local testing
+if needed. Keep it out of Git. The session secret must match the one the
+runner uses in `devices.mjs`.
 
-   ```
-   SYNC_SECRET="local-sync-secret-for-testing-only"
-   SESSION_SECRET="local-session-secret-for-testing-only"
-   GITHUB_CLIENT_SECRET="unused"
-   ```
+```dotenv
+SYNC_SECRET="local-sync-secret-for-testing-only"
+SESSION_SECRET="local-session-secret-for-testing-only"
+GITHUB_CLIENT_SECRET="unused"
+```
 
-   and a Chromium: `npx playwright install chromium` (or set `CHROME` to one). The harness finds
-   Playwright's download on macOS (Apple Silicon or Intel) and Linux, `PLAYWRIGHT_BROWSERS_PATH`
-   included.
-2. `npm run build`, then `npm run serve:devices` (`scripts/two-device/serve.mjs`): the Worker with a
-   local Durable Object and R2 under `worker/.cloudflare`, nothing remote, on http://localhost:8787.
-   Not plain `vite dev`: Vite's server drops WebSocket upgrades, so the sync socket never opens and
-   everything falls back to HTTP polling (no live frames, slow presence). Restart it after rebuilding.
-   It proxies only to the workerd its own `vite preview` started, so two checkouts can each run one
-   (`PORT=8797` for the second); Ctrl-C stops vite and workerd with it.
-3. `npm run check:devices` runs all 13 scenarios in one Chromium process. Each device gets
-   fresh cookies, storage and service workers. Use `npm run check:devices -- check ink` to run
-   just those scenarios. The runner prints elapsed times and a rerun command on failure.
+Install a browser with `npx playwright install chromium` or set `CHROME` to
+an existing executable. The harness also checks `PLAYWRIGHT_BROWSERS_PATH`.
 
-   Coverage includes `check.mjs` (following, the side panel, settings that stick) and
-   `live.mjs` (live following: how soon it starts, stalled screen frames, "Sent to AI" while
-   scrolling; it sets the room's Scroll follow to live 30 fps, `FOLLOW_MS` to change) and `ink.mjs`
-   (strokes drawn and erased on the iPad: saved on the Mac, no live copy left floating, erases sent
-   while the eraser is still down; Fast timings, `LIVE_INK_MS` to change) and `subagents.mjs` (a lead's
-   sub-agent cards on both devices, a stop on the iPad reaching the Mac's bridge, background answers
-   coming back as a turn; the bridge is played with a device token). The card check (`cards.mjs`) drives the Mac
-   from a phone-sized touch profile: proposals skipped, gone back to and added, then applied; with the
-   chat open, answers revealed and swiped Again (undone) and Good, checked in the review log; and
-   a card excluded in the approval queue and undone. `cards-phone.mjs` is the phone on its own: full-screen review with
-   no Mac open, all by gesture (tap, swipes, Again taken back, a hold for a change request), a reload with no network that keeps reviewing, the session
-   summary, approving and a change request from the phone, the answers reaching the Mac, and a Mac
-   showing Cards offered as the screen (or, with none, the remote leading back to the phone). Run it separately with `node scripts/two-device/cards.mjs`. Each check
-   prints ✓ or ✗; the exit code is non-zero if any fails. `SHOTS=<dir>` keeps screenshots,
-   `HEADED=1` shows the browsers. `study-questions.mjs` checks the Overview's *Your questions* (docs/course-generation-plan.md 2.2): a question added in the Mac's Study tab fills the slot on the iPad's page, in the hint's own height (the line after it doesn't move), and shows answered once ticked off.
+In one terminal, run
+
+```bash
+npm run build
+npm run serve:devices
+```
+
+`serve.mjs` starts a Worker with local Durable Object and R2 storage under
+`worker/.cloudflare` at http://localhost:8787. Plain Vite development can
+drop socket upgrades and hide live failures behind HTTP polling. Restart
+the server after rebuilding. For a second checkout, set `PORT=8797` on the
+server and `BASE=http://localhost:8797` on the tests.
+
+In another terminal, run `npm run check:devices`. The suite runs scenarios
+in order in one Chromium process, giving each device fresh cookies, storage
+and service workers. A failure stops the run and prints a rerun command.
+For a subset, use `npm run check:devices -- check ink`. Set `SHOTS=<dir>`
+to save screenshots or `HEADED=1` to show the browsers.
+
+| Scenario names in `suite.mjs` | Coverage |
+| --- | --- |
+| `check`, `live`, `ink` | Following, side panel, synced settings, scroll frames and live erases. Adjust timing bounds with `FOLLOW_MS` and `LIVE_INK_MS`. |
+| `subagents` | Model cards, stops and background replies using a test bridge token |
+| `cards`, `cards-phone`, `cards-phone-deck` | Approval and edits, remote gestures, offline review, undo and deck selection |
+| `course-offline`, `citations`, `resume` | Offline course material, links to sources and resuming a session |
+| `capture`, `problem-sheet`, `study-questions` | Captures, practice sheets and questions added to an Overview without moving the next line |
+| `handwriting` | Correcting a pending reading on one client and withdrawing the decision on the other before rendering |
+
+Run `node scripts/two-device/pipeline-workspace.mjs` separately against
+the running Worker for live drafts and publication, or let the verifier
+start a private Worker with
+`node .claude/skills/verify/scripts/verify.mjs --run --only dev:pipeline-workspace`.
+
+## Native to web sync
 
 `npm run check:native-web` (`native-web.mjs`, macOS with Xcode and an iPad simulator) checks the
 native app's own sync against the web's: the Mac browser imports a notebook, then the iOS unit
@@ -69,8 +81,8 @@ switches to web mode, exports and reads back a PDF, parks the window and checks 
 reply still reach it at once, that notifications and the Dock badge are asked for, that the Dock icon
 brings the window back, and that padsync:// links open. The app is driven through its control
 server (`-testControlPort`, `CONTROL_PORT` to change). Its window appears once. The default run is silent and starts testing as soon as the window parks.
-Use `npm run check:mac-app -- --soak` to wait ten minutes for WebKit throttling, or set
-`PARK_MS` for a custom delay. Add `--audio` for audible playback and latency comparisons.
+Only when requested, use `npm run check:mac-app -- --soak` to wait ten minutes for WebKit throttling, or set
+`PARK_MS` for a custom delay. Use `-- --audio` only for requested audible probes.
 The old `mac-native-shell.mjs` command runs this same suite with a private Worker when BASE is unset.
 
 ## The three-store harness (native iPad + Mac)

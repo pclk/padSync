@@ -6,8 +6,13 @@
   },
   "approval-queue": {
     "term": "Approval queue",
-    "tip": "Where AI-made flashcards wait as 'pending' until you approve, exclude or ask for a change. Only approved cards are ever scheduled.",
+    "tip": "Where proposed cards wait for approval, exclusion or a request for changes. A pending card stays out of scheduled reviews.",
     "label": "approval queue"
+  },
+  "artifact": {
+    "term": "Layout artifact",
+    "tip": "A vector PDF of a printed page with the positions of its content and tap targets. Saving it by layout revision keeps ink aligned when another device opens the page.",
+    "label": "artifact"
   },
   "backoff": {
     "term": "Backoff",
@@ -102,7 +107,7 @@
   },
   "durable-object": {
     "term": "Durable Object",
-    "tip": "A Cloudflare feature: a single long-lived object with its own private SQLite database that handles one request at a time. padSync uses one per user."
+    "tip": "A Cloudflare service that gives each room its own program, SQLite database and socket connections. It orders the changes sent by devices in that room."
   },
   "effort": {
     "term": "Effort",
@@ -121,16 +126,16 @@
   },
   "fsrs": {
     "term": "FSRS",
-    "tip": "Free Spaced Repetition Scheduler: an algorithm that models how memory fades and schedules each flashcard just before you're likely to forget it."
+    "tip": "The Free Spaced Repetition Scheduler estimates how likely you are to remember a card and uses that estimate to choose the next review date."
   },
   "generation": {
     "term": "Room generation",
-    "tip": "A random id that changes if the server's database is restored or recreated. A device whose cursor belongs to an older generation starts receiving from the beginning again.",
+    "tip": "An id for one history of the room. A mismatch tells the client to reset its cursor and reconcile saved changes with the server.",
     "label": "generation"
   },
   "grdb": {
     "term": "GRDB",
-    "tip": "A Swift library for SQLite databases, used by the iOS app for its local store."
+    "tip": "A Swift library for working with SQLite. Both the iOS and Mac apps use it through PadData."
   },
   "guest-mode": {
     "term": "Guest mode",
@@ -152,22 +157,17 @@
   },
   "hibernation": {
     "term": "Hibernation",
-    "tip": "Cloudflare can unload a Durable Object from memory between messages while its WebSockets stay connected, waking it when a message arrives. Idle devices cost almost nothing.",
+    "tip": "Cloudflare can unload a Durable Object from memory while its sockets stay connected. An incoming message wakes the room when it needs to do work.",
     "label": "hibernation"
   },
   "hlc": {
     "term": "HLC (hybrid logical clock)",
-    "tip": "A timestamp made of wall-clock time, a counter and a writer id. It always moves past any timestamp it has seen, so newer edits win even when device clocks disagree.",
+    "tip": "A timestamp made of wall-clock time, a counter and a writer id. An edit made after receiving another edit sorts later, even if the local clock is slow.",
     "label": "HLC"
   },
   "hmac": {
     "term": "HMAC",
     "tip": "A signature made with a secret key. Anyone with the key can check that a token or cookie was made by padSync and hasn't been changed."
-  },
-  "hysteresis": {
-    "term": "Hysteresis",
-    "tip": "Deliberately waiting before switching back, so a system doesn't flicker between two states when the signal hovers near the boundary.",
-    "label": "hysteresis"
   },
   "idempotent": {
     "term": "Idempotent",
@@ -195,6 +195,11 @@
   "kokoro": {
     "term": "Kokoro",
     "tip": "A small text-to-speech model that runs on the Mac and produces the AI's voice in dialogue mode."
+  },
+  "latency-trace": {
+    "term": "Latency trace",
+    "tip": "A series of timestamps for one turn. It separates the wait for the Mac, model output and, for a spoken reply, the start of playback.",
+    "label": "latency trace"
   },
   "latex": {
     "term": "LaTeX",
@@ -270,7 +275,7 @@
   },
   "parakeet": {
     "term": "Parakeet",
-    "tip": "A speech-recognition model run on the Mac to transcribe lecture recordings, with timings for each word."
+    "tip": "A speech recognition model that runs on the Mac. It transcribes lectures and hears your side of a conversation in native Mac dialogue."
   },
   "path2d": {
     "term": "Path2D",
@@ -304,12 +309,12 @@
   },
   "presence": {
     "term": "Presence",
-    "tip": "A synced row saying where a device is: which page is on screen and how far into it. The Mac follows the iPad by reading the iPad's presence.",
+    "tip": "A saved row describing a device’s position or focus. It lets another device find the latest position even if it missed the live scroll messages.",
     "label": "presence"
   },
   "presigned-url": {
     "term": "Presigned URL",
-    "tip": "A temporary web address, signed by the server, that lets the browser upload or download one file directly from storage for a few minutes.",
+    "tip": "A temporary address signed by the server for a specific file operation. In padSync a signed PDF request goes to the Worker, which accesses R2.",
     "label": "presigned URL"
   },
   "provenance": {
@@ -332,7 +337,7 @@
   },
   "r2": {
     "term": "R2",
-    "tip": "Cloudflare's file storage, where uploaded notebook PDFs are kept."
+    "tip": "Cloudflare’s object storage. padSync keeps large files such as notebook PDFs and printed page layouts here."
   },
   "react-router": {
     "term": "React Router",
@@ -340,7 +345,7 @@
   },
   "room": {
     "term": "Room",
-    "tip": "padSync's name for a user's Durable Object: it holds all their data and every connected device's socket, and passes messages between them.",
+    "tip": "The Durable Object for one account. It keeps synced rows, chat and job state in SQLite and passes messages between connected devices.",
     "label": "room"
   },
   "rpc": {
@@ -392,7 +397,7 @@
   },
   "snapshot": {
     "term": "Snapshot",
-    "tip": "A bulk, compressed download of everything in the room, used by a new device or one far behind instead of fetching changes page by page.",
+    "tip": "A bulk copy of room data for a new device or one far behind. A fixed upper sequence number lets the device fetch it in chunks, then catch up with newer edits.",
     "label": "snapshot"
   },
   "soft-delete": {
@@ -484,7 +489,7 @@
   },
   "whisper": {
     "term": "Whisper",
-    "tip": "OpenAI's speech-recognition model, run locally on the Mac to turn your spoken words into text."
+    "tip": "A speech recognition model that the bridge can run locally on the Mac for voice input from the web app."
   },
   "windowing": {
     "term": "Windowing",
@@ -493,12 +498,17 @@
   },
   "wkwebview": {
     "term": "WKWebView",
-    "tip": "Apple's component for showing web pages inside an app. The iOS app shows padSync's web screens in one."
+    "tip": "Apple’s component for displaying web content in a native app. Examples include the Mac writing editor and the iPad’s isolated course previews."
   },
   "worker": {
     "term": "Cloudflare Worker",
     "tip": "A small server program that runs on Cloudflare's network, near whoever is calling it.",
     "label": "Worker"
+  },
+  "workspace": {
+    "term": "Job workspace",
+    "tip": "The drafts, checks and review decisions for a running job. A client can inspect a draft here before it publishes pages to the synced notebook.",
+    "label": "workspace"
   },
   "xcodegen": {
     "term": "XcodeGen",
