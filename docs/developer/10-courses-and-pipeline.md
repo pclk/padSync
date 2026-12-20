@@ -367,6 +367,11 @@ missing key or a different expression on an answer sheet is reported as a gap.
 Open an AI practice question to reveal the working. These answers never become
 grading keys. Original images remain available in the Reference when they fit.
 
+Balanced and Learning-first automatically send likely proofs and riskier
+calculations for a second check. This check uses the question and working as
+written. When the source is an image, it cannot catch a miscopied question by
+itself. Compare the printed givens on the original if a result looks surprising.
+
 **Source-faithful** enables separate maths transcription, handwriting controls and
 independent review of all claims. Choose it to recover supplied grading keys.
 Reprocess the relevant files after switching modes. A page rebuild alone uses
@@ -674,14 +679,26 @@ summary use a separate summary call. The parts of a page follow.
    mismatch removes the claim. An unknown result gives no assurance. Ordinary
    explanations, original examples and calculations require no second model.
    The writer can flag uncertainty. The bridge also looks for claims about grading,
-   official answers and exam requirements. It sends those claims with their own
-   evidence to the reviewer. A failed targeted review withholds the flagged
-   claims and leaves them eligible for retry. A rejected preview removes summaries
-   that depend on it. Source-faithful requires a completed independent check
-   for every new claim. Citation matches alone cannot establish correctness.
+   official answers and exam requirements. It sends these claims with their own
+   evidence to the reviewer, including cited images where needed.
+
+   In the same two modes, `bridge/reasoning-review.ts` looks for proof arguments,
+   implicit and higher derivatives, case or domain changes and long chains of
+   equalities. These rules can miss arguments or flag a routine one. The reviewer
+   reworks the selected claims from the stated givens and checks individual
+   steps, including proof hypotheses and exceptions. The bridge batches text
+   separately from required image checks so a text-only reviewer can check
+   the maths. A batch with reasoning requires an explicit verdict for every key.
+   A failed check withholds that batch and leaves it eligible for retry. A rejected
+   preview removes summaries that depend on it. Source-faithful requires a
+   completed independent check for every new claim. Citation matches alone
+   cannot establish correctness.
 4. **Caching**: checked writing is cached by its inputs, so **Render all pages again** writes nothing
    new unless a concept's sources changed. Each entry is also kept under its evidence alone, whatever
-   recipe (`COMPOSE_VERSION`) wrote it, for the run's time budget below.
+   recipe (`COMPOSE_VERSION`) wrote it, for the run's time budget below. The first
+   processing run with targeted reasoning checks can reuse an exact match from
+   the previous writing policy as a draft. It applies the new checks before
+   caching that section again. A cache-only render cannot approve an old draft.
 
 Unanswered questions remain available in practice. In a flexible writing mode,
 an ungraded question in lecture material can also anchor a labelled derivation. A matched solution
