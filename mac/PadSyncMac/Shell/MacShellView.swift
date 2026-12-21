@@ -18,7 +18,7 @@ struct MacShellView: View {
         switch app.route {
         case .library, .books, .deleted, .chats: 965
         case .cards: app.cardChatVisible ? 1360 : 1150
-        case .sources: 1150
+        case .sources: nil
         case .guide: 1120
         case .notebook, .settings, .web: nil
         }
@@ -182,6 +182,7 @@ struct MacShellView: View {
             // Course Sources & Pipeline (lazily mounted on first visit, then kept alive)
             if mountedSources || isSources {
                 MacSourcesView(
+                    app: app,
                     model: app.sources,
                     active: isSources,
                     web: app.webController,

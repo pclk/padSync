@@ -21,6 +21,10 @@ struct MacPipelineWorkspace: View {
     let active: Bool
     let openNotebook: (String) -> Void
     let original: AnyView
+    let selectedWeek: MacTeachingWeek?
+    let sourceFiles: AnyView
+    let updatePlan: AnyView
+    let showFile: (String) -> Void
     let cite: (String, Int?, Double?) -> Void
 
     @State private var data = JSONValue.null
@@ -34,6 +38,8 @@ struct MacPipelineWorkspace: View {
     @State private var step = ""
     @State private var section = ""
     @State private var compare = false
+    @State private var compactDetail = false
+    @State private var compactPlan = false
     @State private var follow = true
     @State private var sheet: Detail?
     @State private var detail = JSONValue.null
@@ -53,6 +59,7 @@ struct MacPipelineWorkspace: View {
     @State private var initialized = false
     @State private var review = ""
     @State private var plan = JSONValue.null
+    @State private var loadedProposal = ""
     @State private var insights = JSONValue.null
     @State private var previewIndex = 0
     @State private var filter = ""
@@ -109,15 +116,20 @@ struct MacPipelineWorkspace: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            toolbar
-            if live { recoveryBar }
-            Divider()
+            weeklyHeader
+            if tab == "Inspector" {
+                toolbar
+                if live { recoveryBar }
+                Divider()
+            }
             if !issue.isEmpty {
                 HStack { PadInlineError(message: issue); Button("Dismiss") { issue = "" } }.padding(8)
             } else if !receipt.isEmpty {
                 HStack { Text(receipt); Spacer(); Button("Dismiss") { receipt = "" } }.padding(8)
             }
             switch tab {
+            case "Pipeline": dashboard
+            case "Activity": activityWorkspace
             case "Review": reviews
             case "Study": MacCourseTools(course: course, web: web, active: active, openNotebook: openNotebook)
             case "Run log": logView
@@ -126,7 +138,9 @@ struct MacPipelineWorkspace: View {
             default: inspector
             }
         }
+        .padding(.horizontal, workspaceWidth > 960 ? 30 : 14).padding(.bottom, 22)
         .controlSize(.small)
+        .foregroundStyle(Pad.text)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { workspaceWidth = $0 }
         .onChange(of: needsAttention, initial: true) { _, shown in activityExpanded = shown }
         .onChange(of: autoTarget, initial: true) { _, target in
@@ -138,6 +152,15 @@ struct MacPipelineWorkspace: View {
                 model.selectedSourceId = nil
             }
         }
+        .onChange(of: selectedWeek?.id, initial: true) { _, n in
+            if let n { week = n }
+            compactPlan = false
+            if tab == "Pipeline" { run = ""; followLive() }
+        }
+        .onChange(of: model.workspaceTab) { _, newTab in
+            if newTab != "Activity" { compactDetail = false }
+            if newTab == "Pipeline" { run = ""; followLive() }
+        }
         .onChange(of: model.sourceSelection) { _, _ in
             model.followOriginal = false
             highlightSource = model.selectedSourceId ?? ""
@@ -148,7 +171,7 @@ struct MacPipelineWorkspace: View {
             model.rewriteTarget = current.str("book").isEmpty || current.str("state") == "draft" || part.rowID.isEmpty ? nil :
                 ["courseId": course, "action": "workspace", "op": "rewrite", "book": current.str("book"), "section": part.rowID]
         }
-        .task(id: key + [String(active), step, String(tab == "Run log")]) {
+        .task(id: key + [String(active), step, String(tab == "Run log" || tab == "Activity")]) {
             guard active else { return }
             while !Task.isCancelled {
                 await refresh()
@@ -203,13 +226,13 @@ struct MacPipelineWorkspace: View {
         generation += 1
         let version = generation
         do {
-            let result = try await request("status", ["step": step, "fullSteps": tab == "Run log"])
+            let result = try await request("status", ["step": step, "fullSteps": tab == "Run log" || tab == "Activity"])
             guard version == generation, before == key else { return }
             if result.str("jobId") != data.str("jobId") { step = "" }
             if result["selected"]?.str("doc") != current.str("doc") {
                 section = ""
                 compare = false
-                if let n = result["selected"]?.num("week"), n > 0 { week = n }
+                if selectedWeek == nil, let n = result["selected"]?.num("week"), n > 0 { week = n }
             }
             data = result
             model.workspaceReady = true
@@ -244,7 +267,14 @@ struct MacPipelineWorkspace: View {
             if tab == "Review" {
                 plan = .null
                 previewIndex = 0
-                if !review.isEmpty { plan = try await request("reviewPlan", ["jobId": review]) }
+                loadedProposal = ""
+                let id = review
+                if !id.isEmpty {
+                    let response = try await request("reviewPlan", ["jobId": id])
+                    guard !Task.isCancelled, id == review, tab == "Review" else { return }
+                    plan = response
+                    loadedProposal = id
+                }
             } else if tab == "Topics" { insights = try await request("insights") }
         } catch { if !Task.isCancelled { issue = error.localizedDescription } }
     }
@@ -272,9 +302,12 @@ struct MacPipelineWorkspace: View {
                     review = response.string ?? ""
                     model.workspaceTab = "Review"
                 } else if ["create", "rewrite", "render", "processFile", "improve"].contains(op) {
-                    run = ""; book = ""; doc = ""; model.workspaceTab = "Pipeline"
+                    run = ""; book = ""; doc = ""; model.workspaceTab = "Activity"
                     receipt = "Submitted for processing."
-                } else if op == "settings" { receipt = "Course settings saved." }
+                } else if op == "settings" {
+                    if let saved = params["manual"] as? Bool { manual = saved }
+                    receipt = "Course settings saved."
+                }
                 else if op == "apply" { receipt = "Changes applied." }
                 else if op == "remove" { model.followOriginal = true; receipt = "Removed from this course. The original file is still on disk." }
                 await refresh()
@@ -287,7 +320,7 @@ struct MacPipelineWorkspace: View {
 
     private var sections: some View {
             Picker("View", selection: Binding(get: { tab }, set: { model.workspaceTab = $0 })) {
-                Text("Pipeline").tag("Pipeline")
+                Text("Inspector").tag("Inspector")
                 Text("Review (\(data.rows("queue").count))").tag("Review")
                 Text("Run log").tag("Run log")
                 Text("Topics").tag("Topics")
@@ -626,6 +659,7 @@ struct MacPipelineWorkspace: View {
             model.followOriginal = false
             highlightSource = ""
             cite(id, page, time)
+            if tab != "Inspector" { model.workspaceTab = "Inspector"; showOriginal = true; originalTab = true }
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
@@ -690,56 +724,106 @@ struct MacPipelineWorkspace: View {
     }
 
     private var reviews: some View {
-        VStack(spacing: 0) {
-            if review.isEmpty { placeholder("No pending changes", "Checked updates appear here before they replace existing work.") }
-            else {
-                HStack {
-                    Picker("Proposal", selection: $review) {
-                        ForEach(data.rows("queue"), id: \.rowID) { q in Text(q.str("title")).tag(q.rowID) }
+        Group {
+            if review.isEmpty {
+                placeholder("No pending changes", "Checked updates appear here before they replace existing work.")
+            } else {
+                HStack(alignment: .top, spacing: 18) {
+                    if !singlePane || compactDetail {
+                        proposalPreview.frame(maxWidth: .infinity, maxHeight: .infinity).padCard(radius: 14)
                     }
-                    Button("Discard…") { confirm = "Discard this proposed update?" }
-                    Button("Apply changes") { perform("apply", ["jobId": review, "signature": plan.str("signature")]) }
-                        .buttonStyle(.pad(.primary, small: true)).disabled(plan.str("signature").isEmpty)
-                }.disabled(busy).padding(12)
-                Divider()
-                HSplitView {
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 12) {
-                            Text("Impact").font(.headline)
-                            if let warning = plan.rows("warnings").first?.string {
-                                Label(warning, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
-                            }
-                            ForEach(Array(plan.rows("pages").enumerated()), id: \.offset) { i, p in
-                                Button(p.str("title")) { previewIndex = i }
-                                ForEach(Array(p.rows("sections").enumerated()), id: \.offset) { _, s in
-                                    Text("\(s.str("action").capitalized) · \(s.str("title")) · \(s.num("ink")) ink strokes")
-                                }
-                                Divider()
-                            }
-                            ForEach(["annotations", "cards", "sources", "evidence", "scanWarnings", "warnings"], id: \.self) { name in
-                                let rows = plan.rows(name)
-                                if !rows.isEmpty {
-                                    DisclosureGroup("\(name.capitalized) (\(rows.count))") {
-                                        ForEach(Array(rows.enumerated()), id: \.offset) { _, r in
-                                            Text(impact(r, name)).font(.caption).textSelection(.enabled)
-                                        }
-                                    }
-                                }
-                            }
-                        }.frame(maxWidth: .infinity, alignment: .leading).padding(16)
-                    }.frame(minWidth: 195, idealWidth: 265)
-                    VStack {
-                        let pages = plan.rows("preview")
-                        if pages.indices.contains(previewIndex) {
-                            Picker("Preview", selection: $previewIndex) {
-                                ForEach(Array(pages.enumerated()), id: \.offset) { i, page in Text(page.str("title")).tag(i) }
-                            }.padding(10)
-                            MacStudyPreview(markup: pages[previewIndex].str("markup"))
-                        } else { placeholder("Changes only", "Check the affected records on the left.") }
-                    }.frame(minWidth: 280)
+                    if !singlePane || !compactDetail {
+                        impactPanel.frame(width: singlePane ? nil : min(432, workspaceWidth * 0.36)).padCard(radius: 14)
+                    }
                 }
             }
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var proposalPreview: some View {
+        let pages = plan.rows("preview")
+        return VStack(spacing: 0) {
+            HStack {
+                Label("Proposed", systemImage: "book.closed").font(Pad.baseMedium)
+                if !pages.isEmpty {
+                    Picker("Page", selection: $previewIndex) {
+                        ForEach(Array(pages.enumerated()), id: \.offset) { i, page in
+                            Text("\(i + 1) · \(page.str("title"))").tag(i)
+                        }
+                    }.labelsHidden()
+                }
+                Spacer()
+                if singlePane { Button("Review changes") { compactDetail = false } }
+            }.padding(.horizontal, 20).frame(height: 58)
+            Divider()
+            if pages.indices.contains(previewIndex) {
+                preview(pages[previewIndex].str("markup"))
+            } else {
+                placeholder("Changes only", "Check the affected records before applying this update.")
+            }
+        }
+    }
+
+    private var impactPanel: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text("Review changes").font(Pad.font(17, .semibold))
+                Spacer()
+                if singlePane {
+                    Button("Preview") { compactDetail = true }
+                } else { PadChip(text: plural(plan.rows("pages").count, "page")) }
+            }.padding(.horizontal, 18).frame(height: 58)
+            Divider()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    Picker("Proposal", selection: $review) {
+                        ForEach(data.rows("queue"), id: \.rowID) { q in Text(q.str("title")).tag(q.rowID) }
+                    }.disabled(busy)
+                    if let warning = plan.rows("warnings").first?.string {
+                        Label(warning, systemImage: "exclamationmark.triangle").foregroundStyle(Pad.amber700)
+                    }
+                    ForEach(Array(plan.rows("pages").enumerated()), id: \.offset) { i, page in
+                        let chosen = previewIndex == i
+                        VStack(alignment: .leading, spacing: 12) {
+                            Button {
+                                previewIndex = i
+                                if singlePane { compactDetail = true }
+                            } label: {
+                                HStack {
+                                    Text("\(i + 1)").foregroundStyle(.white).frame(width: 24, height: 24)
+                                        .background(chosen ? Pad.brand600 : Pad.slate500, in: Circle())
+                                    Text(page.str("title")).font(Pad.baseMedium).multilineTextAlignment(.leading)
+                                    Spacer()
+                                    Image(systemName: "chevron.right")
+                                }.contentShape(Rectangle())
+                            }.buttonStyle(.plain)
+                            ForEach(Array(page.rows("sections").enumerated()), id: \.offset) { _, section in
+                                Text("\(section.str("action").capitalized) · \(section.str("title")) · \(section.num("ink")) ink strokes")
+                                    .font(Pad.sm).foregroundStyle(Pad.textBody).textSelection(.enabled)
+                            }
+                        }.padding(14).background(chosen ? Pad.current : Pad.slate50, in: RoundedRectangle(cornerRadius: 10))
+                    }
+                    ForEach(["annotations", "cards", "sources", "evidence", "scanWarnings", "warnings"], id: \.self) { name in
+                        let rows = plan.rows(name)
+                        if !rows.isEmpty {
+                            DisclosureGroup("\(name.capitalized) (\(rows.count))") {
+                                ForEach(Array(rows.enumerated()), id: \.offset) { _, r in
+                                    Text(impact(r, name)).font(Pad.xs).textSelection(.enabled)
+                                        .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 6)
+                                }
+                            }
+                        }
+                    }
+                }.frame(maxWidth: .infinity, alignment: .leading).padding(16)
+            }
+            Divider()
+            VStack(spacing: 12) {
+                Button { perform("apply", ["jobId": review, "signature": plan.str("signature")]) } label: {
+                    Label("Apply proposal", systemImage: "checkmark.circle").frame(maxWidth: .infinity)
+                }.buttonStyle(.padPrimary).disabled(loadedProposal != review || plan.str("signature").isEmpty)
+                Button("Discard proposal…") { confirm = "Discard this proposed update?" }.buttonStyle(.link)
+            }.padding(18).disabled(busy)
+        }
     }
 
     private var settings: some View {
@@ -920,5 +1004,209 @@ struct MacPipelineWorkspace: View {
 
     private func placeholder(_ title: String, _ message: String) -> some View {
         PadEmpty(icon: "doc.text", title: title, message: message) { EmptyView() }.frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+private extension MacPipelineWorkspace {
+    var weeklyHeader: some View {
+        HStack(spacing: 16) {
+            VStack(alignment: .leading, spacing: 6) {
+                if let selectedWeek {
+                    HStack {
+                        Text("Week \(selectedWeek.id)").foregroundStyle(Pad.brand700)
+                        Text(selectedWeek.dates).foregroundStyle(Pad.textMuted)
+                    }.font(Pad.smMedium)
+                } else {
+                    Text(model.selectedCourse?.courseCode ?? "").font(Pad.smMedium).foregroundStyle(Pad.brand700)
+                }
+                Text(selectedWeek?.label ?? model.selectedCourse?.name ?? "Course files")
+                    .font(Pad.font(singlePane ? 21 : 30, .semibold)).tracking(-0.8).lineLimit(1)
+            }
+            if workspaceWidth > 1030 { SourceWave().layoutPriority(-1) }
+            Spacer(minLength: 0)
+            if busy { ProgressView().controlSize(.small) }
+            HStack(spacing: 4) {
+                destination("Pipeline", "Sources", "doc.on.doc")
+                destination("Activity", "AI activity", "waveform")
+                destination("Review", "Review", "checklist")
+            }.padding(4).background(Pad.surface, in: RoundedRectangle(cornerRadius: 12))
+                .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Pad.border))
+        }.frame(height: singlePane ? 80 : 112)
+    }
+
+    func destination(_ id: String, _ name: String, _ icon: String) -> some View {
+        let chosen = tab == id
+        return Button {
+            model.workspaceTab = id
+            compactDetail = false
+            if id == "Activity" || id == "Pipeline" { run = ""; followLive() }
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: icon)
+                if workspaceWidth > 660 { Text(name) }
+                if id == "Activity" && live { Circle().fill(Pad.emerald700).frame(width: 6, height: 6) }
+                if id == "Review" && !data.rows("queue").isEmpty { PadChip(text: String(data.rows("queue").count)) }
+            }.font(Pad.smMedium).foregroundStyle(chosen ? Pad.brand700 : Pad.textMuted)
+                .padding(.horizontal, workspaceWidth > 960 ? 20 : 10).frame(height: 36)
+                .background(chosen ? Pad.current : .clear, in: RoundedRectangle(cornerRadius: 8)).contentShape(Rectangle())
+        }.buttonStyle(.plain).help(name).accessibilityLabel(name)
+    }
+
+    var dashboard: some View {
+        VStack(spacing: 12) {
+            if singlePane {
+                PadSegmented(selection: $compactPlan, items: [
+                    .init(value: false, label: "Files", icon: "folder", help: "Source files"),
+                    .init(value: true, label: "Update", icon: "sparkles", help: "Processing and estimates")
+                ])
+            }
+            if live {
+                Button { run = ""; followLive(); model.workspaceTab = "Activity" } label: {
+                    HStack {
+                        Image(systemName: "waveform")
+                        Text(activity.str("task").isEmpty ? "View live activity" : activity.str("task")).lineLimit(1)
+                        Spacer()
+                        Text(activity.str("position"))
+                        Image(systemName: "chevron.right")
+                    }.padding(12).background(Pad.current, in: RoundedRectangle(cornerRadius: 10))
+                }.buttonStyle(.plain)
+            }
+            HStack(alignment: .top, spacing: workspaceWidth > 960 ? 26 : 14) {
+                if !singlePane || !compactPlan { sourceFiles.frame(maxWidth: .infinity) }
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 20) {
+                        VStack(alignment: .leading, spacing: 16) {
+                            HStack {
+                                Text(selectedWeek.map { "Week \($0.id) update" } ?? "Course update")
+                                    .font(Pad.font(19, .semibold))
+                                Spacer()
+                                Button { model.workspaceTab = "Settings" } label: { Image(systemName: "slider.horizontal.3") }
+                                    .buttonStyle(.padIcon).help("Course settings")
+                            }
+                            if let selectedWeek {
+                                pageLinks(selectedWeek.id)
+                                Divider()
+                            }
+                            Toggle("Review before publishing", isOn: Binding(get: { data.yes("manual") }, set: { enabled in
+                                guard let policy = data["policy"] else { return }
+                                perform("settings", ["policy": policy.any, "manual": enabled, "time": data.str("time")])
+                            })).toggleStyle(.switch).disabled(!initialized || busy)
+                                .help("Require approval before publishing new pages in this course")
+                            updatePlan.disabled(busy)
+                        }.padding(20).padCard(radius: 14)
+                        recentActivity
+                    }.padding(2)
+                }.frame(width: singlePane ? (compactPlan ? nil : 0) : min(395, max(320, workspaceWidth * 0.31)))
+                    .clipped().allowsHitTesting(!singlePane || compactPlan).accessibilityHidden(singlePane && !compactPlan)
+            }
+        }.frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    func pageLinks(_ n: Int) -> some View {
+        ForEach(["overview", "reference"], id: \.self) { kind in
+            let suffix = "/w\(n)/\(kind)"
+            let bookID = model.currentMaterials.documents.first { $0.value.hasSuffix(suffix) }?.key
+            let candidate = data.rows("pages").first { $0.rowID.hasSuffix(suffix) }
+            Button {
+                if let candidate { book = ""; doc = candidate.rowID; model.workspaceTab = "Activity"; compactDetail = true; step = "" }
+                else if let bookID { openNotebook(bookID) }
+            } label: {
+                HStack(spacing: 14) {
+                    Image(systemName: kind == "overview" ? "book" : "book.closed")
+                        .foregroundStyle(.white).font(Pad.baseMedium).frame(width: 34, height: 43)
+                        .background((kind == "overview" ? Pad.slate500 : Pad.brand600).gradient, in: RoundedRectangle(cornerRadius: 5))
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(kind.capitalized).font(Pad.baseMedium)
+                        Text(candidate?.str("state").capitalized ?? (bookID == nil ? "No page yet" : "Published"))
+                            .font(Pad.xs).foregroundStyle(Pad.textMuted)
+                    }
+                    Spacer()
+                    if candidate != nil || bookID != nil { Image(systemName: "chevron.right") }
+                }.contentShape(Rectangle())
+            }.buttonStyle(.plain).disabled(bookID == nil && candidate == nil)
+        }
+    }
+
+    var recentActivity: some View {
+        VStack(alignment: .leading, spacing: 15) {
+            HStack {
+                Text("Recent activity").font(Pad.baseMedium)
+                Spacer()
+                Button("Full history ↗") { model.workspaceTab = "Activity" }.buttonStyle(.link)
+            }
+            if data.rows("steps").isEmpty {
+                Text("No calls recorded for this run.").font(Pad.sm).foregroundStyle(Pad.textMuted)
+            }
+            ForEach(data.rows("steps").suffix(3).reversed(), id: \.rowID) { row in
+                Button {
+                    model.workspaceTab = "Activity"
+                    step = row.rowID
+                    compactDetail = true
+                } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: "clock.arrow.circlepath").frame(width: 30, height: 30).background(Pad.surface, in: Circle())
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(row.str("title")).font(Pad.smMedium).lineLimit(2)
+                            Text([row.str("status").capitalized, row.str("model")].filter { !$0.isEmpty }.joined(separator: " · "))
+                                .font(Pad.xs).foregroundStyle(Pad.textMuted).lineLimit(1)
+                        }
+                        Spacer()
+                    }.contentShape(Rectangle())
+                }.buttonStyle(.plain)
+            }
+        }.padding(.horizontal, 6)
+    }
+
+    var activityWorkspace: some View {
+        VStack(spacing: 18) {
+            HStack(spacing: 18) {
+                Image(systemName: "waveform").font(.title2).foregroundStyle(Pad.brand700)
+                    .frame(width: 44, height: 44).background(Pad.surface, in: RoundedRectangle(cornerRadius: 12))
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(activity.str("task").isEmpty ? (live ? "Processing course" : "Run history") : activity.str("task"))
+                        .font(Pad.font(16, .semibold)).lineLimit(2)
+                    Text([activity.str("file"), activity.str("position"), activity.str("caption"), activity.str("message"), data.str("warning")]
+                        .filter { !$0.isEmpty }.joined(separator: " · "))
+                        .font(Pad.sm).foregroundStyle(Pad.textMuted).lineLimit(2)
+                }.frame(maxWidth: .infinity, alignment: .leading)
+                if workspaceWidth > 950 {
+                    MacStageProgress(steps: data.rows("steps"), pending: !data.rows("queue").isEmpty)
+                        .frame(width: min(422, workspaceWidth * 0.38))
+                }
+                if live {
+                    Button(control.yes("paused") ? "Resume" : "Pause") { patch(["paused": !control.yes("paused")]) }
+                        .buttonStyle(.padSecondary).disabled(busy || (!run.isEmpty && run != data.str("jobId")))
+                }
+                MoreMenu {
+                    if live {
+                        Button("Models and recovery…") { model.recoveryJob = data.str("jobId") }
+                        Button("Direct…") { run = data.str("jobId"); note = control.str("instructions"); sheet = .direct }
+                        Button("Cancel run…") { run = data.str("jobId"); confirm = "Cancel this run?" }
+                    }
+                    Button("Original and page inspector") { model.workspaceTab = "Inspector" }
+                    Button("Full run log and usage") { model.workspaceTab = "Run log" }
+                }
+            }.padding(20).background(LinearGradient(colors: [Pad.current, Pad.brand50], startPoint: .leading,
+                                                      endPoint: .trailing), in: RoundedRectangle(cornerRadius: 14))
+                .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Pad.brand500.opacity(0.34)))
+            if singlePane {
+                Button(compactDetail ? "Back to activity" : "View page or event") { compactDetail.toggle() }
+            }
+            HStack(spacing: 18) {
+                if !singlePane || !compactDetail {
+                    MacActivityFeed(data: data, live: live, run: $run, step: $step,
+                                    reset: { followLive() }, showLog: { model.workspaceTab = "Run log" })
+                        .frame(width: singlePane ? nil : max(355, workspaceWidth * 0.40))
+                }
+                if !singlePane || compactDetail {
+                    if let event = data.rows("steps").first(where: { $0.rowID == step }) {
+                        MacEventInspector(event: event, inspect: { perform("inspect", ["step": step], show: .inputs) },
+                                          showDraft: { step = "" }, showFile: showFile)
+                    } else {
+                        studyPage.padCard(radius: 14)
+                    }
+                }
+            }.frame(maxWidth: .infinity, maxHeight: .infinity)
+        }.onChange(of: step) { _, id in if !id.isEmpty { compactDetail = true } }
     }
 }

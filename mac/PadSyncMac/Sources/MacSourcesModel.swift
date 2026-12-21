@@ -78,6 +78,8 @@ final class MacSourcesModel {
     }
 
     struct Materials: Sendable {
+        var weeks: [MacTeachingWeek] = []
+        var documents: [String: String] = [:]
         var topics: [Topic] = []
         var notebooks: [LibraryNotebook] = []
     }
@@ -211,7 +213,11 @@ final class MacSourcesModel {
                 guard let id = value["id"]?.string, let label = value["label"]?.string else { return nil }
                 return Topic(id: id, label: label, week: value["week"]?.int)
             }
-            materials[folder.id] = Materials(topics: topics)
+            let weeks = (course["weeks"]?.array ?? []).compactMap { value -> MacTeachingWeek? in
+                guard let n = value["n"]?.int, n > 0 else { return nil }
+                return MacTeachingWeek(id: Int(n), label: value["label"]?.string ?? "", from: value["from"]?.string ?? "")
+            }
+            materials[folder.id] = Materials(weeks: weeks, topics: topics)
         }
         for row in try Entity.fetchAll(db, sql: "SELECT * FROM entity WHERE kind = 'notebook' AND deleted = 0") {
             guard let doc = row.data["doc"]?.string, doc.hasSuffix("/overview") || doc.hasSuffix("/reference") else { continue }
@@ -222,6 +228,7 @@ final class MacSourcesModel {
             while let id = parent, seen.insert(id).inserted {
                 if materials[id] != nil {
                     materials[id]?.notebooks.append(notebook)
+                    materials[id]?.documents[notebook.id] = doc
                     break
                 }
                 parent = parents[id]

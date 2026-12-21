@@ -6,4 +6,17 @@
 body { margin:0; font:16px system-ui; --prose-fg:#111827; --prose-muted:#475569; --prose-rule:#cbd5e1; --prose-code-bg:#f1f5f9; --color-brand-700:#1d4ed8 }
 [data-source] { cursor:pointer; text-decoration: underline dotted; }
 .html-page { margin:auto }
+:root { color-scheme: light dark }
+@media (prefers-color-scheme: dark) {
+  body {
+    background:#1e2029;
+    color:#edf0f4;
+    --prose-fg:#edf0f4;
+    --prose-muted:#a5afbe;
+    --prose-rule:#363946;
+    --prose-code-bg:#15161c;
+    --color-brand-700:#b2bcff
+  }
+  [data-source] { text-decoration-color:#b2bcff }
+}
 </style><body></body>

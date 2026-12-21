@@ -110,7 +110,8 @@ struct MacMaterialsView: View {
     let needsScan: Bool
     let showFiles: () -> Void
     let advanced: () -> Void
-    @State private var review: MaterialsReview?
+    @Binding var review: MaterialsReview?
+    let browsingWeek: Int?
     @State private var refreshing = false
     @State private var refreshCatalog = true
     @State private var keep = Set<String>()
@@ -131,11 +132,18 @@ struct MacMaterialsView: View {
 
     private var selectionSummary: String {
         let count = (model.sourcesByCourse[course] ?? []).filter { $0.state != "deleted" }.count
+        if let inspection = review?.inspection {
+            return "\(inspection.count) to read · \(inspection.label)"
+        }
         return "\(picked.count) selected for update out of \(count) course files"
     }
 
     private var picked: [String] { pending.map(\.id).filter { !excluded.contains($0) } }
     private var busy: Bool { submitting || refreshing }
+    private var scopeMismatch: Bool {
+        guard let browsingWeek else { return false }
+        return review?.inspection?.mode != "only" || review?.inspection?.week != browsingWeek
+    }
     private func matches(_ data: MaterialsReview) -> Bool {
         Set(data.pending) == Set(pending.map(\.id)) && data.topics >= model.currentMaterials.topics.count
     }
@@ -159,6 +167,15 @@ struct MacMaterialsView: View {
                 }.buttonStyle(.padIcon).help("Reload models and course details").disabled(busy)
             }
             if let inspection = review?.inspection, job == nil {
+                if let browsingWeek, inspection.mode != "only" || inspection.week != browsingWeek {
+                    Button("Set update scope to Week \(browsingWeek)") {
+                        planEdit(["mode": "only", "week": browsingWeek])
+                    }.buttonStyle(.padSecondary).disabled(busy)
+                    Text("The scope also applies to scheduled updates.").font(Pad.xs).foregroundStyle(Pad.textMuted)
+                } else if browsingWeek == nil && inspection.mode != "all" {
+                    Button("Set update scope to all weeks") { planEdit(["mode": "all"]) }
+                        .buttonStyle(.link).disabled(busy).help("Also applies to scheduled updates")
+                }
                 DisclosureGroup("Source scope and inspections") {
                     MacScopePicker(data: inspection, change: planEdit)
                     HStack {
@@ -212,10 +229,13 @@ struct MacMaterialsView: View {
                     .disabled(job != nil || busy || review == nil)
                 if let data = review, job == nil, !needsScan, !data.refresh, data.proposal == nil,
                    data.topics > 0, !pending.isEmpty, matches(data) {
-                    Button(data.orchestration?.config.mode == "assisted" ? "Plan update" : "Update pages") {
+                    Button {
                         send("process", ["preset": data.selected, "pending": data.pending, "picked": picked])
-                    }.buttonStyle(.pad(.primary, small: true))
-                        .disabled(busy || picked.isEmpty || error != nil ||
+                    } label: {
+                        Label(data.orchestration?.config.mode == "assisted" ? "Plan update" : "Update pages", systemImage: "sparkles")
+                            .frame(maxWidth: .infinity)
+                    }.buttonStyle(.padPrimary)
+                        .disabled(busy || picked.isEmpty || error != nil || scopeMismatch ||
                             data.inspection?.count == 0 || data.orchestration?.pending != nil)
                     #if DEBUG
                     .onAppear { model.updatePagesCourse = course }
@@ -348,7 +368,7 @@ struct MacMaterialsView: View {
                 Button(data.topics == 0 ? "Propose concepts" : "Look for new concepts") { send("concepts") }
             }
             if (pending.isEmpty || data.inspection?.count == 0) && !data.weeks.isEmpty {
-                Button(data.inspection?.mode == "all" ? "Render all pages again" : "Render selected weeks again") { send("pages") }
+                Button(data.inspection?.mode == "all" ? "Render all pages again" : "Render selected weeks again") { send("pages") }.disabled(scopeMismatch)
             }
         }
         if let last = data.last { Text(last).font(Pad.xs) }
@@ -391,11 +411,13 @@ struct MacMaterialsView: View {
     private func send(_ action: String, _ arguments: [String: Any] = [:]) {
         guard !submitting else { return }
         submitting = true
+        let course = self.course
         let request = arguments.merging(["action": action, "courseId": course]) { _, value in value }
         Task {
             defer { submitting = false }
             do {
                 let json = try await web.materials(request)
+                guard course == model.selectedCourseId else { return }
                 if action == "configure" || action == "sourcePlan" || action == "workflow" {
                     review = try JSONDecoder().decode(MaterialsReview.self, from: Data(json.utf8))
                 } else {
