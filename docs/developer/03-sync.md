@@ -18,12 +18,11 @@ Files, account preferences and chats use separate requests.
    requests rows after its last received number, the [[cursor]].
 3. Clients and server keep the higher [[HLC|hlc]] stamp for each row.
 
-Two devices drawing on one page create separate strokes. Two devices renaming
-one notebook update the same row, so only one name survives.
+Separate strokes coexist. Concurrent renames compete for one notebook row.
 
 ## One exchange: send and receive together
 
-An ordinary exchange sends and receives together. A backlog can take several exchanges.
+A backlog can span several exchanges.
 
 ```
 request   { since: <cursor>, changes: [dirty entities…], events: [unsent events…], generation, mark }
@@ -79,25 +78,25 @@ The messages, as documented at the top of `worker/src/index.ts`:
 | bridge → room | `{t: "page_callout"}` | A card the AI puts over the open page: the only frame the bridge's socket may send; passed to the devices, never stored. |
 | device → room | `"ping"` | Answered `"pong"` by Cloudflare itself, without waking the room. |
 
-A `rows` message covers `(from, to]`. With a cursor of 42, a message covering
-`(40, 45]` is safe. Apply newer versions and advance to 45. Ignore a repeat ending
-at 42 or earlier. For `(44, 48]`, writes 43 and 44 may be missing. Keep the cursor at
-42 and request an exchange. A different room generation also requires reconciliation.
-See `applyRows` in `src/lib/sync.ts`.
+Reconcile generation changes first. For `rows` ranges `(from, to]`,
+`applyRows` in `src/lib/sync.ts` compares both bounds with the cursor
+(42 below).
+
+- `to <= cursor` — ignore the repeat.
+- `from <= cursor < to` — apply newer rows and advance to `to` (e.g. `(40, 45]`).
+- `from > cursor` — pull from the unchanged cursor. For `(44, 48]`, rows 43 and 44 may be missing.
 
 ![Two devices start at cursor 42. Rows 41 through 45 overlap, so the first advances to 45. Rows 45 through 48 leave a gap, so the second requests changes after 42.](figures/cursor-gap.svg)
 
-The socket uses Cloudflare's [[hibernation]]: the room can be unloaded from memory between messages
-while the sockets stay connected, so idle devices cost almost nothing. That is also why `"ping"`
-is answered by the platform rather than the room: keeping a socket alive shouldn't wake the room.
+Cloudflare [[hibernation]] keeps sockets connected while the room is unloaded.
+The platform answers `"ping"` without waking it.
 
 ### When there's no socket
 
-If the socket can't connect (no network at first, a network that blocks WebSockets), the same
-exchange goes to `POST /api/sync` over HTTP, and the device falls back to polling: asking every 5
-seconds while the page is visible, every 60 seconds while it's hidden, and less often again once
-nothing has happened for 5 minutes. With the socket connected, polling drops to a safety net every
-10 minutes (`SOCKET_POLL_MS`).
+If WebSockets are blocked or unavailable, use `POST /api/sync` for the same
+exchange. Poll every 5 seconds while visible, every 60 seconds while hidden and less
+often after 5 idle minutes. A connected socket needs only a 10-minute
+fallback poll (`SOCKET_POLL_MS`).
 
 ## Timing
 
@@ -154,27 +153,24 @@ omit deleted strokes, text boxes and images.
 
 ![A cursor from room A is invalid in room B. Restart at zero and replay local rows with their original stamps, excluding presence.](figures/generation-reset.svg)
 
-Each room has a **[[generation]]**, a random id stored in `room_meta`. A cursor only makes sense
-within one generation. If the room is ever restored from an earlier backup or recreated, its
-generation changes, and the numbers devices remember no longer match.
+A cursor belongs to one **[[generation]]**, a random id in `room_meta`.
+Recreating or restoring a room can invalidate it. A mismatch or invalid cursor
+returns `reset` with a page starting at zero.
 
-On a generation mismatch or invalid cursor, the room returns `reset` and a page
-starting from zero. Clients replace the cursor, cancel stale snapshot progress and
-mark **all local entities except presence** dirty again. A restored room might have
-lost rows it previously acknowledged. Replaying them, with their existing stamps,
-lets newer versions win on either side. Never clear local storage as a first repair.
+Cancel stale snapshot progress, replace the cursor and mark all local entities
+except presence dirty. Replay with original stamps to recover acknowledged
+rows missing from the backup while retaining newer versions on either side.
+Never clear local storage as a first repair.
 
-A room put back from a copy of its own files keeps its generation, so two more checks catch it:
+Restoring the room's own files can preserve the generation. Two checks detect this.
 
-- A cursor **of this generation** beyond the newest `seq` proves the room went back. The room then
-  takes a new generation, so every other device resets on its next exchange too, even one whose
-  cursor the head has since passed again.
-- Every reply that gives a cursor also gives its **[[mark]]**: the id and stamp of the write at that
-  `seq` (sync replies, socket `rows` frames and a finished snapshot). The device keeps it with that
-  cursor (meta `cursorMark`) and sends it back with `since`. If that `seq` now holds another write,
-  or the same write sits at another `seq`, the room was put back and pushed past the cursor: the
-  reply is a reset. A write that was only rewritten (moved to a later `seq` under a newer stamp)
-  passes. Old clients send no mark and are treated as before.
+- A same-generation cursor beyond the newest `seq` triggers a new generation.
+  Every peer resets on its next exchange, even if the head has since passed its cursor.
+- Sync replies, socket `rows` and completed snapshots pair each cursor with a
+  **[[mark]]**, the write's id and stamp at that `seq`. Clients store it as
+  `cursorMark` and return it with `since`. A different write there or the same
+  write at another `seq` triggers a reset. A later rewrite with a newer stamp
+  passes. Older clients omit the mark and retain the previous behaviour.
 
 Two other reply fields handle edge cases:
 
@@ -223,24 +219,20 @@ and `ios/PadSync/Notebook/PreviewThrottle.swift`.
 
 ![Direct points 0 to 3 and relayed points 2 to 5 overlap. The Mac uses offsets to keep one copy of each point.](figures/frame-overlap.svg)
 
-Saved rows are the truth, but they arrive only after a stroke is finished and the send delay has
-passed. To make the Mac feel live, devices also send [[frame]]s: short messages sent directly or relayed by the room without storage.
+A [[frame]] travels directly or through the room without storage while completed
+strokes wait for the send delay.
 
-**Live ink** (`src/lib/live-ink.ts`, iOS `LiveInk.swift`). On the cloud route, the iPad sends only the new points
-every `liveInkMs`. The browser draws the stroke as it grows, at the pace it was written (each point carries its
-time), slightly behind the frames to smooth out network jitter (`src/lib/follow-smooth.ts`). When
-the real stroke is saved, it reuses the live stroke's id (the iPad names it in `strokeId`), so the
-browser removes the live copy at exactly the moment the saved stroke paints
-(`InkController.ackPainted`). A live stroke nobody adds to for a while is treated as abandoned and
-removed, in case the drawing device lost its connection mid-stroke.
-The native Mac joins the points using their offsets, so overlapping packets from
-the two routes add each point once. The saved stroke replaces the preview when
-its page data is ready.
+**Live ink** (`src/lib/live-ink.ts`, iOS `LiveInk.swift`). Every `liveInkMs`,
+the iPad sends new points over the cloud route. The browser replays point
+timestamps with a short delay to smooth jitter (`src/lib/follow-smooth.ts`).
+The saved stroke reuses `strokeId`. `InkController.ackPainted` removes its
+preview when the row paints. Inactive previews expire after interrupted strokes.
+The native Mac deduplicates both routes by point offset and swaps in saved
+ink when the page data is ready.
 
-**Scroll follow** (`src/lib/live-view.ts`). While the iPad scrolls, its position goes to the room every
-`followMs`, and a following Mac scrolls with it, again smoothed by playing positions back about two
-frames behind. With live frames on, the saved [[presence]] row is written once scrolling stops
-instead of every 800 ms.
+**Scroll follow** (`src/lib/live-view.ts`). The iPad sends its position every
+`followMs` during scrolling. The Mac plays it about two frames behind. With
+live frames, save [[presence]] when scrolling stops instead of every 800 ms.
 
 **Dialogue** (`src/lib/dialogue.ts`) carries speech state and subtitle timing.
 **Cards** (`src/components/cards/remote.ts`) connects a phone remote and a review
@@ -302,24 +294,21 @@ negative. It is a hint, not a measurement of end-to-end delay.
 
 ![The app sends version 7, edits the row to version 8, then receives an acknowledgement for 7. Version 8 stays dirty.](figures/ack-race.svg)
 
-Both native apps use PadData. In `AppDatabase.swift`, batch reads can copy the JSON
-bytes directly into the request. The acknowledgement only needs each id and stamp.
-The app supplies its own session, transport and lifecycle events.
+Both native clients use PadData with their own sessions, transport and lifecycle
+events. `AppDatabase.swift` can batch raw JSON bytes directly into requests.
+Only a matching id and stamp clear a pending write.
 
-`SyncEngine.swift` implements the same contract: batches of 100 entities and 500 events, `more`
-paging, acknowledging only rows not changed during the request, newest stamp wins, backoff settings
-from `/api/sync-config`, the 3-second wait for an open stroke, and the same snapshot threshold.
-`SyncSocket.swift` keeps the room socket. On iOS the engine wakes when the app comes to the foreground, when
-the network returns and when you sign in, and sends once more when the app goes to the background.
-The app signs in natively (see [The Worker](#md-the-worker)): the engine sends the native session
-from the Keychain as `Authorization: Session-Token …`, and stops sending anything, and stops
-syncing, the moment it is signed out or revoked.
+`SyncEngine.swift` shares the 100-entity and 500-event limits, `more` paging,
+newest-stamp rule, `/api/sync-config` backoff, 3-second open-stroke wait and
+snapshot threshold. `SyncSocket.swift` maintains the room connection.
+
+iOS syncs on foregrounding, reconnection and sign-in, then sends once more
+on backgrounding. It sends the Keychain session as `Authorization: Session-Token …`
+and stops all traffic on sign-out or revocation. See [The Worker](#md-the-worker).
 
 ## The rules sync must never break
 
-These four invariants are the checklist every sync change is reviewed against (they come from the
-implementation sequence):
-
+Review each sync change against these four invariants.
 1. **No silent data loss.** Never show something as saved, or remove a shared PDF from the inbox,
    or acknowledge an upload, before the durable store (Dexie, GRDB or the room) has committed it.
 2. **Tombstones and clocks only move forward.** Deletes travel as `deleted = 1` with fresh stamps.

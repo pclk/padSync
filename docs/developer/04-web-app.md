@@ -51,32 +51,26 @@ To add a screen, update `src/main.tsx`, the static copies in `scripts/vite-plugi
 and the navigation list in `public/sw.js`. Exercise the route with a direct address
 and offline. `tests/offline-build.test.ts` checks that these lists agree.
 
-The production app registers a [[service worker|service-worker]] (`public/sw.js`) that keeps
-a complete copy of the current build.
+In production the app registers a [[service worker|service-worker]] (`public/sw.js`)
+that caches one
+HTML page for all routes. For offline startup, `offlinePlugin` in
+`scripts/vite-plugins.ts` lists every hashed `/assets/` file in `sw-assets.js`
+after each build, including lazy screens and the pdf.js worker.
 
-The service worker needs to know every file of the build, including the screens loaded on demand
-and the pdf.js worker. After each build, a Vite plugin (`offlinePlugin` in `scripts/vite-plugins.ts`)
-lists every content-hashed file under `/assets/` into `sw-assets.js`. Without these, the page alone
-can't start the app offline. Every screen is the same page, so the service worker keeps one copy of
-it and answers each screen's address with it.
-
-Each build gets its own cache, named `padsync-build-<random id>`. When a new build installs, files
-that an older build already has (same content hash, same name) are copied across instead of
-downloaded again. An incomplete install discards the new cache. The fetch handler
-looks up known navigations, metadata and assets in the active build first, then
-falls back to the network on a cache miss. It leaves API requests alone.
-`UpdatePrompt.tsx` offers a reload when a new build is waiting.
+Each install creates `padsync-build-<random id>`, reusing files with matching
+names and hashes from older caches. Incomplete installs discard the new cache.
+`UpdatePrompt.tsx` offers a reload when a build is waiting. Known navigations,
+metadata and assets use the active cache first, then the network. API calls
+bypass the cache.
 
 ![The service worker caches the application files. The browser keeps notebook rows and downloaded PDF bytes separately in IndexedDB.](figures/offline-stores.svg)
 
-Offline assets let the UI start. IndexedDB holds the user's local rows and cached PDF
-bytes. Opening a notebook once does not prove all its original files are available.
-Check course readiness before disconnecting.
+Check course readiness before disconnecting. Opening a notebook doesn't
+guarantee that IndexedDB holds all its PDF bytes.
 
-The guide uses this same cache. `src/components/doc/guide.ts` reads each
-diagram’s dimensions so loading it cannot shift chapter links.
-`src/components/doc/DocFigures.tsx` resolves the SVGs to hashed asset URLs
-and opens the selected diagram in an enlarged view.
+The build cache includes this guide. `src/components/doc/guide.ts` reserves
+each diagram's dimensions to keep links stable. `src/components/doc/DocFigures.tsx`
+resolves SVGs to hashed URLs and opens enlarged figures.
 
 ## The library
 
@@ -118,31 +112,23 @@ you can cancel before anything is written.
 
 ![Both import modes sync page references. Only uploaded PDFs can be downloaded, verified and cached by another device.](figures/pdf-cache.svg)
 
-PDFs are the most common import and the heaviest, so they get special treatment:
+1. **Read.** [[pdf.js|pdfjs]] counts pages, extracts text and reports encrypted
+   or broken files. The browser computes a [[SHA-256|sha256]] fingerprint.
+   Limits are 100 MiB and 2,000 pages. Each page becomes a 1,376-unit-wide
+   section (about 1,948 tall for portrait A4). Scans remain images without OCR.
+2. **Upload.** `/api/pdfs` issues short-lived Worker [[presigned URLs|presigned-url]]
+   for 8 MiB parts. `worker/src/api/files.ts` writes parts to [[R2|r2]] and
+   records them in the room before completing the [[multipart upload|multipart-upload]].
+   *Local only* skips upload, so peers receive sections without PDF bytes.
+3. **Commit.** Save the notebook and sections in one transaction.
+4. **First open on another device.** Download the original, verify size,
+   signature and fingerprint, then cache in `meta` for offline use.
 
-1. **In the browser**, [[pdf.js|pdfjs]] reads the file, counts the pages and extracts any text, and
-   the browser computes the file's [[SHA-256|sha256]] fingerprint. Each page becomes a section scaled to
-   1,376 units wide; an A4 portrait page is about 1,948 units tall. Limits: 100 MiB and 2,000 pages.
-   Encrypted or broken PDFs show pdf.js's error. No OCR happens here: scanned pages stay pictures.
-2. **The upload** starts at `/api/pdfs`. The browser sends 8 MiB parts to
-   short-lived signed URLs on the **Worker** ([[presigned URLs|presigned-url]]).
-   It writes the parts to [[R2|r2]] and records them in the room before completing
-   the [[multipart upload|multipart-upload]]. See `worker/src/api/files.ts`.
-3. **The notebook and all its sections** are saved in one transaction, so an interrupted import
-   leaves nothing half-made.
-4. **On other devices**, the PDF is downloaded the first time the notebook is opened, checked
-   against its size, signature and fingerprint, and cached in `meta` for offline use.
-
-*Local only* keeps the PDF on the device without uploading it; other devices then see the sections
-but not the pages.
-
-Rendering is careful with memory, because the iPad has a hard limit on canvas size. A page is
-rasterized only when it comes within 800 px of the screen, at the screen's pixel density (at most
-2×, capped at 16 million pixels so a tall page stays under iOS Safari's canvas limit). Rasters are
-kept in a bounded [[LRU|lru]] cache. Desktop browsers use the pdf.js worker and can
-reuse an `ImageBitmap`. On iOS the web client disables worker rendering and serialises
-renders. On a Mac with the native handler available it can use PDFKit. Changing zoom
-keeps the old image until the new density settles.
+Rasterise within 800 px of the viewport at screen density, capped at 2× and
+16 million pixels for iOS Safari's canvas limit. Keep rasters in a bounded
+[[LRU|lru]] cache and retain the old image until zoom settles. Desktop browsers
+use the pdf.js worker and can reuse an `ImageBitmap`. iOS serialises rendering
+without a worker. A Mac with the native handler can use PDFKit.
 
 ### The share inbox
 
@@ -166,22 +152,18 @@ notebook is saved. A crash mid-import never loses a shared file.
 
 ![Page 4 is the furthest page read. Scrolling quickly past page 6 does not unlock later content for AI requests.](figures/reading-boundary.svg)
 
-padSync can be a reading companion (`src/lib/epub.ts`, `src/lib/reading.ts`, `Bookshelf.tsx`):
-
-- **Import.** The browser reads the EPUB locally. Its converted pages sync like other notebook content. Its chapters are turned
-  into Markdown (paragraphs, headings, emphasis, quotes, lists, pictures), with the book's own CSS
-  and scripts dropped. Books with DRM are refused with a message. Each chapter is split at paragraph
-  breaks into screen-sized sections with a ruled notes margin on the right. The split is fixed at
-  import, so your notes stay beside the line they were written next to. A PDF can also be read as a
-  book, narrowed to 68% of the width with the margin beside it.
-- **The shelf.** Books are kept apart from notebooks: they don't appear in folders, search, the
-  cards picker or courses. The shelf tracks progress (not started, reading, finished), covers (the
-  EPUB's cover, else its first picture or the first PDF page) and sorting.
-- **Reading mode.** The prompt menu switches to reading prompts (Explain, Why it works, Words,
-  Retell, Discuss, Recap so far). A **spoiler line** (`reached`) records the furthest page you have
-  actually read: a page counts once it has been on screen for a while, so scrolling past doesn't.
-  Every AI request from a book leaves out everything past the line, and includes `reading.md`
-  telling the AI where you are and not to give away what's ahead.
+- **Import** (`src/lib/epub.ts`). The browser rejects DRM with a message and
+  converts EPUBs locally to synced Markdown. It keeps paragraphs, headings,
+  emphasis, quotes, lists and pictures, dropping CSS and scripts. Splitting chapters
+  at paragraph breaks into fixed screen-sized sections keeps notes aligned in the ruled
+  right margin. PDF books reserve 68% of the width for the page.
+- **Shelf** (`Bookshelf.tsx`). Books stay out of folders, search, the cards
+  picker and courses. The shelf manages sorting, progress (not started,
+  reading, finished) and covers (EPUB cover or first picture, or first PDF page).
+- **Reading** (`src/lib/reading.ts`). The menu offers Explain, Why it works,
+  Words, Retell, Discuss and Recap so far. The spoiler boundary
+  `reached` advances only after sustained viewing. Book prompts exclude later pages and include `reading.md` with
+  the reader's position and spoiler instructions.
 
 ## The Mac's side panel
 

@@ -18,46 +18,42 @@ On Mac, open **Help → Help and Developer Documentation** to search offline.
 | Cloudflare [[Worker|worker]] | Static site, sign-in, sync, chat, job queue, file access and live message routing | `worker/src/index.ts`, `worker/src/room.ts` and `worker/src/api/` |
 | Mac [[bridge]] | Runs local commands, reads course files, calls signed-in AI tools and reports results | `bridge/padsync-bridge.ts`, `bridge/lib.ts` and `bridge/pipeline.ts` |
 
-The **Mac app and bridge run separately**. Quitting the app can leave the bridge
-running. If edits sync but questions stay queued, check whether the Mac is awake,
-the bridge token is valid and the provider is signed in.
+Quitting the **Mac app** can leave the **bridge** running. If edits sync but
+questions stay queued, check that the Mac is awake, its bridge token is valid
+and the provider is signed in.
 
 ## How they fit together
 
 ![The native apps use SQLite and the browser uses IndexedDB. Each connects to the Worker, which routes account data to SyncRoom and files to R2. A separate Mac bridge runs AI tools.](figures/architecture.svg)
 
-For a signed-in user, the [[room]] is a Cloudflare [[Durable Object|durable-object]].
-The room owns the account's [[SQLite|sqlite]] tables and connected sockets. The Worker
-serves the site at `p.siew.dev` and also accepts connections at `sync.siew.dev`.
-The browser and the native apps each keep their own database. Even on one Mac, reading a
-row from the native store and reading it from the web editor are different operations.
+Each signed-in account has a [[room]], a Cloudflare [[Durable Object|durable-object]]
+with its own [[SQLite|sqlite]] tables and sockets. The Worker serves `p.siew.dev`
+and accepts connections at `sync.siew.dev`. Each client has a separate database,
+even the native reader and web editor on the same Mac.
 
 ### Trace a stroke
 
-1. The iPad's canvas draws locally. While the Pencil moves, `LiveInk.swift` can send a
-   temporary [[frame]] over the room's [[WebSocket|websocket]]. A following Mac can draw
-   that preview immediately.
-2. The iPad encodes the stroke and saves it in a local transaction. A [[dirty]] flag means
-   this version still needs acknowledgement. The editor can do this offline.
-3. `SyncEngine.swift` exchanges changes with the room. The room accepts newer versions,
-   assigns sequence numbers and sends changes to connected peers. A peer that missed
-   messages pulls the gap from its saved position.
-4. The Mac commits the row through [[GRDB|grdb]]. A browser uses [[Dexie|dexie]] over
-   [[IndexedDB|indexeddb]]. Each renders the saved ink in the page's coordinates. A lost
-   preview cannot erase the saved line.
+1. While the iPad draws locally, `LiveInk.swift` can preview the stroke on a
+   following Mac via a temporary [[frame]] on the room's [[WebSocket|websocket]].
+2. The iPad encodes the stroke in a local transaction, even offline. The row stays
+   [[dirty]] until acknowledged.
+3. `SyncEngine.swift` exchanges changes with the room, which assigns sequence
+   numbers to newer versions and pushes them to peers. Peers pull missing
+   rows from their saved positions.
+4. The Mac commits via [[GRDB|grdb]], the browser via [[Dexie|dexie]] over
+   [[IndexedDB|indexeddb]]. Both render saved ink in page coordinates.
 
 ### Trace a question
 
 ![The iPad queues a prompt locally. The room records the job, the Mac bridge claims it and results return through the room.](figures/question-route.svg)
 
-1. A prompt on the iPad can target the chat open on the Mac. The sending device builds a
-   [[bundle]] from the selected page, ink and context. An offline prompt waits in its outbox.
-2. The room records the turn and its [[job]]. The bridge hears about queued work, claims it
-   and runs the selected tool. The provider may receive the supplied context. Running the
-   command on the Mac does **not** mean the model runs offline.
-3. The bridge sends progress, answer text and any result files back through the Worker.
-   A chat can show text as it arrives. Applying proposed edits is a separate operation.
-   Once accepted, notebook and card edits travel by ordinary sync.
+The iPad can target the Mac's open chat. It builds a [[bundle]] from the
+selected page, ink and context, queuing it locally if offline. The room records
+the turn as a [[job]]. The bridge claims it and runs the selected tool on the
+Mac. The tool may send context to an online provider.
+
+The Worker relays progress, streaming text and result files. Proposed notebook
+and card edits enter ordinary sync only after acceptance.
 
 ## What clients share
 

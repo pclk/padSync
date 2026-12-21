@@ -32,11 +32,10 @@ and dialogue audio without a click.
 
 ![The Mac window combines SwiftUI navigation and chat with an AppKit notebook canvas. MacStore receives edits independently of WebKit.](figures/mac-shell.svg)
 
-The window controller hosts `MacShellView`. `AppDelegate` keeps the store,
-notifications, menus and Handoff available outside the notebook. The reader
-can follow live ink before `WebController` starts a web view. When web tools
-run, `padsyncMac` carries notices, `padsyncMacArtifact` requests a printed
-layout and `padsyncMacNative` handles PDF operations.
+The window controller hosts `MacShellView`. `AppDelegate` provides the store,
+notifications, menus and Handoff outside notebooks. Live ink works before
+`WebController` starts. Web tools use `padsyncMac` for notices,
+`padsyncMacArtifact` for printed layouts and `padsyncMacNative` for PDFs.
 
 | Path | What's there |
 | --- | --- |
@@ -92,24 +91,19 @@ just brings the window back, still on that chat.
 
 ![A parked web editor can keep its socket and polling active. Drawing, following and chat focus require a visible page.](figures/visibility-gates.svg)
 
-Two changes keep the page working out of sight.
+In `src/lib/mac-app.ts`, `pageAwake()` evaluates `pageShown() || keepAwake()`.
+Only the Mac app enables `keepAwake()`.
 
-**In the page**, `pageAwake()` (`src/lib/mac-app.ts`) is `pageShown() || keepAwake()`, where
-`keepAwake()` is true only in the Mac app. The sync socket (`sync-socket.ts`), the sync engine's
-polling (`sync.ts`), the course-job poll and the chat's polls and live updates (`useChat.ts`) go by
-`pageAwake()`; drawing work and follow animation still go by `pageShown()`. Telling the iPad that
-this chat is on screen (`publishChatFocus`) still needs the page to be really visible, so the iPad
-doesn't say "reply on your Mac" to a Mac nobody is looking at. In a browser `keepAwake()` is false,
-so nothing changes there.
+- Use `pageAwake()` for the socket (`sync-socket.ts`), sync polling (`sync.ts`),
+  course-job polling and chat polls and live updates (`useChat.ts`).
+- Require `pageShown()` for drawing, follow animation and `publishChatFocus`
+  so the iPad only directs replies to a visible Mac chat.
 
-**In the app**, the window is never really minimised, hidden or closed: those **park** it
-(`MainWindowController.park`). A parked window is fully transparent and click-through
-(`alphaValue = 0`, `ignoresMouseEvents`), out of Mission Control, the window cycle and the Window
-menu, and sent behind other windows; the page is told it's covered (`padsyncCovered` and the
-`padsync-native-cover` event, named for the hybrid iPad app that first sent it). WebKit still counts the window as on screen, so the page isn't throttled. The Dock
-icon, the menu-bar item, a notification, a link or Handoff brings it back at once.
-
-What does what:
+`MainWindowController.park` sends the window behind others, transparent and
+click-through (`alphaValue = 0`, `ignoresMouseEvents`). Parking excludes it from
+Mission Control, window cycling and the Window menu. WebKit still considers it onscreen, avoiding
+throttling. The page receives `padsyncCovered` and `padsync-native-cover`,
+an event named for the hybrid iPad app. Restore via Dock, menu bar, notification, link or Handoff.
 
 | You do | The app |
 | --- | --- |
@@ -159,9 +153,8 @@ and passes web destinations to `WebController`. Web Mode uses `padsyncNavigate` 
 | `padsync://open?path=/…` | any path on the site |
 | Handoff from the iPad's notebook editor | the notebook at the page the iPad shows |
 
-The iPad app publishes the Handoff activity (`ios/PadSync/Notebook/Handoff.swift`) while a notebook
-is open, with the notebook and page ids and the page's address on the site, so a Mac without the
-app continues in Safari instead. Handoff needs both apps signed by the same team.
+While a notebook is open, `ios/PadSync/Notebook/Handoff.swift` publishes its
+id, page id and Safari fallback URL. Native Handoff requires the same signing team.
 
 ## Working in the native window
 
@@ -215,26 +208,17 @@ preferences that belong to the optional writing editor.
 
 ![The reader draws with Quartz, the embedded editor calls NativeBridge, and ArtifactMaker produces reusable vector layouts.](figures/mac-pdf-paths.svg)
 
-The Mac has three paths for pages. Identify the one in use before profiling
-a slow notebook or debugging a missing image.
-
-- **Native reader.** The notebook canvas uses the page cache and Quartz
-  for PDF pages and ink. It can reuse a bitmap while zooming and request
-  a sharper one when the view settles.
-- **Embedded editor.** `src/lib/mac-native.ts` talks to
-  `mac/PadSyncMac/Web/NativeBridge.swift` through `padsyncMacNative`.
-  `extractPdf` reads geometry and text, calculates the fingerprint and
-  prepares the first preview. `exportVectorPdf` and `exportSheetsPdf` use
-  Quartz and WebKit for different page types. `renderPdfPage` and
-  `renderSectionPng` return page images. A browser tab can use the web
-  implementations, including the PDF.js worker and bitmap cache in
-  `src/lib/pdf.ts`.
-- **Printed study pages.** `mac/PadSyncMac/Web/ArtifactMaker.swift` uses a
-  separate pool of two offscreen web views. Each loads the bundled renderer,
-  lays out a section at the canonical width and produces a vector PDF and
-  geometry. Native callers can use the PDF bytes directly. Web callers
-  receive base64 through `padsyncMacArtifact`. See [The iOS app](#md-the-ios-app)
-  for how that shared layout keeps ink on the right line.
+- **Native reader.** Quartz draws PDFs and ink. Reuse the cached bitmap
+  during zoom and request a sharper one when zoom settles.
+- **Embedded editor.** `src/lib/mac-native.ts` calls `mac/PadSyncMac/Web/NativeBridge.swift`
+  via `padsyncMacNative`. `extractPdf` returns geometry, text, fingerprint and
+  initial preview. `exportVectorPdf` and `exportSheetsPdf` use Quartz or WebKit
+  by page type. `renderPdfPage` and `renderSectionPng` return images. Browser
+  tabs can use the PDF.js worker and bitmap cache in `src/lib/pdf.ts`.
+- **Printed layouts.** `mac/PadSyncMac/Web/ArtifactMaker.swift` runs the bundled
+  renderer at canonical width in two dedicated offscreen web views. Native
+  callers use the vector PDF bytes and geometry directly. Web callers receive
+  base64 via `padsyncMacArtifact`. See [The iOS app](#md-the-ios-app).
 
 ## Building and testing
 

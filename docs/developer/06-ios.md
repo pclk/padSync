@@ -57,15 +57,16 @@ through **one route**, `AppModel.route`: `padsync://notebook/<id>?section=…&of
 
 ![Fixed inputs run in TypeScript to produce expected results. Swift runs the same cases and compares its output with the fixtures.](figures/golden-parity.svg)
 
-Logic that must give the same answer on every device (scheduling a flashcard, the review queue,
-sorting the library, Today's plan, what a prompt sends to the AI, merging a streamed reply, reading a
-citation, the exam clock, EPUB import) lives in the `PadModel` Swift package as a port of the
-TypeScript. Each port is pinned by **golden fixtures**: `tests/golden/*.golden.ts` runs the
-TypeScript on fixed inputs and writes what it produced to
-`ios/Packages/PadModel/Tests/PadModelTests/Golden/`, and `swift test` replays every case against
-the Swift. `npm run golden:update` rewrites them; `npm run check:golden` fails when they are stale.
-`ios/Packages/PORTED.json` lists every TypeScript file with a Swift twin and the version it was
-checked against, so a change to one fails `npm run check:ported` until the port is reviewed.
+`PadModel` ports TypeScript logic for flashcard scheduling and review queues, library
+sorting, Today's plan, prompt context, streamed replies, citations, the exam
+clock and EPUB import.
+
+- `tests/golden/*.golden.ts` writes fixed-input TypeScript results to
+  `ios/Packages/PadModel/Tests/PadModelTests/Golden/`. Compare with `swift test`,
+  detect stale fixtures with `npm run check:golden` and regenerate with
+  `npm run golden:update`.
+- `ios/Packages/PORTED.json` tracks each port's reviewed TypeScript version.
+  Changes fail `npm run check:ported` until reviewed.
 
 ## A stroke, end to end
 
@@ -118,41 +119,37 @@ looks very slightly different on the iPad and the Mac.
 
 ![Matching strokes need no change. Append new pen ink to preserve undo. A changed stroke or a new highlighter beneath existing pen ink requires a redraw.](figures/ink-merge.svg)
 
-PencilKit's undo steps refer to their drawing by an internal id, and any new drawing object gets a
-fresh one. If remote ink were applied by building a new drawing, every undo step on that page would
-silently stop working. `InkMerge.swift` avoids this by **appending** new remote strokes to the
-existing drawing, which keeps its id, so undo keeps working. A new highlighter under existing pen ink forces a redraw to preserve paint order.
-A remote *delete* or *change* still has
-to rebuild the drawing (there is no public way to remove one stroke in place), which clears that
-page's undo. A private PencilKit method can keep the id but crashed a test, so it isn't used.
+PencilKit keys page undo to the drawing id. `InkMerge.swift` preserves it
+by appending new strokes when paint order allows. A highlighter beneath
+existing ink, a deletion or a changed stroke requires a new drawing and
+clears that page's undo. PencilKit has no public in-place removal API.
+A private method that preserved the id crashed a test.
 
 ## Printed content: canonical artifacts
 
 ![The printed PDF, page actions and PencilKit drawing share coordinates. A tap can reveal a solution without moving the handwriting.](figures/page-layers.svg)
 
-Pages carry Markdown, [[KaTeX|katex]] maths, code, study blocks and HTML study pages, and ink written
-beside them must stay where it was written on every device. So a page's printed content has one
-layout per **layout revision** (its content, the renderer's version and the page width, hashed in
-`LayoutRevision`, PadModel), and every device with ink on it draws that same layout:
+PadModel's `LayoutRevision` hashes content, renderer version and page width.
+Devices reuse one printed layout per revision to keep ink aligned with
+Markdown, [[KaTeX|katex]] maths, code, study blocks and HTML pages.
 
-- **The Mac app makes the artifacts.** It renders each page with the web's own components at the
-  page's real width (`mac/PadSyncMac/Web/ArtifactMaker.swift`, using the bundle built from
-  `ios/renderer/` by `npm run build:ios-renderer`) and keeps the result on the Worker
-  (`/api/artifacts/<rev>`): a vector PDF, plus its geometry (block tops, tap regions for reveals,
-  citations and "Work on it on its sheet", and the text runs for search and the AI).
-- **The iPad draws them** (`Render/ArtifactView.swift`): the PDF as `CATiledLayer` tiles, sharp at
-  every zoom, with memory bounded by the tiles in view, over a small render of the whole page so
-  scrolling never shows a blank one. `PageActionsView` turns the geometry's tap regions into
-  controls; the Pencil still writes through them.
-- **A page with no artifact yet** (made on the iPad, or before the Mac has seen it) is laid out
-  natively (`Render/NativePageLayout.swift`, with the flow renderer and SwiftMath). The moment ink
-  goes on it, that layout becomes the revision's artifact and is offered to the Worker; if another
-  device's arrived first, the page draws that one.
-- Artifacts are kept in Application Support (not Caches), so annotated pages draw offline; a course
-  downloaded for offline brings its pages' artifacts with it.
-- Measured on the iPad Pro (docs/native-app-plan-baselines.md): drawing artifacts costs nothing
-  measurable over the editor itself while scrolling and zooming, where the snapshot bitmaps the app
-  used before cost eight times the hitch time and three times the memory.
+- **Mac.** `mac/PadSyncMac/Web/ArtifactMaker.swift` renders at page width
+  using the web components built from `ios/renderer/` by `npm run build:ios-renderer`.
+  Worker route `/api/artifacts/<rev>` stores the vector PDF and geometry, including block tops,
+  tap regions (reveals, citations and “Work on it on its sheet”) and text
+  runs for search and AI.
+- **iPad.** `Render/ArtifactView.swift` draws visible `CATiledLayer` tiles
+  over a small full-page preview to bound memory and avoid blanks while
+  scrolling. `PageActionsView` maps tap regions to controls that pass Pencil
+  input through.
+- **Missing artifact.** `Render/NativePageLayout.swift` uses the flow renderer
+  and SwiftMath. First ink fixes that revision’s layout and submits it to the Worker. If another
+  device submitted first, use its layout.
+- **Offline.** Store artifacts in Application Support, outside Caches.
+  Offline course downloads include them.
+- **Performance.** On iPad Pro, artifacts added no measurable scrolling or
+  zooming overhead. Earlier snapshot bitmaps cost 8× the hitch time and 3×
+  the memory (docs/native-app-plan-baselines.md).
 
 Reveals never move a page, on the Mac or the iPad: answers, reasons, definitions and HTML fold-outs
 open in a card over the page, so ink written beside them stays attached (plan step 4.0).
@@ -225,24 +222,22 @@ recognition are size-capped to keep memory bounded.
 
 ![Use the focused Mac chat if its focus is under ten minutes old. Otherwise choose the newest notebook chat or create one.](figures/chat-target.svg)
 
-The Mac runs the AI and has the full chat; the iPad asks from the page and can read the answer.
-Two synced [[presence]] rows coordinate the hand-off (`src/lib/chat-handoff.ts`, `PadSync/Chat/MacChat.swift`):
+Two synced [[presence]] rows coordinate the hand-off in `src/lib/chat-handoff.ts`
+and `PadSync/Chat/MacChat.swift`.
 
-1. The Mac, while its chat shows a notebook, publishes `chatfocus-<device>` naming that chat, and
-   refreshes it regularly. A focus ten minutes old or older means "no Mac is open".
-2. When you pick a prompt on the iPad, the app sends the turn to that chat (else the notebook's
-   newest chat, else a new one), with the files `AskBundles` builds: a Swift port of the web's
-   `buildBundle`, so the iPad sends exactly what the Mac would.
-3. The app then writes `chatping-<device>`, and the Mac opens that chat at once so the reply streams
-   there.
-4. A pill under the notes says where the answer is (queued, waiting for the Mac, answering, ready).
-   Tapping it opens the **reply viewer**: the question, the model, folded thinking, sub-agents, the
-   answer (hints one rung at a time) and its citations, which open at their source. Returned files
-   and proposed changes are applied on the Mac.
+- The Mac refreshes `chatfocus-<device>` while displaying a notebook chat.
+  At ten minutes or older, ignore the focus. Fall back to the notebook's
+  newest chat or create one.
+- The iPad sends files from `AskBundles`, the Swift port of `buildBundle`,
+  then writes `chatping-<device>` so the Mac opens the thread and streams the reply.
 
-**Offline**, a prompt goes to `AskOutbox`: it is frozen exactly as asked and sent when the
-connection returns, with a client request id so the server creates one turn however many times it
-is retried ([[idempotent]]).
+Tap the status below the notes (queued, waiting for the Mac, answering, ready)
+to open the **reply viewer**. It shows the question, model, folded thinking,
+sub-agents, answer, one hint at a time and citations that open at their sources. Apply returned files
+and proposed edits on the Mac.
+
+Offline, `AskOutbox` freezes the prompt until reconnection. Reusing its client
+request id makes retries [[idempotent]].
 
 **Structured jobs** the iPad starts (a card from a lassoed mistake) are completed by `JobCollector`,
 which polls the job while the app is in front and fills in the draft card when it's done.
@@ -259,10 +254,10 @@ The receipt is local. A successful migration on the phone says nothing about the
 
 ![The share extension puts the file in the app group. The foreground app imports it and removes it only after the notebook is saved.](figures/share-inbox.svg)
 
-- **Share sheet** (`PadSyncShare/`): share a PDF from any app to padSync. The extension writes it to
-  an inbox in the [[app group|app-group]] folder with a collision-free name; the app imports it natively the
-  next time it comes to the front, and each file leaves the inbox only once its notebook is saved.
-  PDFs and EPUBs also arrive without the extension, through "Open in padSync" from Files.
+- **Share sheet.** `PadSyncShare/` gives each shared PDF a unique name in
+  the [[app group|app-group]] inbox. On foregrounding, import natively and
+  remove only after save. Files → Open in padSync also accepts PDFs and
+  EPUBs directly.
 - **Widget** (`PadSyncWidget/`): the notebooks edited last, from a list the app keeps in the app
   group. Tapping one opens it in the editor.
 

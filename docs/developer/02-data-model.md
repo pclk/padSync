@@ -28,28 +28,21 @@ interface Entity<K extends EntityKind, D> {
 }
 ```
 
-A few things are worth noticing.
+**Parent links.** The local store uses a separate [[index]] for `notebookId` and
+`parentId` to fetch a notebook or page without scanning payloads.
 
-**Two parent links.** `notebookId` and `parentId` let the app ask the two questions it asks most
-often without reading any payloads: "everything in this notebook" and "everything on this page".
-The local database has an [[index]] on each, so opening a page reads only that page's strokes.
+**Optional fields.** Sync validates the envelope and compares stamps for the
+whole row. Swift's `JSONValue` preserves unknown keys unless an edit rebuilds
+the payload from known fields alone. Test reading old rows without the new
+field and editing newer rows on another device without losing it.
 
-**The payload travels as a whole.** Sync checks the envelope and compares stamps.
-It does not merge individual fields. A Swift reader can preserve unfamiliar keys in
-`JSONValue`. An edit that rebuilds the payload from a subset of its fields can still
-lose information. When adding an optional field, read old rows without it and test
-that an edit on another device preserves it.
+**Ids.** Use random [[nanoid]] ids by default. Predictable ids let retries
+and concurrent offline creation converge on one row. Examples include
+`presence-<device>` for position, `study-<course>-<concept>` for study records,
+`<cardId>:<n>` for prompt schedules and capture-derived ids for phone photos.
 
-**Ids.** Most entities get a random id from [[nanoid]] when they are created. Some ids are built on
-purpose so that two devices creating "the same" thing produce the same row instead of two:
-`presence-<device>` for a device's position, `study-<course>-<concept>` for a study record,
-`<cardId>:<n>` for the schedule of one prompt of a card, and ids derived from a capture's own id for
-photos sent from the phone. This is a common trick in padSync: when an operation might be retried or
-done offline on two devices, give its result a predictable id, and the retries collapse into one row.
-
-**Numbers instead of booleans.** `deleted` and `dirty` are `0` or `1` rather than `true`/`false`
-because IndexedDB can't index booleans. `dirty` exists only on devices; it never travels over the
-wire.
+**Flags.** IndexedDB cannot index booleans, so `deleted` and `dirty` use `0`
+or `1` in place of `true`/`false`. Only the client stores `dirty`.
 
 ## The kinds of entity
 
@@ -57,8 +50,8 @@ wire.
 
 | Kind | Payload (`data`) | Parent | What it's for |
 | --- | --- | --- | --- |
-| `notebook` | `NotebookData`: title, description, folder, source, `reading`, `layers`, `paper`, and for a generated page its `doc` id | — | A notebook or book. A notebook made from a generated study page remembers that page's identity, so a regenerated page updates it instead of creating a duplicate. |
-| `folder` | `FolderData`: name, parent folder, and for a course `CourseData` (concept tree, weeks, assessments, statistics) | — | The library's folders. A folder with a course code *is* a course. |
+| `notebook` | `NotebookData`: title, description, folder, source, `reading`, `layers`, `paper`, generated page `doc` id | — | Notebook or book. Regeneration matches the page id to update it in place. |
+| `folder` | `FolderData`: name, parent folder, optional `CourseData` (concept tree, weeks, assessments, statistics) | — | A course code turns a library folder into a course. |
 | `section` | `SectionData`: `order`, `title`, `blocks`, `template`, `minHeight`, and optional `solution`, `pdf`, `html`, `margin`, `sources`, `marks`, `timeLimitMinutes`, … | — | One page. `order` sorts a notebook's pages. |
 | `stroke` | `StrokeData`: tool, colour, size, the points, start time, input type, device, pen settings, layer, and for iPad strokes the PencilKit original | section | One line of handwriting. |
 | `textbox` | `TextBoxData`: position, width, text, font size, colour, optional voice note | section | Typed notes on a page. |
@@ -70,9 +63,8 @@ wire.
 | `mathreview` | `ReviewData` with question options, cropped image, readings, checks and a review decision | solution source | One handwritten region in a course. The decision takes effect when the week is rendered. |
 | `study` | `StudyData`: questions, gaps, satisfied, summary, links, the conversations it came from | — | What you understand about one concept of a course: the [[study record|study-record]]. |
 
-Editing a card's wording on the Mac and grading it on the phone touch different rows.
-That separation matters because [[last writer wins|lww]] resolves conflicts on a whole
-entity. The same rule explains why each stroke has its own id.
+The [[last writer wins|lww]] rule applies per entity. Separate rows let a phone grade
+a card during a Mac wording edit and let devices draw independent strokes.
 
 A `mathreview` also separates a person's decision from a generated page. The client
 checks both source fingerprints and the displayed row's stamp before saving a decision.
@@ -96,11 +88,11 @@ See `src/lib/handwriting.ts` and `ios/PadSync/Library/HandwritingReview.swift`.
 
 ![A section keeps its 1,376-unit width. New writing extends its height below the old bottom without rescaling earlier ink.](figures/section-space.svg)
 
-A [[section]] is a page of continuous height, not a fixed sheet. Its width is always `PAGE_WIDTH` =
-1376 units, which is exactly the 13" iPad Pro's width in landscape, so one unit is one point on the
-iPad at 100% zoom. Its height is at least `minHeight` and grows as you write near the bottom.
+A [[section]] has continuous height and spans `PAGE_WIDTH` (1376 units). At 100% zoom on a landscape
+13″ iPad Pro, one unit equals one point. Writing near the bottom extends
+the page beyond `minHeight`.
 
-What's printed on the page comes from one of three places:
+Printed content has three forms.
 
 - **[[Blocks|block]]** (`blocks`): an ordered list of printed content. Block types include `markdown` (text
   with [[LaTeX|latex]] maths), `code`, `image`, `space`, `divider`, `callout`, `steps`, `glossary`,
@@ -151,67 +143,56 @@ coordinates preserve placement even when the outlines differ slightly. See
 
 ![With equal wall time, counter 0008 beats 0007. If both counters match, writer b sorts after writer a.](figures/clock-order.svg)
 
-Every write is stamped with an [[HLC|hlc]] (`src/lib/hlc.ts`, `worker/src/core.ts`,
-`ios/Packages/PadModel/Sources/PadModel/HLC.swift`). For example, compare the fields in `1764998400123-0007-k3j9x2ab.q8z1` from left to right.
+Every write carries an [[HLC|hlc]] such as `1764998400123-0007-k3j9x2ab.q8z1`.
+Compare valid stamps as strings. The 13-digit time in milliseconds since 1970
+and 4-digit counter sort before the writer id. Increment the counter for
+writes in the same millisecond. After 9,999,
+the next write borrows a millisecond.
 
-- **Wall time**: 13 digits of milliseconds since 1970.
-- **Counter**: 4 digits that increase when two stamps would otherwise share a millisecond.
-- **Writer id**: which device and browser tab made the stamp.
+`hlcObserve` advances the local clock on valid remote stamps. A subsequent edit
+sorts later even on a slow clock. Offline edits may sort out of real-time order.
+See `src/lib/hlc.ts`, `worker/src/core.ts` and `ios/Packages/PadModel/Sources/PadModel/HLC.swift`.
 
-Compare valid stamps as strings. The wall time and counter have fixed widths.
-The writer breaks a tie. When the counter reaches 9,999, the next write borrows a
-millisecond. `hlcObserve` advances the local clock on receipt of a valid remote stamp.
-An edit made after seeing another edit sorts later, even on a slow clock. Two offline
-writers cannot see each other, so their order need not match real time.
+The writer id breaks ties. Browsers use `<device id>.<tab>`. Each browser keeps a random [[device id|device-id]]
+in `localStorage` (`padsync.device`). A fresh tab suffix on each page load prevents
+the server mistaking simultaneous writes for retries. `hlcDevice()` in
+`src/lib/activity.ts` extracts the device so the Mac can identify its own edits.
 
-In the browser the **writer id** is `<device id>.<tab>`. The [[device id|device-id]] is a random id stored in
-`localStorage` once per browser (`padsync.device`). The tab part is made fresh on every page load,
-so two tabs on the same Mac never produce identical stamps; the server could otherwise mistake one
-tab's write for a retry of the other's. `hlcDevice()` (`src/lib/activity.ts`) reads the device back
-out of a stamp, which is how the Mac tells its own edits from the iPad's.
-
-Every runtime validates stamps against the same pattern (`HLC_RE`). A malformed stamp is rejected,
-except that any valid stamp is allowed to replace a malformed one already stored, so a bad historic
-row can't block an entity forever (`hlcSupersedes`).
+All runtimes reject stamps that fail `HLC_RE`. In `hlcSupersedes`, any valid
+stamp can replace a malformed stored one.
 
 ## Deleting, undo and history
 
-Ordinary notebook deletion writes the entity again with `deleted: 1` and a
-fresh stamp ([[soft delete|soft-delete]]). The deleted row is a [[tombstone]]: it travels through sync like any
-other change, and because its stamp is newer, it wins on every device, including one that was
-offline when the delete happened. Without tombstones, an offline device would never learn that
-something was deleted, and might even upload it again.
+A [[soft delete|soft-delete]] writes `deleted: 1` with a fresh stamp. This
+[[tombstone]] syncs like an edit, preventing stale offline copies from
+restoring the deleted row.
 
-Several features are built on this:
-
-- **Erasing** is a soft delete of the strokes the eraser touched.
-- **Undo** (`src/ink/undo.ts`) keeps a per-session stack of closures that write the previous
-  versions back with new stamps. Because undo is itself an ordinary write, it syncs: undoing on the
-  iPad removes the stroke on the Mac too.
-- **Page history** (`src/lib/history.ts`) reconstructs past states from retained versions of
-  sections, strokes, images and text boxes. Changes within five seconds can share a history entry. It combines three sources: the rows as they are now (deleted ones included), the
-  versions this device replaced (`db.revisions`, kept by `src/lib/revisions.ts`: the newest 50 per
-  row, for 30 days), and, when signed in, the versions the room kept (`entity_revisions`, served by
-  `GET /api/notebooks/:id/history`). Restoring writes the old version again under its own id with a
-  new stamp, so it wins everywhere and nothing else on the page changes.
+- **Erasing** soft-deletes touched strokes.
+- **Undo** (`src/ink/undo.ts`) runs closures from a per-session stack to rewrite
+  previous versions with fresh stamps. These writes sync across devices.
+- **Page history** (`src/lib/history.ts`) covers sections, strokes, images and
+  text boxes. Changes within five seconds can share an entry. It combines
+  current rows (including deletions), local `db.revisions` (newest 50 per row
+  for 30 days, via `src/lib/revisions.ts`) and, when signed in, the room's
+  `entity_revisions` via `GET /api/notebooks/:id/history`. Restore rewrites
+  only the selected row under its original id with a fresh stamp.
 - **Recently deleted** in the library lists deleted notebooks and folders.
 
-One optimisation: a device that starts with an empty database doesn't download deleted ink, since
-nothing could ever show it there. Deleted notebooks and folders still come down, for *Recently
-deleted*.
+An empty database skips deleted ink but downloads deleted notebooks and
+folders for *Recently deleted*.
 
 ## The event log
 
 ![Drawing, erasing and undoing one stroke produce three successive row versions. The event log retains all three actions.](figures/undo-events.svg)
 
-Alongside entities there is an append-only log of **events** (`PadEvent`): strokes drawn, erases,
-undos, tool changes, which page you focused, zoom changes, visibility changes, copies, and card
-reviews (`card_review`, `card_review_undo`). Events are never changed. They are uploaded with sync
-(up to 500 at a time) into the room's `events` table.
+The append-only `PadEvent` log tracks strokes, erases, undos, tool changes,
+page focus, zoom, visibility, copies and reviews (`card_review`,
+`card_review_undo`). Sync uploads up to 500 events per batch to the room's
+`events` table.
 
-Events serve analytics rather than the app's state: the side panel's per-page activity counts,
-"recently changed" in the AI's context options, and, in future, fitting the flashcard scheduler's
-parameters to your own review history.
+Events feed the side panel's page counts and “recently changed” AI context.
+Future uses include tuning the scheduler from review history. Entities hold
+the current state.
 
 ## Where each device keeps its data
 

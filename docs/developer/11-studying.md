@@ -55,22 +55,18 @@ Nothing is deleted: answered questions and resolved gaps are closed and can be r
 
 ![After 90 quiet seconds or leaving the page, the browser sends new turns in a separate study job. Only new changes are applied.](figures/study-collector.svg)
 
-In the browser, the study collector turns a conversation into a proposed update.
+The sending device (usually the Mac) collects finished turns per concept.
+After 90 seconds without a new turn or on page exit, the browser submits new turns,
+`transcript.md`, page text and open items to the Mac. This separate `ask`
+job uses `notebookId` = `study:<course>` to stay out of page chat.
 
-1. The device that sent the turns (usually the Mac) keeps each finished turn about a concept section.
-2. Once that conversation has been quiet for 90 seconds (or you leave the page), it sends the new
-   turns to the Mac as a short `ask` job, with `notebookId` set to `study:<course>` so it never shows
-   up among the page's own questions. The job includes `transcript.md`, the concept's page text and
-   the record's open items.
-3. The AI writes `out/study.json` with only what changed: new questions and gaps, the ids of ones
-   answered or resolved, its "satisfied" verdict, the new summary.
-4. padSync applies that in code, skipping repeats, and never applies one reading twice. Judgements
-   come from what you said, not from what the AI thinks you know: an explanation that leaned on
-   heavy hedging, hand-waving, or being prompted for the key step's warrant is not "satisfied".
+`out/study.json` contains changes only. Apply new questions and gaps, resolved
+or answered ids, the satisfaction verdict and revised summary once per reading.
+Base the verdict on the student's explanation. Heavy hedging, hand-waving or
+needing a prompt to justify the key step rules out “satisfied”.
 
-The iPad's `padsyncStudy` in `PadModel/AskBundle.swift` builds the same kind
-of context. A receiving browser can adopt a turn sent by the iPad. The chat
-hand-off identifies the conversation. A separate job updates the study record.
+On iPad, `padsyncStudy` in `PadModel/AskBundle.swift` builds equivalent
+context. A browser can adopt an iPad turn via the chat hand-off.
 
 ### Where the record shows
 
@@ -79,8 +75,8 @@ hand-off identifies the conversation. A separate job updates the study record.
   opens over the page so a later question cannot displace existing handwriting.
 - **The Study tab** in the side panel: the concept on screen, its phase, *I'm satisfied*, your
   questions (add, tick off), open gaps, what's answered.
-- **Priority** (Sources → By priority): mastery blends your flashcards' recall (60%) with the
-  dialogues' verdict (40%).
+- **Priority** (Sources → By priority): mastery uses 60% card recall and 40% dialogue
+  evidence when both exist, otherwise the available score.
 - **Flashcards**: the cards chat gets `study.md` for a notebook in a course, so *make cards from my
   gaps and misconceptions* works.
 - **Office-hours list** (Sources → Study pages): open questions and gaps per concept as Markdown, to
@@ -111,30 +107,28 @@ algorithm that predicts when you're about to forget each card and schedules it j
 | `status` | `pending`, `approved` or `excluded` (see the approval queue). |
 | `suspended` | Kept, never asked. |
 
-A card's `notebookId` is the notebook it belongs to; its `parentId` is the page it came from, if any.
-Each thing a card asks (the card itself, or one cloze number) has its own `cardstate` entity, id
-`<cardId>:<n>` (`n` is 0 for a basic card): when it's due, when it was first and last answered, and the
-rest of the FSRS state. Content and schedule are separate rows so that editing a card on the Mac
-and grading it on the iPhone affect different entities.
+`notebookId` identifies the notebook and `parentId` the optional source page.
+Each prompt's `cardstate` row uses `<cardId>:<n>` (`n` = 0 for basic cards,
+otherwise the cloze number). It stores due, first and last answer times and
+remaining FSRS state. Editing content and grading update separate rows.
 
 ### Reviewing
 
 ![With 18 of 20 new prompts answered today, two slots remain. Due prompts come first, then the oldest two eligible new prompts across decks.](figures/queue-order.svg)
 
-- **The queue**: due prompts first, most overdue first; then new prompts in the order they were made,
-  up to the day's allowance (default 20; a prompt counts against the day it was first answered).
-  The allowance spans decks and counts first answers since local midnight.
-  Pending, excluded and suspended cards stay out. Cards created before approval
-  status existed are treated as approved.
-- **Browser keys**: Space or Enter shows the answer; 1 to 4 answer Again, Hard, Good, Easy (Space = Good);
-  Z undoes. The buttons show when each answer would bring the card back.
-- **Settings**: target recall (default 90%) and new cards a day.
-- **Logging**: every answer is logged as a `card_review` event with the state before and after; an
-  undo logs `card_review_undo`. That history is enough to fit FSRS's parameters to you later.
-- Reviews don't count as editing a notebook.
+- **Queue.** Show due prompts (most overdue first), then new prompts
+  in creation order. Count first answers across decks since local midnight
+  (default 20 per day). Skip pending, excluded and suspended cards. Treat
+  cards predating approval status as approved.
+- **Browser.** Space or Enter reveals. Keys 1–4 grade Again, Hard, Good or
+  Easy. Space also grades Good. Z undoes. Buttons show the next review time.
+- **Settings.** Adjust daily new cards and target recall (default 90%).
+- **History.** `card_review` records before and after states.
+  `card_review_undo` records reversals. These events support later FSRS
+  fitting. Reviewing leaves the notebook's edit status unchanged.
 
-Getting there: **Library → Cards** for every notebook's cards (the badge counts what's waiting today),
-or a notebook's **Cards** for that notebook's. The header switches between them.
+**Library → Cards** shows all notebooks. Its badge counts today’s queue. Open a notebook's
+**Cards** to restrict scope or switch in the header.
 
 ### The cards chat
 
@@ -206,22 +200,16 @@ long press to ask the AI for a change.
 
 ![A display offers a single-use token. A phone action consumes it. Replaying the same action cannot grade the next card.](figures/remote-token.svg)
 
-Open Cards on the display device and use the remote control on the phone.
-Native Mac and iPad can display cards. Browser review also supports the remote.
-The actions offered depend on the active screen, such as review or approval.
-The display owns the decision and writes it to its store.
+Open Cards on Mac, iPad or browser. The display offers actions for its current
+screen (review or approval) and commits decisions locally. `ios/PadSync/Cards/Remote.swift`
+and `src/components/cards/remote.ts` exchange live `cards` [[frames|frame]]
+on the signed-in room socket without offline queuing.
 
-`ios/PadSync/Cards/Remote.swift` and `src/components/cards/remote.ts` exchange
-live `cards` [[frames|frame]] over the signed-in room socket. They are never
-queued for offline delivery.
-
-1. A phone reviewing on its own asks every few seconds whether any screen is showing Cards (`probe`);
-   a page with cards answers (`here`).
-2. In remote mode the phone asks for a display every second (`find`). The display answers with an
-   `offer` (a single-use token, the choices, and what the phone should show) only while a phone has
-   asked recently, and only from its topmost view.
-3. The phone's swipe (`act`) names that token, so a late or repeated swipe can never grade the next
-   card.
+- During standalone review the phone sends `probe` every few seconds.
+  Displays showing Cards reply `here`.
+- In remote mode it sends `find` every second. Only the topmost view replies
+  to recent requests with an `offer` containing choices, phone display data
+  and a single-use token. Each swipe sends `act` with that token.
 
 ### Inside the iOS app
 
@@ -280,10 +268,10 @@ module whose opening comment explains it in full; this is the map.
   missed (the delayed checks retest it later). Practice is corpus first: an untried problem page of the
   course on the concept (tutorials and past papers before anything generated; with an exam near, ones
   with marks first, `findPracticeProblem`) before a new one is written.
-- **Delayed checks** (`follow-ups.ts`, `follow-up-schedule.ts`): after you correct a misconception, a
-  fresh problem on the same reasoning comes back later. Solving it alone passes (one more check in two
-  weeks); with a hint or a peek it's assisted (another in three days); otherwise it fails and the gap
-  reopens.
+- **Delayed checks** (`follow-ups.ts`, `follow-up-schedule.ts`) retest corrected
+  misconceptions on fresh problems. After an independent pass, check once
+  more in two weeks. A hint or peek triggers a three-day retry. Failure
+  reopens the gap.
 
 ![An independent solution schedules another check in two weeks. Help shortens the interval to three days. Failure reopens the gap.](figures/delayed-check.svg)
 

@@ -51,11 +51,11 @@ the live voice section of [Chat, sub-agents and voice](#md-chat-sub-agents-and-v
 
 ![With Keep Codex ready enabled, plain text without context or extra tools can reuse a per-login server. Attachments and verification use regular jobs.](figures/typed-routing.svg)
 
-Open **Settings → Models → Mac bridge** in the web app. The panel shows the last catalog the
-Mac reported, configured integrations, quota readings when available and average time to first
-text across models with samples since the last restart. It is a configuration snapshot. A login
-can expire between readings. The settings below start off and sync with **Sub-agents**.
-The Mac applies them when it claims the next typed chat, including chats from the iPad.
+**Settings → Models → Mac bridge** on the web shows the last reported catalog,
+integrations, available quotas and average time to first text for models sampled
+since restart. Logins can expire between reports. These options default off,
+sync with **Sub-agents** and apply when the Mac claims the next typed chat,
+including iPad requests.
 
 - **Search across courses** lets the lead call `search_library`. It searches local text notes,
   subtitles, cached PDF pages and lecture units, plus visible Markdown and typed notes in
@@ -69,9 +69,10 @@ The Mac applies them when it claims the next typed chat, including chats from th
   model's code. It can print results and return a small `plot.png`. Network connections,
   subprocesses and writes outside the scratch directory are denied. This applies to this
   tool only. The provider's own code tools still follow the chat's Run code setting.
-- **Keep Codex ready** reuses an app server per login for plain text with Web search, Run
-  code and library search off. It restores history after idle expiry or a conversation
-  change. Attachments, verification and study tasks use the regular job path.
+- **Keep Codex ready** reuses one app server per login for plain text without
+  notebook context, Web search, Run code or library search. Idle expiry and
+  conversation changes restore history. Attachments, verification and study
+  tasks take the regular path.
 - **Choose a model automatically** overrides the selected lead for typed questions. It scores
   allowed models by question length and keywords, model family, measured latency and
   remaining quota. It skips hidden models and readings below 5%. Without an eligible
@@ -127,10 +128,9 @@ Browser or native app → selected files and question
 
 ![The same selection can provide Markdown for reading, JSON for identifying edits and PNG images for inspecting the handwriting.](figures/ask-bundle.svg)
 
-The default input is a [[bundle]] of selected files. The browser uses
-`src/lib/ask-bundle.ts` to gather data and `buildBundle` in `src/lib/context.ts`
-to assemble it. The native apps assemble their own inputs. Optional search
-tools can add further material. A notebook bundle can contain the following files.
+The browser gathers selected files in `src/lib/ask-bundle.ts` and assembles
+the [[bundle]] with `buildBundle` in `src/lib/context.ts`. Native apps build
+their own inputs. Optional search tools can add context.
 
 ```
 README.md          what each file is, and how to send changes back
@@ -144,19 +144,15 @@ study.md           for a course concept page: what you understand and what's ope
 reading.md         for a book: where you are, and not to give away what's ahead
 ```
 
-**Why Markdown, JSON and PNG rather than a PDF?** A PDF the browser can make cheaply is just
-pictures of the pages: the AI would have to read the maths back from pixels. A PDF with real text
-needs fonts and maths glyphs embedded, and extracting text from it is still lossy. Most importantly,
-the AI is allowed to *change* the material and send it back, and nobody can apply a PDF edit to a
-notebook. Markdown and JSON keep printed content, typed notes and solutions exactly, and JSON in
-padSync's own format can be checked and applied page by page. The PNG is the only faithful way to
-carry handwriting, since ink has no text form and raw stroke points would be large and meaningless
-to a model.
+**Why avoid PDF here?** Image PDFs force the model to read maths from pixels.
+Text PDFs need embedded fonts and maths glyphs, still lose information on
+extraction and cannot supply applicable notebook edits. Markdown and JSON
+preserve print, notes and solutions. JSON ids allow page-level validation
+and edits. PNG captures handwriting without sending bulky raw stroke points.
 
-`buildBundle` is a pure function with no access to the screen or the database, so the preview and
-the actual send use **the same bundle**: once built, it is cached against a signature of the options
-and the full stamps of every page and its ink, and Send posts exactly that. If anything changes, it
-is rebuilt and the preview refreshes.
+`buildBundle` is pure, independent of the UI and database. Preview and Send
+share a cached bundle keyed by options and full page and ink stamps. A change
+rebuilds it and refreshes Preview.
 
 ### Choosing what to send
 
@@ -206,30 +202,26 @@ How each agent is restricted:
 
 ![A returned edit to A becomes a patch, omitted page B stays intact and new page C with blocks is proposed for addition.](figures/review-patch.svg)
 
-When the agent finishes, the bridge collects `out/`, carefully, because the agent controls what's
-in it: `out/` and any folder inside it must be real folders inside the job folder (not links
-elsewhere); files are opened without following links and must be the same file that was listed; at
-most 20 files and 2 MB. They are sent with the final update and stored on the job as `resultFiles`.
+Treat agent output as untrusted. Require `out/` and its subdirectories to be
+real directories inside the job folder. Open files without following links,
+verify each against its listing and enforce 20 files and 2 MB total. The
+final update stores them as `resultFiles`.
 
-For a returned `notebook.json`, `src/lib/roundtrip.ts` compares the proposed
-pages with the notebook. The web review is `src/components/ReviewView.tsx`.
-Native Mac review is `mac/PadSyncMac/Chat/MacReviewSheet.swift`. Accept or
-reject the changes there. The client writes accepted edits into the store.
-A missing page in the returned file never requests deletion.
+`src/lib/roundtrip.ts` compares returned `notebook.json` pages with the current
+notebook. Omitted pages stay intact. Review proposals in
+`src/components/ReviewView.tsx` or `mac/PadSyncMac/Chat/MacReviewSheet.swift`.
+Only accepted edits reach the store.
 
-When a notebook is generated from attached lecture PDFs, each page keeps a reference to the exact
-PDF and page numbers it came from, frozen when the job is created, so editing attachments later
-can't relabel an existing result. Accepting a result writes the content, an event and a receipt in
-one transaction, and the imported pages have predictable ids, so accepting the same result twice,
-even offline on two devices, doesn't duplicate anything.
+For lecture PDFs, freeze each page's source PDF and page numbers at job creation
+so later attachment changes cannot relabel it. Acceptance writes content, event
+and receipt atomically. Predictable page ids prevent duplicate imports even
+when two offline devices accept the same result.
 
 ## Jobs that return a file
 
-Many features outside the chat ask the AI for structured data rather than prose: study-record
-updates, flashcard drafts, practice problems, diagnostics, exam papers, marking. They use a shared
-helper (`src/lib/ask-job.ts`): send a question with files, and expect the answer in
-`out/<name>.json`, which padSync then checks and applies in code. The AI never writes to padSync
-directly; it proposes, and code (or you) decides.
+Study records, flashcards, practice, diagnostics, exams and marking use
+`src/lib/ask-job.ts`. It sends the question and files. Client
+code checks `out/<name>.json` and applies proposals subject to any required review.
 
 Which model runs each of these is chosen per job type in Settings → AI models
 (`src/lib/task-models.ts`), defaulting to the chat's default model.

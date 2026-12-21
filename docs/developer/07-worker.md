@@ -47,24 +47,18 @@ tested in-process with [[Vitest|vitest]] without Cloudflare.
 
 ![The bridge gets a wake-up over its socket and uses HTTP to claim the job and submit results. Device sync uses a separate socket.](figures/room-channels.svg)
 
-The room accepts two kinds of [[WebSocket|websocket]]:
+On acceptance, the room tags each [[WebSocket|websocket]] for group delivery.
 
-- **Device sockets** (`/ws`): every open copy of the app. They carry sync exchanges, receive `rows`
-  pushed after other devices' changes, and relay live [[frame]]s.
-- **The bridge socket** (`/bridge`) receives job wake-ups. A bridge can send
-  `page_callout` frames to devices. It uses authenticated HTTP for claims and results.
-  Device sync messages are refused on this socket.
+- `device` (`/ws`) handles sync, pushed `rows` from peers and live [[frame]]s.
+- `bridge` (`/bridge`) receives job wake-ups and can send `page_callout` to
+  devices. It refuses device sync. Claims and results use authenticated HTTP.
 
-A native app can request an additional iPad or Mac tag when connecting to
-`/ws`. The room issues a `nearby` message with temporary pairing credentials
-only to a single pair of these sockets. Changes in membership tell the iPad
-when to keep sending previews for other clients. The bridge cannot join a
-pair. See [Sync](#md-sync) for the direct connection.
+Native clients can request iPad or Mac tags on `/ws`. Only one pair receives
+temporary credentials via `nearby`. Membership changes tell the iPad whether
+other clients still need previews. The bridge cannot pair. See [Sync](#md-sync).
 
-Sockets are tagged `device` or `bridge` when accepted, so the room can send to one group. They use
-[[hibernation]]: between messages, the room can be removed from memory while sockets stay connected,
-and Cloudflare wakes it when the next message arrives. A plain `"ping"` is answered `"pong"` by the
-platform without waking the room at all.
+During [[hibernation]], sockets stay connected while the room leaves memory.
+Messages wake it, except that Cloudflare answers `"ping"` with `"pong"` directly.
 
 ### The database schema and migrations
 
@@ -150,14 +144,13 @@ receives 403. An unsupported authorization header on a session route receives
 
 ![A client session gets a ticket for /ws. A bridge device token gets a bridge ticket for /bridge. Admin scripts use server tokens.](figures/worker-tickets.svg)
 
-The Worker also signs its own small tokens: base64 JSON plus an HMAC keyed by `SYNC_SECRET` (a
-different secret from the session's, so none of them can be turned into a sign-in). Each lasts two
-minutes:
+Two-minute tokens contain base64 JSON and an HMAC keyed by `SYNC_SECRET`.
+The separate session secret prevents using them to sign in.
 
-- a **[[ticket]]**, fetched with a browser or native session, to open its `/ws` socket (browsers can't
-  set headers on a WebSocket, so the ticket travels as a WebSocket subprotocol);
-- a **bridge ticket**, fetched by the bridge with its device token, to open `/bridge`;
-- a **server token**, used by admin scripts calling `/admin/*` on your behalf.
+- Browser and native sessions obtain a [[ticket]] for `/ws`. Browsers pass it
+  as a WebSocket subprotocol because they cannot set custom socket headers.
+- A bridge device token obtains a ticket for `/bridge`.
+- Admin scripts use a server token for `/admin/*`.
 
 ### Device tokens
 
@@ -190,24 +183,23 @@ A [[job]] is a piece of work for the Mac. There are four kinds:
 
 ![After ten minutes without a heartbeat, run B can reclaim the same job. The new claim makes a late update from run A stale.](figures/job-lease.svg)
 
-1. **Created.** `POST /api/jobs` (or a new chat turn) stores the question and its files. Small files
-   travel inline; large ones (lecture PDFs, recordings) are declared up front and uploaded in parts
-   with `PUT /api/jobs/:id/inputs` while the job is `uploading` (`src/lib/uploads.ts`).
-2. **Queued.** The room wakes the bridge over its socket (`wakeBridge` sends `{t: "jobs"}`).
-3. **Claimed.** `POST /api/bridge/claim` selects the oldest runnable job.
-   A source scan needs scanning support. A pipeline can use a saved model override.
-   Voice input needs transcription support. Earlier active turns block a thread,
-   and the bridge reports courses it is already working on. A new [[lease]]
-   (`clm_…`) identifies this run even on the same bridge.
-4. **Running.** The bridge sends the answer as it streams (`output`, `thinking`, sub-agent cards)
-   with `POST /api/bridge/jobs/:id`, and a [[heartbeat]] every few seconds.
-5. **Finished.** The last update carries the status and any files the agent returned
-   (`resultFiles`). Output is capped at 200,000 characters and thinking at 100,000.
+1. **Create.** `POST /api/jobs` or a chat turn stores the question and small
+   files inline. Declare large inputs (such as lecture PDFs and recordings) first,
+   then send parts via
+   `PUT /api/jobs/:id/inputs` while `uploading` (`src/lib/uploads.ts`).
+2. **Queue.** `wakeBridge` sends `{t: "jobs"}` over the bridge socket.
+3. **Claim.** `POST /api/bridge/claim` selects the oldest runnable job.
+   Scans require scanning support, voice requires transcription and pipelines
+   can use saved model overrides. Earlier active turns block their thread.
+   The bridge reports busy courses. Each run gets a unique [[lease]] (`clm_…`).
+4. **Stream.** Send `output`, `thinking` and sub-agent cards via
+   `POST /api/bridge/jobs/:id`, with a [[heartbeat]] every few seconds.
+5. **Finish.** Send status and `resultFiles` in the last update. Output is
+   limited to 200,000 characters and thinking to 100,000.
 
-If a bridge goes quiet for 10 minutes (`STALE_AFTER_MS`), the job can be claimed again, with a new
-lease. Current clients include the claim id on updates. A stale id is refused.
-A network partition can still leave two processes doing the work. Guard result
-application against duplicates.
+After 10 quiet minutes (`STALE_AFTER_MS`), another claim can take over.
+Current clients include the claim id on updates. Reject stale ids and guard
+against duplicate results if a network partition leaves both runs active.
 
 ### Course workspaces and job inputs
 
@@ -240,19 +232,19 @@ count Unicode code points. See [Chat, sub-agents and voice](#md-chat-sub-agents-
 
 ![A 19 MiB PDF uses two 8 MiB parts and a 3 MiB final part. Completion checks part sizes, total length and the PDF signature.](figures/upload-parts.svg)
 
-`api/files.ts` handles PDF storage in [[R2|r2]]:
+`api/files.ts` keys [[R2|r2]] objects by login hash and server-generated
+random id, independent of filenames.
 
-- **Keys** are a hash of the login plus a server-made random id, never the file's name.
-- **Uploads** use a [[multipart upload|multipart-upload]]. The Worker issues
-  [[signed URLs|presigned-url]] for `PUT /api/pdfs/:id/parts/:n` valid for an hour.
-  It streams each part into R2 and records the part in the room. Parts are 8 MiB
-  except the last. Completion checks part sizes, total length and the PDF signature.
-  The client supplies the page count and [[SHA-256|sha256]] fingerprint.
-- **Downloads** use a five-minute URL for `/api/pdfs/:id/file`. The Worker supports
-  range requests. Clients check the original before caching.
-- **Cleanup** can reclaim abandoned uploads after a day. A finished PDF whose
-  notebook was deleted or never synced has a 30-day grace period. Completing and
-  deleting use separate states to avoid racing each other.
+- **Upload.** A [[multipart upload|multipart-upload]] uses one-hour
+  [[signed URLs|presigned-url]] for `PUT /api/pdfs/:id/parts/:n`. The Worker
+  streams 8 MiB parts (last may be shorter) to R2 and logs each in the room.
+  Completion verifies part sizes, total length and PDF signature. The client
+  supplies page count and [[SHA-256|sha256]] fingerprint.
+- **Download.** `/api/pdfs/:id/file` supports ranges for five minutes per URL.
+  Verify the original before caching.
+- **Cleanup.** Reclaim abandoned uploads after a day. Allow 30 days for completed
+  PDFs whose notebooks were deleted or never synced. Separate completion and
+  deletion states prevent races.
 
 ### Printed layout files
 

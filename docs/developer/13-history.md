@@ -13,7 +13,7 @@ Git history contains the original design notes and implementation sequence.
 | 17 Nov | Neon Realtime delivered change notifications. The Mac gained the chat panel, context controls and PDF notebooks. |
 | 18–19 Nov | Pencil recording and replay helped diagnose lost input, stray dots and Safari pressure and lift-off samples. Zoom expanded to 25–300%. |
 | 21–22 Nov | The native iPad editor added a local store, bundled renderer, Pencil Pro support, undo across remote changes and lasso prompts. |
-| 1 Dec | The Cloudflare Worker took over the API and static site. Sync moved to a Durable Object and PDFs to R2. Neon and Vercel were retired. |
+| 1 Dec | The Worker replaced Vercel for the API and static site. Sync moved to a Durable Object and PDFs to R2, retiring Neon. |
 | 2 Dec | Books and the reading companion shipped. |
 | 7 Dec | Vite and React Router replaced Next.js. The first Mac app hosted the web editor in a Swift window. |
 | 8 Dec | iOS screens moved to Swift. Recovery code remained for unsynced web edits. |
@@ -73,19 +73,16 @@ readings for review. The checks depend on the writing mode.
 
 ![A lost pointerup left the old gesture open. A fresh pen-down now commits the stale gesture and starts a new stroke.](figures/lost-pointer.svg)
 
-These findings shaped the ink engine and are easy to break by accident:
-
-- **The Pencil freeze.** The controller ignored a new pen-down while a gesture was open, and only
-  listened to that gesture's pointer. One lost `pointerup` (lost capture, Scribble, an edge swipe, a
-  page unmounting mid-stroke) left the gesture open forever, so every later Pencil touch was ignored
-  and pinch-zoom was disabled too. Now a new pen-down commits the stale gesture and starts fresh, and
-  lost capture, blur, page hide and unmounting all end a gesture.
-- **Pen versus scrolling.** Pencil touches on the writing surface cancel the browser's scrolling
-  with a non-passive `touchstart` handler, while fingers still scroll. A pen touch during momentum
-  scrolling can still be cancelled by WebKit; it now commits and frees the pen instead of wedging.
-- **Main-thread work during writing.** Event logging and activity notifications for strokes run when
-  the browser is idle, and background sync waits while a gesture is open, so nothing competes with
-  drawing.
+- **Pencil freeze.** A lost `pointerup` left the controller listening only
+  to the stale pointer, blocking later strokes and pinch zoom. Triggers
+  included lost capture, Scribble, edge swipes and mid-stroke unmounts.
+  A new pen-down now commits the stale gesture. Lost capture, blur, page
+  hide and unmount also end gestures.
+- **Scrolling.** A non-passive `touchstart` cancels browser scrolling for
+  Pencil input while preserving finger scrolling. If WebKit cancels a pen
+  touch during momentum scrolling, commit and release the pen.
+- **Main thread.** Defer stroke logging and activity notifications until
+  browser idle time. Pause background sync during gestures.
 - **Safari's quirks** (measured from real recordings): a placeholder pressure of 0.08 at the start of
   every stroke, a lift-off point that often hooks backwards, positions on a half-unit grid, and
   coalesced samples at 240 Hz. Each has a render-time fix; see

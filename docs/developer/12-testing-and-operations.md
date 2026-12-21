@@ -34,12 +34,11 @@ node .claude/skills/verify/scripts/verify.mjs --run --quick
 node .claude/skills/verify/scripts/verify.mjs --run
 ```
 
-The first command lists checks for the changes since the merge base with
-`origin/main`, including local edits and new files. Use the second while
-iterating and the third before committing and shipping. Rules live in
-`.claude/skills/verify/verify-rules.json`. The runner builds the site for
-Worker checks and starts a private Worker. `--only` selects a specific
-check even in a clean checkout. `--include` adds one to the selected set.
+The verifier lists checks for changes since the merge base with `origin/main`,
+including local edits and new files. Use quick mode while iterating and the
+full run before committing and shipping. `--only` selects a check even on
+a clean checkout. `--include` adds one. Worker checks build the site and
+start a private Worker. See `.claude/skills/verify/verify-rules.json`.
 
 | Change | What to run and look for |
 | --- | --- |
@@ -122,18 +121,20 @@ configuration and failure diagnostics.
 
 ![The iPad simulator and Mac browser use separate fault proxies to reach one local Worker. The harness compares both client stores with the room.](figures/fault-proxies.svg)
 
-`npm run check:native-harness` runs the **real iOS app** in an iPad simulator (its SQLite store,
-PencilKit canvases, sync engine and socket) beside a signed-in Mac Chromium, against a local Worker
-with a room of its own. Each device reaches the Worker through its own fault proxy
-(`fault-proxy.mjs`), which can go offline, drop the socket or fail the next matching request, and
-logs every request and socket frame. The app is driven through `ios/PadSync/Debug/TestControlServer.swift`,
-a JSON control server that exists only in Debug builds launched with `-testControlPort`: it reports
-the store and what a canvas draws, and performs actions through the app's own code paths (draw,
-erase, lasso move, undo, scroll, background, sign out and in, injected failures). `compare.mjs`
-compares the three stores (the iPad's SQLite, the Mac's IndexedDB, the room) row by row and names the
-first mismatch.
+`npm run check:native-harness` pairs the iPad simulator's iOS app (SQLite,
+PencilKit, sync engine and socket) with signed-in Chromium on Mac in a
+dedicated local Worker room.
 
-The scenarios:
+- Each `fault-proxy.mjs` logs requests and socket frames. Independently
+  disconnect a client, drop its socket or fail the next matching request.
+- Debug builds launched with `-testControlPort` expose the JSON server in
+  `ios/PadSync/Debug/TestControlServer.swift`. Inspect store and canvas,
+  inject failures or drive drawing, erasing, lasso moves, undo, scrolling,
+  backgrounding and sign-out/in through app code.
+- `compare.mjs` reports the first row mismatch across iPad SQLite, browser
+  IndexedDB and the room.
+
+The harness covers these scenarios.
 
 - `ft001-native-mac-harness.mjs`: a stroke from the iPad recoloured, resized and moved on the Mac; a
   Mac stroke erased on the iPad; cold reopens of both.
@@ -147,9 +148,10 @@ The scenarios:
 - `ft014-history-restore.mjs` and `ft037-layers.mjs` (`check:native-recovery`): page history and
   handwriting layers across both devices.
 
-`npm run check:native-web` is the lighter version: the iOS unit test `NativeWebSyncTests` (which only
-runs when this script passes it a local Worker's address and a session) draws a real PencilKit stroke
-through `StrokeCodec`, `SyncEngine` and the socket, erases it, and the Mac must see both.
+For a lighter check, `npm run check:native-web` supplies the local Worker
+address and session required by `NativeWebSyncTests`. The Mac must see a
+PencilKit stroke sent through `StrokeCodec`, `SyncEngine` and the socket,
+then see its erasure.
 
 Some things need a physical iPad and are checked by hand: drawing, locking for 30 seconds and
 unlocking; drawing in Airplane Mode and reconnecting; and switching networks while drawing. Every
@@ -215,13 +217,15 @@ off by name. Native outcomes are recorded by launching the Debug app with
 
 ![Contact in frame 100 and visible ink in frame 104 span four frame intervals. At 240 frames per second the delay is about 16.7 milliseconds.](figures/camera-latency.svg)
 
-A web page can't measure the time from the Pencil touching the glass to ink appearing; that needs a
-camera. With Low Power Mode off, zoom at 100%, and a camera recording at 240 frames per second or
-more that sees the Pencil tip and the screen's top-left corner: launch the app with
-`-latencyRun -openNotebook <id>` (or tick *Latency run* in the Pencil lab), write at least 20 short
-strokes (a black square flashes in the corner on each frame the app drew for), then read each
-stroke's contact and first-ink frames off the video with `scripts/pencil-latency.mjs` (`frames`,
-then `analyze`). `compare` refuses runs on different hardware, mode, zoom or refresh rate.
+1. Disable Low Power Mode and set 100% zoom. Film the Pencil tip and screen's
+   top-left corner at 240 fps or faster. Browser timestamps alone cannot
+   measure physical contact to visible ink.
+2. Launch with `-latencyRun -openNotebook <id>` or enable *Latency run* in
+   Pencil lab. Write at least 20 short strokes. A black square marks each
+   frame the app drew.
+3. Run `scripts/pencil-latency.mjs` (`frames`, then `analyze`) on the video
+   to identify contact and first-ink frames per stroke. `compare` requires matching
+   hardware, mode, zoom and refresh rate.
 
 ### Workload profiles
 
@@ -296,19 +300,16 @@ fixed format.
 
 ![The same Markdown and SVGs ship through the web build and the Mac bundle. Deploying the Worker updates only the web copy.](figures/guide-release.svg)
 
-Run full local verification before committing. GitHub Actions deploys the
-site and Worker on relevant pushes to `main`. The workflow in
+Run full local verification before committing. On relevant pushes to `main`,
 `.github/workflows/deploy.yml` installs both lockfiles, builds `out/`, stamps
-`/version.json` with the commit and runs `npx cf deploy` with the repository's
-`CLOUDFLARE_API_TOKEN` secret. It skips changes confined to iOS, Mac,
-other documentation and Markdown. **The developer guide is an exception.**
-Files under `docs/developer/` are part of the site and the Mac bundle.
+`/version.json` with the commit and runs `npx cf deploy` using
+`CLOUDFLARE_API_TOKEN`. Changes limited to iOS, Mac, docs or Markdown skip
+deployment except `docs/developer/`, which ships with the site and Mac bundle.
 
-For a task on a branch, fetch `origin/main`, run the merge workflow in a
-temporary worktree, resolve any conflicts and verify the integrated result.
-The merge command’s `--verify` runs quick checks. Run full verification there
-before finishing the merge. Set `branch` to the task branch and
-`worktree` to the path printed by the merge command.
+For a branch, fetch `origin/main` and integrate in a temporary worktree.
+Set `branch` to the task branch and `worktree` to the printed path. Resolve
+conflicts and run full verification before finishing. The merge command's
+`--verify` runs quick checks only.
 
 ```bash
 git fetch origin main

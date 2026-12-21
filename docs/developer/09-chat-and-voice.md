@@ -35,23 +35,19 @@ means changing all three together.
 
 ![A current delta at the expected offset can append. Ignore older revisions. Fetch the turn when its offset leaves a gap.](figures/delta-merge.svg)
 
-The bridge reports new text or a replacement. The room updates the turn and sends a
-`chat` message over the device socket. Small changes can ride inside that message.
-`MacChatModel.applyStreamDelta` checks that it knows the job and can apply the
-offset and text revision. An old revision is ignored. Missing context or a gap
-requires fetching the turn. The browser uses `useChat.ts` and `mergeTurns` for the
-same problem.
+The room applies bridge appends or replacements and pushes `chat` over the
+device socket, embedding small deltas. `MacChatModel.applyStreamDelta` and
+the browser's `useChat.ts` / `mergeTurns` check job, revision and offset.
+Ignore older revisions. Fetch the turn on missing context or gaps. A replacement
+from a new claim invalidates the previous offset to avoid splicing answers. Count answer and thinking
+offsets separately in Unicode code points.
 
-On refresh the client can ask for changes since a job revision. A turn still in
-progress comes back even if it hasn't changed. Answer and thinking text have
-independent offsets, counted in Unicode code points. If a new claim replaces
-the output, the old offset no longer applies. Appending blindly here would
-duplicate text or splice two answers together. Polling also covers a lost
-notification. Hidden tabs suspend listening. A parked app can keep listening.
+Refresh by job revision always includes active turns, even unchanged ones.
+Polling covers missed notifications. Hidden tabs stop listening, but a parked
+Mac app can continue.
 
-**Thinking** is streamed separately from the answer. While the agent thinks, the chat shows it in
-grey; once the answer starts, it folds into "Thought for N s". Text the agent writes before using a
-tool ("Let me check…") is moved into the thinking, so the answer reads cleanly.
+**Thinking** streams in grey, includes text preceding tool calls and collapses
+to “Thought for N s” when the answer starts.
 
 ### The interface
 
@@ -97,17 +93,13 @@ See [The iOS app](#md-the-ios-app) for offline delivery.
 
 ![A successful resume sends the new message and files. A failed resume starts a new session with the newest 60,000 characters of history at most.](figures/resume-history.svg)
 
-For a regular resumable run, the bridge uses the provider's saved session.
+For regular turns, resume a matching agent session with `claude -p --resume <id>`
+or `codex exec resume <id>`, sending only new input and files. If unavailable,
+expired, under another login or unsuccessful, start fresh with “the conversation
+so far”. Keep the newest 60,000 characters and flag truncation. Retry at most once.
 
-1. **Resume.** If the thread's saved session belongs to the same agent, the bridge resumes it
-   (`claude -p --resume <id>`, `codex exec resume <id>`) and sends only the new message and this
-   turn's files.
-2. **Otherwise, or if resuming fails** (the session expired, or the turn uses another login), the
-   earlier turns go into the prompt as "the conversation so far" (newest kept, cut at 60,000
-   characters with a note), and a new session starts. This is retried once at most.
-3. The bridge records the new session id on the thread. A routed turn, study pack
-   or warm text turn can use a different path. The room's turn history remains the
-   shared record when a provider session is unavailable.
+Store the new session id on the thread. Routed turns, study packs and warm text
+turns can follow other paths. The room retains shared history independently.
 
 ### Models and logins
 
@@ -187,18 +179,17 @@ option, gets a configuration file written into the lead's own job folder plus a 
 
 ![A lead with two active helpers has one free slot. If both use login A, another helper must use an eligible login with capacity.](figures/helper-capacity.svg)
 
-- **The setting** (`ai.subagents`, synced): which models on which logins, and each one's effort
-  range. Unset, every model the chat offers on personal logins is allowed; work logins (`*_work`) are
-  off until you allow them. An effort outside the range is moved to the nearest allowed one.
-- **Caps**: at most 3 running at once per lead (configurable up to 6) and 6 started per reply (up
-  to 12); at most 2 per login and 4 per Mac across all leads.
-- **Plan limits**: a login at 98% or more of any window is refused, so the lead picks another.
-- **One level, read-only**: sub-agents run with editing and code off, in a fresh folder holding
-  copies of only the files the lead passed, with no harness tools of their own.
-- **Endings**: when the lead's reply ends, sub-agents it didn't wait for are stopped; stopping the
-  turn stops all of them; each times out after 20 minutes. A sub-agent the lead waits for (not a
-  background one) is stopped a minute before the lead's own run ends, so it can't outlive the reply
-  that needs its answer.
+- **Permissions.** Synced `ai.subagents` selects models, logins and effort
+  ranges. Default to all offered personal models. Work logins (`*_work`)
+  require opt-in. Clamp effort to the nearest allowed value.
+- **Capacity.** Each lead defaults to 3 concurrent and 6 total starts per reply,
+  configurable up to 6 and 12 respectively. Across leads, allow 2 concurrent
+  per login and 4 per Mac. Switch logins if any quota window reaches 98%.
+- **Isolation.** Give each helper a fresh folder containing only copied inputs
+  from the lead. Disable editing, code and harness tools. No nested helpers.
+- **Lifetime.** Stop all helpers on cancellation and any remaining helpers
+  when the lead finishes. Each times out after 20 minutes. A helper the lead
+  awaits stops one minute before the lead's deadline.
 
 ### Figures and callouts
 
@@ -264,43 +255,37 @@ and `useVoice.ts`. They share chat turns but record and play audio differently.
 
 ![Native Mac dialogue runs Parakeet locally. Browser dialogue sends audio to Whisper on the Mac bridge. Both send text to chat and can use Kokoro for playback.](figures/voice-paths.svg)
 
-**Spoken reply and visual reference.** On Mac and web, the tutor decides on each turn
-whether a reference would help. Recall practice and quick checks usually stay spoken.
-A formula, comparison or worked example can appear alongside the narration. The listening
-device sends `dialogueVisual` to indicate support. If the tutor adds a reference, a Markdown
-rule separates it from speech. Playback and captions stop at the rule, and the transcript
-folds when the reference appears. Voice-only turns keep their full transcript visible.
+**Visual references.** Mac and web listeners advertise `dialogueVisual`.
+The tutor can add a formula, comparison or worked example after a Markdown
+rule. Playback and captions stop at the rule and the transcript folds.
+Voice-only turns, typical for recall and quick checks, keep it visible.
 
-**Native Mac dialogue** uses [[Parakeet|parakeet]] TDT v3 for transcription and [[Kokoro|kokoro]] for replies.
-The app starts two local copies of `bridge/transcribe.py` when dialogue opens so each can warm up
-independently. After 650 ms of quiet, it passes 16 kHz mono audio through a private pipe. Only the
-transcript and selected context go to chat. Replies play sentence by sentence, with the system
-voice as a fallback. Ending dialogue stops both workers.
+**Native Mac.** Opening dialogue starts two local `bridge/transcribe.py`
+processes to warm [[Parakeet|parakeet]] TDT v3 and [[Kokoro|kokoro]] independently.
+After 650 ms of silence, a private pipe carries 16 kHz mono audio. Only text
+and selected context reach chat. Replies play sentence by sentence with system
+voice fallback. Closing dialogue stops both workers.
 
-**Browser dialogue and voice attachments** use the bridge on the Mac. The bridge keeps its
-models loaded through `bridge/speech.ts` and `bridge/transcribe.py`.
+**Browser and voice attachments.** After 700 ms of silence ([[VAD|vad]]), the
+browser attaches the recording. The Mac bridge keeps models loaded via
+`bridge/speech.ts` and `bridge/transcribe.py`. The speech worker stops when
+idle and restarts on demand.
 
-- **Your voice** → text with [[Whisper|whisper]] ([[speech to text|stt]]), given a hint of the words you're studying.
-  The transcript is kept verbatim, hesitations and self-corrections included, so the tutor can hear
-  a hedged guess: the hint is wrapped in a short prompt that sounds like someone thinking aloud
-  (Whisper copies its prompt's style), capped near 120 tokens; each turn is decoded on its own
-  (`condition_on_previous_text=False`) and, when it fits one 30-second window, without timestamps.
-- **Lecture recordings** → text with [[Parakeet|parakeet]], which also gives word timings. This runs on a
-  separate worker so transcribing an hour of lecture never delays a conversation.
-- **The AI's reply** → voice with [[Kokoro|kokoro]] ([[text to speech|tts]]).
-
-The browser records your voice, detects when you stop talking ([[VAD|vad]]: 700 ms of quiet ends your
-turn), and sends the recording as an attachment. The speech worker stops after a quiet spell and
-starts again on the next turn.
+- [[Whisper|whisper]] ([[speech to text|stt]]) imitates prompt style. Hint at
+  study terms in a thinking-aloud prompt of about 120 tokens maximum to
+  preserve the verbatim transcript, including hesitations and self-corrections.
+  Decode each turn independently
+  (`condition_on_previous_text=False`), omitting timestamps if it fits 30 seconds.
+- A separate [[Parakeet|parakeet]] worker transcribes lectures with word timings
+  without blocking dialogue.
+- [[Kokoro|kokoro]] handles replies ([[text to speech|tts]]).
 
 ### Measuring the delay
 
 ![Measure from speech end to audio start. Separate silence detection, transport, transcription, model delay and playback using trace timestamps.](figures/voice-trace.svg)
 
-For a browser voice turn, inspect the [[latency trace|latency-trace]] in
-`src/lib/chat-trace.ts`. The timestamps separate silence detection, connection
-time, transcription, model response and audio playback. Native Mac dialogue
-transcribes locally, so its path skips the browser's audio upload.
+The browser [[latency trace|latency-trace]] in `src/lib/chat-trace.ts`
+uses the full stamps below. Native Mac transcription skips audio upload.
 
 | Step | Stamps |
 | --- | --- |
@@ -356,22 +341,18 @@ Spoken turns have two execution paths in `bridge/live-voice.ts`.
 
 ![Two voice turns share an identical prefix for the same section. File paths, notes and speech follow it so changing them leaves the prefix intact.](figures/voice-prefix.svg)
 
-**Prompt order for the cache.** A spoken turn's prompt is built in two parts (`dialogueParts` in
-`bridge/lib.ts`): a **static prefix** — the role and the dialogue rules, then the page's own text
-(`notebook.md` and the like, sorted by path) — and a **dynamic tail**: where the job's files are,
-`study.md`, notes for this turn, and what you said, last. Nothing that changes from turn to turn
-(times, temporary folder names, counters) comes before the tail, so the prefix is byte-identical
-across turns and the provider's prompt cache keeps it; the harness lists its [[MCP|mcp]] tools in
-alphabetical order for the same reason. The bridge logs each warm turn's input, cache-read and
-cache-write token counts.
+**Prompt caching.** `dialogueParts` in `bridge/lib.ts` puts role, dialogue
+rules and path-sorted page text (`notebook.md`, etc.) first. Keep this prefix
+byte-identical and sort [[MCP|mcp]] tools alphabetically. Append job paths,
+`study.md`, notes and finally the utterance. Keep timestamps and counters
+in this tail. Warm turns log input, cache-read and cache-write tokens.
 
-**Pictures of your handwriting only when they say something new.** A spoken turn sends the page as
-text; a picture of the part of the section on screen (at most 1600 px on its longer side) goes too
-only on the first turn about that section in a dialogue, when its ink changed since the last picture
-(the section's stroke and note revision), or when typed words point at the writing. The decision is
-`InkGate` in `src/components/chat/useDialogue.ts`. The warm worker keeps the last picture in its
-conversation; when your spoken words point at the writing ("look at what I wrote") and nothing new
-was sent, the bridge tells the model to use that picture, or, if it has none, to ask you.
+**Handwriting.** Spoken turns include page text. `InkGate` in
+`src/components/chat/useDialogue.ts` adds the visible section image (long
+side ≤ 1600 px) on the first turn per section, a stroke or note revision
+change, or a typed reference to writing. For a spoken reference without a
+new image, the bridge directs the model to reuse the warm conversation's
+last picture or ask the user if none exists.
 
 ### Subtitles on listening devices
 

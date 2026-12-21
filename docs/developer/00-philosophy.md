@@ -42,18 +42,18 @@ originals so students can trace an explanation back to its source.
 
 ![The collapsed turn shows progress. Expanding it reveals tools, sources and timing without duplicating the answer.](figures/activity-disclosure.svg)
 
-Use one activity line per turn. Show the current step while the job runs and a
-summary beside the answer afterwards. Keep the details accessible in one action.
+Show the current step on one line per turn, then a summary beside the answer.
+Keep details one action away.
 
 | Detail | Where to inspect it |
 | --- | --- |
-| Input | The context picker estimates size and tokens. **Preview** uses the same bundle as send. |
-| Progress | Expand the activity line for timing, streamed reasoning when available and each helper's model, effort, status, answer and Stop control. |
-| Disagreement | Underlined passages show each position and whether sources or model agreement resolved it. Leave unchecked claims marked as such. |
-| Sources | Citations open the relevant slide, PDF region, recording time or page. Generated pages distinguish quotes from commentary and count rejected quotes. |
-| Latency and usage | Inspect or copy the turn's timing trace. The model picker shows plan usage per login. A turn can show an equivalent API cost estimate. |
+| Input | The context picker estimates size and tokens. **Preview** shows the bundle that will be sent. |
+| Progress | Expand for timing, available streamed reasoning and each helper's model, effort, status, answer and Stop control. |
+| Disagreement | Underline disputed passages. Show each position and whether sources or model agreement resolved it. Flag unchecked claims. |
+| Sources | Link citations to the slide, PDF region, recording time or page. Distinguish generated commentary from quotes and count rejected quotes. |
+| Latency and usage | Show a copyable timing trace, plan usage per login in the model picker and an optional equivalent API cost per turn. |
 
-Record new AI steps here. Document any exception to recording or collapsing a step.
+Log new steps in the activity line. Document exceptions to recording or collapsing them.
 
 ### 5. Keep the interface focused
 
@@ -85,8 +85,7 @@ check that their Swift and TypeScript implementations interpret the same data co
 
 ## Using the priorities
 
-Document trade-offs in a code comment or commit message. Two examples illustrate
-what to preserve when changing the implementation.
+Record trade-offs in a code comment or commit message.
 
 - **Ink.** Live frames let the Mac preview a stroke without saving partial versions.
   After a disconnect, rebuild the page from committed rows.
@@ -125,7 +124,6 @@ and leave configuration to the Mac.
 
 ### How the devices work together
 
-For a question about handwritten work, the student selects the working on the
-iPad and reads the reply on the Mac. A phone capture can add a whiteboard photo
-to the same page. The [overview](#md-overview) traces the saved edit and the AI
-request through their separate paths.
+A phone capture can add a whiteboard photo to the page the student is discussing
+from the iPad. See the [overview](#md-overview) for the separate paths an edit
+and a question take to the Mac.

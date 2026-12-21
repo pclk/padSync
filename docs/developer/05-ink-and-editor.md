@@ -14,10 +14,9 @@ panning, gestures and Mac side panel. `SectionView.tsx` draws one page.
 
 ![Near pages 2 to 4 and pinned page 8 with neighbours 7 and 9 mount. Other slots keep their measured heights.](figures/section-window.svg)
 
-[[Windowing|windowing]] (`src/lib/section-window.ts`) keeps a slot at each page's
-last measured height. Only nearby slots mount a `SectionView` and query ink,
-text boxes and pictures. The slots preserve scroll positions, page jumps and
-following as views mount and unmount.
+[[Windowing|windowing]] (`src/lib/section-window.ts`) preserves measured slot
+heights for scrolling, jumps and following. Mount a `SectionView` for nearby
+pages, pins and their neighbours. Only those views query ink, text boxes and pictures.
 
 ### What a page is made of
 
@@ -68,9 +67,8 @@ The tools are pen, highlighter, eraser, lasso and text (`P`, `H`, `E`, `L`, `T` 
 
 ![The browser records sampled points, builds a smooth outline and draws it into the visible canvas tiles.](figures/web-ink.svg)
 
-During a gesture, `InkController` draws on the overlay. On lift, an accepted
-stroke goes through `putEntities` into Dexie for sync. The tiles can then
-reuse a cached outline. The dots in the drawing represent input samples.
+`InkController` draws on the overlay during a gesture. On lift, `putEntities`
+commits accepted strokes to Dexie for sync. Tiles can reuse the cached outline.
 
 ### Input: `controller.ts`
 
@@ -119,30 +117,23 @@ redrawing a whole page for every new stroke would be slow.
 
 ![A lift-off point that reverses direction by at least 90 degrees can be trimmed. A forward tail remains. Stored points are unchanged.](figures/lift-off.svg)
 
-Each stroke's outline is computed with [[perfect-freehand]], which turns a line of points with
-pressure into a filled shape that looks like ink, and cached as a [[Path2D|path2d]] keyed by the stroke's id
-and stamp (so an edited stroke is recomputed).
+[[perfect-freehand]] converts pressure samples into a filled outline. Cache
+the [[Path2D|path2d]] by stroke id and stamp so edits invalidate it.
 
-The key design decision: **Pencil clean-up happens when drawing, never when saving.** Stored points
-are exactly what the Pencil reported. At render time:
+**Keep raw Pencil samples unchanged.** Apply these corrections only when
+rendering browser ink.
 
-- **Placeholder pressure** is replaced. iPadOS Safari reports a fixed pressure of 0.08 for the first
-  few samples of every stroke (about 30 ms), an estimate that is never corrected. Those samples take
-  the first real reading instead, so stroke starts aren't thin.
-- **The lift-off point** can be dropped (optional, Pen settings → Clean-up → "Ignore the lift-off
-  point"). When the Pencil lifts, Safari adds a final point a few units past the last real one, often
-  turning back against the stroke, which leaves a small hook at the end of many strokes (a "3"
-  closing into an "8", ticks on "+"). The option drops that point only when it turns 90° or more
-  against the stroke, so fast tails on "y", "g" and "e" are kept.
-- **Hook and tail trims**, **backtracks** (re-sent samples that step backwards) dropped, **gaps**
-  between sparse samples joined with curves, and **positions smoothed** along the stroke. Safari
-  reports Pencil positions on a half-unit grid, which without smoothing gives fast strokes a faint
-  staircase.
-- **Pressure smoothing**, with a limit on how fast pressure may change.
+- Replace iPadOS Safari's uncorrected initial pressure of 0.08 (about 30 ms)
+  with the first real reading.
+- **Pen settings → Clean-up → Ignore the lift-off point** drops Safari's
+  extra tip sample only if it turns back at least 90°. This avoids hooks
+  that close a “3” into an “8” while preserving fast forward tails.
+- Trim hooks and tails, discard repeated samples that backtrack, bridge sparse
+  points with curves and smooth Safari's half-unit position grid.
+- Smooth pressure and limit its rate of change.
 
-PencilKit has already smoothed strokes from the native iPad. The browser skips
-the extra clean-up for those samples. Applying it twice could shorten short marks
-enough to turn an equals sign into two dots.
+Skip these corrections for PencilKit samples. A second smoothing pass can
+turn a short equals sign into two dots.
 
 ### Pen feel: `pen-feel.ts`
 
@@ -184,25 +175,21 @@ history can bring them back.
 
 ![Replay the same recorded inputs. Compare committed points first, then compare rendered outlines to isolate a rendering regression.](figures/replay-diff.svg)
 
-Handwriting quality is hard to test without a person and a Pencil. padSync records real Pencil input
-once and replays it through the engine as often as needed.
-
-- **The recording format** (`src/ink/recording.ts`, version 1 of `padsync.pencil-recording`): every
-  input the controller received, in order, with the raw samples (unrounded positions, timestamps,
-  pressure, tilt and twist when present), the coalesced and predicted sample lists of each move, the
-  page's rectangle and zoom at each event, tool changes, and the strokes the controller produced
-  while recording. Parsing checks size, schema and cross-references, and errors name the exact field.
-- **The recorder** (`src/ink/recorder.ts`) plugs into the controller's callbacks. **The replayer**
-  (`src/ink/replay.ts`) feeds events back through the same entry points, stepped, all at once, or at
-  the recorded pace.
-- **The harness** (`src/ink/replay-harness.ts`, `runReplay`) replays headless and reports, per
-  stroke: points, duration, pressure and tilt ranges, length, how far the drawn line starts or ends
-  from where the pen did (so clipped letter parts show up), how far the drawn line strays from the raw
-  one, and fingerprints of the stored ink and the drawn outlines. It also checks that the replay
-  reproduces what was committed while recording.
-- **`/pencil-lab`** (Settings → Troubleshooting) records with your notebook pen, saves and loads
-  files, replays at 0.25×, 1× or 4×, and shows the report. **`/pencil-test`** records the raw events
-  Safari delivers, before the app touches them, to report a writing problem.
+- **Format** (`src/ink/recording.ts`). Version 1 of `padsync.pencil-recording`
+  preserves input order, unrounded positions, timestamps, pressure, available
+  tilt and twist, coalesced and predicted samples per move, page bounds and
+  zoom per event, tool changes and resulting strokes. Parsing checks size,
+  schema and cross-references with field-specific errors.
+- **Replay.** `src/ink/recorder.ts` records controller callbacks.
+  `src/ink/replay.ts` uses the same entry points one step at a time, all at
+  once or at recorded speed.
+- **Comparison.** Headless `runReplay` (`src/ink/replay-harness.ts`) checks
+  committed strokes against the recording. Per stroke it reports points,
+  duration, pressure and tilt ranges, length, endpoint offsets, deviation
+  from raw input and fingerprints of stored ink and drawn outlines.
+- **Capture.** Use `/pencil-test` for raw Safari events before app processing.
+  `/pencil-lab` (Settings → Troubleshooting) uses the notebook pen, saves and
+  loads recordings, replays at 0.25×, 1× or 4× and displays the report.
 
 What the first real iPad recordings showed, and what was changed because of it:
 
