@@ -60,59 +60,123 @@ private struct DialogButtons: View {
 
 struct NewNotebookDialog: View {
     let initial: MacPaper.Choice
+    let model: MacLibraryModel
+    let under: String
     let onCancel: () -> Void
-    let onCreate: (String, MacPaper.Choice, Int) -> Void
+    let onCreate: (String, MacPaper.Choice, Int, String, Int?) -> Void
     @State private var title = ""
     @State private var pages = 1
     @State private var paper = MacPaper.Choice()
-
+    @State private var destination = ""
+    @State private var cover: Int? = 0
     @State private var more = false
+    @State private var allPresets = false
+    @FocusState private var focused: Bool
 
-    /// A name and a preset; pattern, colour, lines, size and pages are folded away (P-18).
     var body: some View {
         GeometryReader { bounds in
-            let width = min(more ? 760 : 480, max(0, bounds.size.width - 32))
+            let width = min(866, max(0, bounds.size.width - 32))
             PadDialog(title: "New notebook", width: width, onClose: onCancel) {
-                DialogField(label: "Title") { PadField(placeholder: "Untitled notebook", text: $title) { create() } }
-                    .padding(.top, 16)
-                ViewThatFits(in: .vertical) {
-                    paperOptions(sideBySide: width >= 740).fixedSize(horizontal: false, vertical: true)
-                    ScrollView { paperOptions(sideBySide: width >= 740) }
-                        .scrollIndicatorsFlash(onAppear: true)
-                }
-                .padding(.top, 16)
-                DialogButtons(confirm: "Create notebook", enabled: true, onCancel: onCancel, onConfirm: create)
+                HStack(alignment: .top, spacing: 26) {
+                    if width >= 715 { bookPreview }
+                    ViewThatFits(in: .vertical) {
+                        settings.fixedSize(horizontal: false, vertical: true)
+                        ScrollView { settings.padding(.horizontal, 2) }.scrollIndicatorsFlash(onAppear: true)
+                    }
+                }.padding(.top, 22)
+                DialogButtons(confirm: "Create notebook", enabled: destination.isEmpty || model.snapshot.folderMap[destination] != nil,
+                              onCancel: onCancel, onConfirm: create)
             }
-        }
-        .onAppear { paper = initial }
+        }.onAppear { paper = initial; destination = under; focused = true }
     }
 
-    private func paperOptions(sideBySide: Bool) -> some View {
-        let layout = sideBySide ? AnyLayout(HStackLayout(alignment: .top, spacing: 24)) : AnyLayout(VStackLayout(spacing: 16))
-        return layout {
-            VStack(alignment: .leading, spacing: 16) {
-                DialogField(label: "Paper") {
-                    FlowChips(items: MacPaper.presets.map { ($0.label, $0.paper == paper) }) { i in paper = MacPaper.presets[i].paper }
-                }
-                DisclosureGroup(isExpanded: $more) {
-                    PaperPicker(paper: $paper, pages: $pages)
-                        .padding(.top, 10)
-                } label: {
-                    Text("Customise paper and pages").font(Pad.smMedium).foregroundStyle(Pad.textMuted)
-                }
+    private var bookPreview: some View {
+        VStack(spacing: 20) {
+            if let cover {
+                let folder = model.snapshot.folderMap[destination]
+                LibraryCover(title: title.isEmpty ? "Untitled notebook" : title,
+                             subtitle: folder?.courseCode ?? folder?.name ?? "Library", style: cover)
+                    .frame(width: 188, height: 260)
+            } else {
+                PaperPreview(paper: paper).frame(width: 194, height: 260).clipped()
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            if more {
-                VStack(spacing: 8) {
-                    PaperPreview(paper: paper)
-                    Text("New pages you add later use this paper too.").font(Pad.xs).foregroundStyle(Pad.slate500).multilineTextAlignment(.center)
-                }
-                .frame(width: 220)
-            }
-        }
+            Text(cover == nil ? "First page" : "Cover preview").font(Pad.xs).foregroundStyle(Pad.textMuted)
+            HStack(spacing: 16) {
+                Button { cycle(-1) } label: { Image(systemName: "chevron.left") }.help("Previous cover")
+                Text(cover == nil ? "Paper" : "Geometric").font(Pad.smMedium)
+                Button { cycle(1) } label: { Image(systemName: "chevron.right") }.help("Next cover")
+            }.buttonStyle(.plain)
+        }.frame(width: 258, height: 400).background(Pad.slate50, in: RoundedRectangle(cornerRadius: 16))
     }
 
-    private func create() { onCreate(title.trimmingCharacters(in: .whitespaces), paper, pages) }
+    private func cycle(_ step: Int) {
+        let n = LibraryCover.colors.count
+        cover = ((cover ?? 0) + step + n) % n
+    }
+
+    private var settings: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            DialogField(label: "Name") {
+                PadField(placeholder: "Untitled notebook", text: $title) { create() }.focused($focused)
+            }
+            DialogField(label: "Save in") {
+                Picker("Save in", selection: $destination) {
+                    Text("Library").tag("")
+                    ForEach(model.snapshot.folders) { f in
+                        Text(model.breadcrumb(for: f.id).map(\.name).joined(separator: " › ")).tag(f.id)
+                    }
+                }.labelsHidden().frame(maxWidth: .infinity).controlSize(.large)
+            }
+            HStack {
+                Text("Cover").font(Pad.smMedium)
+                Spacer()
+                Button("Use first page") { cover = nil }.buttonStyle(.link).disabled(cover == nil)
+            }
+            HStack(spacing: 12) {
+                ForEach(LibraryCover.colors.indices, id: \.self) { i in
+                    Button { cover = i } label: {
+                        Circle().fill(LibraryCover.color(i)).frame(width: 26, height: 26)
+                            .overlay { if cover == i { Image(systemName: "checkmark").foregroundStyle(.white) } }
+                            .overlay(Circle().strokeBorder(cover == i ? Pad.brand500 : .clear, lineWidth: 2).padding(-4))
+                    }.buttonStyle(.plain).accessibilityLabel("Cover \(i + 1)")
+                }
+            }.padding(.horizontal, 4)
+            HStack {
+                Text("Paper").font(Pad.smMedium)
+                Spacer()
+                Button(allPresets ? "Show fewer" : "All \(MacPaper.presets.count) presets") { allPresets.toggle() }.buttonStyle(.link)
+            }
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 4), spacing: 12) {
+                ForEach(0..<(allPresets ? MacPaper.presets.count : 4), id: \.self) { i in
+                    preset(i)
+                }
+            }
+            DisclosureGroup(isExpanded: $more) {
+                PaperPicker(paper: $paper, pages: $pages).padding(.top, 10)
+            } label: { Text("Customise paper and pages").font(Pad.smMedium) }
+        }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func preset(_ i: Int) -> some View {
+        let preset = MacPaper.presets[i]
+        let selected = paper == preset.paper
+        return Button { paper = preset.paper } label: {
+            VStack(spacing: 6) {
+                PaperSwatch(template: preset.paper.template, color: preset.paper.color, weight: preset.paper.weight, scale: 0.3)
+                    .frame(height: 82).clipShape(RoundedRectangle(cornerRadius: 8))
+                    .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(selected ? Pad.brand500 : Pad.border, lineWidth: selected ? 2 : 1))
+                    .overlay(alignment: .bottomTrailing) {
+                        if selected { Image(systemName: "checkmark.circle.fill").foregroundStyle(.white, Pad.brand600).padding(7) }
+                    }
+                Text(preset.label).font(Pad.font(11)).foregroundStyle(selected ? Pad.brand700 : Pad.text).lineLimit(1)
+            }
+        }.buttonStyle(.plain)
+    }
+
+    private func create() {
+        guard destination.isEmpty || model.snapshot.folderMap[destination] != nil else { return }
+        onCreate(title.trimmingCharacters(in: .whitespaces), paper, pages, destination, cover)
+    }
 }
 
 private struct PaperPicker: View {
@@ -363,65 +427,103 @@ struct MoveDialog: View {
         let from = froms.count == 1 ? froms.first : nil
         let rows = destinationRows(items)
         let target = to ?? from
-        let canMove = target.map { $0 != from && !model.movable(items, to: $0).isEmpty } ?? false
+        let canMove = target.map { ($0.isEmpty || model.snapshot.folderMap[$0] != nil) && $0 != from && !model.movable(items, to: $0).isEmpty } ?? false
         let title = items.count == 1 ? "Move “\(items[0].name)”" : "Move \(plural(items.count, "item"))"
-        PadDialog(title: title, onClose: onCancel) {
-            // Type to filter, recent places first (L-213), so a move takes a few keystrokes.
-            PadField(placeholder: "Filter folders", text: $filter, icon: "magnifyingglass") { if canMove, let target { onMove(target) } }
-                .focused($filterFocused)
-                .padding(.top, 12)
-            ScrollView {
-                VStack(spacing: 2) {
-                    ForEach(rows, id: \.key) { r in
-                        if r.id == nil {
-                            Text(r.name).font(Pad.font(11, .medium)).foregroundStyle(Pad.textFaint).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 8).padding(.top, 6)
-                        } else {
-                            let id = r.id!
-                            let on = target == id
-                            let isCourse = model.snapshot.folderMap[id]?.courseCode != nil
-                            HStack(spacing: 8) {
-                                Image(systemName: id.isEmpty ? "books.vertical" : isCourse ? "graduationcap" : "folder").font(Pad.font(13)).foregroundStyle(Pad.textMuted)
-                                Text(r.name).lineLimit(1).truncationMode(.middle).frame(maxWidth: .infinity, alignment: .leading)
-                                if id == from { Text("Already here").font(Pad.xs).foregroundStyle(Pad.textFaint) }
+        GeometryReader { geometry in
+            PadDialog(title: title, width: min(830, geometry.size.width - 36), onClose: onCancel) {
+                HStack {
+                    Text(items.map(\.name).joined(separator: " · ")).font(Pad.smMedium).lineLimit(1)
+                    Spacer()
+                    PadField(placeholder: "Filter folders", text: $filter, icon: "magnifyingglass") {
+                        if canMove, let target { onMove(target) }
+                    }.focused($filterFocused).frame(maxWidth: 246)
+                }.padding(.vertical, 16)
+                if filter.isEmpty {
+                    let recent = rows.filter { $0.key.hasPrefix("r-") && $0.id != nil && $0.key != $0.id }
+                    if !recent.isEmpty {
+                        HStack {
+                            Label("Recent", systemImage: "clock").foregroundStyle(Pad.textMuted)
+                            ForEach(recent, id: \.key) { row in
+                                Button(row.name) { to = row.id }.buttonStyle(.pad(.secondary, small: true)).lineLimit(1)
                             }
-                            .font(Pad.sm)
-                            .foregroundStyle(on ? Pad.text : Pad.textBody)
-                            .padding(.leading, 8 + CGFloat(r.depth) * 16)
-                            .padding(.trailing, 8)
-                            .frame(height: 30)
-                            .background(on ? Pad.slate100 : .clear, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-                            .contentShape(Rectangle())
-                            // A click (or double-click) only selects; Move here confirms (L-183).
-                            .onTapGesture { to = id }
-                        }
+                        }.padding(.bottom, 14)
                     }
                 }
-                .padding(4)
-            }
-            .frame(maxHeight: 320)
-            .fixedSize(horizontal: false, vertical: true)
-            .background(Pad.chrome, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .padding(.top, 8)
-            if let adding {
-                HStack(spacing: 8) {
-                    PadField(placeholder: "Folder name", text: Binding(get: { adding }, set: { self.adding = $0 })) { create() }
-                    Button("Back to destinations") { self.adding = nil }.buttonStyle(.pad(.ghost, small: true))
-                    Button("Create folder", action: create).buttonStyle(.pad(.secondary, small: true)).disabled(adding.trimmingCharacters(in: .whitespaces).isEmpty)
-                }
-                .padding(.top, 8)
-            } else {
-                Button { adding = "" } label: { Label("New folder here…", systemImage: "folder.badge.plus") }
-                    .buttonStyle(.pad(.ghost, small: true))
+                columns(rows, target: target, from: from, wide: geometry.size.width > 700)
+                    .frame(height: min(296, max(120, geometry.size.height - 345)))
+                    .background(Pad.slate50, in: RoundedRectangle(cornerRadius: 14))
+                    .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Pad.border))
+                if let adding {
+                    HStack(spacing: 8) {
+                        PadField(placeholder: "Folder name", text: Binding(get: { adding }, set: { self.adding = $0 })) { create() }
+                        Button("Back to destinations") { self.adding = nil }.buttonStyle(.pad(.ghost, small: true))
+                        Button("Create folder", action: create).buttonStyle(.pad(.secondary, small: true)).disabled(adding.trimmingCharacters(in: .whitespaces).isEmpty)
+                    }
                     .padding(.top, 8)
+                } else {
+                    Button { to = target; adding = "" } label: { Label("New folder here…", systemImage: "folder.badge.plus") }
+                        .buttonStyle(.pad(.ghost, small: true))
+                        .padding(.top, 8)
+                }
+                if let target {
+                    // The chosen place in full above a short button (L-185).
+                    Text(target.isEmpty ? "Library (top level)" : model.breadcrumb(for: target).map(\.name).joined(separator: " › "))
+                        .font(Pad.xs).foregroundStyle(Pad.textMuted).lineLimit(1).truncationMode(.head).padding(.top, 12)
+                }
+                DialogButtons(confirm: "Move here", enabled: canMove, onCancel: onCancel) { if let target { onMove(target) } }
             }
-            if let target {
-                // The chosen place in full above a short button (L-185).
-                Text(target.isEmpty ? "Library (top level)" : model.breadcrumb(for: target).map(\.name).joined(separator: " › "))
-                    .font(Pad.xs).foregroundStyle(Pad.textMuted).lineLimit(1).truncationMode(.head).padding(.top, 12)
-            }
-            DialogButtons(confirm: "Move here", enabled: canMove, onCancel: onCancel) { if let target { onMove(target) } }
         }
         .onAppear { filterFocused = true }
+    }
+
+    private typealias Destination = (key: String, id: String?, name: String, depth: Int)
+
+    private func columns(_ rows: [Destination], target: String?, from: String?, wide: Bool) -> some View {
+        let tree = rows.filter { $0.id != nil && $0.key == $0.id }
+        let path = model.breadcrumb(for: target ?? "")
+        let root = path.first?.id
+        let filtering = !filter.trimmingCharacters(in: .whitespaces).isEmpty
+        return HStack(spacing: 0) {
+            destinations(tree.filter { $0.depth <= 1 }, selected: root ?? target, from: from)
+            if !filtering, let root {
+                Divider()
+                destinations(tree.filter { row in
+                    guard row.depth >= 2, let id = row.id else { return false }
+                    return Library.isWithin(id, root, folders: model.snapshot.folderMap)
+                }, selected: target, from: from)
+            }
+            if wide, let target {
+                Divider()
+                VStack(spacing: 14) {
+                    Image(systemName: target.isEmpty ? "books.vertical.fill" : "folder.fill")
+                        .font(.system(size: 66)).foregroundStyle(Color.cyan.gradient)
+                    Text(model.snapshot.folderMap[target]?.name ?? "Library").font(Pad.baseMedium).lineLimit(2)
+                    Text(plural(model.inside(target), "item")).font(Pad.sm).foregroundStyle(Pad.textMuted)
+                }.frame(width: 182)
+            }
+        }
+    }
+
+    private func destinations(_ rows: [Destination], selected: String?, from: String?) -> some View {
+        ScrollView {
+            LazyVStack(spacing: 4) {
+                ForEach(rows, id: \.key) { r in
+                    if let id = r.id {
+                        Button { to = id } label: {
+                            HStack(spacing: 8) {
+                                Image(systemName: id.isEmpty ? "books.vertical" : model.snapshot.folderMap[id]?.courseCode == nil ? "folder" : "graduationcap")
+                                Text(r.name).lineLimit(1).truncationMode(.middle)
+                                Spacer(minLength: 0)
+                                if id == selected { Image(systemName: "checkmark.circle.fill").foregroundStyle(Pad.brand500) }
+                                else if !model.folders(in: id).isEmpty { Image(systemName: "chevron.right").font(Pad.xs) }
+                            }.padding(.leading, 10 + CGFloat(max(0, r.depth - 2)) * 12).padding(.trailing, 10).frame(height: 36)
+                                .background(id == selected ? Pad.current : .clear, in: RoundedRectangle(cornerRadius: 10))
+                                .contentShape(Rectangle())
+                        }.buttonStyle(.plain).help(id == from ? "Already here" : r.name)
+                    }
+                }
+            }.padding(8)
+        }.frame(maxWidth: .infinity)
     }
 
     private func create() {

@@ -149,6 +149,7 @@ struct LibraryGridSnapshot: Equatable {
         let location: String?
         let stamp: Int64
         let isBook: Bool
+        let cover: Int?
     }
 
     struct FolderItem: Equatable {
@@ -169,6 +170,7 @@ struct LibraryGridSnapshot: Equatable {
     let showEmptyState: Bool
     let showEmptyFolderNote: Bool
     let showToolbar: Bool
+    let showPins: Bool
     let countsText: String
     let countsAllSelected: Bool
     let countsAnySelected: Bool
@@ -182,6 +184,7 @@ struct LibraryGridSnapshot: Equatable {
 }
 
 struct LibraryGridCallbacks {
+    let onCreate: (String) -> Void
     let onClick: (String) -> Void
     let onDoubleClick: (String) -> Void
     let onToggle: (String) -> Void
@@ -208,6 +211,7 @@ struct MacLibraryScrollView<Header: View, Toolbar: View, EmptyContent: View>: NS
     let headerView: Header
     let toolbarView: Toolbar
     let emptyView: EmptyContent
+    let pinsView: LibraryPins
 
     func makeCoordinator() -> Coordinator {
         Coordinator()
@@ -222,6 +226,8 @@ struct MacLibraryScrollView<Header: View, Toolbar: View, EmptyContent: View>: NS
 
     func updateNSView(_ container: MacLibraryScrollContainer, context: Context) {
         container.doc.callbacks = callbacks
+        container.pins.rootView = AnyView(pinsView)
+        container.pins.isHidden = !snapshot.showPins
         container.updateHostedViews(
             header: AnyView(headerView),
             toolbar: AnyView(toolbarView),
@@ -307,6 +313,7 @@ struct MacLibraryScrollView<Header: View, Toolbar: View, EmptyContent: View>: NS
 final class MacLibraryScrollContainer: NSView {
     override var isFlipped: Bool { true }
 
+    let pins = NSHostingView(rootView: AnyView(EmptyView()))
     let scrollView = NSScrollView()
     let doc: LibraryDocumentView
     private let headerController = NSHostingController(rootView: AnyView(EmptyView()))
@@ -342,6 +349,8 @@ final class MacLibraryScrollContainer: NSView {
         scrollView.autoresizingMask = [.width, .height]
         scrollView.frame = bounds
         addSubview(scrollView)
+        pins.sizingOptions = []
+        addSubview(pins)
 
         headerHost.translatesAutoresizingMaskIntoConstraints = true
         headerHost.wantsLayer = true
@@ -427,6 +436,8 @@ final class MacLibraryScrollContainer: NSView {
             }
         }
 
+        if !pins.isHidden { pins.frame = doc.pinRect.offsetBy(dx: 0, dy: -scrollY) }
+
         // Position empty state sibling when visible.
         if showEmpty {
             let ef = doc.emptyRect.offsetBy(dx: 0, dy: -scrollY)
@@ -450,12 +461,17 @@ final class LibraryDocumentView: NSView, NSDraggingSource {
     var toolbarHeightProvider: ((CGFloat) -> CGFloat)?
     var emptyHeightProvider: ((CGFloat) -> CGFloat)?
     private(set) var toolbarNaturalY: CGFloat = 0
+    private(set) var pinRect: CGRect = .zero
     private(set) var emptyRect: CGRect = .zero
 
     /// Dedicated container for recycled cards/rows so their frame/layer mutations stay isolated.
     private let contentCanvas = FlippedCanvasNSView()
     private let listCardContainer = NSView()
     private let countsRowView = CountsRowNSView()
+    private let addNotebook = NSButton(title: "New notebook", target: nil, action: nil)
+    private let addOutline = CAShapeLayer()
+
+    @objc private func createNotebook() { callbacks?.onCreate("notebooks") }
     private let emptyFolderNoteLabel = NSTextField(labelWithString: "No notebooks in this folder yet.")
 
     // Marquee selection overlay layer
@@ -575,6 +591,20 @@ final class LibraryDocumentView: NSView, NSDraggingSource {
         addSubview(listCardContainer)
         addSubview(contentCanvas)
         addSubview(emptyFolderNoteLabel)
+        addNotebook.target = self
+        addNotebook.action = #selector(createNotebook)
+        addNotebook.isBordered = false
+        addNotebook.wantsLayer = true
+        addNotebook.font = .systemFont(ofSize: 15, weight: .medium)
+        addNotebook.image = NSImage(systemSymbolName: "square.and.pencil", accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 24, weight: .medium))
+        addNotebook.imagePosition = .imageAbove
+        addNotebook.contentTintColor = PadNS.brand700
+        addOutline.fillColor = NSColor.clear.cgColor
+        addOutline.lineDashPattern = [5, 4]
+        addNotebook.layer?.addSublayer(addOutline)
+        addNotebook.isHidden = true
+        addSubview(addNotebook)
 
         marqueeLayer.borderWidth = 1
         marqueeLayer.isHidden = true
@@ -683,6 +713,7 @@ final class LibraryDocumentView: NSView, NSDraggingSource {
         showCountsRow = false
         listTotalRows = 0
 
+        pinRect = .zero
         if snap.showEmptyState {
             unmountAllRecycled()
             listCardContainer.isHidden = true
@@ -711,7 +742,7 @@ final class LibraryDocumentView: NSView, NSDraggingSource {
             if snap.isListView {
                 unmountGridViews()
                 listOriginY = cursorY
-                listRowHeight = snap.searching ? 58 : 48
+                listRowHeight = 68
                 let total = snap.courses.count + snap.plainFolders.count + snap.notebooks.count
                 listTotalRows = total
                 let totalH = CGFloat(total) * listRowHeight
@@ -723,8 +754,8 @@ final class LibraryDocumentView: NSView, NSDraggingSource {
                 listCardContainer.isHidden = true
 
                 // Use the available content width, including when the sidebar is hidden.
-                let spacing: CGFloat = 16
-                let nbCols = min(4, max(1, Int((innerW + spacing) / (222 + spacing))))
+                let spacing: CGFloat = 22
+                let nbCols = LibraryGridMetrics.columns(width: w, count: snap.notebooks.count)
                 let courseCols = min(3, max(1, Int((innerW + spacing) / (284 + spacing))))
                 let headingH: CGFloat = 22
 
@@ -741,14 +772,19 @@ final class LibraryDocumentView: NSView, NSDraggingSource {
                     cursorY = layout.endY
                 }
 
+                if snap.showPins {
+                    pinRect = CGRect(x: contentX, y: cursorY + 32, width: innerW, height: 184)
+                    cursorY = pinRect.maxY
+                }
+
                 if !snap.plainFolders.isEmpty {
                     let topPad: CGFloat = snap.courses.isEmpty ? 20 : 32
                     let hY = cursorY + topPad
                     let gY = hY + headingH + 12
-                    let itemW = ((innerW - CGFloat(nbCols - 1) * spacing) / CGFloat(nbCols)).rounded(.down)
+                    let itemW = ((innerW - CGFloat(courseCols - 1) * spacing) / CGFloat(courseCols)).rounded(.down)
                     let layout = GridSectionLayout(
                         key: "folders", label: "Folders", count: snap.plainFolders.count,
-                        headingY: hY, gridOriginY: gY, cols: nbCols,
+                        headingY: hY, gridOriginY: gY, cols: courseCols,
                         itemWidth: itemW, itemHeight: 68, spacing: spacing, contentX: contentX
                     )
                     foldersLayout = layout
@@ -760,7 +796,7 @@ final class LibraryDocumentView: NSView, NSDraggingSource {
                     let hY = cursorY + topPad
                     let gY = hY + headingH + 12
                     let itemW = ((innerW - CGFloat(nbCols - 1) * spacing) / CGFloat(nbCols)).rounded(.down)
-                    let thumbH = (itemW * 10 / 16).rounded()
+                    let thumbH = LibraryGridMetrics.thumbnail(itemW)
                     let footerH: CGFloat = snap.searching ? 74 : 58
                     let itemH = thumbH + 1 + footerH
                     let layout = GridSectionLayout(
@@ -789,6 +825,15 @@ final class LibraryDocumentView: NSView, NSDraggingSource {
             frame = CGRect(x: 0, y: 0, width: w, height: minDocH)
         }
         contentCanvas.frame = bounds
+        if let layout = notebooksLayout, layout.count % layout.cols != 0 {
+            var frame = layout.rect(for: layout.count)
+            frame.size.height = LibraryGridMetrics.thumbnail(frame.width)
+            addNotebook.frame = frame
+            addOutline.frame = addNotebook.bounds
+            addOutline.strokeColor = PadNS.cgColor(PadNS.slate400, for: self)
+            addOutline.path = CGPath(roundedRect: addNotebook.bounds.insetBy(dx: 1, dy: 1), cornerWidth: 14, cornerHeight: 14, transform: nil)
+            addNotebook.isHidden = false
+        } else { addNotebook.isHidden = true }
 
         syncVisibleViews(visibleRect: visibleRect, forceReconfigure: true)
     }
@@ -824,6 +869,7 @@ final class LibraryDocumentView: NSView, NSDraggingSource {
                     if forceReconfigure { existing.configure(label: l.label, count: l.count) }
                 } else {
                     let v = headingPool.popLast() ?? GroupHeadingNSView()
+                    v.onCreate = { [weak self] in self?.callbacks?.onCreate(l.key) }
                     v.configure(label: l.label, count: l.count)
                     v.frame = rect
                     v.isHidden = false
@@ -1526,11 +1572,11 @@ private final class NotebookCardLayer: CALayer {
 
     func applyPalette(_ p: ResolvedLibraryPalette) {
         palette = p
-        cardLayer.backgroundColor = p.surface
+        cardLayer.backgroundColor = p.clear
         borderLayer.borderColor = isSelectedCard ? p.brand500 : p.border
         ringLayer.borderColor = p.brand500Ring
         thumbClipLayer.backgroundColor = p.slate100
-        hairlineLayer.backgroundColor = p.slate100
+        hairlineLayer.backgroundColor = p.clear
         selectedTintLayer.backgroundColor = p.brand500Tint
         titleLayer.foregroundColor = p.text
         metaLayer.foregroundColor = p.slate500
@@ -1557,6 +1603,9 @@ private final class NotebookCardLayer: CALayer {
         let locChanged = hasLocation != (item.location != nil)
         hasLocation = item.location != nil
 
+        let style = item.cover ?? LibraryCover.seed(item.id)
+        let color = LibraryCover.colors[Int(style.magnitude % UInt(LibraryCover.colors.count))]
+        bindingLayer.backgroundColor = NSColor(hex: color).cgColor
         titleLayer.string = item.title
         metaLayer.string = item.meta
         let bookChanged = isBookCard != item.isBook
@@ -1606,17 +1655,21 @@ private final class NotebookCardLayer: CALayer {
         lastLayoutSize = size
         let localBounds = CGRect(origin: .zero, size: size)
 
-        let thumbH = (w * 10 / 16).rounded()
+        let thumbH = LibraryGridMetrics.thumbnail(w)
         cardLayer.frame = localBounds
         borderLayer.frame = localBounds
         ringLayer.frame = localBounds.insetBy(dx: -2, dy: -2)
         shadowPath = CGPath(roundedRect: localBounds, cornerWidth: 16, cornerHeight: 16, transform: nil)
 
         thumbClipLayer.frame = CGRect(x: 0, y: 0, width: w, height: thumbH)
-        let page = CGRect(x: (w * 0.10).rounded(), y: (thumbH * 0.12).rounded(),
-                          width: (w * 0.8).rounded(), height: (thumbH * 0.8).rounded())
+        borderLayer.frame = CGRect(x: 0, y: 0, width: w, height: thumbH)
+        let page = CGRect(x: 0, y: 0, width: w, height: thumbH)
+        thumbClipLayer.cornerRadius = 12
+        thumbClipLayer.masksToBounds = true
+        thumbLayer.contentsGravity = .resizeAspectFill
+        thumbLayer.contentsRect = CGRect(x: 0, y: 0, width: 1, height: min(1, thumbH / (w * 0.625)))
         thumbLayer.frame = page
-        bindingLayer.frame = CGRect(x: page.minX, y: page.minY, width: 4, height: page.height)
+        bindingLayer.frame = CGRect(x: page.minX, y: page.minY, width: 8, height: page.height)
         selectedTintLayer.frame = thumbClipLayer.bounds
         hairlineLayer.frame = CGRect(x: 0, y: thumbH, width: w, height: 1)
 
@@ -1647,7 +1700,7 @@ private final class NotebookCardLayer: CALayer {
         checkLayer.borderColor = isSelectedCard ? p.accent : (isHoveringCheck ? p.brand500 : p.borderStrong)
         checkIconLayer.isHidden = !isSelectedCard
 
-        moreLayer.isHidden = !showCheck
+        moreLayer.isHidden = false
         moreLayer.backgroundColor = isHoveringMore ? p.slate100 : p.clear
         moreIconLayer.contents = isHoveringMore ? p.ellipsisTextImg : p.ellipsisMutedImg
 
@@ -1780,13 +1833,22 @@ private final class MoreNSButton: NSView {
 private final class GroupHeadingNSView: NSView {
     override var isFlipped: Bool { true }
     private let titleLabel = NSTextField(labelWithString: "")
+    var onCreate: (() -> Void)?
+    private let createButton = NSButton(title: "", target: nil, action: nil)
+    @objc private func create() { onCreate?() }
     private let chipBg = CALayer()
     private let chipLabel = NSTextField(labelWithString: "")
 
     override init(frame: NSRect) {
         super.init(frame: frame)
         wantsLayer = true
-        titleLabel.font = .systemFont(ofSize: 16, weight: .semibold)
+        titleLabel.font = .systemFont(ofSize: 18, weight: .semibold)
+        createButton.target = self
+        createButton.action = #selector(create)
+        createButton.isBordered = false
+        createButton.contentTintColor = PadNS.brand700
+        createButton.font = .systemFont(ofSize: 13, weight: .medium)
+        addSubview(createButton)
         titleLabel.textColor = PadNS.text
         addSubview(titleLabel)
 
@@ -1805,6 +1867,7 @@ private final class GroupHeadingNSView: NSView {
 
     /// A group heading. No count beside it: totals are informational, not waiting for you (P-04).
     func configure(label: String, count: Int) {
+        createButton.title = "+ New " + label.dropLast().lowercased()
         titleLabel.stringValue = label
         chipLabel.stringValue = ""
         chipLabel.isHidden = true
@@ -1816,6 +1879,11 @@ private final class GroupHeadingNSView: NSView {
         titleLabel.textColor = PadNS.text
         chipLabel.textColor = PadNS.slate500
         chipBg.backgroundColor = PadNS.cgColor(PadNS.slate100, for: self)
+    }
+
+    override func layout() {
+        super.layout()
+        createButton.frame = CGRect(x: bounds.width - 132, y: 0, width: 132, height: 22)
     }
 
     private func layoutLabels() {
@@ -1841,9 +1909,15 @@ private final class CountsRowNSView: NSView {
     var onToggleAll: (() -> Void)?
     private let check = SelectCheckNSButton()
     private let label = NSTextField(labelWithString: "")
+    private let columns = ["Type", "Contents", "Last edited"].map { NSTextField(labelWithString: $0) }
 
     override init(frame: NSRect) {
         super.init(frame: frame)
+        for col in columns {
+            col.textColor = PadNS.textMuted
+            col.font = .systemFont(ofSize: 12, weight: .medium)
+            addSubview(col)
+        }
         check.onToggle = { [weak self] in self?.onToggleAll?() }
         addSubview(check)
         label.font = .systemFont(ofSize: 12, weight: .medium)
@@ -1864,11 +1938,15 @@ private final class CountsRowNSView: NSView {
         } else {
             label.frame = CGRect(x: 0, y: 4, width: bounds.width, height: 16)
         }
-        label.stringValue = text
+        label.stringValue = showCheckbox ? "Name" : text
     }
 
     override func layout() {
         super.layout()
+        for (i, col) in columns.enumerated() {
+            col.isHidden = bounds.width < 730 || check.isHidden
+            col.frame = CGRect(x: bounds.width * [0.45, 0.61, 0.78][i], y: 4, width: 105, height: 16)
+        }
         let x: CGFloat = check.isHidden ? 0 : 48
         label.frame = CGRect(x: x, y: 4, width: max(0, bounds.width - x), height: 16)
     }
@@ -2056,10 +2134,10 @@ private final class FolderCardNSView: BaseCardNSView {
         iconTile.layer?.cornerCurve = .continuous
         cardContainer.addSubview(iconTile)
 
-        let cfg = NSImage.SymbolConfiguration(pointSize: 18, weight: .regular)
-        iconView.image = NSImage(systemSymbolName: "folder", accessibilityDescription: nil)?.withSymbolConfiguration(cfg)
+        let cfg = NSImage.SymbolConfiguration(pointSize: 34, weight: .regular)
+        iconView.image = NSImage(systemSymbolName: "folder.fill", accessibilityDescription: nil)?.withSymbolConfiguration(cfg)
         iconView.imageScaling = .scaleProportionallyDown
-        iconView.frame = CGRect(x: 10, y: 10, width: 24, height: 24)
+        iconView.frame = CGRect(x: 0, y: 0, width: 44, height: 44)
         iconTile.addSubview(iconView)
 
         checkButton.onToggle = { [weak self] in
@@ -2123,8 +2201,8 @@ private final class FolderCardNSView: BaseCardNSView {
 
     override func refreshAppearance() {
         super.refreshAppearance()
-        iconTile.layer?.backgroundColor = PadNS.cgColor(PadNS.brand50, for: self)
-        iconView.contentTintColor = PadNS.brand700
+        iconTile.layer?.backgroundColor = NSColor.clear.cgColor
+        iconView.contentTintColor = .systemBlue
         titleLabel.textColor = PadNS.text
         metaLabel.textColor = isActivity ? PadNS.brand700 : PadNS.slate500
         checkButton.refreshAppearance()
@@ -2173,10 +2251,10 @@ private final class CourseCardNSView: BaseCardNSView {
         iconTile.layer?.cornerCurve = .continuous
         cardContainer.addSubview(iconTile)
 
-        let cfg = NSImage.SymbolConfiguration(pointSize: 18, weight: .regular)
-        iconView.image = NSImage(systemSymbolName: "graduationcap", accessibilityDescription: nil)?.withSymbolConfiguration(cfg)
+        let cfg = NSImage.SymbolConfiguration(pointSize: 46, weight: .regular)
+        iconView.image = NSImage(systemSymbolName: "folder.fill", accessibilityDescription: nil)?.withSymbolConfiguration(cfg)
         iconView.imageScaling = .scaleProportionallyDown
-        iconView.frame = CGRect(x: 10, y: 10, width: 24, height: 24)
+        iconView.frame = CGRect(x: 0, y: 0, width: 68, height: 60)
         iconTile.addSubview(iconView)
 
         checkButton.onToggle = { [weak self] in
@@ -2251,45 +2329,32 @@ private final class CourseCardNSView: BaseCardNSView {
 
     private func layoutSubviews() {
         let w = bounds.width
-        let topH: CGFloat = 76
-        iconTile.frame = CGRect(x: 16, y: 16, width: 44, height: 44)
-        checkButton.frame = CGRect(x: 26, y: 26, width: 24, height: 24)
-        let textX: CGFloat = 72
-        let textW = max(20, w - textX - 44)
-        titleLabel.frame = CGRect(x: textX, y: 19, width: textW, height: 20)
-
-        var metaX = textX
-        if !codeLabel.isHidden {
-            codeLabel.sizeToFit()
-            let cw = codeLabel.frame.width + 12
-            CATransaction.begin()
-            CATransaction.setDisableActions(true)
-            codeBg.frame = CGRect(x: textX, y: 42, width: cw, height: 17)
-            CATransaction.commit()
-            codeLabel.frame = CGRect(x: textX, y: 43, width: cw, height: 15)
-            metaX = textX + cw + 6
-        }
-        metaLabel.frame = CGRect(x: metaX, y: 43, width: max(0, w - metaX - 44), height: 15)
-        moreButton.frame = CGRect(x: w - 32 - 8, y: (topH - 32) / 2, width: 32, height: 32)
-
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        dividerLayer.frame = CGRect(x: 0, y: topH, width: w, height: 1)
-        CATransaction.commit()
-        footerButton.frame = CGRect(x: 0, y: topH + 1, width: w, height: 44)
+        iconTile.frame = CGRect(x: 14, y: 26, width: 68, height: 60)
+        checkButton.frame = CGRect(x: 36, y: 44, width: 24, height: 24)
+        let textX: CGFloat = 94
+        let textW = max(20, w - textX - 36)
+        codeLabel.alignment = .left
+        codeBg.isHidden = true
+        codeLabel.frame = CGRect(x: textX, y: 18, width: textW, height: 18)
+        titleLabel.frame = CGRect(x: textX, y: 41, width: textW, height: 21)
+        metaLabel.frame = CGRect(x: textX, y: 66, width: textW, height: 17)
+        moreButton.frame = CGRect(x: w - 36, y: 16, width: 32, height: 32)
+        dividerLayer.isHidden = true
+        footerButton.frame = CGRect(x: textX - 16, y: 80, width: w - textX + 16, height: 40)
     }
 
     override func refreshAppearance() {
         super.refreshAppearance()
-        iconTile.layer?.backgroundColor = PadNS.cgColor(PadNS.brand50, for: self)
-        iconView.contentTintColor = PadNS.brand700
+        let palette: [NSColor] = [PadNS.brand500, .systemOrange, .systemTeal, .systemPurple]
+        let tint = palette[LibraryCover.seed(itemId) % palette.count]
+        if !isDropTargetCard {
+            cardContainer.layer?.backgroundColor = PadNS.cgColor(tint.withAlphaComponent(0.10), for: self)
+        }
+        iconTile.layer?.backgroundColor = NSColor.clear.cgColor
+        iconView.contentTintColor = tint
         titleLabel.textColor = PadNS.text
-        codeBg.backgroundColor = PadNS.cgColor(PadNS.slate100, for: self)
-        codeLabel.textColor = PadNS.slate600
+        codeLabel.textColor = PadNS.text
         metaLabel.textColor = PadNS.slate500
-        dividerLayer.backgroundColor = PadNS.cgColor(PadNS.slate100, for: self)
-        checkButton.refreshAppearance()
-        moreButton.refreshAppearance()
         footerButton.refreshAppearance()
     }
 
@@ -2420,6 +2485,8 @@ private final class ListRowNSView: NSView, NSDraggingSource {
     private let titleLabel = NSTextField(labelWithString: "")
     private let locationLabel = NSTextField(labelWithString: "")
     private let metaLabel = NSTextField(labelWithString: "")
+    private let kindLabel = NSTextField(labelWithString: "")
+    private let contentsLabel = NSTextField(labelWithString: "")
     private let sourcesButton = NSButton(title: "Sources", target: nil, action: nil)
     private let moreButton = MoreNSButton()
     private let dividerLayer = CALayer()
@@ -2454,6 +2521,12 @@ private final class ListRowNSView: NSView, NSDraggingSource {
         metaLabel.alignment = .right
         metaLabel.lineBreakMode = .byTruncatingTail
         addSubview(metaLabel)
+        for col in [kindLabel, contentsLabel] {
+            col.font = .systemFont(ofSize: 13)
+            col.textColor = PadNS.slate600
+            col.lineBreakMode = .byTruncatingTail
+            addSubview(col)
+        }
 
         sourcesButton.bezelStyle = .accessoryBarAction
         sourcesButton.font = .systemFont(ofSize: 13, weight: .medium)
@@ -2512,11 +2585,11 @@ private final class ListRowNSView: NSView, NSDraggingSource {
             iconView.isHidden = true
             iconTile.layer?.contentsGravity = .resizeAspectFill
             iconTile.layer?.masksToBounds = true
-            if let hit = thumbs.cachedCGImage(data.id, stamp: stamp, kind: .card) {
+            if let hit = thumbs.cachedCGImage(data.id, stamp: stamp, kind: .cover) {
                 iconTile.layer?.contents = hit
             } else {
                 iconTile.layer?.contents = nil
-                thumbs.requestCGImage(data.id, stamp: stamp, kind: .card) { [weak self] img in
+                thumbs.requestCGImage(data.id, stamp: stamp, kind: .cover) { [weak self] img in
                     guard let self, self.previewGen == gen else { return }
                     CATransaction.begin()
                     CATransaction.setDisableActions(true)
@@ -2568,6 +2641,24 @@ private final class ListRowNSView: NSView, NSDraggingSource {
         metaLabel.frame = CGRect(x: rightX - metaW, y: (h - 16) / 2, width: metaW, height: 16)
         rightX -= metaW + 12
 
+        let wide = w >= 730
+        kindLabel.isHidden = !wide
+        contentsLabel.isHidden = !wide
+        if let data {
+            metaLabel.alignment = wide ? .left : .right
+            metaLabel.stringValue = data.activity ?? data.meta
+            if wide {
+                let parts = data.meta.components(separatedBy: " · ")
+                kindLabel.stringValue = String(describing: data.kind).capitalized
+                contentsLabel.stringValue = parts.first ?? ""
+                metaLabel.stringValue = data.activity ?? (data.isFolder ? "—" : parts.dropFirst().joined(separator: " · "))
+                kindLabel.frame = CGRect(x: w * 0.45, y: (h - 16) / 2, width: w * 0.15, height: 16)
+                contentsLabel.frame = CGRect(x: w * 0.61, y: (h - 16) / 2, width: w * 0.16, height: 16)
+                if !sourcesButton.isHidden { sourcesButton.frame.origin.x = w * 0.78 }
+                metaLabel.frame = CGRect(x: w * 0.78, y: (h - 16) / 2, width: !sourcesButton.isHidden ? 0 : w * 0.22 - 50, height: 16)
+                rightX = w * 0.45 - 12
+            }
+        }
         let titleX: CGFloat = 92
         let titleW = max(40, rightX - titleX)
         if !locationLabel.isHidden {

@@ -187,6 +187,7 @@ final class MacLibraryModel {
             if row["deleted"] as Bool {
                 let at = HLC.decode(row["hlc"] as String)?.0 ?? 0
                 if now - at < deletedRetention {
+                    s.pages[notebook.id] = statsByNb[notebook.id]?.pages ?? 0
                     s.deleted.append(DeletedItem(id: notebook.id, isFolder: false, name: notebook.title, deletedAt: at, folderId: notebook.folderId))
                 }
                 continue

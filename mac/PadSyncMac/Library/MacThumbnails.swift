@@ -21,6 +21,8 @@ final class MacThumbnails {
         case card
         /// 2:3, a book's cover.
         case cover
+        /// Full section for the inspector. Never written to the thumbnail cache.
+        case section
     }
 
     /// One preview's image, observed by SwiftUI cards (`ContinueCard`, `MacBookshelfView`), so a
@@ -237,6 +239,15 @@ final class MacThumbnails {
     }
 
     /// Drops every preview (a sign-out, a reset).
+    func preview(_ id: String, index: Int) async -> Rendered? {
+        let store = store
+        let db = store.database
+        return await limiter.run {
+            guard !Task.isCancelled else { return nil }
+            return await Self.renderFresh(notebookId: id, stamp: 0, kind: .section, database: db, store: store, index: index)
+        }
+    }
+
     func reset() {
         boxes.removeAll()
         inFlight.removeAll()
@@ -280,10 +291,11 @@ final class MacThumbnails {
         return ctx.makeImage() ?? raw
     }
 
-    nonisolated static func renderFresh(notebookId: String, stamp: Int64, kind: Kind, database: AppDatabase, store: MacStore) async -> Rendered? {
-        guard let bundle = try? await database.writer.read({ db in try firstPage(db, notebookId: notebookId) }) else {
+    nonisolated static func renderFresh(notebookId: String, stamp: Int64, kind: Kind, database: AppDatabase, store: MacStore, index: Int = 0) async -> Rendered? {
+        guard let bundle = try? await database.writer.read({ db in try firstPage(db, notebookId: notebookId, index: index) }) else {
             return nil
         }
+        guard !Task.isCancelled else { return nil }
         var pdf: SendablePDFDoc?
         var complete = true
         if let ref = bundle.pdfRef {
@@ -302,7 +314,7 @@ final class MacThumbnails {
             draw(bundle, kind: kind, pdf: pdf?.document, printed: printed?.document)
         }.value
         guard let image else { return nil }
-        if complete {
+        if complete && kind != .section {
             let cached = cacheURL(notebookId, stamp: stamp, kind: kind)
             if let jpeg = QuartzRenderer.encodeImage(image, type: UTType.jpeg.identifier as CFString, quality: 0.86) {
                 let prefix = "\(kind.rawValue)-\(notebookId.replacingOccurrences(of: "/", with: "_"))-"
@@ -315,15 +327,17 @@ final class MacThumbnails {
         return Rendered(image: image, complete: complete)
     }
 
-    /// The notebook's first live page with its own strokes, text boxes and images only.
-    nonisolated static func firstPage(_ db: Database, notebookId: String) throws -> MacNotebookModel.SectionBundle? {
+    /// The requested live page with its own strokes, text boxes and images only.
+    nonisolated static func firstPage(_ db: Database, notebookId: String, index: Int = 0) throws -> MacNotebookModel.SectionBundle? {
         let sections = try Entity.fetchAll(db, sql: "SELECT * FROM entity WHERE notebookId = ? AND kind = 'section' AND deleted = 0", arguments: [notebookId])
-        guard let first = sections.min(by: { a, b in
+        let sorted = sections.sorted { a, b in
             let oa = a.data["order"]?.double ?? 0, ob = b.data["order"]?.double ?? 0
             return oa != ob ? oa < ob : Library.codeUnitCompare(a.id, b.id) < 0
-        }) else { return nil }
+        }
+        guard sorted.indices.contains(index) else { return nil }
+        let first = sorted[index]
         let children = try Entity.fetchAll(db, sql: "SELECT * FROM entity WHERE parentId = ? AND kind IN ('stroke', 'textbox', 'image') AND deleted = 0", arguments: [first.id])
-        return MacNotebookModel.makeBundle(first, index: 0,
+        return MacNotebookModel.makeBundle(first, index: index,
                                            strokes: children.filter { $0.kind == .stroke },
                                            texts: children.filter { $0.kind == .textbox },
                                            images: children.filter { $0.kind == .image })
@@ -332,8 +346,10 @@ final class MacThumbnails {
     /// Draws the preview: a 16:10 window on the top of the page, or a 2:3 cover.
     nonisolated static func draw(_ page: MacNotebookModel.SectionBundle, kind: Kind, pdf: CGPDFDocument?, printed: CGPDFDocument?) -> CGImage? {
         let pageW = CGFloat(page.width)
-        let pxW = kind == .card ? cardPixelWidth : 420
-        let pxH = kind == .card ? (pxW * 10 / 16).rounded() : (pxW * 1.5).rounded()
+        guard pageW > 0, pageW.isFinite else { return nil }
+        let pxW: CGFloat = kind == .card ? cardPixelWidth : kind == .section ? 1440 : 420
+        let ratio: CGFloat = kind == .card ? 0.625 : kind == .cover ? 1.5 : CGFloat(page.height) / pageW
+        let pxH = max(1, min(6144, (pxW * ratio).rounded()))
         let bitmapInfo = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.noneSkipFirst.rawValue
         guard let space = CGColorSpace(name: CGColorSpace.sRGB),
               let ctx = CGContext(data: nil, width: Int(pxW), height: Int(pxH), bitsPerComponent: 8, bytesPerRow: 0,
@@ -353,22 +369,6 @@ final class MacThumbnails {
             return ctx.makeImage()
         }
 
-        let hasInk = !page.strokes.isEmpty || !page.texts.isEmpty || !page.images.isEmpty
-        if page.pdfRef == nil, printed == nil, !hasInk {
-            let unit = pxW / 260
-            ctx.scaleBy(x: 1, y: -1)
-            ctx.setFillColor(CGColor(srgbRed: 0xD5 / 255, green: 0xDB / 255, blue: 0xE5 / 255, alpha: 1))
-            var y = unit * 0.5
-            while y < pxH {
-                var x = unit * 0.5
-                while x < pxW {
-                    ctx.fillEllipse(in: CGRect(x: x - unit * 0.5, y: y - unit * 0.5, width: unit, height: unit))
-                    x += 14 * unit
-                }
-                y += 14 * unit
-            }
-            return ctx.makeImage()
-        }
         let s = pxW / pageW
         ctx.scaleBy(x: s, y: -s)
         let visibleH = pxH / s
@@ -381,6 +381,10 @@ final class MacThumbnails {
             if box.width > 0 {
                 QuartzRenderer.drawPDFPage(p, in: ctx, targetWidth: pageW, targetHeight: pageW * box.height / box.width)
             }
+        } else if page.pdfRef == nil {
+            MacPaper.draw(in: ctx, width: pageW, height: visibleH, template: page.template,
+                          color: page.entity.data["paperColor"]?.string ?? "white",
+                          weight: page.entity.data["lineWeight"]?.string ?? "normal")
         }
         QuartzRenderer.drawImages(page.images, in: ctx)
         QuartzRenderer.drawTextBoxes(page.texts, in: ctx)

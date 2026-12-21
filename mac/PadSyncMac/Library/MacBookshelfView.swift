@@ -32,42 +32,30 @@ struct MacBookshelfView: View {
 
     var body: some View {
         let key = books.map { "\($0.id):\($0.reading?["reached"]?.jsNumber ?? 0)" }.joined(separator: ",")
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                header.padding(.bottom, 24)
-                if books.isEmpty {
-                    emptyShelf
-                } else {
-                    toolbar.padding(.bottom, 16)
-                    let shown = self.shown
-                    if shown.isEmpty {
-                        PadEmpty(icon: "magnifyingglass", title: "No books match “\(query)”", message: "Searched titles and authors.") {
-                            Button("Clear search") { query = "" }.buttonStyle(.padSecondary)
-                        }
+        VStack(spacing: 0) {
+            header
+            ScrollView {
+                VStack(alignment: .leading, spacing: 24) {
+                    if books.isEmpty {
+                        emptyShelf
                     } else {
-                        // Grouped by reading state (P-39): Reading, Unread, Finished, each only when it has books.
-                        let cols = windowWidth >= 1280 ? 5 : windowWidth >= 1024 ? 4 : windowWidth >= 640 ? 3 : 2
-                        VStack(alignment: .leading, spacing: 28) {
-                            ForEach([(Library.BookState.reading, "Reading"), (.unread, "Unread"), (.finished, "Finished")], id: \.1) { state, label in
-                                let group = shown.filter { progress($0).state == state }
-                                if !group.isEmpty {
-                                    VStack(alignment: .leading, spacing: 12) {
-                                        Text(label).font(Pad.font(Pad.body, .semibold)).foregroundStyle(Pad.textBody)
-                                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 16, alignment: .top), count: cols), alignment: .leading, spacing: 24) {
-                                            ForEach(group) { bookTile($0) }
-                                        }
-                                    }
-                                }
+                        toolbar
+                        let results = shown
+                        if results.isEmpty {
+                            PadEmpty(icon: "magnifyingglass", title: "No matching books", message: "Try another title, author or reading status.") {
+                                Button("Show all books") { query = ""; filter = "all" }.buttonStyle(.padSecondary)
+                            }
+                        }
+                        ForEach([Library.BookState.reading, .unread, .finished], id: \.rawValue) { state in
+                            let group = results.filter { progress($0).state == state }
+                            if !group.isEmpty {
+                                shelf(state, group)
                             }
                         }
                     }
-                }
+                }.frame(maxWidth: 1152, alignment: .leading).padding(.horizontal, 32)
+                    .padding(.top, 18).padding(.bottom, 64).frame(maxWidth: .infinity)
             }
-            .frame(maxWidth: 1152, alignment: .leading)
-            .padding(.horizontal, 32)
-            .padding(.top, 36)
-            .padding(.bottom, 64)
-            .frame(maxWidth: .infinity)
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .task(id: key) { pages = await loadPages() }
@@ -84,21 +72,46 @@ struct MacBookshelfView: View {
         }
     }
 
-    private var windowWidth: CGFloat { width + 256 }
-
-    // MARK: Pieces
-
     private var header: some View {
-        HStack(alignment: .bottom) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Books").font(Pad.font(Pad.largeTitle, .semibold)).tracking(-0.4).foregroundStyle(Pad.text)
+        HStack(spacing: 14) {
+            LibraryArrows(app: app)
+            Text("Books").font(Pad.baseMedium)
+            Spacer()
+            PadField(placeholder: "Titles and authors", text: $query, icon: "magnifyingglass").frame(maxWidth: 238)
+            if !books.isEmpty {
+                Divider().frame(height: 20)
+                Button(action: importBook) { Label("Import book", systemImage: "tray.and.arrow.down") }.buttonStyle(.padPrimary)
+            }
+        }.padding(.horizontal, 26).frame(height: 72).background(WindowDragArea())
+    }
+
+    private func shelf(_ state: Library.BookState, _ group: [LibraryNotebook]) -> some View {
+        let reading = state == .reading
+        let cols = reading ? (width > 980 ? 4 : width > 750 ? 3 : 2) : (width > 770 ? 2 : 1)
+        return VStack(alignment: .leading, spacing: 18) {
+            if !reading { Text(state == .unread ? "Unread" : "Finished").font(Pad.font(20, .semibold)) }
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 24, alignment: .top), count: cols), spacing: 20) {
+                ForEach(group) { b in
+                    if reading { bookTile(b) } else { compactBook(b) }
+                }
+            }.padding(reading ? 28 : 0)
+                .background(reading ? Pad.slate50 : Color.clear, in: RoundedRectangle(cornerRadius: 18))
+        }
+    }
+
+    private func compactBook(_ b: LibraryNotebook) -> some View {
+        HStack(spacing: 22) {
+            cover(b).frame(width: 96, height: 136).clipShape(RoundedRectangle(cornerRadius: 6))
+                .shadow(color: Pad.shadow, radius: 6, y: 4).onTapGesture { app.openNotebook(b.id) }
+            VStack(alignment: .leading, spacing: 8) {
+                Text(b.title).font(Pad.baseMedium).lineLimit(2)
+                if let a = author(b) { Text(a).font(Pad.sm).foregroundStyle(Pad.textMuted).lineLimit(1) }
+                Button(progress(b).state == .finished ? "Open book →" : "Start reading →") { app.openNotebook(b.id) }
+                    .buttonStyle(.plain).foregroundStyle(Pad.brand700).padding(.top, 12)
             }
             Spacer()
-            // One Import action (P-39), with the tray icon used for Import everywhere (L-015).
-            if !books.isEmpty {
-                Button(action: importBook) { Label("Import…", systemImage: "tray.and.arrow.down") }.buttonStyle(.padSecondary)
-            }
-        }
+            MoreMenu { bookMenu(b) }
+        }.padding(22).padCard().contextMenu { bookMenu(b) }
     }
 
     private var emptyShelf: some View {
@@ -109,37 +122,25 @@ struct MacBookshelfView: View {
     }
 
     private var toolbar: some View {
-        HStack(spacing: 8) {
-            PadField(placeholder: "Search titles and authors…", text: $query, icon: "magnifyingglass").frame(maxWidth: 384)
-            Spacer(minLength: 8)
-            PadSelect(selection: $sort, options: [
-                ("recent", "Recently read"), ("title", "Title A–Z"),
-                ("author", "Author A–Z"), ("progress", "Furthest read")
-            ], small: true)
-            .help("Sort by")
+        HStack(spacing: 14) {
+            Text(shown.contains { progress($0).state == .reading } ? "Reading" : "Books")
+                .font(Pad.font(26, .semibold)).tracking(-0.5)
+            Spacer()
+            Menu {
+                Picker("Sort books", selection: $sort) {
+                    Text("Recently read").tag("recent")
+                    Text("Title A–Z").tag("title")
+                    Text("Author A–Z").tag("author")
+                    Text("Furthest read").tag("progress")
+                }
+            } label: { Image(systemName: "arrow.up.arrow.down") }.menuStyle(.borderlessButton).fixedSize().help("Sort books")
+            PadSegmented(selection: $filter, items: [
+                .init(value: "all", label: "All", icon: nil, help: "All books"),
+                .init(value: "reading", label: "Reading", icon: nil, help: "Currently reading"),
+                .init(value: "unread", label: "Unread", icon: nil, help: "Not started"),
+                .init(value: "finished", label: "Finished", icon: nil, help: "Finished")
+            ])
         }
-        .padding(.vertical, 10)
-    }
-
-    private func continueCard(_ b: LibraryNotebook) -> some View {
-        HStack(spacing: 20) {
-            cover(b)
-                .frame(width: 96, height: 144)
-                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                .shadow(color: Pad.shadow, radius: 2, y: 1)
-                .onTapGesture { app.openNotebook(b.id) }
-            VStack(alignment: .leading, spacing: 0) {
-                Text("CONTINUE READING").font(Pad.font(12, .semibold)).tracking(0.6).foregroundStyle(Pad.textFaint)
-                Text(b.title).font(Pad.font(18, .semibold)).foregroundStyle(Pad.text).lineLimit(1).padding(.top, 4)
-                if let a = author(b) { Text(a).font(Pad.sm).foregroundStyle(Pad.slate500).lineLimit(1) }
-                Text(status(b)).font(Pad.sm).foregroundStyle(Pad.textMuted).lineLimit(1).padding(.top, 8)
-                bar(b).frame(maxWidth: 448).padding(.top, 8)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            Button { app.openNotebook(b.id) } label: { Label("Continue", systemImage: "book") }.buttonStyle(.padPrimary)
-        }
-        .padding(16)
-        .padCard()
     }
 
     private func bookTile(_ b: LibraryNotebook) -> some View {
@@ -389,21 +390,7 @@ private struct MadeCover: View {
     let id: String
     let title: String
     let author: String?
-    private static let colors: [UInt32] = [0x7C2D12, 0x1E3A8A, 0x14532D, 0x581C87, 0x713F12, 0x134E4A, 0x831843, 0x334155]
     var body: some View {
-        var h: UInt32 = 0
-        for c in id.utf16 { h = h &* 31 &+ UInt32(c) }
-        return ZStack(alignment: .topLeading) {
-            Color(nsColor: NSColor(hex: Self.colors[Int(h % UInt32(Self.colors.count))]))
-            Rectangle().fill(.white.opacity(0.2)).frame(width: 1).padding(.leading, 8)
-            VStack(alignment: .leading) {
-                Text(title).font(.custom("Iowan Old Style", size: 15).weight(.semibold)).lineLimit(5).foregroundStyle(.white)
-                Spacer()
-                if let author {
-                    Text(author.uppercased()).font(Pad.font(11)).tracking(0.6).lineLimit(2).foregroundStyle(.white.opacity(0.75))
-                }
-            }
-            .padding(12)
-        }
+        LibraryCover(title: title, subtitle: author ?? "", style: LibraryCover.seed(id))
     }
 }

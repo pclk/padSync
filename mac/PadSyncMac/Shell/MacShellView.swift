@@ -52,7 +52,7 @@ struct MacShellView: View {
             // Keep MacSidebar mounted and collapse width to 0 when hidden so warm Library ↔ Notebook swaps avoid tearing down & rebuilding the entire sidebar tree.
             let showSidebar = sidebarVisible && fitsSidebar
             navigation
-                .frame(width: showSidebar ? 240 : 0)
+                .frame(width: showSidebar ? 254 : 0)
                 .clipped()
                 .opacity(showSidebar ? 1 : 0)
                 .allowsHitTesting(showSidebar)
@@ -88,7 +88,7 @@ struct MacShellView: View {
             }
             .overlay(alignment: .top) {
                 // Pages with open space at the top drag from there; screens with a top bar drag from the bar.
-                if !compact && (isLibraryGroup || app.route == .chats) { WindowDragArea().frame(height: 28) }
+                if !compact && app.route == .chats { WindowDragArea().frame(height: 28) }
             }
         }
         .onChange(of: app.cards.deckNotebookId) { app.persistRoute() }

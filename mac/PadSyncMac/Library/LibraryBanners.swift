@@ -84,8 +84,8 @@ struct CourseBanner: View {
         // One slim line, not a card (P-15, P-03): where the course's files stand, and one way in.
         Button(action: onOpen) {
             HStack(spacing: 8) {
-                Image(systemName: "graduationcap").font(Pad.font(12)).foregroundStyle(Pad.textMuted)
-                Text(inside ? "\(code) sources" : "Sources").font(Pad.smMedium).foregroundStyle(Pad.text)
+                Image(systemName: "doc.on.doc").font(Pad.font(15)).foregroundStyle(Pad.textMuted)
+                Text(inside ? "\(code) sources" : "Course sources").font(Pad.smMedium).foregroundStyle(Pad.text)
                 if job != nil {
                     ActivityLabel(text: status, font: Pad.sm)
                 } else {
@@ -93,15 +93,15 @@ struct CourseBanner: View {
                 }
                 Spacer(minLength: 8)
                 HStack(spacing: 3) {
-                    Text("Open")
+                    Text("Open Sources")
                     Image(systemName: "chevron.right").font(Pad.font(10, .semibold))
                 }
                 .font(Pad.smMedium)
-                .foregroundStyle(hovering ? Pad.text : Pad.textMuted)
+                .foregroundStyle(hovering ? Pad.text : Pad.brand700)
             }
             .padding(.horizontal, 12)
-            .frame(height: 36)
-            .background(hovering ? Pad.slate50 : .clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .frame(height: 46)
+            .background(hovering ? Pad.slate100 : Pad.slate50, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
