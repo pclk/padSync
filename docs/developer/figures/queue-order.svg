@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="704" viewBox="0 0 720 352" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" stroke-linecap="round" stroke-linejoin="round">
+<title>Which prompts appear today?</title>
+<desc>With 18 of 20 new prompts answered today, two slots remain. Due prompts come first, then the oldest two eligible new prompts across decks.</desc>
+<defs><pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="8" cy="8" r="0.85" fill="#d4dfea"/></pattern></defs>
+<rect x="0" y="0" width="720" height="352" rx="0" fill="#f3f6fb" stroke="none"/>
+<rect x="0" y="0" width="720" height="352" rx="0" fill="url(#dots)" stroke="none"/>
+<text x="25" y="38" text-anchor="start" font-size="23" font-weight="700" fill="#192d4c">Which prompts appear today?</text>
+<text x="694" y="37" text-anchor="end" font-size="14" font-weight="700" fill="#285bb4" font-family="Menlo, Consolas, monospace">REVIEW QUEUE</text>
+<path d="M26 56H694" stroke="#cbd9e9" stroke-width="1" fill="none"/>
+<text x="26" y="86" text-anchor="start" font-size="16" font-weight="650" fill="#445c77">New prompts today</text>
+<rect x="26.0" y="99" width="28" height="19" rx="4" fill="#285bb4" stroke="#285bb4"/>
+<rect x="59.6" y="99" width="28" height="19" rx="4" fill="#285bb4" stroke="#285bb4"/>
+<rect x="93.2" y="99" width="28" height="19" rx="4" fill="#285bb4" stroke="#285bb4"/>
+<rect x="126.80000000000001" y="99" width="28" height="19" rx="4" fill="#285bb4" stroke="#285bb4"/>
+<rect x="160.4" y="99" width="28" height="19" rx="4" fill="#285bb4" stroke="#285bb4"/>
+<rect x="194.0" y="99" width="28" height="19" rx="4" fill="#285bb4" stroke="#285bb4"/>
+<rect x="227.60000000000002" y="99" width="28" height="19" rx="4" fill="#285bb4" stroke="#285bb4"/>
+<rect x="261.20000000000005" y="99" width="28" height="19" rx="4" fill="#285bb4" stroke="#285bb4"/>
+<rect x="294.8" y="99" width="28" height="19" rx="4" fill="#285bb4" stroke="#285bb4"/>
+<rect x="328.40000000000003" y="99" width="28" height="19" rx="4" fill="#285bb4" stroke="#285bb4"/>
+<rect x="362.0" y="99" width="28" height="19" rx="4" fill="#285bb4" stroke="#285bb4"/>
+<rect x="395.6" y="99" width="28" height="19" rx="4" fill="#285bb4" stroke="#285bb4"/>
+<rect x="429.20000000000005" y="99" width="28" height="19" rx="4" fill="#285bb4" stroke="#285bb4"/>
+<rect x="462.8" y="99" width="28" height="19" rx="4" fill="#285bb4" stroke="#285bb4"/>
+<rect x="496.40000000000003" y="99" width="28" height="19" rx="4" fill="#285bb4" stroke="#285bb4"/>
+<rect x="530.0" y="99" width="28" height="19" rx="4" fill="#285bb4" stroke="#285bb4"/>
+<rect x="563.6" y="99" width="28" height="19" rx="4" fill="#285bb4" stroke="#285bb4"/>
+<rect x="597.2" y="99" width="28" height="19" rx="4" fill="#285bb4" stroke="#285bb4"/>
+<rect x="630.8000000000001" y="99" width="28" height="19" rx="4" fill="#ffffff" stroke="#285bb4"/>
+<rect x="664.4" y="99" width="28" height="19" rx="4" fill="#ffffff" stroke="#285bb4"/>
+<text x="26" y="143" text-anchor="start" font-size="16" font-weight="600" fill="#285bb4">18 first answers since local midnight</text>
+<text x="691" y="143" text-anchor="end" font-size="16" font-weight="700" fill="#285bb4">2 slots left</text>
+<rect x="25" y="169" width="124" height="72" rx="9" fill="#eee8ff" stroke="none"/>
+<text x="87" y="197" text-anchor="middle" font-size="17" font-weight="700" fill="#6247af">Due</text>
+<text x="87" y="222" text-anchor="middle" font-size="15" font-weight="500" fill="#192d4c">5 days late</text>
+<rect x="161" y="169" width="124" height="72" rx="9" fill="#eee8ff" stroke="none"/>
+<text x="223" y="197" text-anchor="middle" font-size="17" font-weight="700" fill="#6247af">Due</text>
+<text x="223" y="222" text-anchor="middle" font-size="15" font-weight="500" fill="#192d4c">1 day late</text>
+<rect x="297" y="169" width="124" height="72" rx="9" fill="#dcf5ee" stroke="none"/>
+<text x="359" y="197" text-anchor="middle" font-size="17" font-weight="700" fill="#087568">New 1</text>
+<text x="359" y="222" text-anchor="middle" font-size="15" font-weight="500" fill="#192d4c">Deck A</text>
+<rect x="433" y="169" width="124" height="72" rx="9" fill="#dcf5ee" stroke="none"/>
+<text x="495" y="197" text-anchor="middle" font-size="17" font-weight="700" fill="#087568">New 2</text>
+<text x="495" y="222" text-anchor="middle" font-size="15" font-weight="500" fill="#192d4c">Deck B</text>
+<rect x="569" y="169" width="124" height="72" rx="9" fill="#eaf0f7" stroke="none"/>
+<text x="631" y="197" text-anchor="middle" font-size="17" font-weight="700" fill="#445c77">Later</text>
+<text x="631" y="222" text-anchor="middle" font-size="15" font-weight="500" fill="#192d4c">New 3</text>
+<path d="M25 250v8h531v-8" stroke="#087568" stroke-width="2" fill="none"/>
+<text x="291" y="281" text-anchor="middle" font-size="16" font-weight="600" fill="#087568">Today’s queue</text>
+<rect x="24" y="298" width="672" height="38" rx="8" fill="#192d4c" stroke="none"/>
+<text x="360" y="323" text-anchor="middle" font-size="16" font-weight="550" fill="#ffffff">Skip pending, suspended and excluded cards across all decks.</text>
+</svg>

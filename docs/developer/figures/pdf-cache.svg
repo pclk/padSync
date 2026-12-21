@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="690" viewBox="0 0 720 345" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" stroke-linecap="round" stroke-linejoin="round">
+<title>Why a PDF can open on only one device</title>
+<desc>Both import modes sync page references. Only uploaded PDFs can be downloaded, verified and cached by another device.</desc>
+<defs><pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="8" cy="8" r="0.85" fill="#d4dfea"/></pattern></defs>
+<rect x="0" y="0" width="720" height="345" rx="0" fill="#f3f6fb" stroke="none"/>
+<rect x="0" y="0" width="720" height="345" rx="0" fill="url(#dots)" stroke="none"/>
+<text x="25" y="38" text-anchor="start" font-size="23" font-weight="700" fill="#192d4c">Why a PDF can open on only one device</text>
+<text x="694" y="37" text-anchor="end" font-size="14" font-weight="700" fill="#285bb4" font-family="Menlo, Consolas, monospace">PDF IMPORT</text>
+<path d="M26 56H694" stroke="#cbd9e9" stroke-width="1" fill="none"/>
+<rect x="24" y="130" width="156" height="86" rx="9" fill="#ffffff" stroke="#cbd9e9"/>
+<text x="102.0" y="169.0" text-anchor="middle" font-size="18" font-weight="700" fill="#285bb4">Import PDF</text>
+<text x="102.0" y="191.0" text-anchor="middle" font-size="15" font-weight="500" fill="#445c77">Make sections</text>
+<path d="M180 173H198V119H214 M198 173V226H214" stroke="#445c77" stroke-width="2" fill="none"/>
+<circle cx="198" cy="173" r="4" fill="#445c77"/>
+<rect x="215" y="82" width="174" height="75" rx="9" fill="#ffffff" stroke="#cbd9e9"/>
+<text x="302.0" y="115.5" text-anchor="middle" font-size="18" font-weight="700" fill="#087568">Upload</text>
+<text x="302.0" y="137.5" text-anchor="middle" font-size="15" font-weight="500" fill="#445c77">R2 stores bytes</text>
+<path d="M394 120 H430 m-7 -6 l7 6 -7 6" stroke="#087568" stroke-width="2.4" fill="none"/>
+<rect x="438" y="82" width="257" height="75" rx="9" fill="#ffffff" stroke="#cbd9e9"/>
+<text x="566.5" y="115.5" text-anchor="middle" font-size="18" font-weight="700" fill="#087568">First open</text>
+<text x="566.5" y="137.5" text-anchor="middle" font-size="15" font-weight="500" fill="#445c77">Verify and cache in meta</text>
+<rect x="215" y="189" width="174" height="75" rx="9" fill="#ffffff" stroke="#cbd9e9"/>
+<text x="302.0" y="222.5" text-anchor="middle" font-size="18" font-weight="700" fill="#a44a16">Local only</text>
+<text x="302.0" y="244.5" text-anchor="middle" font-size="15" font-weight="500" fill="#445c77">Bytes stay here</text>
+<path d="M394 227 H430 m-7 -6 l7 6 -7 6" stroke="#a44a16" stroke-width="2.4" fill="none"/>
+<rect x="438" y="189" width="257" height="75" rx="9" fill="#ffffff" stroke="#cbd9e9"/>
+<text x="566.5" y="222.5" text-anchor="middle" font-size="18" font-weight="700" fill="#a44a16">Other device</text>
+<text x="566.5" y="244.5" text-anchor="middle" font-size="15" font-weight="500" fill="#445c77">Sections without PDF bytes</text>
+<rect x="24" y="291" width="672" height="38" rx="8" fill="#192d4c" stroke="none"/>
+<text x="360" y="316" text-anchor="middle" font-size="16" font-weight="550" fill="#ffffff">Check size, signature and fingerprint before caching the PDF.</text>
+</svg>

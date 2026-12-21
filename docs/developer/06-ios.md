@@ -114,10 +114,13 @@ looks very slightly different on the iPad and the Mac.
 
 ### Undo across remote changes
 
+![Matching strokes need no change. Append new pen ink to preserve undo. A changed stroke or a new highlighter beneath existing pen ink requires a redraw.](figures/ink-merge.svg)
+
 PencilKit's undo steps refer to their drawing by an internal id, and any new drawing object gets a
 fresh one. If remote ink were applied by building a new drawing, every undo step on that page would
 silently stop working. `InkMerge.swift` avoids this by **appending** new remote strokes to the
-existing drawing, which keeps its id, so undo keeps working. A remote *delete* or *change* still has
+existing drawing, which keeps its id, so undo keeps working. A new highlighter under existing pen ink forces a redraw to preserve paint order.
+A remote *delete* or *change* still has
 to rebuild the drawing (there is no public way to remove one stroke in place), which clears that
 page's undo. A private PencilKit method can keep the id but crashed a test, so it isn't used.
 

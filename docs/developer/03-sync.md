@@ -152,6 +152,8 @@ omit deleted strokes, text boxes and images.
 
 ## Recovery: room generations
 
+![A cursor from room A is invalid in room B. Restart at zero and replay local rows with their original stamps, excluding presence.](figures/generation-reset.svg)
+
 Each room has a **[[generation]]**, a random id stored in `room_meta`. A cursor only makes sense
 within one generation. If the room is ever restored from an earlier backup or recreated, its
 generation changes, and the numbers devices remember no longer match.

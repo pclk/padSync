@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="682" viewBox="0 0 720 341" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" stroke-linecap="round" stroke-linejoin="round">
+<title>Which credential opens each route?</title>
+<desc>A client session gets a ticket for /ws. A bridge device token gets a bridge ticket for /bridge. Admin scripts use server tokens.</desc>
+<defs><pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="8" cy="8" r="0.85" fill="#d4dfea"/></pattern></defs>
+<rect x="0" y="0" width="720" height="341" rx="0" fill="#f3f6fb" stroke="none"/>
+<rect x="0" y="0" width="720" height="341" rx="0" fill="url(#dots)" stroke="none"/>
+<text x="25" y="38" text-anchor="start" font-size="23" font-weight="700" fill="#192d4c">Which credential opens each route?</text>
+<text x="694" y="37" text-anchor="end" font-size="14" font-weight="700" fill="#285bb4" font-family="Menlo, Consolas, monospace">WORKER AUTH</text>
+<path d="M26 56H694" stroke="#cbd9e9" stroke-width="1" fill="none"/>
+<text x="124" y="86" text-anchor="middle" font-size="16" font-weight="600" fill="#445c77">Caller</text>
+<text x="385" y="86" text-anchor="middle" font-size="16" font-weight="600" fill="#445c77">Two-minute credential</text>
+<text x="614" y="86" text-anchor="middle" font-size="16" font-weight="600" fill="#445c77">Route</text>
+<rect x="25" y="101" width="201" height="46" rx="9" fill="#ffffff" stroke="#cbd9e9"/>
+<text x="125" y="130" text-anchor="middle" font-size="16" font-weight="600" fill="#192d4c">Client session</text>
+<path d="M232 124 H263 m-7 -6 l7 6 -7 6" stroke="#285bb4" stroke-width="2.4" fill="none"/>
+<rect x="272" y="101" width="223" height="46" rx="7" fill="#e5eeff" stroke="none"/>
+<text x="383.5" y="129.78" text-anchor="middle" font-size="17" font-weight="650" fill="#285bb4">Socket ticket</text>
+<path d="M501 124 H529 m-7 -6 l7 6 -7 6" stroke="#285bb4" stroke-width="2.4" fill="none"/>
+<rect x="537" y="101" width="158" height="46" rx="9" fill="#ffffff" stroke="#cbd9e9"/>
+<text x="616" y="130" text-anchor="middle" font-size="17" font-weight="600" fill="#285bb4" font-family="Menlo, Consolas, monospace">/ws</text>
+<rect x="25" y="162" width="201" height="46" rx="9" fill="#ffffff" stroke="#cbd9e9"/>
+<text x="125" y="191" text-anchor="middle" font-size="16" font-weight="600" fill="#192d4c">Bridge device token</text>
+<path d="M232 185 H263 m-7 -6 l7 6 -7 6" stroke="#087568" stroke-width="2.4" fill="none"/>
+<rect x="272" y="162" width="223" height="46" rx="7" fill="#dcf5ee" stroke="none"/>
+<text x="383.5" y="190.78" text-anchor="middle" font-size="17" font-weight="650" fill="#087568">Bridge ticket</text>
+<path d="M501 185 H529 m-7 -6 l7 6 -7 6" stroke="#087568" stroke-width="2.4" fill="none"/>
+<rect x="537" y="162" width="158" height="46" rx="9" fill="#ffffff" stroke="#cbd9e9"/>
+<text x="616" y="191" text-anchor="middle" font-size="17" font-weight="600" fill="#087568" font-family="Menlo, Consolas, monospace">/bridge</text>
+<rect x="25" y="223" width="201" height="46" rx="9" fill="#ffffff" stroke="#cbd9e9"/>
+<text x="125" y="252" text-anchor="middle" font-size="16" font-weight="600" fill="#192d4c">Admin script</text>
+<path d="M232 246 H263 m-7 -6 l7 6 -7 6" stroke="#6247af" stroke-width="2.4" fill="none"/>
+<rect x="272" y="223" width="223" height="46" rx="7" fill="#eee8ff" stroke="none"/>
+<text x="383.5" y="251.78" text-anchor="middle" font-size="17" font-weight="650" fill="#6247af">Server token</text>
+<path d="M501 246 H529 m-7 -6 l7 6 -7 6" stroke="#6247af" stroke-width="2.4" fill="none"/>
+<rect x="537" y="223" width="158" height="46" rx="9" fill="#ffffff" stroke="#cbd9e9"/>
+<text x="616" y="252" text-anchor="middle" font-size="17" font-weight="600" fill="#6247af" font-family="Menlo, Consolas, monospace">/admin/*</text>
+<rect x="24" y="287" width="672" height="38" rx="8" fill="#192d4c" stroke="none"/>
+<text x="360" y="312" text-anchor="middle" font-size="16" font-weight="550" fill="#ffffff">The browser passes the ticket as a WebSocket subprotocol.</text>
+</svg>

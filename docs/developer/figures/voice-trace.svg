@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="776" viewBox="0 0 720 388" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" stroke-linecap="round" stroke-linejoin="round">
+<title>Where did the wait occur?</title>
+<desc>Measure from speech end to audio start. Separate silence detection, transport, transcription, model delay and playback using trace timestamps.</desc>
+<defs><pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="8" cy="8" r="0.85" fill="#d4dfea"/></pattern></defs>
+<rect x="0" y="0" width="720" height="388" rx="0" fill="#f3f6fb" stroke="none"/>
+<rect x="0" y="0" width="720" height="388" rx="0" fill="url(#dots)" stroke="none"/>
+<text x="25" y="38" text-anchor="start" font-size="23" font-weight="700" fill="#192d4c">Where did the wait occur?</text>
+<text x="694" y="37" text-anchor="end" font-size="14" font-weight="700" fill="#285bb4" font-family="Menlo, Consolas, monospace">BROWSER VOICE</text>
+<path d="M26 56H694" stroke="#cbd9e9" stroke-width="1" fill="none"/>
+<path d="M42 92v50" stroke="#cbd9e9" stroke-width="3" fill="none"/>
+<circle cx="42" cy="92" r="7" fill="#445c77"/>
+<text x="62" y="98" text-anchor="start" font-size="16" font-weight="650" fill="#192d4c">Silence</text>
+<rect x="205" y="75" width="212" height="35" rx="7" fill="#eaf0f7" stroke="none"/>
+<text x="311.0" y="97.94" text-anchor="middle" font-size="16" font-weight="650" fill="#445c77" font-family="Menlo, Consolas, monospace">speech_end</text>
+<path d="M425 92 H475 m-7 -6 l7 6 -7 6" stroke="#445c77" stroke-width="2.4" fill="none"/>
+<rect x="485" y="75" width="208" height="35" rx="7" fill="#eaf0f7" stroke="none"/>
+<text x="589.0" y="97.94" text-anchor="middle" font-size="16" font-weight="650" fill="#445c77" font-family="Menlo, Consolas, monospace">recorded</text>
+<path d="M42 142v50" stroke="#cbd9e9" stroke-width="3" fill="none"/>
+<circle cx="42" cy="142" r="7" fill="#285bb4"/>
+<text x="62" y="148" text-anchor="start" font-size="16" font-weight="650" fill="#192d4c">Delivery</text>
+<rect x="205" y="125" width="212" height="35" rx="7" fill="#e5eeff" stroke="none"/>
+<text x="311.0" y="147.94" text-anchor="middle" font-size="16" font-weight="650" fill="#285bb4" font-family="Menlo, Consolas, monospace">sent</text>
+<path d="M425 142 H475 m-7 -6 l7 6 -7 6" stroke="#285bb4" stroke-width="2.4" fill="none"/>
+<rect x="485" y="125" width="208" height="35" rx="7" fill="#e5eeff" stroke="none"/>
+<text x="589.0" y="147.94" text-anchor="middle" font-size="16" font-weight="650" fill="#285bb4" font-family="Menlo, Consolas, monospace">claimed</text>
+<path d="M42 192v50" stroke="#cbd9e9" stroke-width="3" fill="none"/>
+<circle cx="42" cy="192" r="7" fill="#6247af"/>
+<text x="62" y="198" text-anchor="start" font-size="16" font-weight="650" fill="#192d4c">Transcription</text>
+<rect x="205" y="175" width="212" height="35" rx="7" fill="#eee8ff" stroke="none"/>
+<text x="311.0" y="197.94" text-anchor="middle" font-size="16" font-weight="650" fill="#6247af" font-family="Menlo, Consolas, monospace">transcribe_start</text>
+<path d="M425 192 H475 m-7 -6 l7 6 -7 6" stroke="#6247af" stroke-width="2.4" fill="none"/>
+<rect x="485" y="175" width="208" height="35" rx="7" fill="#eee8ff" stroke="none"/>
+<text x="589.0" y="197.94" text-anchor="middle" font-size="16" font-weight="650" fill="#6247af" font-family="Menlo, Consolas, monospace">transcribed</text>
+<path d="M42 242v50" stroke="#cbd9e9" stroke-width="3" fill="none"/>
+<circle cx="42" cy="242" r="7" fill="#087568"/>
+<text x="62" y="248" text-anchor="start" font-size="16" font-weight="650" fill="#192d4c">Model</text>
+<rect x="205" y="225" width="212" height="35" rx="7" fill="#dcf5ee" stroke="none"/>
+<text x="311.0" y="247.94" text-anchor="middle" font-size="16" font-weight="650" fill="#087568" font-family="Menlo, Consolas, monospace">agent_spawn</text>
+<path d="M425 242 H475 m-7 -6 l7 6 -7 6" stroke="#087568" stroke-width="2.4" fill="none"/>
+<rect x="485" y="225" width="208" height="35" rx="7" fill="#dcf5ee" stroke="none"/>
+<text x="589.0" y="247.94" text-anchor="middle" font-size="16" font-weight="650" fill="#087568" font-family="Menlo, Consolas, monospace">first_text</text>
+<circle cx="42" cy="292" r="7" fill="#a44a16"/>
+<text x="62" y="298" text-anchor="start" font-size="16" font-weight="650" fill="#192d4c">Playback</text>
+<rect x="205" y="275" width="212" height="35" rx="7" fill="#ffeddc" stroke="none"/>
+<text x="311.0" y="297.94" text-anchor="middle" font-size="16" font-weight="650" fill="#a44a16" font-family="Menlo, Consolas, monospace">tts_requested</text>
+<path d="M425 292 H475 m-7 -6 l7 6 -7 6" stroke="#a44a16" stroke-width="2.4" fill="none"/>
+<rect x="485" y="275" width="208" height="35" rx="7" fill="#ffeddc" stroke="none"/>
+<text x="589.0" y="297.94" text-anchor="middle" font-size="16" font-weight="650" fill="#a44a16" font-family="Menlo, Consolas, monospace">audio_start</text>
+<rect x="24" y="334" width="672" height="38" rx="8" fill="#192d4c" stroke="none"/>
+<text x="360" y="359" text-anchor="middle" font-size="16" font-weight="550" fill="#ffffff">Trace suffixes shown. First text can precede playback.</text>
+</svg>

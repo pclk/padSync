@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="764" viewBox="0 0 720 382" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" stroke-linecap="round" stroke-linejoin="round">
+<title>When does remote ink clear undo?</title>
+<desc>Matching strokes need no change. Append new pen ink to preserve undo. A changed stroke or a new highlighter beneath existing pen ink requires a redraw.</desc>
+<defs><pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="8" cy="8" r="0.85" fill="#d4dfea"/></pattern></defs>
+<rect x="0" y="0" width="720" height="382" rx="0" fill="#f3f6fb" stroke="none"/>
+<rect x="0" y="0" width="720" height="382" rx="0" fill="url(#dots)" stroke="none"/>
+<text x="25" y="38" text-anchor="start" font-size="23" font-weight="700" fill="#192d4c">When does remote ink clear undo?</text>
+<text x="694" y="37" text-anchor="end" font-size="14" font-weight="700" fill="#285bb4" font-family="Menlo, Consolas, monospace">InkMerge.plan</text>
+<path d="M26 56H694" stroke="#cbd9e9" stroke-width="1" fill="none"/>
+<text x="93" y="86" text-anchor="middle" font-size="16" font-weight="600" fill="#445c77">Canvas</text>
+<text x="296" y="86" text-anchor="middle" font-size="16" font-weight="600" fill="#445c77">After sync</text>
+<text x="478" y="86" text-anchor="middle" font-size="16" font-weight="600" fill="#445c77">Plan</text>
+<text x="615" y="86" text-anchor="middle" font-size="16" font-weight="600" fill="#445c77">Page undo</text>
+<rect x="29" y="102" width="128" height="57" rx="9" fill="#ffffff" stroke="#cbd9e9"/>
+<path d="M45 142q23 -49 37 -13t39 -6" stroke="#192d4c" stroke-width="3" fill="none"/>
+<rect x="233" y="102" width="128" height="57" rx="9" fill="#ffffff" stroke="#cbd9e9"/>
+<path d="M249 142q23 -49 37 -13t39 -6" stroke="#192d4c" stroke-width="3" fill="none"/>
+<text x="195" y="122" text-anchor="middle" font-size="14" font-weight="600" fill="#445c77">Same</text>
+<path d="M164 138 H224 m-7 -6 l7 6 -7 6" stroke="#285bb4" stroke-width="2.4" fill="none"/>
+<rect x="410" y="112" width="133" height="37" rx="7" fill="#eaf0f7" stroke="none"/>
+<text x="476.5" y="136.28" text-anchor="middle" font-size="17" font-weight="650" fill="#445c77" font-family="Menlo, Consolas, monospace">none</text>
+<text x="615" y="137" text-anchor="middle" font-size="17" font-weight="700" fill="#445c77">Kept</text>
+<rect x="29" y="174" width="128" height="57" rx="9" fill="#ffffff" stroke="#cbd9e9"/>
+<path d="M45 214q23 -49 37 -13t39 -6" stroke="#192d4c" stroke-width="3" fill="none"/>
+<rect x="233" y="174" width="128" height="57" rx="9" fill="#ffffff" stroke="#cbd9e9"/>
+<path d="M249 214q23 -49 37 -13t39 -6" stroke="#192d4c" stroke-width="3" fill="none"/>
+<path d="M307 216l12 3 25 -26" stroke="#087568" stroke-width="3" fill="none"/>
+<text x="195" y="194" text-anchor="middle" font-size="14" font-weight="600" fill="#445c77">Pen</text>
+<path d="M164 210 H224 m-7 -6 l7 6 -7 6" stroke="#285bb4" stroke-width="2.4" fill="none"/>
+<rect x="410" y="184" width="133" height="37" rx="7" fill="#dcf5ee" stroke="none"/>
+<text x="476.5" y="208.28" text-anchor="middle" font-size="17" font-weight="650" fill="#087568" font-family="Menlo, Consolas, monospace">append</text>
+<text x="615" y="209" text-anchor="middle" font-size="17" font-weight="700" fill="#087568">Kept</text>
+<rect x="29" y="246" width="128" height="57" rx="9" fill="#ffffff" stroke="#cbd9e9"/>
+<path d="M45 286q23 -49 37 -13t39 -6" stroke="#192d4c" stroke-width="3" fill="none"/>
+<rect x="233" y="246" width="128" height="57" rx="9" fill="#ffffff" stroke="#cbd9e9"/>
+<path d="M250 277h93" stroke="#ffda79" stroke-width="16" fill="none"/>
+<path d="M249 286q23 -49 37 -13t39 -6" stroke="#192d4c" stroke-width="3" fill="none"/>
+<text x="195" y="266" text-anchor="middle" font-size="14" font-weight="600" fill="#445c77">Marker</text>
+<path d="M164 282 H224 m-7 -6 l7 6 -7 6" stroke="#285bb4" stroke-width="2.4" fill="none"/>
+<rect x="410" y="256" width="133" height="37" rx="7" fill="#ffeddc" stroke="none"/>
+<text x="476.5" y="280.28" text-anchor="middle" font-size="17" font-weight="650" fill="#a44a16" font-family="Menlo, Consolas, monospace">redraw</text>
+<text x="615" y="281" text-anchor="middle" font-size="17" font-weight="700" fill="#a44a16">Cleared</text>
+<rect x="24" y="328" width="672" height="38" rx="8" fill="#192d4c" stroke="none"/>
+<text x="360" y="353" text-anchor="middle" font-size="16" font-weight="550" fill="#ffffff">A marker under pen ink forces a rebuild and changes the drawing id.</text>
+</svg>

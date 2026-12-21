@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="658" viewBox="0 0 720 329" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" stroke-linecap="round" stroke-linejoin="round">
+<title>Which pages mount a SectionView?</title>
+<desc>Near pages 2 to 4 and pinned page 8 with neighbours 7 and 9 mount. Other slots keep their measured heights.</desc>
+<defs><pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="8" cy="8" r="0.85" fill="#d4dfea"/></pattern></defs>
+<rect x="0" y="0" width="720" height="329" rx="0" fill="#f3f6fb" stroke="none"/>
+<rect x="0" y="0" width="720" height="329" rx="0" fill="url(#dots)" stroke="none"/>
+<text x="25" y="38" text-anchor="start" font-size="23" font-weight="700" fill="#192d4c">Which pages mount a SectionView?</text>
+<text x="694" y="37" text-anchor="end" font-size="14" font-weight="700" fill="#285bb4" font-family="Menlo, Consolas, monospace">mountedSections</text>
+<path d="M26 56H694" stroke="#cbd9e9" stroke-width="1" fill="none"/>
+<rect x="26" y="117" width="60" height="91" rx="5" fill="#ffffff" stroke="#cbd9e9"/>
+<text x="56" y="146" text-anchor="middle" font-size="19" font-weight="700" fill="#445c77">1</text>
+<text x="56" y="180" text-anchor="middle" font-size="15" font-weight="500" fill="#445c77">slot</text>
+<rect x="93" y="117" width="60" height="91" rx="5" fill="#e5eeff" stroke="#285bb4"/>
+<text x="123" y="146" text-anchor="middle" font-size="19" font-weight="700" fill="#285bb4">2</text>
+<path d="M105 162h36 m-36 10h26 m-26 10h32" stroke="#285bb4" stroke-width="2" fill="none"/>
+<rect x="160" y="117" width="60" height="91" rx="5" fill="#e5eeff" stroke="#285bb4"/>
+<text x="190" y="146" text-anchor="middle" font-size="19" font-weight="700" fill="#285bb4">3</text>
+<path d="M172 162h36 m-36 10h26 m-26 10h32" stroke="#285bb4" stroke-width="2" fill="none"/>
+<rect x="227" y="117" width="60" height="91" rx="5" fill="#e5eeff" stroke="#285bb4"/>
+<text x="257" y="146" text-anchor="middle" font-size="19" font-weight="700" fill="#285bb4">4</text>
+<path d="M239 162h36 m-36 10h26 m-26 10h32" stroke="#285bb4" stroke-width="2" fill="none"/>
+<rect x="294" y="117" width="60" height="91" rx="5" fill="#ffffff" stroke="#cbd9e9"/>
+<text x="324" y="146" text-anchor="middle" font-size="19" font-weight="700" fill="#445c77">5</text>
+<text x="324" y="180" text-anchor="middle" font-size="15" font-weight="500" fill="#445c77">slot</text>
+<rect x="361" y="117" width="60" height="91" rx="5" fill="#ffffff" stroke="#cbd9e9"/>
+<text x="391" y="146" text-anchor="middle" font-size="19" font-weight="700" fill="#445c77">6</text>
+<text x="391" y="180" text-anchor="middle" font-size="15" font-weight="500" fill="#445c77">slot</text>
+<rect x="428" y="117" width="60" height="91" rx="5" fill="#dcf5ee" stroke="#087568"/>
+<text x="458" y="146" text-anchor="middle" font-size="19" font-weight="700" fill="#087568">7</text>
+<path d="M440 162h36 m-36 10h26 m-26 10h32" stroke="#087568" stroke-width="2" fill="none"/>
+<rect x="495" y="117" width="60" height="91" rx="5" fill="#dcf5ee" stroke="#087568"/>
+<text x="525" y="146" text-anchor="middle" font-size="19" font-weight="700" fill="#087568">8</text>
+<path d="M507 162h36 m-36 10h26 m-26 10h32" stroke="#087568" stroke-width="2" fill="none"/>
+<rect x="562" y="117" width="60" height="91" rx="5" fill="#dcf5ee" stroke="#087568"/>
+<text x="592" y="146" text-anchor="middle" font-size="19" font-weight="700" fill="#087568">9</text>
+<path d="M574 162h36 m-36 10h26 m-26 10h32" stroke="#087568" stroke-width="2" fill="none"/>
+<rect x="629" y="117" width="60" height="91" rx="5" fill="#ffffff" stroke="#cbd9e9"/>
+<text x="659" y="146" text-anchor="middle" font-size="19" font-weight="700" fill="#445c77">10</text>
+<text x="659" y="180" text-anchor="middle" font-size="15" font-weight="500" fill="#445c77">slot</text>
+<path d="M93 109v-8h194v8" stroke="#285bb4" stroke-width="2" fill="none"/>
+<text x="190" y="91" text-anchor="middle" font-size="16" font-weight="600" fill="#285bb4">Near viewport</text>
+<path d="M428 109v-8h194v8" stroke="#087568" stroke-width="2" fill="none"/>
+<text x="525" y="91" text-anchor="middle" font-size="16" font-weight="600" fill="#087568">Pin 8 and neighbours</text>
+<rect x="160" y="117" width="60" height="91" rx="5" fill="none" stroke="#285bb4"/>
+<circle cx="525" cy="202" r="5" fill="#087568"/>
+<text x="360" y="247" text-anchor="middle" font-size="16" font-weight="600" fill="#192d4c" font-family="Menlo, Consolas, monospace">Near = {2, 3, 4}     +     Pin = {8}     →     Mount = {2, 3, 4, 7, 8, 9}</text>
+<rect x="24" y="275" width="672" height="38" rx="8" fill="#192d4c" stroke="none"/>
+<text x="360" y="300" text-anchor="middle" font-size="16" font-weight="550" fill="#ffffff">Mount a 1,600 px margin on each side and one neighbour per side of a pin.</text>
+</svg>

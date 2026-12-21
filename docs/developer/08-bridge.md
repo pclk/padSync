@@ -202,6 +202,8 @@ How each agent is restricted:
 
 ### Sending changes back
 
+![A returned edit to A becomes a patch, omitted page B stays intact and new page C with blocks is proposed for addition.](figures/review-patch.svg)
+
 When the agent finishes, the bridge collects `out/`, carefully, because the agent controls what's
 in it: `out/` and any folder inside it must be real folders inside the job folder (not links
 elsewhere); files are opened without following links and must be the same file that was listed; at

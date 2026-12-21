@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="724" viewBox="0 0 720 362" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" stroke-linecap="round" stroke-linejoin="round">
+<title>Recovering after a room reset</title>
+<desc>A cursor from room A is invalid in room B. Restart at zero and replay local rows with their original stamps, excluding presence.</desc>
+<defs><pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="8" cy="8" r="0.85" fill="#d4dfea"/></pattern></defs>
+<rect x="0" y="0" width="720" height="362" rx="0" fill="#f3f6fb" stroke="none"/>
+<rect x="0" y="0" width="720" height="362" rx="0" fill="url(#dots)" stroke="none"/>
+<text x="25" y="38" text-anchor="start" font-size="23" font-weight="700" fill="#192d4c">Recovering after a room reset</text>
+<text x="694" y="37" text-anchor="end" font-size="14" font-weight="700" fill="#285bb4" font-family="Menlo, Consolas, monospace">room_meta</text>
+<path d="M26 56H694" stroke="#cbd9e9" stroke-width="1" fill="none"/>
+<rect x="25" y="76" width="192" height="70" rx="9" fill="#ffffff" stroke="#cbd9e9"/>
+<text x="121.0" y="107.0" text-anchor="middle" font-size="18" font-weight="700" fill="#285bb4">Client</text>
+<text x="121.0" y="129.0" text-anchor="middle" font-size="15" font-weight="500" fill="#445c77">A  /  cursor 84</text>
+<rect x="264" y="76" width="192" height="70" rx="9" fill="#ffffff" stroke="#cbd9e9"/>
+<text x="360.0" y="107.0" text-anchor="middle" font-size="18" font-weight="700" fill="#6247af">Restored room</text>
+<text x="360.0" y="129.0" text-anchor="middle" font-size="15" font-weight="500" fill="#445c77">B  /  head 31</text>
+<rect x="504" y="76" width="190" height="70" rx="9" fill="#ffffff" stroke="#cbd9e9"/>
+<text x="599.0" y="107.0" text-anchor="middle" font-size="18" font-weight="700" fill="#a44a16">Reset reply</text>
+<text x="599.0" y="129.0" text-anchor="middle" font-size="15" font-weight="500" fill="#445c77">Start from 0</text>
+<path d="M221 111 H256 m-7 -6 l7 6 -7 6" stroke="#285bb4" stroke-width="2.4" fill="none"/>
+<path d="M461 111 H496 m-7 -6 l7 6 -7 6" stroke="#a44a16" stroke-width="2.4" fill="none"/>
+<path d="M599 149 V177 m-6 -6 l6 6 6 -6" stroke="#a44a16" stroke-width="2.3" fill="none"/>
+<rect x="25" y="183" width="669" height="103" rx="9" fill="#ffffff" stroke="#cbd9e9"/>
+<text x="44" y="211" text-anchor="start" font-size="17" font-weight="700" fill="#a44a16">Replace</text>
+<text x="152" y="211" text-anchor="start" font-size="17" font-weight="500" fill="#192d4c">Cursor and stale snapshot progress</text>
+<text x="44" y="240" text-anchor="start" font-size="17" font-weight="700" fill="#087568">Preserve</text>
+<text x="152" y="240" text-anchor="start" font-size="17" font-weight="500" fill="#192d4c">Local rows and their original clock stamps</text>
+<text x="44" y="269" text-anchor="start" font-size="17" font-weight="700" fill="#285bb4">Replay</text>
+<text x="152" y="269" text-anchor="start" font-size="17" font-weight="500" fill="#192d4c">Mark every entity except presence dirty again</text>
+<rect x="24" y="308" width="672" height="38" rx="8" fill="#192d4c" stroke="none"/>
+<text x="360" y="333" text-anchor="middle" font-size="16" font-weight="550" fill="#ffffff">Reset the cursor. Keep the stamps that resolve row conflicts.</text>
+</svg>

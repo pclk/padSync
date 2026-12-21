@@ -48,6 +48,8 @@ row from the native store and reading it from the web editor are different opera
 
 ### Trace a question
 
+![The iPad queues a prompt locally. The room records the job, the Mac bridge claims it and results return through the room.](figures/question-route.svg)
+
 1. A prompt on the iPad can target the chat open on the Mac. The sending device builds a
    [[bundle]] from the selected page, ink and context. An offline prompt waits in its outbox.
 2. The room records the turn and its [[job]]. The bridge hears about queued work, claims it

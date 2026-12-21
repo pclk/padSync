@@ -146,6 +146,8 @@ receives 403. An unsupported authorization header on a session route receives
 
 ### Short-lived tokens
 
+![A client session gets a ticket for /ws. A bridge device token gets a bridge ticket for /bridge. Admin scripts use server tokens.](figures/worker-tickets.svg)
+
 The Worker also signs its own small tokens: base64 JSON plus an HMAC keyed by `SYNC_SECRET` (a
 different secret from the session's, so none of them can be turned into a sign-in). Each lasts two
 minutes:

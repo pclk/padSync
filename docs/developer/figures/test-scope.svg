@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="718" viewBox="0 0 720 359" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" stroke-linecap="round" stroke-linejoin="round">
+<title>Which check exercises the change?</title>
+<desc>Two browser profiles test web sync. Native harnesses cover Swift and PencilKit. The Mac app check covers the native window. Replay checks web ink.</desc>
+<defs><pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="8" cy="8" r="0.85" fill="#d4dfea"/></pattern></defs>
+<rect x="0" y="0" width="720" height="359" rx="0" fill="#f3f6fb" stroke="none"/>
+<rect x="0" y="0" width="720" height="359" rx="0" fill="url(#dots)" stroke="none"/>
+<text x="25" y="38" text-anchor="start" font-size="23" font-weight="700" fill="#192d4c">Which check exercises the change?</text>
+<text x="694" y="37" text-anchor="end" font-size="14" font-weight="700" fill="#285bb4" font-family="Menlo, Consolas, monospace">TEST COVERAGE</text>
+<path d="M26 56H694" stroke="#cbd9e9" stroke-width="1" fill="none"/>
+<text x="25" y="102" text-anchor="start" font-size="16" font-weight="600" fill="#192d4c">Cross-device sync</text>
+<path d="M219 96 H246 m-7 -6 l7 6 -7 6" stroke="#285bb4" stroke-width="2.4" fill="none"/>
+<rect x="255" y="76" width="191" height="40" rx="7" fill="#e5eeff" stroke="none"/>
+<text x="350.5" y="101.44" text-anchor="middle" font-size="16" font-weight="650" fill="#285bb4" font-family="Menlo, Consolas, monospace">check:devices</text>
+<text x="466" y="102" text-anchor="start" font-size="16" font-weight="500" fill="#445c77">Two signed-in browsers</text>
+<text x="25" y="157" text-anchor="start" font-size="16" font-weight="600" fill="#192d4c">PencilKit or Swift store</text>
+<path d="M219 151 H246 m-7 -6 l7 6 -7 6" stroke="#6247af" stroke-width="2.4" fill="none"/>
+<rect x="255" y="131" width="191" height="40" rx="7" fill="#eee8ff" stroke="none"/>
+<text x="350.5" y="156.44" text-anchor="middle" font-size="16" font-weight="650" fill="#6247af">Native harness</text>
+<text x="466" y="157" text-anchor="start" font-size="16" font-weight="500" fill="#445c77">Simulator and peers</text>
+<text x="25" y="212" text-anchor="start" font-size="16" font-weight="600" fill="#192d4c">Parking or pageAwake</text>
+<path d="M219 206 H246 m-7 -6 l7 6 -7 6" stroke="#087568" stroke-width="2.4" fill="none"/>
+<rect x="255" y="186" width="191" height="40" rx="7" fill="#dcf5ee" stroke="none"/>
+<text x="350.5" y="211.44" text-anchor="middle" font-size="16" font-weight="650" fill="#087568" font-family="Menlo, Consolas, monospace">check:mac-app</text>
+<text x="466" y="212" text-anchor="start" font-size="16" font-weight="500" fill="#445c77">Mac window and web</text>
+<text x="25" y="267" text-anchor="start" font-size="16" font-weight="600" fill="#192d4c">Web stroke rendering</text>
+<path d="M219 261 H246 m-7 -6 l7 6 -7 6" stroke="#a44a16" stroke-width="2.4" fill="none"/>
+<rect x="255" y="241" width="191" height="40" rx="7" fill="#ffeddc" stroke="none"/>
+<text x="350.5" y="266.44" text-anchor="middle" font-size="16" font-weight="650" fill="#a44a16" font-family="Menlo, Consolas, monospace">test:pencil</text>
+<text x="466" y="267" text-anchor="start" font-size="16" font-weight="500" fill="#445c77">Replayed samples</text>
+<rect x="24" y="305" width="672" height="38" rx="8" fill="#192d4c" stroke="none"/>
+<text x="360" y="330" text-anchor="middle" font-size="16" font-weight="550" fill="#ffffff">Combine checks across layers. Sync tests require sign-in.</text>
+</svg>

@@ -12,6 +12,8 @@ panning, gestures and Mac side panel. `SectionView.tsx` draws one page.
 
 ### Only pages near the screen exist
 
+![Near pages 2 to 4 and pinned page 8 with neighbours 7 and 9 mount. Other slots keep their measured heights.](figures/section-window.svg)
+
 [[Windowing|windowing]] (`src/lib/section-window.ts`) keeps a slot at each page's
 last measured height. Only nearby slots mount a `SectionView` and query ink,
 text boxes and pictures. The slots preserve scroll positions, page jumps and

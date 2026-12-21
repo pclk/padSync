@@ -26,6 +26,8 @@ needs its own login and tools. See [The Mac bridge and AI jobs](#md-the-mac-brid
 
 ## Choose the checks
 
+![Two browser profiles test web sync. Native harnesses cover Swift and PencilKit. The Mac app check covers the native window. Replay checks web ink.](figures/test-scope.svg)
+
 ```bash
 node .claude/skills/verify/scripts/verify.mjs
 node .claude/skills/verify/scripts/verify.mjs --run --quick

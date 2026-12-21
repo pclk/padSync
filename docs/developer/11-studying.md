@@ -117,6 +117,8 @@ and grading it on the iPhone affect different entities.
 
 ### Reviewing
 
+![With 18 of 20 new prompts answered today, two slots remain. Due prompts come first, then the oldest two eligible new prompts across decks.](figures/queue-order.svg)
+
 - **The queue**: due prompts first, most overdue first; then new prompts in the order they were made,
   up to the day's allowance (default 20; a prompt counts against the day it was first answered).
   The allowance spans decks and counts first answers since local midnight.

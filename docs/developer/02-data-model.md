@@ -145,13 +145,10 @@ coordinates preserve placement even when the outlines differ slightly. See
 
 ## Timestamps: the hybrid logical clock
 
-Every write is stamped with an [[HLC|hlc]] (`src/lib/hlc.ts`, `worker/src/core.ts`,
-`ios/Packages/PadModel/Sources/PadModel/HLC.swift`). A stamp looks like this:
+![With equal wall time, counter 0008 beats 0007. If both counters match, writer b sorts after writer a.](figures/clock-order.svg)
 
-```
-1764998400123-0007-k3j9x2ab.q8z1
-└── wall ms ──┘ └ctr┘ └── writer id ──┘
-```
+Every write is stamped with an [[HLC|hlc]] (`src/lib/hlc.ts`, `worker/src/core.ts`,
+`ios/Packages/PadModel/Sources/PadModel/HLC.swift`). For example, compare the fields in `1764998400123-0007-k3j9x2ab.q8z1` from left to right.
 
 - **Wall time**: 13 digits of milliseconds since 1970.
 - **Counter**: 4 digits that increase when two stamps would otherwise share a millisecond.

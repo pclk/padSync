@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="720" viewBox="0 0 720 360" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" stroke-linecap="round" stroke-linejoin="round">
+<title>Who owns a question in flight?</title>
+<desc>The iPad queues a prompt locally. The room records the job, the Mac bridge claims it and results return through the room.</desc>
+<defs><pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="8" cy="8" r="0.85" fill="#d4dfea"/></pattern></defs>
+<rect x="0" y="0" width="720" height="360" rx="0" fill="#f3f6fb" stroke="none"/>
+<rect x="0" y="0" width="720" height="360" rx="0" fill="url(#dots)" stroke="none"/>
+<text x="25" y="38" text-anchor="start" font-size="23" font-weight="700" fill="#192d4c">Who owns a question in flight?</text>
+<text x="694" y="37" text-anchor="end" font-size="14" font-weight="700" fill="#285bb4" font-family="Menlo, Consolas, monospace">CHAT JOB</text>
+<path d="M26 56H694" stroke="#cbd9e9" stroke-width="1" fill="none"/>
+<rect x="28" y="70" width="178" height="34" rx="7" fill="#e5eeff" stroke="none"/>
+<text x="117.0" y="92.44" text-anchor="middle" font-size="16" font-weight="650" fill="#285bb4">iPad</text>
+<path d="M117 105V290" stroke="#cbd9e9" stroke-width="2" fill="none" stroke-dasharray="4 5"/>
+<rect x="271" y="70" width="178" height="34" rx="7" fill="#eee8ff" stroke="none"/>
+<text x="360.0" y="92.44" text-anchor="middle" font-size="16" font-weight="650" fill="#6247af">Room</text>
+<path d="M360 105V290" stroke="#cbd9e9" stroke-width="2" fill="none" stroke-dasharray="4 5"/>
+<rect x="514" y="70" width="178" height="34" rx="7" fill="#dcf5ee" stroke="none"/>
+<text x="603.0" y="92.44" text-anchor="middle" font-size="16" font-weight="650" fill="#087568">Mac bridge</text>
+<path d="M603 105V290" stroke="#cbd9e9" stroke-width="2" fill="none" stroke-dasharray="4 5"/>
+<text x="238.5" y="136" text-anchor="middle" font-size="16" font-weight="600" fill="#192d4c">Send bundle</text>
+<path d="M117 145 H358 m-7 -6 l7 6 -7 6" stroke="#285bb4" stroke-width="2.4" fill="none"/>
+<text x="481.5" y="181" text-anchor="middle" font-size="16" font-weight="600" fill="#192d4c">Claim queued job</text>
+<path d="M603 190H362m7 -6l-7 6 7 6" stroke="#6247af" stroke-width="2" fill="none"/>
+<text x="481.5" y="226" text-anchor="middle" font-size="16" font-weight="600" fill="#192d4c">Stream results</text>
+<path d="M603 235H362m7 -6l-7 6 7 6" stroke="#087568" stroke-width="2" fill="none"/>
+<text x="238.5" y="271" text-anchor="middle" font-size="16" font-weight="600" fill="#192d4c">Deliver reply</text>
+<path d="M360 280H119m7 -6l-7 6 7 6" stroke="#087568" stroke-width="2" fill="none"/>
+<circle cx="117" cy="145" r="5" fill="#285bb4"/>
+<circle cx="603" cy="190" r="5" fill="#6247af"/>
+<circle cx="603" cy="235" r="5" fill="#087568"/>
+<circle cx="360" cy="280" r="5" fill="#087568"/>
+<text x="28" y="132" text-anchor="start" font-size="15" font-weight="650" fill="#285bb4">Outbox</text>
+<text x="611" y="220" text-anchor="start" font-size="15" font-weight="650" fill="#087568">Run tool</text>
+<rect x="24" y="306" width="672" height="38" rx="8" fill="#192d4c" stroke="none"/>
+<text x="360" y="331" text-anchor="middle" font-size="16" font-weight="550" fill="#ffffff">Offline prompts wait locally. Queued jobs have reached the room.</text>
+</svg>

@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="688" viewBox="0 0 720 344" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" stroke-linecap="round" stroke-linejoin="round">
+<title>What belongs in the activity line?</title>
+<desc>The collapsed turn shows progress. Expanding it reveals tools, sources and timing without duplicating the answer.</desc>
+<defs><pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="8" cy="8" r="0.85" fill="#d4dfea"/></pattern></defs>
+<rect x="0" y="0" width="720" height="344" rx="0" fill="#f3f6fb" stroke="none"/>
+<rect x="0" y="0" width="720" height="344" rx="0" fill="url(#dots)" stroke="none"/>
+<text x="25" y="38" text-anchor="start" font-size="23" font-weight="700" fill="#192d4c">What belongs in the activity line?</text>
+<text x="694" y="37" text-anchor="end" font-size="14" font-weight="700" fill="#285bb4" font-family="Menlo, Consolas, monospace">AI REVIEW</text>
+<path d="M26 56H694" stroke="#cbd9e9" stroke-width="1" fill="none"/>
+<text x="26" y="83" text-anchor="start" font-size="16" font-weight="700" fill="#445c77">Collapsed</text>
+<rect x="26" y="96" width="320" height="170" rx="9" fill="#ffffff" stroke="#cbd9e9"/>
+<rect x="39" y="109" width="294" height="34" rx="7" fill="#e5eeff" stroke="none"/>
+<text x="186.0" y="131.44" text-anchor="middle" font-size="16" font-weight="650" fill="#285bb4">Reading 3 pages  ·  2 helpers</text>
+<path d="M51 169h190 M51 187h252 M51 205h159" stroke="#cbd9e9" stroke-width="7" fill="none"/>
+<text x="49" y="244" text-anchor="start" font-size="16" font-weight="600" fill="#192d4c">Reply stays visible</text>
+<text x="374" y="83" text-anchor="start" font-size="16" font-weight="700" fill="#445c77">Expanded</text>
+<rect x="374" y="96" width="320" height="170" rx="9" fill="#ffffff" stroke="#cbd9e9"/>
+<rect x="387" y="109" width="294" height="34" rx="7" fill="#e5eeff" stroke="none"/>
+<text x="534.0" y="131.44" text-anchor="middle" font-size="16" font-weight="650" fill="#285bb4">Reading 3 pages  ·  2 helpers</text>
+<circle cx="401" cy="169" r="4" fill="#6247af"/>
+<text x="414" y="174" text-anchor="start" font-size="16" font-weight="650" fill="#6247af">Helper</text>
+<text x="484" y="174" text-anchor="start" font-size="16" font-weight="500" fill="#192d4c">Checking equation 4</text>
+<circle cx="401" cy="200" r="4" fill="#087568"/>
+<text x="414" y="205" text-anchor="start" font-size="16" font-weight="650" fill="#087568">Source</text>
+<text x="484" y="205" text-anchor="start" font-size="16" font-weight="500" fill="#192d4c">Week 5  /  slide 8</text>
+<circle cx="401" cy="231" r="4" fill="#285bb4"/>
+<text x="414" y="236" text-anchor="start" font-size="16" font-weight="650" fill="#285bb4">Timing</text>
+<text x="484" y="236" text-anchor="start" font-size="16" font-weight="500" fill="#192d4c">First text  ·  1.2 s</text>
+<path d="M350 126 H368 m-7 -6 l7 6 -7 6" stroke="#285bb4" stroke-width="2.4" fill="none"/>
+<rect x="24" y="290" width="672" height="38" rx="8" fill="#192d4c" stroke="none"/>
+<text x="360" y="315" text-anchor="middle" font-size="16" font-weight="550" fill="#ffffff">Log each step. Expand the activity line to inspect it.</text>
+</svg>

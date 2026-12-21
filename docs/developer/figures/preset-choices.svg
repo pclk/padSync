@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="724" viewBox="0 0 720 362" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" stroke-linecap="round" stroke-linejoin="round">
+<title>How much of the textbook is read?</title>
+<desc>Saver skips the commentary pass. Moderate reads syllabus sections. High-performance reads the entire book in smaller chunks. All three check quotations.</desc>
+<defs><pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="8" cy="8" r="0.85" fill="#d4dfea"/></pattern></defs>
+<rect x="0" y="0" width="720" height="362" rx="0" fill="#f3f6fb" stroke="none"/>
+<rect x="0" y="0" width="720" height="362" rx="0" fill="url(#dots)" stroke="none"/>
+<text x="25" y="38" text-anchor="start" font-size="23" font-weight="700" fill="#192d4c">How much of the textbook is read?</text>
+<text x="694" y="37" text-anchor="end" font-size="14" font-weight="700" fill="#285bb4" font-family="Menlo, Consolas, monospace">COURSE PRESETS</text>
+<path d="M26 56H694" stroke="#cbd9e9" stroke-width="1" fill="none"/>
+<rect x="25" y="76" width="215" height="209" rx="9" fill="#ffffff" stroke="#cbd9e9"/>
+<text x="132" y="107" text-anchor="middle" font-size="18" font-weight="700" fill="#445c77">Saver</text>
+<rect x="59" y="123" width="128" height="61" rx="4" fill="#ffffff" stroke="#cbd9e9"/>
+<rect x="68" y="130" width="128" height="61" rx="4" fill="#ffffff" stroke="#cbd9e9"/>
+<rect x="77" y="137" width="128" height="61" rx="4" fill="#ffffff" stroke="#cbd9e9"/>
+<path d="M90 153h97m-97 13h64m-64 13h88" stroke="#445c77" stroke-width="3" fill="none"/>
+<text x="132" y="230" text-anchor="middle" font-size="16" font-weight="650" fill="#192d4c">Keep citations</text>
+<text x="132" y="257" text-anchor="middle" font-size="16" font-weight="500" fill="#445c77">Skip commentary</text>
+<rect x="252" y="76" width="215" height="209" rx="9" fill="#ffffff" stroke="#cbd9e9"/>
+<text x="359" y="107" text-anchor="middle" font-size="18" font-weight="700" fill="#285bb4">Moderate</text>
+<rect x="273.0" y="128" width="11" height="69" rx="2" fill="#e5eeff" stroke="#285bb4"/>
+<path d="M276.0 141h5" stroke="#285bb4" stroke-width="2" fill="none"/>
+<rect x="287.5" y="128" width="11" height="69" rx="2" fill="#e5eeff" stroke="#285bb4"/>
+<path d="M290.5 141h5" stroke="#285bb4" stroke-width="2" fill="none"/>
+<rect x="302.0" y="128" width="11" height="69" rx="2" fill="#ffffff" stroke="#cbd9e9"/>
+<rect x="316.5" y="128" width="11" height="69" rx="2" fill="#ffffff" stroke="#cbd9e9"/>
+<rect x="331.0" y="128" width="11" height="69" rx="2" fill="#e5eeff" stroke="#285bb4"/>
+<path d="M334.0 141h5" stroke="#285bb4" stroke-width="2" fill="none"/>
+<rect x="345.5" y="128" width="11" height="69" rx="2" fill="#e5eeff" stroke="#285bb4"/>
+<path d="M348.5 141h5" stroke="#285bb4" stroke-width="2" fill="none"/>
+<rect x="360.0" y="128" width="11" height="69" rx="2" fill="#ffffff" stroke="#cbd9e9"/>
+<rect x="374.5" y="128" width="11" height="69" rx="2" fill="#ffffff" stroke="#cbd9e9"/>
+<rect x="389.0" y="128" width="11" height="69" rx="2" fill="#ffffff" stroke="#cbd9e9"/>
+<rect x="403.5" y="128" width="11" height="69" rx="2" fill="#ffffff" stroke="#cbd9e9"/>
+<rect x="418.0" y="128" width="11" height="69" rx="2" fill="#e5eeff" stroke="#285bb4"/>
+<path d="M421.0 141h5" stroke="#285bb4" stroke-width="2" fill="none"/>
+<rect x="432.5" y="128" width="11" height="69" rx="2" fill="#e5eeff" stroke="#285bb4"/>
+<path d="M435.5 141h5" stroke="#285bb4" stroke-width="2" fill="none"/>
+<text x="359" y="230" text-anchor="middle" font-size="16" font-weight="650" fill="#192d4c">Syllabus sections</text>
+<text x="359" y="257" text-anchor="middle" font-size="16" font-weight="500" fill="#445c77">Draft, then check</text>
+<rect x="479" y="76" width="215" height="209" rx="9" fill="#ffffff" stroke="#cbd9e9"/>
+<text x="586" y="107" text-anchor="middle" font-size="18" font-weight="700" fill="#6247af">High-performance</text>
+<rect x="500.0" y="128" width="11" height="69" rx="2" fill="#eee8ff" stroke="#6247af"/>
+<path d="M503.0 141h5" stroke="#6247af" stroke-width="2" fill="none"/>
+<rect x="514.5" y="128" width="11" height="69" rx="2" fill="#eee8ff" stroke="#6247af"/>
+<path d="M517.5 141h5" stroke="#6247af" stroke-width="2" fill="none"/>
+<rect x="529.0" y="128" width="11" height="69" rx="2" fill="#eee8ff" stroke="#6247af"/>
+<path d="M532.0 141h5" stroke="#6247af" stroke-width="2" fill="none"/>
+<rect x="543.5" y="128" width="11" height="69" rx="2" fill="#eee8ff" stroke="#6247af"/>
+<path d="M546.5 141h5" stroke="#6247af" stroke-width="2" fill="none"/>
+<rect x="558.0" y="128" width="11" height="69" rx="2" fill="#eee8ff" stroke="#6247af"/>
+<path d="M561.0 141h5" stroke="#6247af" stroke-width="2" fill="none"/>
+<rect x="572.5" y="128" width="11" height="69" rx="2" fill="#eee8ff" stroke="#6247af"/>
+<path d="M575.5 141h5" stroke="#6247af" stroke-width="2" fill="none"/>
+<rect x="587.0" y="128" width="11" height="69" rx="2" fill="#eee8ff" stroke="#6247af"/>
+<path d="M590.0 141h5" stroke="#6247af" stroke-width="2" fill="none"/>
+<rect x="601.5" y="128" width="11" height="69" rx="2" fill="#eee8ff" stroke="#6247af"/>
+<path d="M604.5 141h5" stroke="#6247af" stroke-width="2" fill="none"/>
+<rect x="616.0" y="128" width="11" height="69" rx="2" fill="#eee8ff" stroke="#6247af"/>
+<path d="M619.0 141h5" stroke="#6247af" stroke-width="2" fill="none"/>
+<rect x="630.5" y="128" width="11" height="69" rx="2" fill="#eee8ff" stroke="#6247af"/>
+<path d="M633.5 141h5" stroke="#6247af" stroke-width="2" fill="none"/>
+<rect x="645.0" y="128" width="11" height="69" rx="2" fill="#eee8ff" stroke="#6247af"/>
+<path d="M648.0 141h5" stroke="#6247af" stroke-width="2" fill="none"/>
+<rect x="659.5" y="128" width="11" height="69" rx="2" fill="#eee8ff" stroke="#6247af"/>
+<path d="M662.5 141h5" stroke="#6247af" stroke-width="2" fill="none"/>
+<text x="586" y="230" text-anchor="middle" font-size="16" font-weight="650" fill="#192d4c">Whole textbook</text>
+<text x="586" y="257" text-anchor="middle" font-size="16" font-weight="500" fill="#445c77">Check before display</text>
+<rect x="24" y="308" width="672" height="38" rx="8" fill="#192d4c" stroke="none"/>
+<text x="360" y="333" text-anchor="middle" font-size="16" font-weight="550" fill="#ffffff">All presets check quotes. Switching presets does not rerun completed work.</text>
+</svg>

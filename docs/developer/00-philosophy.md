@@ -40,6 +40,8 @@ originals so students can trace an explanation back to its source.
 
 ### 4. Record AI activity and collapse it by default
 
+![The collapsed turn shows progress. Expanding it reveals tools, sources and timing without duplicating the answer.](figures/activity-disclosure.svg)
+
 Use one activity line per turn. Show the current step while the job runs and a
 summary beside the answer afterwards. Keep the details accessible in one action.
 

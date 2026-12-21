@@ -289,6 +289,8 @@ starts again on the next turn.
 
 ### Measuring the delay
 
+![Measure from speech end to audio start. Separate silence detection, transport, transcription, model delay and playback using trace timestamps.](figures/voice-trace.svg)
+
 For a browser voice turn, inspect the [[latency trace|latency-trace]] in
 `src/lib/chat-trace.ts`. The timestamps separate silence detection, connection
 time, transcription, model response and audio playback. Native Mac dialogue

@@ -71,6 +71,8 @@ readings for review. The checks depend on the writing mode.
 
 ## Lessons from the Pencil work
 
+![A lost pointerup left the old gesture open. A fresh pen-down now commits the stale gesture and starts a new stroke.](figures/lost-pointer.svg)
+
 These findings shaped the ink engine and are easy to break by accident:
 
 - **The Pencil freeze.** The controller ignored a new pen-down while a gesture was open, and only

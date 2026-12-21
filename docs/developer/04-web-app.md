@@ -116,6 +116,8 @@ you can cancel before anything is written.
 
 ### PDFs in detail
 
+![Both import modes sync page references. Only uploaded PDFs can be downloaded, verified and cached by another device.](figures/pdf-cache.svg)
+
 PDFs are the most common import and the heaviest, so they get special treatment:
 
 1. **In the browser**, [[pdf.js|pdfjs]] reads the file, counts the pages and extracts any text, and

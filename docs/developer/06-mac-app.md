@@ -90,6 +90,8 @@ just brings the window back, still on that chat.
 
 ## Keeping the page awake: parking
 
+![A parked web editor can keep its socket and polling active. Drawing, following and chat focus require a visible page.](figures/visibility-gates.svg)
+
 Two changes keep the page working out of sight.
 
 **In the page**, `pageAwake()` (`src/lib/mac-app.ts`) is `pageShown() || keepAwake()`, where

@@ -426,6 +426,8 @@ A login that cannot renew can be changed in recovery without repeating completed
 
 ## Choosing a processing preset
 
+![Saver skips the commentary pass. Moderate reads syllabus sections. High-performance reads the entire book in smaller chunks. All three check quotations.](figures/preset-choices.svg)
+
 **Moderate** is the default. It reads syllabus-relevant sections of long textbooks, writes
 explanations and summaries, and checks the claims against their sources. Drafts appear in the workspace.
 Publishing plain source notebooks first is an optional preset override for weeks without ink. **Saver** keeps the cited passages and skips that writing pass,
@@ -451,6 +453,8 @@ five minutes for an unknown reset. You can cancel while it waits. Completed mode
 are checkpointed on the Mac until delivery so the same bridge can resume a reclaimed job.
 
 ## Reading live progress
+
+![Six attempts have finished, one is in progress and three are waiting. A failed attempt counts towards progress and is also reported separately.](figures/progress-count.svg)
 
 The Mac sidebar and pipeline show the file or week in progress. **File 7 of 149** means
 six attempts finished. Several files may be in progress. The percentage counts finished attempts.
