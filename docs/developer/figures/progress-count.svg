@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1440" height="620" viewBox="0 0 720 310" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" stroke-linecap="round" stroke-linejoin="round">
 <title>Why “File 7 of 10” can mean 60%</title>
-<desc>Six attempts have finished, one is in progress and three are waiting. A failed attempt counts towards progress and is also reported separately.</desc>
+<desc>At position 7 of 10 the indicator counts six earlier attempts. Failures are reported separately. Concurrent calls can still be active.</desc>
 <defs><pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="8" cy="8" r="0.85" fill="#d4dfea"/></pattern></defs>
 <rect x="0" y="0" width="720" height="310" rx="0" fill="#f3f6fb" stroke="none"/>
 <rect x="0" y="0" width="720" height="310" rx="0" fill="url(#dots)" stroke="none"/>
@@ -37,9 +37,9 @@
 <rect x="629" y="93" width="60" height="68" rx="6" fill="#eaf0f7" stroke="#cbd9e9"/>
 <text x="659" y="122" text-anchor="middle" font-size="18" font-weight="700" fill="#445c77">10</text>
 <path d="M26 173v8h395v-8" stroke="#087568" stroke-width="2" fill="none"/>
-<text x="224" y="207" text-anchor="middle" font-size="17" font-weight="600" fill="#087568">6 finished  ·  1 failed</text>
+<text x="224" y="207" text-anchor="middle" font-size="17" font-weight="600" fill="#087568">6 counted  ·  1 failed</text>
 <text x="458" y="207" text-anchor="middle" font-size="16" font-weight="600" fill="#285bb4">Active</text>
 <text x="600" y="207" text-anchor="middle" font-size="16" font-weight="600" fill="#445c77">3 waiting</text>
 <rect x="24" y="256" width="672" height="38" rx="8" fill="#192d4c" stroke="none"/>
-<text x="360" y="281" text-anchor="middle" font-size="16" font-weight="550" fill="#ffffff">Progress counts attempts. Filters show the last applied results.</text>
+<text x="360" y="281" text-anchor="middle" font-size="16" font-weight="550" fill="#ffffff">The file index estimates progress. It does not count successes.</text>
 </svg>

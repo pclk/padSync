@@ -55,7 +55,7 @@
   },
   "coalesced-events": {
     "term": "Coalesced events",
-    "tip": "Extra pointer positions the browser collected between two screen frames. The Pencil reports about four positions per frame; these recover the ones a single event would skip.",
+    "tip": "Pointer samples the browser groups into one move event. At 240 Hz input and 60 Hz delivery, one event can carry about four positions.",
     "label": "coalesced events"
   },
   "codex-home": {
@@ -64,12 +64,12 @@
   },
   "compound-index": {
     "term": "Compound index",
-    "tip": "A database index over several fields together, such as page + kind + deleted, so a query that filters on all of them reads only the matching rows.",
+    "tip": "An index over several fields together. The browser uses [parentId+kind+deleted] to find live strokes on a page.",
     "label": "compound index"
   },
   "concept": {
     "term": "Concept",
-    "tip": "One topic in a course's concept tree, with a stable id such as C5.1. Pages, ink, flashcards and study records are all filed under concepts.",
+    "tip": "A topic in a course’s concept tree, identified by an id such as C5.1. Lessons, cards and study records can refer to it. Ink belongs to the page.",
     "label": "concept"
   },
   "concept-tree": {
@@ -83,7 +83,7 @@
   },
   "cursor": {
     "term": "Cursor",
-    "tip": "The highest server sequence number a device has received. The device asks for 'everything after my cursor' to get only what's new.",
+    "tip": "How far a device has processed the room’s change sequence. Its next pull starts after this point, including when the room skipped echoes of the device’s own writes.",
     "label": "cursor"
   },
   "device-id": {
@@ -107,7 +107,7 @@
   },
   "dompurify": {
     "term": "DOMPurify",
-    "tip": "A library that removes anything dangerous (scripts, event handlers, frames) from HTML before it's shown."
+    "tip": "A library that filters HTML before display, removing disallowed elements and attributes such as scripts and event handlers."
   },
   "durable-object": {
     "term": "Durable Object",
@@ -115,7 +115,7 @@
   },
   "effort": {
     "term": "Effort",
-    "tip": "How long a model is allowed to think before answering (low, medium, high…). More effort can mean better answers but slower ones.",
+    "tip": "A provider setting for how much reasoning a model should use. Higher settings can increase response time.",
     "label": "effort"
   },
   "entity": {
@@ -125,7 +125,7 @@
   },
   "frame": {
     "term": "Frame (live)",
-    "tip": "A short message sent over the sync socket and passed straight to the other devices without being saved, such as a stroke still being drawn or the iPad's scroll position.",
+    "tip": "A message sent over a live connection. Preview frames such as ink and scrolling can travel directly between nearby native devices or through the room without being saved.",
     "label": "frame"
   },
   "fsrs": {
@@ -175,7 +175,7 @@
   },
   "idempotent": {
     "term": "Idempotent",
-    "tip": "Safe to repeat: doing it twice has the same effect as doing it once. padSync makes retried uploads idempotent by giving them predictable ids.",
+    "tip": "Repeating the same operation has the same effect as doing it once. A retried offline question uses its original client request id so it creates only one turn.",
     "label": "idempotent"
   },
   "index": {
@@ -220,7 +220,7 @@
   },
   "lease": {
     "term": "Lease (claim id)",
-    "tip": "An id handed to whoever claims a job. Every later update must name it; if the job is reclaimed, a new lease is issued and the old worker's updates are refused.",
+    "tip": "A claim id for one run of a job. Reclaiming the job changes the id, so updates carrying the old id are refused.",
     "label": "lease"
   },
   "localstorage": {
@@ -253,12 +253,12 @@
   },
   "multipart-upload": {
     "term": "Multipart upload",
-    "tip": "Uploading a large file in numbered parts that the storage service joins at the end, so a failure only repeats one part.",
+    "tip": "A file transfer in numbered parts that the storage service joins on completion. A failed PDF import can abort the upload and start over.",
     "label": "multipart upload"
   },
   "nanoid": {
     "term": "nanoid",
-    "tip": "A library that makes short, random, URL-safe ids, used for most new entities."
+    "tip": "A library that generates short random ids safe to use in URLs. Browser code uses it for new entities such as notebooks."
   },
   "oauth": {
     "term": "OAuth",
@@ -308,7 +308,7 @@
   },
   "predicted-events": {
     "term": "Predicted events",
-    "tip": "Positions the browser guesses the pen will reach next. Drawing them hides some latency; padSync draws at most two and never saves them.",
+    "tip": "Pen positions the browser estimates ahead of the last measured sample. The preview uses up to two by default, adjustable from zero to eight, and never saves them.",
     "label": "predicted events"
   },
   "presence": {
@@ -323,7 +323,7 @@
   },
   "provenance": {
     "term": "Provenance",
-    "tip": "A record of where a piece of content came from. Generated pages mark every quote and figure with its source file.",
+    "tip": "A record of where content came from. A source id, page number or recording time can link a passage back to the original.",
     "label": "provenance"
   },
   "pwa": {
@@ -373,7 +373,7 @@
   },
   "seq": {
     "term": "Sequence number (seq)",
-    "tip": "A number the server gives each accepted change, always increasing. Devices remember the highest they've seen and ask for everything after it.",
+    "tip": "A sequence number the room assigns to an accepted change. It increases within a generation and lets clients request later changes.",
     "label": "seq"
   },
   "service-worker": {
@@ -439,12 +439,12 @@
   },
   "ticket": {
     "term": "Ticket",
-    "tip": "A short-lived signed token (two minutes) a device fetches with its cookie and presents when opening its WebSocket.",
+    "tip": "A signed token valid for up to two minutes that opens a socket. Signed-in clients use /ws and the Mac bridge uses /bridge.",
     "label": "ticket"
   },
   "tile": {
     "term": "Tile",
-    "tip": "A fixed-height slice of a page's ink drawn on its own canvas, so a new stroke only repaints one slice and tall pages stay under canvas size limits.",
+    "tip": "A fixed-height slice of a page’s ink with its own canvas. An edit repaints the affected slices and tall pages stay within canvas size limits.",
     "label": "tile"
   },
   "tombstone": {
@@ -524,6 +524,6 @@
   },
   "zod": {
     "term": "Zod",
-    "tip": "A TypeScript library for checking that data has the expected shape, used to validate everything arriving from other devices or from an AI."
+    "tip": "A TypeScript library that checks data against a schema. padSync uses it for sync requests and structured model output."
   }
 }

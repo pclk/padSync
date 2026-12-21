@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1440" height="660" viewBox="0 0 720 330" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" stroke-linecap="round" stroke-linejoin="round">
 <title>Which work continues while hidden?</title>
-<desc>A parked web editor can keep its socket and polling active. Drawing, following and chat focus require a visible page.</desc>
+<desc>A parked Mac editor keeps its socket and polling. A hidden tab closes the socket and can still poll. Drawing, following and publishing chat focus require a visible page.</desc>
 <defs><pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="8" cy="8" r="0.85" fill="#d4dfea"/></pattern></defs>
 <rect x="0" y="0" width="720" height="330" rx="0" fill="#f3f6fb" stroke="none"/>
 <rect x="0" y="0" width="720" height="330" rx="0" fill="url(#dots)" stroke="none"/>
@@ -30,7 +30,7 @@
 <rect x="390" y="181" width="130" height="32" rx="7" fill="#dcf5ee" stroke="none"/>
 <text x="455.0" y="202.44" text-anchor="middle" font-size="16" font-weight="650" fill="#087568">Active</text>
 <rect x="551" y="181" width="130" height="32" rx="7" fill="#eaf0f7" stroke="none"/>
-<text x="616.0" y="202.44" text-anchor="middle" font-size="16" font-weight="650" fill="#445c77">Paused</text>
+<text x="616.0" y="202.44" text-anchor="middle" font-size="15" font-weight="650" fill="#445c77">Polls only</text>
 <text x="30" y="243" text-anchor="start" font-size="16" font-weight="600" fill="#192d4c">Draw, follow, focus</text>
 <rect x="243" y="221" width="130" height="32" rx="7" fill="#dcf5ee" stroke="none"/>
 <text x="308.0" y="242.44" text-anchor="middle" font-size="16" font-weight="650" fill="#087568">Active</text>

@@ -2,8 +2,9 @@
 
 ## Start from a clean checkout
 
-Use Node 26.12 or later on the 26.x line to match deployment and the locked
-Worker CLI. Install both lockfiles from the repository root, including for tests.
+Deployment uses Node 26. The locked `cf` CLI accepts `^22.23.0`, `^24.22.0`
+or `^26.12.0`. Use Node 26.12 or later in 26.x to match CI and install both
+lockfiles from the repository root, including for tests.
 
 ```bash
 npm ci
@@ -36,9 +37,9 @@ node .claude/skills/verify/scripts/verify.mjs --run
 
 The verifier lists checks for changes since the merge base with `origin/main`,
 including local edits and new files. Use quick mode while iterating and the
-full run before committing and shipping. `--only` selects a check even on
-a clean checkout. `--include` adds one. Worker checks build the site and
-start a private Worker. See `.claude/skills/verify/verify-rules.json`.
+full run before committing and shipping. `--only` restricts the plan to named
+checks and `--include` adds checks. Scenarios marked `worker` also require a
+site build and a private Worker. See `.claude/skills/verify/verify-rules.json`.
 
 | Change | What to run and look for |
 | --- | --- |
@@ -47,7 +48,7 @@ start a private Worker. See `.claude/skills/verify/verify-rules.json`.
 | Web ink | `npm run test:pencil` compares recordings and synthetic input to stored [[baselines|baseline]]. |
 | Shared TypeScript and Swift logic | Run `npm run check:golden`, `npm run check:ported` and the Swift tests below. Inspect differences before updating fixtures or the port manifest. |
 | Printed page layout | `npm run check:ios-renderer` compares the checked-in bundle used by the Mac to the source. Regenerate with `npm run build:ios-renderer` and check placement on both devices. |
-| iPad or iPhone | Use the verifier with `--run --only ios-unit`. It generates the project and targets an iPad Pro 13-inch (M5) simulator. Set `PADSYNC_IOS_SIMULATOR` to another installed simulator's UDID if needed. |
+| iPad or iPhone | `--run --only ios-unit` generates the project and normally uses an isolated iPad simulator, preferring a 13-inch iPad Pro. To pin an installed simulator, set both `SIMULATOR_ID` and `PADSYNC_IOS_SIMULATOR` to its UDID. |
 | Mac | Use `--run --only mac-unit` for Xcode tests and `--run --only mac-app` for the running app. |
 | Cross-device behaviour | Run `npm run check:devices` against a local Worker, plus the relevant native harness for Swift code. Compare what the other device sees after a real edit. |
 
@@ -101,8 +102,8 @@ Polling can still deliver saved rows while live strokes never appear.
 `scripts/two-device/suite.mjs` runs the scenarios in order, sharing a Chromium
 process. Each gets fresh contexts so a [[service worker|service-worker]] from an earlier
 build cannot affect the result. The runner stops at the first failure and
-prints the rerun command. `SHOTS=<dir>` saves screenshots and `HEADED=1`
-shows the browsers.
+prints the rerun command. `HEADED=1` shows the browsers. Scenarios with
+screenshot support write to `SHOTS=<dir>`.
 
 | Scenarios | What must travel between clients |
 | --- | --- |
@@ -143,8 +144,9 @@ The harness covers these scenarios.
 - `ft003-offline-rollback-lifecycle.mjs`: 106 strokes and a setting made offline through
   backgrounding, termination and relaunch; a dropped socket; the room restored to an earlier copy
   behind both devices; sign-out with the socket open.
-- `ft004-fault-injection.mjs`: failed saves on both sides, the native store failing to open, a failed
-  PDF upload part, an oversized row; each retried and stored exactly once.
+- `ft004-fault-injection.mjs` retries failed ink saves and a failed PDF import,
+  and checks recovery after the native store fails to open. An oversized Mac row
+  stays out of the room while another notebook's edit syncs.
 - `ft014-history-restore.mjs` and `ft037-layers.mjs` (`check:native-recovery`): page history and
   handwriting layers across both devices.
 
@@ -164,17 +166,20 @@ and result.
 from `mac/` (built incrementally), signed in to the local Worker with a store of its own, beside a touch
 "iPad" browser. It drives the app through its control server
 (`mac/PadSyncMac/Debug/TestControlServer.swift`, Debug builds launched with `-testControlPort`),
-and plays the bridge with a device token, as `subagents.mjs` does. It checks that:
+and plays the bridge with a device token, as `subagents.mjs` does. It checks the following behaviour.
 
-1. native sync and navigation work before WebKit starts, then the same window switches to web mode,
-   round-trips a PDF through Quartz and PDFKit and opens the signed-in web editor;
-2. Minimize parks the window, and the page is told it's covered and not focused;
-3. while parked, the iPad's stroke reaches the app within seconds;
-4. a reply streams into the parked window, and its end asks for a notification;
-5. a card proposed elsewhere sets the Dock badge and asks for a notification that opens the approval
-   queue;
-6. the Dock icon brings the window back, shown;
-7. `padsync://cards` and `padsync://notebook/<id>?section=<id>` open where they say.
+1. The native shell syncs and navigates before WebKit starts, including Sources,
+   provider waits and job redirection. Web mode then round-trips a PDF through
+   Quartz and PDFKit and opens the signed-in editor.
+2. Minimize parks the window. The page reports that it is covered and unfocused.
+3. The iPad's stroke reaches the parked app in under 15 seconds.
+4. A reply streams into the parked window and requests a notification when finished.
+5. A card proposed elsewhere sets the Dock badge and requests a notification
+   that opens the approval queue.
+6. The Dock icon restores the window and `padsync://cards` and
+   `padsync://notebook/<id>?section=<id>` open their destinations.
+7. A separate scheduled launch submits a due course scan while parked. Opening
+   the app explicitly restores the window.
 
 Run `node .claude/skills/verify/scripts/verify.mjs --run --only mac-app`
 after changing `mac/`, `src/lib/mac-app.ts` or anything gated by `pageAwake()`.
@@ -220,20 +225,32 @@ off by name. Native outcomes are recorded by launching the Debug app with
 1. Disable Low Power Mode and set 100% zoom. Film the Pencil tip and screen's
    top-left corner at 240 fps or faster. Browser timestamps alone cannot
    measure physical contact to visible ink.
-2. Launch with `-latencyRun -openNotebook <id>` or enable *Latency run* in
-   Pencil lab. Write at least 20 short strokes. A black square marks each
-   frame the app drew.
-3. Run `scripts/pencil-latency.mjs` (`frames`, then `analyze`) on the video
-   to identify contact and first-ink frames per stroke. `compare` requires matching
-   hardware, mode, zoom and refresh rate.
+2. Launch the native Debug build with `-latencyRun -openNotebook <id>` or enable
+   *Latency run* in Pencil lab. Write at least 20 short strokes. A black square
+   flashes on the first frame that could show ink. Read actual ink onset from
+   the video.
+3. Use `node scripts/pencil-latency.mjs frames <video> --at <frame> --fps 240`
+   with the camera's actual frame rate. With `ffmpeg` installed, this extracts
+   strips for manual marking. Record `strokeIndex,contactFrame,firstInkFrame`
+   in `marks.csv` and run `analyze --conditions run.json --marks marks.csv`.
+   The conditions file needs `hardware`, `ipadosVersion`, `appMode` (`native` or
+   `web`), `zoom`, `displayRefreshHz` and `cameraFps`. `compare` requires the
+   same hardware, mode, zoom and display refresh rate.
 
 ### Workload profiles
 
-`node scripts/profile-ipad.mjs run` profiles five workloads (a long notebook, a tall PDF, catching
-up sync, the handwriting index, sustained writing) in a simulator, or with `--device <id> --app
-<path>` on an attached iPad (`--trace` adds an Instruments trace; `--seconds 1500` for a long
-unplugged run to see heat and battery). `compare <baseline> <candidate>` fails a run that is slower,
-heavier or didn't finish.
+`node scripts/profile-ipad.mjs run` profiles a long notebook, a tall PDF, sync
+catch-up, the handwriting index and sustained writing. The default is a simulator.
+`--device <id> --app <path>` installs a signed Debug build on the attached iPad,
+replacing the app but keeping its notebooks. Workloads use separate stores.
+`--trace` adds an Instruments trace on a device. Use `--seconds 1500` for a long
+unplugged run to observe heat and battery use.
+
+`compare <baseline> <candidate>` requires matching device model, OS version and
+kind. Missing or incomplete workloads fail. Frame times, hitch count, peak memory
+and duration fail above `baseline × (1 + tolerance) + 0.5` in each metric's units
+(default `--tolerance 0.1`). Charging and initial thermal state affect the
+comparability warning for heat and battery.
 
 ## Measuring in the running app
 
@@ -250,8 +267,8 @@ node scripts/benchmark-app.mjs --out /tmp/padsync-benchmark.json
 
 For a slow update, compare the [sync timings](#md-sync) with the time spent
 drawing. For a slow answer, inspect the [reply timing](#md-chat-sub-agents-and-voice)
-and copy the diagnostic report. Distinguish waiting for the bridge, waiting
-for the first text and waiting for speech. Changing the room's sync preset
+and select **Copy latency report** in the Mac browser's chat menu. Compare the
+waits for the bridge, the first text and speech. Changing the room's sync preset
 affects every signed-in client and its Cloudflare usage.
 
 ## Staging checks
@@ -272,7 +289,7 @@ For the live checks, set up once:
 2. **A session for the test login**: sign in on the staging site and copy the `padsync_session`
    cookie (it lasts a year). Keep it in a gitignored file or your shell's secrets.
 3. **Course material** you may read: a Canvas token, course id and one file name in it; a Panopto
-   folder address you can see, signed in in a browser, and one recording title in it.
+   folder URL accessible through your signed-in browser and a recording title in it.
 
 Then:
 
@@ -284,9 +301,14 @@ PANOPTO_FOLDER_URL="…" PANOPTO_BROWSER=chrome PANOPTO_EXPECT="Lecture 1" \
 node scripts/staging-check.mjs --report staging-report.json
 ```
 
-The live checks: the session is accepted; signing out clears the cookie and a request without one
-gets 401; a PDF uploaded through `/api/pdfs` reads back with the same fingerprint (then removed); and
-Canvas and Panopto find the named items. Tokens and cookies are printed masked.
+The live checks cover session acceptance, logout cookie clearing, a 401 without
+a session and PDF upload and readback through `/api/pdfs` with matching SHA-256.
+The script attempts `abort` and requests a sweep. `abort` only cancels unfinished
+uploads. A completed test PDF whose notebook never existed becomes eligible for
+cleanup after 30 days, and only if the room contains a notebook row.
+
+Canvas and Panopto look for the named items when configured. Missing credentials
+can yield skipped checks. The report masks the session and Canvas token.
 
 ## Accessibility review
 
@@ -302,9 +324,10 @@ fixed format.
 
 Run full local verification before committing. On relevant pushes to `main`,
 `.github/workflows/deploy.yml` installs both lockfiles, builds `out/`, stamps
-`/version.json` with the commit and runs `npx cf deploy` using
-`CLOUDFLARE_API_TOKEN`. Changes limited to iOS, Mac, docs or Markdown skip
-deployment except `docs/developer/`, which ships with the site and Mac bundle.
+`/version.json` with the commit, run id and timestamp, then runs `npx cf deploy`
+with `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. Changes limited to
+iOS, Mac, docs or Markdown skip deployment except `docs/developer/`. This guide
+deploys to the web and ships in the next Mac build.
 
 For a branch, fetch `origin/main` and integrate in a temporary worktree.
 Set `branch` to the task branch and `worktree` to the printed path. Resolve

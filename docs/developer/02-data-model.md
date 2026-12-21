@@ -24,21 +24,22 @@ interface Entity<K extends EntityKind, D> {
   data: D;             // the kind's own fields, as free-form JSON
   hlc: string;         // when it was last written, as a hybrid logical clock stamp
   deleted: 0 | 1;      // 1 once deleted (it stays in the database)
-  dirty: 0 | 1;        // 1 while this device's change hasn't reached the server yet
+  dirty: 0 | 1;        // 1 until the server acknowledges this version or a newer row wins
 }
 ```
 
-**Parent links.** The local store uses a separate [[index]] for `notebookId` and
-`parentId` to fetch a notebook or page without scanning payloads.
+**Parent links.** The browser uses compound [[indexes|index]] starting with `notebookId`
+or `parentId` to find rows by kind without scanning payloads.
 
 **Optional fields.** Sync validates the envelope and compares stamps for the
 whole row. Swift's `JSONValue` preserves unknown keys unless an edit rebuilds
 the payload from known fields alone. Test reading old rows without the new
 field and editing newer rows on another device without losing it.
 
-**Ids.** Use random [[nanoid]] ids by default. Predictable ids let retries
+**Ids.** Browser code uses [[nanoid]] for random ids. The native Mac editor
+creates image and text rows with UUIDs. Predictable ids let retries
 and concurrent offline creation converge on one row. Examples include
-`presence-<device>` for position, `study-<course>-<concept>` for study records,
+`presence-<device>` for position, `study-<course>-<concept>` (first 100 characters) for study records,
 `<cardId>:<n>` for prompt schedules and capture-derived ids for phone photos.
 
 **Flags.** IndexedDB cannot index booleans, so `deleted` and `dirty` use `0`
@@ -55,7 +56,7 @@ or `1` in place of `true`/`false`. Only the client stores `dirty`.
 | `section` | `SectionData`: `order`, `title`, `blocks`, `template`, `minHeight`, and optional `solution`, `pdf`, `html`, `margin`, `sources`, `marks`, `timeLimitMinutes`, … | — | One page. `order` sorts a notebook's pages. |
 | `stroke` | `StrokeData`: tool, colour, size, the points, start time, input type, device, pen settings, layer, and for iPad strokes the PencilKit original | section | One line of handwriting. |
 | `textbox` | `TextBoxData`: position, width, text, font size, colour, optional voice note | section | Typed notes on a page. |
-| `image` | `ImageData`: position, size, and the picture itself as a `data:` URL | section | A picture placed on the page like ink (pasted, or copied from a page with the lasso). |
+| `image` | `ImageData` stores section-local `x`, `y`, `w`, `h` and a `src` data URL | section | A picture beneath the ink. Cropping on the Mac replaces the image bytes and updates its frame. |
 | `presence` | `PresenceData`: device, `deviceKind`, the page on screen, how far into it, `at` | — | Where each device is, so the Mac can follow the iPad. Some special rows use this kind too (chat hand-off, resume points). |
 | `card` | `CardData`: type, front, back, source quote, concept, tags, `status`, `suspended` | section or none | A flashcard. |
 | `cardstate` | `CardStateData`: the [[FSRS|fsrs]] scheduling state, when it is due, first and last answered | card | The schedule of one prompt of a card. |
@@ -123,7 +124,9 @@ interface StrokeData {
   input: string;     // "pen" or "mouse"
   device: string;    // which device drew it
   layerId?: string;  // which handwriting layer it is on
-  pen?: {…};         // pen settings that differ from the defaults when it was drawn
+  smoothing?: number;    // legacy pen feel
+  sensitivity?: number;  // legacy pressure response
+  pen?: Partial<Record<string, number | boolean | string>>;
   pk?: string;       // iPad only: the original PencilKit stroke, base64
   pkAt?: number[];   // iPad only: where pk was first drawn, so moves elsewhere can be replayed onto it
 }
@@ -203,7 +206,7 @@ tables:
 
 | Table | What it holds | Notable indexes |
 | --- | --- | --- |
-| `entities` | Every entity. | `[parentId+kind+deleted]` reads one page's live strokes without touching erased ones; `[notebookId+hlc]` finds a notebook's newest row for "last edited"; `[kind+deleted+notebookId]` lets the library count pages per notebook from the index alone. |
+| `entities` | Every entity. | `[parentId+kind+deleted]` finds live page objects. `lastEditedTimes` uses `[notebookId+kind+hlc]` to include edits and erasures while skipping presence and reviews. `[kind+deleted+notebookId]` supports page counts. |
 | `events` | The event log, with a `synced` flag. | by notebook, section and time |
 | `meta` | Device-local values: the sync [[cursor]], layer views, cached PDF bytes, the [[quarantine]]. | by key |
 | `revisions` | Old versions replaced by local writes, for page history. | by entity and stamp |

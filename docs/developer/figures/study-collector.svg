@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1440" height="680" viewBox="0 0 720 340" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" stroke-linecap="round" stroke-linejoin="round">
 <title>When does a chat update the study record?</title>
-<desc>After 90 quiet seconds or leaving the page, the browser sends new turns in a separate study job. Only new changes are applied.</desc>
+<desc>After 90 quiet seconds or when the tab is hidden, the browser submits finished turns by concept and applies each study result once.</desc>
 <defs><pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="8" cy="8" r="0.85" fill="#d4dfea"/></pattern></defs>
 <rect x="0" y="0" width="720" height="340" rx="0" fill="#f3f6fb" stroke="none"/>
 <rect x="0" y="0" width="720" height="340" rx="0" fill="url(#dots)" stroke="none"/>
@@ -19,7 +19,7 @@
 <text x="360" y="125" text-anchor="middle" font-size="17" font-weight="600" fill="#ffffff">2</text>
 <text x="360" y="167" text-anchor="middle" font-size="18" font-weight="700" fill="#6247af">Wait for a break</text>
 <text x="360" y="201" text-anchor="middle" font-size="16" font-weight="500" fill="#192d4c">90 seconds of quiet</text>
-<text x="360" y="223" text-anchor="middle" font-size="16" font-weight="500" fill="#192d4c">or leave the page</text>
+<text x="360" y="223" text-anchor="middle" font-size="16" font-weight="500" fill="#192d4c">or a hidden tab</text>
 <path d="M465 169 H489 m-7 -6 l7 6 -7 6" stroke="#6247af" stroke-width="2.4" fill="none"/>
 <rect x="496" y="84" width="200" height="170" rx="9" fill="#ffffff" stroke="#cbd9e9"/>
 <circle cx="596" cy="119" r="17" fill="#087568"/>

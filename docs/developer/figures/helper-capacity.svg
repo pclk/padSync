@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1440" height="680" viewBox="0 0 720 340" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" stroke-linecap="round" stroke-linejoin="round">
 <title>Can a lead start one more helper?</title>
-<desc>A lead with two active helpers has one free slot. If both use login A, another helper must use an eligible login with capacity.</desc>
+<desc>Two active helpers leave one lead slot. Login A is full, so another helper on A queues until a slot opens.</desc>
 <defs><pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="8" cy="8" r="0.85" fill="#d4dfea"/></pattern></defs>
 <rect x="0" y="0" width="720" height="340" rx="0" fill="#f3f6fb" stroke="none"/>
 <rect x="0" y="0" width="720" height="340" rx="0" fill="url(#dots)" stroke="none"/>
@@ -31,5 +31,5 @@
 <rect x="493" y="227" width="49" height="31" rx="5" fill="#ffffff" stroke="#6247af"/>
 <text x="576" y="250" text-anchor="start" font-size="16" font-weight="700" fill="#6247af">4 left</text>
 <rect x="24" y="286" width="672" height="38" rx="8" fill="#192d4c" stroke="none"/>
-<text x="360" y="311" text-anchor="middle" font-size="16" font-weight="550" fill="#ffffff">A free lead slot still needs an eligible login and room under the Mac cap.</text>
+<text x="360" y="311" text-anchor="middle" font-size="16" font-weight="550" fill="#ffffff">A third helper on login A waits, even with room on the Mac.</text>
 </svg>

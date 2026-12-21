@@ -9,7 +9,7 @@
 <path d="M26 56H694" stroke="#cbd9e9" stroke-width="1" fill="none"/>
 <rect x="24" y="130" width="156" height="86" rx="9" fill="#ffffff" stroke="#cbd9e9"/>
 <text x="102.0" y="169.0" text-anchor="middle" font-size="18" font-weight="700" fill="#285bb4">Import PDF</text>
-<text x="102.0" y="191.0" text-anchor="middle" font-size="15" font-weight="500" fill="#445c77">Make sections</text>
+<text x="102.0" y="191.0" text-anchor="middle" font-size="15" font-weight="500" fill="#445c77">Check pages</text>
 <path d="M180 173H198V119H214 M198 173V226H214" stroke="#445c77" stroke-width="2" fill="none"/>
 <circle cx="198" cy="173" r="4" fill="#445c77"/>
 <rect x="215" y="82" width="174" height="75" rx="9" fill="#ffffff" stroke="#cbd9e9"/>

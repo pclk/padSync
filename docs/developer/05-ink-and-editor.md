@@ -10,13 +10,14 @@ for stroke conversion.
 `src/components/NotebookEditor.tsx` manages the page column, toolbar, zoom,
 panning, gestures and Mac side panel. `SectionView.tsx` draws one page.
 
-### Only pages near the screen exist
+### Which pages mount
 
 ![Near pages 2 to 4 and pinned page 8 with neighbours 7 and 9 mount. Other slots keep their measured heights.](figures/section-window.svg)
 
-[[Windowing|windowing]] (`src/lib/section-window.ts`) preserves measured slot
-heights for scrolling, jumps and following. Mount a `SectionView` for nearby
-pages, pins and their neighbours. Only those views query ink, text boxes and pictures.
+[[Windowing|windowing]] (`src/lib/section-window.ts`) starts with up to four pages
+and preserves measured slot heights for scrolling, jumps and following. The editor
+mounts nearby pages plus pins and their neighbours. Mounted views query ink,
+text boxes and pictures.
 
 ### What a page is made of
 
@@ -76,15 +77,14 @@ The `InkController` turns pointer events into strokes, erasures and lasso moves.
 
 - **[[Palm rejection|palm-rejection]]**: only pen and mouse input reaches it (and only the main mouse button). A
   touch is always a finger, and fingers scroll.
-- **More samples than events**: the browser delivers one pointer event per screen frame, but the
-  Pencil reports positions about four times as often. The controller reads the extra positions with
-  [[coalesced events|coalesced-events]], and draws a little ahead of the pen with [[predicted events|predicted-events]] to hide
-  latency. Predicted points are drawn but never saved.
+- **Samples between events.** When available, [[coalesced events|coalesced-events]]
+  supply intermediate measurements. [[Predicted events|predicted-events]] extend
+  the preview only. The controller never commits predicted points.
 - **One overlay canvas** the size of the screen shows the stroke being drawn. Only when the pen lifts
   is the stroke saved and painted into its page's tiles.
-- **The stray-dot filter** (`isStrayDot` in `src/ink/filters.ts`): a touch shorter than about 45 ms,
-  lighter than a minimum pressure and smaller than 1.5 units is a bounce or a resting wrist, not a
-  dot, and is dropped before it's saved.
+- **Stray dots.** By default `isStrayDot` in `src/ink/filters.ts` drops a pen tap
+  under 45 ms if peak pressure is below 0.1 and every sample is within 1.5 units
+  of the first. Mouse input bypasses this filter.
 - **The same code runs headless.** The controller reads only a few fields of each event
   (`InkPointer`), so recorded input can be fed back as plain objects. Without an overlay canvas
   attached it schedules no frames, so it runs in Node for tests.
@@ -98,13 +98,13 @@ Saved ink is painted into 768-unit [[tiles|tile]] per page rather than one canva
 a single canvas for a tall page at high zoom would exceed the iPad's canvas size limit, and because
 redrawing a whole page for every new stroke would be slow.
 
-- **A new stroke costs one tile one stroke.** When a tile's new set of strokes is its old set plus
-  pen strokes on top (`paintDelta`), the new strokes are painted over the existing picture instead of
-  redrawing everything. `sameVersions` lets a tile skip re-rendering entirely when its strokes didn't
-  change, even though every database query returns fresh objects.
-- **Density follows zoom, in steps.** A tile's pixel density is what the zoom needs, rounded up to
-  quarter steps (so small zoom changes keep the existing pictures) and capped at 2.95 pixels per unit
-  (`MAX_TILE_SCALE`), which keeps a full-width tile under 4,096 pixels wide on the iPad.
+- **Incremental painting.** A stroke can cross several tiles. `sameVersions`
+  skips unchanged tiles. `paintDelta` can add new pen strokes over existing
+  pixels if earlier versions are intact and the additions start after the last
+  painted pen stroke. Adding highlighter requires repainting.
+- **Density.** Round device pixel ratio × zoom up to a quarter step (half steps
+  with the flag off), capped at 2.95 pixels per unit (`MAX_TILE_SCALE`). A
+  full-width tile stays under 4,096 pixels.
 - **Repaints after zooming arrive all at once.** Tiles on screen paint their new picture off screen
   and swap together in one frame, so the page sharpens in one step instead of tile by tile.
 - **Cold pages are warmed gradually** (`tile-warm.ts`). A tile with thousands of strokes whose
@@ -115,7 +115,7 @@ redrawing a whole page for every new stroke would be slow.
 
 ### Drawing a stroke: `render.ts`
 
-![A lift-off point that reverses direction by at least 90 degrees can be trimmed. A forward tail remains. Stored points are unchanged.](figures/lift-off.svg)
+![For a zero-pressure final sample, keep a forward tip with a clear heading. Drop a reversal or an indeterminate tip from the rendered path only.](figures/lift-off.svg)
 
 [[perfect-freehand]] converts pressure samples into a filled outline. Cache
 the [[Path2D|path2d]] by stroke id and stamp so edits invalidate it.
@@ -125,9 +125,10 @@ rendering browser ink.
 
 - Replace iPadOS Safari's uncorrected initial pressure of 0.08 (about 30 ms)
   with the first real reading.
-- **Pen settings → Clean-up → Ignore the lift-off point** drops Safari's
-  extra tip sample only if it turns back at least 90°. This avoids hooks
-  that close a “3” into an “8” while preserving fast forward tails.
+- **Pen settings → Clean-up → Ignore the lift-off point** calls `withoutLiftOff`
+  in `src/ink/filters.ts`. It needs at least three samples and zero final pressure.
+  Keep the tip only if the preceding heading spans at least two units and the tip
+  moves forward. A turn of 90° or more or an unclear heading drops the tip.
 - Trim hooks and tails, discard repeated samples that backtrack, bridge sparse
   points with curves and smooth Safari's half-unit position grid.
 - Smooth pressure and limit its rate of change.
@@ -149,8 +150,9 @@ when testing across renderers. Native and browser outlines can differ slightly.
 
 ### Erasing, undo and the lasso
 
-- **The eraser** removes whole strokes it touches (`geometry.ts` tests each eraser segment against
-  stroke outlines). Erases are sent while the eraser is still down, subject to the configured erase and move delay.
+- **The eraser** removes whole strokes. `hitStrokes` in `geometry.ts` checks
+  the eraser path against sampled line segments using the eraser radius plus
+  half the stroke size. Erases can sync before lift, subject to the edit delay.
   Strokes stay in the database as [[tombstone]]s.
 - **Undo** (`undo.ts`) is a per-session stack of closures that rewrite entities with new stamps, so
   undo syncs like any other edit.
@@ -197,7 +199,7 @@ What the first real iPad recordings showed, and what was changed because of it:
 - Extra (coalesced) samples arrive every 4 ms, 240 per second.
 - Every stroke starts with 1 to 11 samples at the fixed placeholder pressure 0.08. Fixed by the
   placeholder-pressure clean-up, now on by default.
-- The final lift-off sample lands a median 3.3 units past the last move and turns back against the
+- The final lift-off sample lands roughly 3–4 units past the last move and turns back against the
   stroke about half the time. Fixed by the optional lift-off clean-up.
 
 Use `npm run test:pencil` to check replay, baselines and outcomes. A web fixture

@@ -16,21 +16,11 @@ and activities.
 
 ## How the app is put together
 
-```
-┌──────────── padSync.app ─────────────────────────────────┐
-│ SwiftUI shell (Shell/AppShell.swift)                      │
-│  ├─ iPad: sidebar (Library, Books, Today, Cards, folders) │
-│  ├─ iPhone: tabs (Cards, Capture)                         │
-│  └─ NotebookScreen (native editor), full screen           │
-│ PadModel package: logic shared with the web, ported       │
-│ PadData package: the store (GRDB SQLite: entity, event,   │
-│   meta), SyncEngine + SyncSocket (same contract as        │
-│   sync.ts), page history, PDF files on disk               │
-│ Account: native sign-in and session                       │
-└───────────────────────────────────────────────────────────┘
-  + PadSyncShare (share extension: the PDF inbox)
-  + PadSyncWidget (recent notebooks, capture control)
-```
+The iPad sidebar opens Library, Books, Today, Cards and folders. The iPhone
+starts on Cards with a second tab for Capture. `NotebookScreen` hosts the
+full-screen notebook. Both use the same native account and PadData store
+(`entity`, `event`, `meta` and `revision`). The share extension and widgets
+exchange files and state through the app group.
 
 Every way in (a notification, a widget, an App Shortcut, a citation, a `padsync://` link) goes
 through **one route**, `AppModel.route`: `padsync://notebook/<id>?section=…&offset=…`,
@@ -49,7 +39,7 @@ through **one route**, `AppModel.route`: `padsync://notebook/<id>?section=…&of
 | `PadSync/Chat/` | Prompts' outbox and client, the reply viewer, citations, mistake cards. |
 | `PadSync/Render/` | Printed pages: `PrintedContent` (which layout a page draws), `ArtifactView` (an artifact as tiles), `NativePageLayout` (this device's own layout of a page with no artifact yet), `PageActionsView` (its tap regions); and `RichText`, the flow renderer: Markdown with maths for card faces, replies and solutions. |
 | `PadSync/Settings/` | Account, sync, appearance, writing, gestures, lasso, prompts, cards, reminders. |
-| `PadSync/Store/` | The one-time migration from the old web screens (it reads WebKit storage, so it stays in the app). |
+| `PadSync/Store/` | Recovery from legacy WebKit storage. |
 | `PadSync/Sync/` | `HTTPTransport`: PadData's requests with the app's session, and the engine and socket built on it. |
 | `PadSync/Renderer/` | Not built into the iOS app: the web page renderer (from `ios/renderer/`) the **Mac app** bundles to make artifacts (`mac/project.yml`). |
 
@@ -70,18 +60,14 @@ clock and EPUB import.
 
 ## A stroke, end to end
 
-```
-PencilKit draws on the page's PKCanvasView
-  ├─ LiveInk sends new points as "ink" frames over the direct link or cloud relay
-  ▼
-SectionView.canvasViewDrawingDidChange → saveInk()
-  ▼
-StrokeCodec.data(for:device:layerId:): PKStroke → StrokeData (samples with stride 6, plus the PencilKit original in pk/pkAt)
-  ▼
-AppDatabase.save: stamp with the clock, mark dirty, commit to SQLite
-  ▼
-SyncEngine.requestEditSync() → SyncSocket → the room → every other device's socket
-```
+1. PencilKit draws in a `PKCanvasView`. `LiveInk` can send independent
+   previews over the direct link and cloud relay.
+2. `SectionView.canvasViewDrawingDidChange` calls `saveInk()`. `StrokeCodec`
+   encodes each new `PKStroke` as six-value samples plus `pk` and `pkAt`.
+3. `AppDatabase.save` stamps the rows, marks them dirty and commits to SQLite.
+4. New strokes use `SyncEngine.requestSync()`. Edits such as erasures use
+   `requestEditSync()`, which takes the shorter of the edit and send delays.
+   The engine exchanges rows over `SyncSocket` or HTTP.
 
 Ink from other devices flows the other way: `SyncEngine` stores the incoming rows, and
 `InkMerge.plan` works out how to apply them to the open canvas.
@@ -98,10 +84,10 @@ PencilKit has its own stroke type (`PKStroke`), and the rest of padSync uses `St
   altitude, azimuth and elapsed milliseconds. This keeps quick short marks visible on
   clients that draw from the samples.
 - **Tools**: the pen becomes `PKInkingTool(.pen)`, the highlighter `.marker`.
-- **Widths aren't what they seem.** PencilKit's width isn't a point size: measured in
-  `RenderWidthTests`, the pen draws `2 × (size − 2)` points wide, so a size of 2 (close to the web's
-  default pen) is invisible, and the marker draws `0.485 × size`. `StrokeCodec.pointSize(forWidth:)`
-  converts so a stroke looks the same width on both.
+- **Width.** `RenderWidthTests` measures visible width as `2 × (size − 2)` for a pen
+  and `0.485 × size` for a marker. A pen point size of 2 can disappear.
+  `StrokeCodec` clamps exported pen widths to at least 0.25 points and uses
+  `pointSize(forWidth:marker:)` for the reverse conversion.
 - **The original is kept.** A stroke drawn on the iPad also stores the PencilKit stroke itself
   (`pk`, base64) and where it was drawn (`pkAt`), so it reopens exactly as drawn rather than rebuilt
   from samples. When the Mac's lasso moves such a stroke, it only shifts the samples; the app sees
@@ -112,18 +98,18 @@ PencilKit has its own stroke type (`PKStroke`), and the rest of padSync uses `St
 - **The eraser removes whole strokes.** Strokes sync as whole rows, and a pixel eraser would cut one
   stroke into pieces with no shared format.
 
-PencilKit and perfect-freehand draw similar but not pixel-identical outlines, so the same stroke
-looks very slightly different on the iPad and the Mac.
+The iPad uses PencilKit, the browser uses perfect-freehand and the native Mac
+canvas uses Core Graphics. They share coordinates but can draw different outlines.
 
 ### Undo across remote changes
 
 ![Matching strokes need no change. Append new pen ink to preserve undo. A changed stroke or a new highlighter beneath existing pen ink requires a redraw.](figures/ink-merge.svg)
 
-PencilKit keys page undo to the drawing id. `InkMerge.swift` preserves it
-by appending new strokes when paint order allows. A highlighter beneath
-existing ink, a deletion or a changed stroke requires a new drawing and
-clears that page's undo. PencilKit has no public in-place removal API.
-A private method that preserved the id crashed a test.
+PencilKit keys page undo to the drawing id. `InkMerge.plan` appends new strokes
+unless a new highlighter must sit under existing pen ink. A marker-only canvas
+can accept another marker. Missing, duplicated, unrecognised or restamped canvas
+strokes trigger a redraw, which clears that page's undo. PencilKit has no public
+in-place removal API. A private method that preserved the id crashed a test.
 
 ## Printed content: canonical artifacts
 
@@ -178,7 +164,7 @@ synced device settings (`padsync.rail`, `prompts`, `gestures`, `lasso`, `tool`):
   the tool fan where the Pencil hovers). Hover previews the nib. The last tool, colour and width are
   remembered across launches.
 - **Pages**: a page menu adds a blank page after the current one, moves pages, and deletes one with
-  confirmation and an Undo banner. Deleting only flags the page, so its ink is kept.
+  confirmation. A two-finger tap undoes deletion. The section's ink stays in the store.
 - **Any window size**: portrait, landscape, Split View and Stage Manager. When the width changes, the
   zoom refits if the page filled the old width, and the point at the top of the screen stays put.
 - **Text boxes**: the text tool adds a box where you tap, edited with a native text view (Scribble
@@ -220,35 +206,40 @@ recognition are size-capped to keep memory bounded.
 
 ## Asking the AI from the iPad
 
-![Use the focused Mac chat if its focus is under ten minutes old. Otherwise choose the newest notebook chat or create one.](figures/chat-target.svg)
+![An online iPad prompt tries the last focused thread for up to 12 hours, then the most recently updated active chat, then a new chat. The 10-minute limit only affects open-chat status.](figures/chat-target.svg)
 
-Two synced [[presence]] rows coordinate the hand-off in `src/lib/chat-handoff.ts`
-and `PadSync/Chat/MacChat.swift`.
+The iPad uses `chatfocus-<device>` [[presence]] rows for two different decisions.
 
-- The Mac refreshes `chatfocus-<device>` while displaying a notebook chat.
-  At ten minutes or older, ignore the focus. Fall back to the notebook's
-  newest chat or create one.
-- The iPad sends files from `AskBundles`, the Swift port of `buildBundle`,
-  then writes `chatping-<device>` so the Mac opens the thread and streams the reply.
+- **Where to send.** `targetThread()` in `ios/PadSync/Controls/Prompts.swift`
+  tries the newest focus under 12 hours old, first in the unarchived list and
+  then by thread id. If unresolved, use the notebook's most recently updated
+  unarchived thread or create one on the default model.
+- **Whether a Mac appears open.** `PadSync/Chat/MacChat.swift` requires another
+  device's focus to be under 10 minutes old for receipts and dialogue status.
+  The web panel refreshes every 5 minutes (`src/lib/chat-handoff.ts`).
+
+After a successful online turn with files from `AskBundles`, the iPad attempts
+to save `chatping-<device>` so the Mac can show the thread.
 
 Tap the status below the notes (queued, waiting for the Mac, answering, ready)
 to open the **reply viewer**. It shows the question, model, folded thinking,
 sub-agents, answer, one hint at a time and citations that open at their sources. Apply returned files
 and proposed edits on the Mac.
 
-Offline, `AskOutbox` freezes the prompt until reconnection. Reusing its client
-request id makes retries [[idempotent]].
+Offline, `AskOutbox` freezes the request and retries with the same
+[[idempotent]] client request id. It reuses a known thread or creates one
+with a separate stable request id. Outbox replay sends no `chatping`.
 
 **Structured jobs** the iPad starts (a card from a lassoed mistake) are completed by `JobCollector`,
 which polls the job while the app is in front and fills in the draft card when it's done.
 
 ## The old web screens
 
-Before the native screens, the library, cards and settings were the web app in a web view, keeping
-some things only on the device (its own [[Dexie|dexie]] copy, queued questions, card jobs). On the first
-launch of a native build, `LegacyMigration` reads that copy once with a hidden, script-free web view
-and moves anything not yet synced into the native store, with a receipt so it never runs twice.
-The receipt is local. A successful migration on the phone says nothing about the iPad's copy.
+`LegacyMigration` opens a hidden WebKit page at the old origin and runs a
+local reader script. It merges rows, history and queued work into the native
+store, then copies missing PDFs individually. The local receipt skips unchanged
+storage after a complete run. A newer source, a new receipt version or an
+incomplete PDF copy can trigger another pass on that device.
 
 ## The share extension and the widget
 

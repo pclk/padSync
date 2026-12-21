@@ -1,6 +1,6 @@
 # Overview
 
-A stroke takes two paths. Live messages preview the moving Pencil tip on the Mac.
+A stroke takes two paths. When enabled, live messages preview the moving Pencil tip on the Mac.
 The iPad saves the finished stroke as an [[entity]]. Only the saved row can
 restore the stroke after a disconnect.
 
@@ -13,7 +13,7 @@ On Mac, open **Help → Help and Developer Documentation** to search offline.
 | Program | Responsibility | Start reading here |
 | --- | --- | --- |
 | iPad and iPhone app | SwiftUI and UIKit screens, [[PencilKit|pencilkit]] writing, card review, captures, offline files and changes | `ios/PadSync/PadSyncApp.swift` and `ios/PadSync/Shell/AppShell.swift` |
-| Mac app | Native library, reader, chat, dialogue, review, course management, settings and window lifecycle | `mac/PadSyncMac/App/AppDelegate.swift` and `mac/PadSyncMac/Shell/MacShellView.swift` |
+| Mac app | Native library, notebook reader and image/text editor, chat, dialogue, review, course management, settings and window lifecycle | `mac/PadSyncMac/App/AppDelegate.swift` and `mac/PadSyncMac/Shell/MacShellView.swift` |
 | Web app | The browser UI, installable [[PWA|pwa]], optional Mac writing editor and services used by native Mac tools | `src/main.tsx` and `src/components/AppShell.tsx` |
 | Cloudflare [[Worker|worker]] | Static site, sign-in, sync, chat, job queue, file access and live message routing | `worker/src/index.ts`, `worker/src/room.ts` and `worker/src/api/` |
 | Mac [[bridge]] | Runs local commands, reads course files, calls signed-in AI tools and reports results | `bridge/padsync-bridge.ts`, `bridge/lib.ts` and `bridge/pipeline.ts` |
@@ -33,8 +33,8 @@ even the native reader and web editor on the same Mac.
 
 ### Trace a stroke
 
-1. While the iPad draws locally, `LiveInk.swift` can preview the stroke on a
-   following Mac via a temporary [[frame]] on the room's [[WebSocket|websocket]].
+1. `LiveInk.swift` can preview the stroke on a following Mac over the direct
+   iPad connection or through a temporary [[frame]] on the room's [[WebSocket|websocket]].
 2. The iPad encodes the stroke in a local transaction, even offline. The row stays
    [[dirty]] until acknowledged.
 3. `SyncEngine.swift` exchanges changes with the room, which assigns sequence
@@ -74,7 +74,7 @@ and card edits enter ordinary sync only after acceptance.
 | Device | Main work | Where to look when a change spans devices |
 | --- | --- | --- |
 | iPad | Study, annotate, send a selection, inspect a reply | `ios/PadSync/Notebook/`, `ios/PadSync/Chat/` |
-| Mac | Follow, manage files, talk to the AI, inspect results, run courses | `mac/PadSyncMac/Notebook/`, `mac/PadSyncMac/Chat/`, `mac/PadSyncMac/Sources/` |
+| Mac | Follow, edit images and text, manage files, talk to the AI, inspect results, run courses | `mac/PadSyncMac/Notebook/`, `mac/PadSyncMac/Chat/`, `mac/PadSyncMac/Sources/` |
 | iPhone | Review and approve cards, send a capture, read on the go | `ios/PadSync/Cards/`, `ios/PadSync/Capture/` |
 | Browser | Study, edit and manage from a tab, including on a Mac without the app | `src/components/`, `src/lib/`, `src/ink/` |
 

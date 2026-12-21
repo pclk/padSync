@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1440" height="680" viewBox="0 0 720 340" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" stroke-linecap="round" stroke-linejoin="round">
 <title>Which pages can enter a book prompt?</title>
-<desc>Page 4 is the furthest page read. Scrolling quickly past page 6 does not unlock later content for AI requests.</desc>
+<desc>With page 4 focused and progress saved through page 3, pages 1–4 are eligible. Pages 5–7 are excluded.</desc>
 <defs><pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="8" cy="8" r="0.85" fill="#d4dfea"/></pattern></defs>
 <rect x="0" y="0" width="720" height="340" rx="0" fill="#f3f6fb" stroke="none"/>
 <rect x="0" y="0" width="720" height="340" rx="0" fill="url(#dots)" stroke="none"/>
@@ -50,9 +50,9 @@
 <path d="M621 179h55" stroke="#cbd9e9" stroke-width="3" fill="none"/>
 <path d="M621 192h33" stroke="#cbd9e9" stroke-width="3" fill="none"/>
 <path d="M407 81V251" stroke="#a44a16" stroke-width="3" fill="none"/>
-<text x="407" y="76" text-anchor="middle" font-size="15" font-weight="700" fill="#a44a16" font-family="Menlo, Consolas, monospace">reached</text>
+<text x="407" y="76" text-anchor="middle" font-size="15" font-weight="700" fill="#a44a16" font-family="Menlo, Consolas, monospace">Limit 4</text>
 <text x="210" y="249" text-anchor="middle" font-size="17" font-weight="600" fill="#087568">Eligible context</text>
 <text x="551" y="249" text-anchor="middle" font-size="17" font-weight="600" fill="#445c77">Excluded from prompt</text>
 <rect x="24" y="286" width="672" height="38" rx="8" fill="#192d4c" stroke="none"/>
-<text x="360" y="311" text-anchor="middle" font-size="16" font-weight="550" fill="#ffffff">The boundary advances after reading time. A fast scroll does not count.</text>
+<text x="360" y="311" text-anchor="middle" font-size="16" font-weight="550" fill="#ffffff">Prompt limit = farther of saved progress (3) and focused page (4).</text>
 </svg>

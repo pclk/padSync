@@ -4,7 +4,8 @@ Use these names when adding a label. They record decisions from the
 interface questionnaire in `docs/ui-design-questionnaire.md`. P-05 calls
 for one vocabulary across devices and P-06 reserves technical names for
 diagnostics. The question ids in each row explain the choice. Check the
-actual screen when writing instructions for a specific client.
+actual screen when writing instructions for a specific client. For example,
+the Mac browser chat still uses **Latency trace** and **Copy latency report**.
 
 ## Places
 
@@ -14,14 +15,14 @@ actual screen when writing instructions for a specific client.
 | **Top level of Library** | Root, Home folder | the place above every course and folder | L-075 |
 | **Books** | Bookshelf, Reading | the reading-material destination | H-020, L-092 |
 | **Cards** | Flashcards, Deck | the destination. Write **flashcards** in links from other features | L-019 |
-| **Review**, **To approve**, **Browse** | Approve tab, Pending | the parts of Cards. To approve is an inbox that appears only when cards wait | P-50 |
+| **Review**, **Browse**, **To approve** | Approve tab, Pending | desktop web tabs. The phone calls the queue **Approve** | P-50 |
 | **Chats** | Threads, Conversations | the list of every conversation. One conversation is a **chat** | P-49, L-086 |
 | **Sources** | Sources and pipeline, Pipeline | a course's files, study pages and setup | P-38 |
 | **Course files and jobs** | Pipeline | the link to Sources from elsewhere | L-020 |
 | **Recently deleted** | Trash, Recently Deleted | in navigation and in prose | L-026 |
 | **Settings** → **Account and sync** | Account / Sync split | one section on every device | L-096 |
 | **Today** | Today's study, Today's study session | the daily session | L-098 |
-| **Help and developer documentation** | Developer guide | the Mac Help menu item for the bundled guide | L-113, H-098 |
+| **Help and Developer Documentation** | Developer guide | the Mac Help menu item for the bundled guide | L-113, H-098 |
 
 ## Things
 

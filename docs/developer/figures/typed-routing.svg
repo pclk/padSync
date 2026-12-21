@@ -9,7 +9,7 @@
 <path d="M26 56H694" stroke="#cbd9e9" stroke-width="1" fill="none"/>
 <rect x="24" y="127" width="188" height="86" rx="9" fill="#ffffff" stroke="#cbd9e9"/>
 <text x="118.0" y="166.0" text-anchor="middle" font-size="18" font-weight="700" fill="#285bb4">Typed Codex</text>
-<text x="118.0" y="188.0" text-anchor="middle" font-size="15" font-weight="500" fill="#445c77">Keep Codex ready on</text>
+<text x="118.0" y="188.0" text-anchor="middle" font-size="15" font-weight="500" fill="#445c77">Keep Codex ready</text>
 <path d="M212 170H235V117H254" stroke="#087568" stroke-width="2" fill="none"/>
 <path d="M252 117 H269 m-7 -6 l7 6 -7 6" stroke="#087568" stroke-width="2.4" fill="none"/>
 <rect x="276" y="97" width="159" height="40" rx="7" fill="#dcf5ee" stroke="none"/>
@@ -21,12 +21,12 @@
 <path d="M212 170H235V220H254" stroke="#a44a16" stroke-width="2" fill="none"/>
 <path d="M252 220 H269 m-7 -6 l7 6 -7 6" stroke="#a44a16" stroke-width="2.4" fill="none"/>
 <rect x="276" y="200" width="159" height="40" rx="7" fill="#ffeddc" stroke="none"/>
-<text x="355.5" y="225.44" text-anchor="middle" font-size="16" font-weight="650" fill="#a44a16">Files or checks</text>
+<text x="355.5" y="225.44" text-anchor="middle" font-size="16" font-weight="650" fill="#a44a16">Extras or checks</text>
 <path d="M441 220 H464 m-7 -6 l7 6 -7 6" stroke="#a44a16" stroke-width="2.4" fill="none"/>
 <rect x="472" y="178" width="222" height="84" rx="9" fill="#ffffff" stroke="#cbd9e9"/>
 <text x="583.0" y="216.0" text-anchor="middle" font-size="18" font-weight="700" fill="#a44a16">Regular job</text>
 <text x="583.0" y="238.0" text-anchor="middle" font-size="15" font-weight="500" fill="#445c77">Use the full job path</text>
 <circle cx="235" cy="170" r="4" fill="#285bb4"/>
 <rect x="24" y="286" width="672" height="38" rx="8" fill="#192d4c" stroke="none"/>
-<text x="360" y="311" text-anchor="middle" font-size="16" font-weight="550" fill="#ffffff">Notebook context, code, web and library search also rule out reuse.</text>
+<text x="360" y="311" text-anchor="middle" font-size="16" font-weight="550" fill="#ffffff">No tools or context. README.md alone is allowed. Follow-ups bypass reuse.</text>
 </svg>

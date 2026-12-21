@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1440" height="680" viewBox="0 0 720 340" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" stroke-linecap="round" stroke-linejoin="round">
 <title>When can a paired answer transfer?</title>
-<desc>A unique matching statement can supply a solution. A changed sign or two possible matches leaves the question without a transferred key.</desc>
+<desc>A complete solution can fill a missing key when the question matches uniquely in both directions and labels agree where present.</desc>
 <defs><pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="8" cy="8" r="0.85" fill="#d4dfea"/></pattern></defs>
 <rect x="0" y="0" width="720" height="340" rx="0" fill="#f3f6fb" stroke="none"/>
 <rect x="0" y="0" width="720" height="340" rx="0" fill="url(#dots)" stroke="none"/>
@@ -11,10 +11,10 @@
 <text x="130" y="129" text-anchor="middle" font-size="16" font-weight="600" fill="#192d4c">Q2   x + 3 = 8</text>
 <path d="M241 123 H265 m-7 -6 l7 6 -7 6" stroke="#087568" stroke-width="2.4" fill="none"/>
 <rect x="273" y="100" width="181" height="46" rx="7" fill="#dcf5ee" stroke="none"/>
-<text x="363.5" y="128.44" text-anchor="middle" font-size="16" font-weight="650" fill="#087568">One exact match</text>
+<text x="363.5" y="128.44" text-anchor="middle" font-size="16" font-weight="650" fill="#087568">Unique match</text>
 <path d="M460 123 H483 m-7 -6 l7 6 -7 6" stroke="#087568" stroke-width="2.4" fill="none"/>
 <rect x="491" y="100" width="204" height="46" rx="9" fill="#ffffff" stroke="#cbd9e9"/>
-<text x="593" y="129" text-anchor="middle" font-size="16" font-weight="600" fill="#087568">Use verified key</text>
+<text x="593" y="129" text-anchor="middle" font-size="16" font-weight="600" fill="#087568">Fill missing key</text>
 <rect x="25" y="160" width="211" height="46" rx="9" fill="#ffffff" stroke="#cbd9e9"/>
 <text x="130" y="189" text-anchor="middle" font-size="16" font-weight="600" fill="#192d4c">Q2   x − 3 = 8</text>
 <path d="M241 183 H265 m-7 -6 l7 6 -7 6" stroke="#a44a16" stroke-width="2.4" fill="none"/>
@@ -33,5 +33,5 @@
 <text x="593" y="249" text-anchor="middle" font-size="16" font-weight="600" fill="#a44a16">Withhold key</text>
 <text x="25" y="83" text-anchor="start" font-size="17" font-weight="650" fill="#192d4c">Question sheet asks Q2   x + 3 = 8</text>
 <rect x="24" y="286" width="672" height="38" rx="8" fill="#192d4c" stroke="none"/>
-<text x="360" y="311" text-anchor="middle" font-size="16" font-weight="550" fill="#ffffff">Require a unique match in both directions. Labels alone can mislead.</text>
+<text x="360" y="311" text-anchor="middle" font-size="16" font-weight="550" fill="#ffffff">Require a complete solution, a two-way match and compatible labels.</text>
 </svg>

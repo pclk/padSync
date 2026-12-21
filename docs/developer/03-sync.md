@@ -37,11 +37,10 @@ Step by step:
 2. **The room checks and stores them.** Every row is validated with a [[Zod|zod]] schema
    (`worker/src/core.ts`): a known kind, a well-formed stamp, sizes within limits. For each row the
    room keeps whichever version has the newer stamp. Each accepted write takes the next `seq`.
-3. **The room replies with what the device hasn't seen.** Rows whose `seq` is after the device's
-   cursor, up to 2,000 rows with a 3 MB target (`PULL_LIMIT`, `PULL_BYTES`). `more` says there are more to
-   fetch, and the device immediately asks again. If one of the device's rows lost to a newer
-   version already in the room, the winner comes back too, even when its `seq` is behind the
-   device's cursor, so the device learns about it.
+3. **The room scans after `since`.** Each page covers up to 2,000 rows with a 3 MB
+   reply target (`PULL_LIMIT`, `PULL_BYTES`). Matching uploads advance the cursor
+   without being echoed. A conflict winner can also come from behind the cursor.
+   If it won't fit, its id goes in `deferred`. The client pulls again on `more`.
 4. **The device applies the reply.** Each received row replaces the local one only if its stamp is
    newer. The cursor moves forward. Finally the device clears `dirty` on the rows it sent, **but
    only on rows that weren't changed again while the request was in flight**. It checks by
@@ -54,24 +53,24 @@ together. Advancing the cursor without the rows could permanently skip a page.
 
 ## Getting changes without asking: the room socket
 
-If devices had to ask for changes, they would either ask constantly (wasting battery and server
-time) or see changes late. padSync avoids both with a [[WebSocket|websocket]] per device:
+Each connected client opens a [[WebSocket|websocket]] to its room at `/ws`.
 
-- Each device opens one socket to its room at `/ws`. To open it, the device first fetches a
+- To open it, the client first fetches a
   two-minute [[ticket]] from `POST /api/sync/ticket` using a [[session cookie|session-cookie]] or native session, then offers the
   ticket when connecting.
-- Exchanges go over the socket instead of HTTP.
-- After any device's changes are stored, the room immediately sends the new rows down **every
-  other** device's socket as a `rows` message. The Mac learns about the iPad's stroke within a
-  network round trip, without asking.
+- The client uses the socket for exchanges while it is connected.
+- The room pushes accepted writes as `rows` to every other device socket. An
+  HTTP upload has no sending socket to exclude, so all device sockets receive it.
 
-The messages, as documented at the top of `worker/src/index.ts`:
+`worker/src/index.ts`, `worker/src/room.ts` and `worker/src/nearby.ts` handle
+these messages.
 
 | Direction | Message | Meaning |
 | --- | --- | --- |
 | device → room | `{t: "sync", id, body}` | An exchange (the request above). |
 | room → device | `{t: "sync", id, ...result}` | Its reply, matched by `id` (or `{error, status}`). |
-| room → device | `{t: "rows", from, to, changes}` | Every row with `seq` in `(from, to]`, sent after another device's changes. |
+| room → device | `{t: "rows", from, to, changes, generation, mark}` | Every row with `seq` in `(from, to]`, sent after another device's changes. |
+| room → native peers | `{t: "nearby", relay, …}` | A change in room membership updates cloud relay requirements. A change in pairing sends a fresh service name and key or a reset. |
 | room → bridge | `{t: "jobs"}` | A job was queued. The Mac bridge has its own socket (`/bridge`) that only ever hears this. |
 | room → device | `{t: "chat"}`, `{t: "job"}`, `{t: "config"}` | A thread changed (sometimes including a small delta), a background job changed, or new timing settings arrived. These have their own refresh paths. |
 | device → room → peers | `{t: "ink"}`, `{t: "view"}`, `{t: "dialogue"}`, `{t: "cards"}`, `{t: "page_callout"}` | Live [[frame]]s: passed on to the other sockets and never stored. |
@@ -94,9 +93,9 @@ The platform answers `"ping"` without waking it.
 ### When there's no socket
 
 If WebSockets are blocked or unavailable, use `POST /api/sync` for the same
-exchange. Poll every 5 seconds while visible, every 60 seconds while hidden and less
-often after 5 idle minutes. A connected socket needs only a 10-minute
-fallback poll (`SOCKET_POLL_MS`).
+exchange. The browser defaults to 5 seconds while visible and 60 seconds while
+hidden. A live socket or 5 minutes of inactivity raises the polling interval to
+at least 10 minutes (`SOCKET_POLL_MS`, `IDLE_POLL_MS`).
 
 ## Timing
 
@@ -128,10 +127,9 @@ A few more rules, each added after a real problem:
 
 - **One request at a time.** Requests are serialized. Changes made during a request are sent in a
   follow-up request straight after.
-- **Don't send half a stroke.** While a stroke is being drawn, sending waits for it to finish, for
-  up to 3 seconds (`INK_HOLD_MAX_MS`), so a stroke isn't uploaded and then immediately replaced by
-  its finished version.
-- **Give up on slow requests.** HTTP attempts time out after 15 seconds.
+- **Writing.** An open stroke can delay sync by up to 3 seconds (`INK_HOLD_MAX_MS`).
+  Live points travel separately. Only completed strokes enter the upload queue.
+- **Browser timeouts.** `POST /api/sync` gets 15 seconds and a snapshot request gets 120.
 - **The receiver's wait matters too.** End-to-end delay is the sender's send delay, plus the upload,
   plus the moment the receiver hears about it. With the socket, the receiver hears at once; without
   it, the receiver's poll interval usually dominates, and lowering the sender's delay doesn't help.
@@ -145,9 +143,10 @@ starts one if `head - cursor` exceeds 20,000 after an exchange. The first
 continue from `after`. A row edited during the download gets a later sequence number
 and arrives through ordinary sync after the snapshot.
 
-A new device downloads `folder`, `notebook`, `card` and `cardstate`
-(`PRIORITY_KINDS`) before ink. If the store starts empty, the snapshot can
-omit deleted strokes, text boxes and images.
+With no previously synced rows, a browser first requests `folder`, `notebook`,
+`card` and `cardstate` (`PRIORITY_KINDS`). It then repeats the scan from zero
+through the same `upto` for all kinds. Both passes can omit deleted strokes,
+text boxes and images. Pending local edits alone don't disqualify a fresh store.
 
 ## Recovery: room generations
 
@@ -230,9 +229,10 @@ preview when the row paints. Inactive previews expire after interrupted strokes.
 The native Mac deduplicates both routes by point offset and swaps in saved
 ink when the page data is ready.
 
-**Scroll follow** (`src/lib/live-view.ts`). The iPad sends its position every
-`followMs` during scrolling. The Mac plays it about two frames behind. With
-live frames, save [[presence]] when scrolling stops instead of every 800 ms.
+**Scroll follow** (`src/lib/live-view.ts`). A positive `followMs` sets the cloud
+interval. Web playback buffers two intervals, clamped to 60–300 ms. The native
+Mac applies direct updates on the next display tick. With live following, the
+iPad saves [[presence]] after scrolling stops instead of every 800 ms.
 
 **Dialogue** (`src/lib/dialogue.ts`) carries speech state and subtitle timing.
 **Cards** (`src/components/cards/remote.ts`) connects a phone remote and a review
@@ -252,10 +252,10 @@ pauses it. Resume returns to the iPad immediately, or the idle setting can resum
 automatically. See `mac/PadSyncMac/Notebook/MacNotebookView.swift`. The browser
 uses `src/lib/follow-settings.ts`. Chat focus and hand-off use separate presence ids.
 
-`src/lib/activity.ts` is a small event bus that other features listen to. Sync announces
-`source: "remote"` whenever it applies ink, text or page rows written by another device, and the
-local editors announce `source: "local"`. Presence is excluded so scrolling alone doesn't count as
-an edit. See `src/lib/sync.ts` for the filters.
+`emitRemoteActivity` in `src/lib/sync.ts` reports another device's strokes,
+images, text boxes and sections through `src/lib/activity.ts` only when the stamp
+falls in the last two minutes. Future timestamps and presence are excluded.
+Local editors announce `source: "local"`.
 
 ## Guest mode
 
@@ -283,7 +283,7 @@ and nothing it records contains notebook content. It shows:
 - on the iPad, warnings when the page stops accepting input (`src/lib/input-watch.ts`) and resource
   use (`src/lib/perf-watch.ts`).
 
-To diagnose a slow update: turn the overlay on on both devices, make one edit, then find the
+To diagnose a slow update, enable the overlay on both devices, make one edit, then find the
 receiving request that applied rows and look at the visibility and socket events before it. A
 common finding is that the receiving device was considered hidden and was on its slow poll.
 

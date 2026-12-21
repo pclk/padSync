@@ -44,7 +44,7 @@
 <path d="M177 176H339V159H364" stroke="#007762" stroke-width="1.9"/>
 <circle cx="177" cy="176" r="5" fill="#ffffff" stroke="#007762" stroke-width="2.6"/>
 <text x="379" y="165" text-anchor="start" font-size="22" font-weight="600" fill="#007762">AppKit</text>
-<text x="379" y="191" text-anchor="start" font-size="18" font-weight="400" fill="#425b77">Page canvas</text>
+<text x="379" y="191" text-anchor="start" font-size="18" font-weight="400" fill="#425b77">Canvas, text and images</text>
 <path d="M308 252H339V243H364" stroke="#192d4c" stroke-width="1.9"/>
 <circle cx="308" cy="252" r="5" fill="#ffffff" stroke="#192d4c" stroke-width="2.6"/>
 <text x="379" y="249" text-anchor="start" font-size="22" font-weight="600" fill="#192d4c">MacStore</text>

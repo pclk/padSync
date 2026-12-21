@@ -15,11 +15,11 @@
 <path d="M608 107v164" stroke="#cbd9e9" stroke-width="2" fill="none" stroke-dasharray="4 4"/>
 <text x="360" y="132" text-anchor="middle" font-size="16" font-weight="600" fill="#285bb4">find</text>
 <path d="M112 140 H606 m-7 -6 l7 6 -7 6" stroke="#285bb4" stroke-width="2.4" fill="none"/>
-<text x="360" y="174" text-anchor="middle" font-size="16" font-weight="600" fill="#087568">offer  ·  card A, token 17</text>
+<text x="360" y="174" text-anchor="middle" font-size="16" font-weight="600" fill="#087568">offer  ·  card A, token X</text>
 <path d="M608 182H114l7 -6m-7 6 7 6" stroke="#087568" stroke-width="2" fill="none"/>
-<text x="360" y="216" text-anchor="middle" font-size="16" font-weight="600" fill="#285bb4">act  ·  token 17 grades A</text>
+<text x="360" y="216" text-anchor="middle" font-size="16" font-weight="600" fill="#285bb4">act  ·  token X grades A</text>
 <path d="M112 224 H606 m-7 -6 l7 6 -7 6" stroke="#285bb4" stroke-width="2.4" fill="none"/>
-<text x="360" y="258" text-anchor="middle" font-size="16" font-weight="600" fill="#a44a16">repeat  ·  token 17 is stale</text>
+<text x="360" y="258" text-anchor="middle" font-size="16" font-weight="600" fill="#a44a16">repeat  ·  token X is stale</text>
 <path d="M112 266 H606 m-7 -6 l7 6 -7 6" stroke="#a44a16" stroke-width="2.4" fill="none"/>
 <rect x="24" y="286" width="672" height="38" rx="8" fill="#192d4c" stroke="none"/>
 <text x="360" y="311" text-anchor="middle" font-size="16" font-weight="550" fill="#ffffff">The display writes the decision. Live commands never queue offline.</text>

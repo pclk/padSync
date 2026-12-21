@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1440" height="684" viewBox="0 0 720 342" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" stroke-linecap="round" stroke-linejoin="round">
 <title>How a lost pointer froze the pen</title>
-<desc>A lost pointerup left the old gesture open. A fresh pen-down now commits the stale gesture and starts a new stroke.</desc>
+<desc>A fresh pen-down finishes the previous gesture even when its pointerup was lost. The normal stroke filters still apply.</desc>
 <defs><pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="8" cy="8" r="0.85" fill="#d4dfea"/></pattern></defs>
 <rect x="0" y="0" width="720" height="342" rx="0" fill="#f3f6fb" stroke="none"/>
 <rect x="0" y="0" width="720" height="342" rx="0" fill="url(#dots)" stroke="none"/>
@@ -32,7 +32,7 @@
 <path d="M286 224H401" stroke="#a44a16" stroke-width="2" fill="none" stroke-dasharray="4 6"/>
 <path d="M429 224 H492 m-7 -6 l7 6 -7 6" stroke="#087568" stroke-width="2.4" fill="none"/>
 <rect x="502" y="200" width="193" height="48" rx="7" fill="#dcf5ee" stroke="none"/>
-<text x="598.5" y="229.78" text-anchor="middle" font-size="17" font-weight="650" fill="#087568">Commit A, start B</text>
+<text x="598.5" y="229.78" text-anchor="middle" font-size="17" font-weight="650" fill="#087568">Finish A, start B</text>
 <rect x="24" y="288" width="672" height="38" rx="8" fill="#192d4c" stroke="none"/>
 <text x="360" y="313" text-anchor="middle" font-size="16" font-weight="550" fill="#ffffff">Lost capture, blur, page hide and unmount also end the open gesture.</text>
 </svg>

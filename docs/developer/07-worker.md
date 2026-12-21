@@ -82,13 +82,13 @@ area requires registering it here. Provide a migration for existing rooms as wel
 
 | Area | Its tables | Its routes |
 | --- | --- | --- |
-| `account` | `user_prefs`, `sync_config`, `sync_settings` | Sign-in (`/api/auth/github`, `/callback`, `/logout`), `/api/status`, preferences (`/api/prefs`), sync (`/api/sync`, `/api/sync/ticket`, `/api/sync/snapshot`, `/api/sync/live`), timing (`/api/sync-config`) |
+| `account` | `user_prefs`, `sync_config`, `sync_settings` | `/api/auth/github`, `/api/auth/github/callback`, `/api/auth/logout`, `/api/status`, `/api/prefs`, `/api/sync`, `/api/sync/ticket`, `/api/sync/snapshot`, `/api/sync-config`. The legacy `/api/sync/live` returns `enabled: false`. |
 | `nativeAuth` | `native_auth_txn`, `native_auth_grant`, `native_session` | Native sign-in, exchange, listing and revoking sessions under `/api/auth/native/`. |
 | `artifacts` | `layout_artifacts` | Producer and readiness for a printed page revision. `/api/artifacts/:rev` and its `/pdf` route read the files from R2. |
 | `tokens` | `device_tokens` | List, create and revoke bridge tokens (`/api/tokens`) |
 | `files` | `notebook_pdfs`, `notebook_pdf_parts` | PDF upload and download (`/api/pdfs`, `/parts/:n`, `/file`, `/import`) |
 | `jobs` | `jobs`, `job_inputs`, `chat_input_parts`, `job_subtasks`, `pipeline_artifacts`, `job_rev` | Create, list, read and cancel jobs, upload inputs, record latency traces, stop a sub-agent |
-| `chat` | `chat_threads`, `chat_files` | Threads, turns, regenerate, edit, fork, the model catalog, prices, usage |
+| `chat` | `chat_threads`, with turns and inline files in `jobs` | Threads, turns, regenerate, edit, fork, the model catalog, prices, usage |
 | `bridge` | `lectern_hosts`, `account_usage` | Everything the Mac bridge calls: claim, update, inputs, sub-agent cards, follow-ups, model catalog, plan usage, lecture address, its socket ticket |
 | `history` | (uses `entity_revisions`) | A page's history (`/api/notebooks/:id/history`) |
 | `migrate` | — | The one-off `/admin/*` import paths used to move data off the old Postgres database |
@@ -142,15 +142,16 @@ receives 403. An unsupported authorization header on a session route receives
 
 ### Short-lived tokens
 
-![A client session gets a ticket for /ws. A bridge device token gets a bridge ticket for /bridge. Admin scripts use server tokens.](figures/worker-tickets.svg)
+![The client session and bridge token or live pass obtain socket tickets. Admin scripts use a separate server token.](figures/worker-tickets.svg)
 
-Two-minute tokens contain base64 JSON and an HMAC keyed by `SYNC_SECRET`.
-The separate session secret prevents using them to sign in.
+Socket tickets and server tokens use base64url JSON signed with an HMAC keyed
+by `SYNC_SECRET`. Browser sign-in uses a separate session secret.
 
-- Browser and native sessions obtain a [[ticket]] for `/ws`. Browsers pass it
-  as a WebSocket subprotocol because they cannot set custom socket headers.
-- A bridge device token obtains a ticket for `/bridge`.
-- Admin scripts use a server token for `/admin/*`.
+- Browser and native sessions obtain a [[ticket]] for `/ws`, valid for at most
+  two minutes and bounded by session expiry. Browsers offer it as a subprotocol.
+- `POST /api/bridge/live` takes a device token or a valid six-hour live pass.
+  It returns a two-minute `/bridge` ticket and a refreshed live pass.
+- Admin scripts supply a server token with its own expiry for `/admin/*`.
 
 ### Device tokens
 
@@ -164,8 +165,9 @@ tokens:
   for a running chat it owns. The room checks the preference, device and current
   claim. This search excludes hidden solutions, audio, ink and image bytes. The
   material a user attaches to a question is a separate input.
-- Revoking takes effect on the very next request, and a running bridge exits when its token is
-  rejected.
+- Revocation blocks subsequent device-token checks. The bridge exits when its
+  token is rejected. A live pass can renew the wake-up socket without rechecking
+  the token, but cannot claim a job.
 - The bridge's model catalog (which AI logins and models the Mac has) is stored on its token's row.
 
 ## Jobs
@@ -177,11 +179,11 @@ A [[job]] is a piece of work for the Mac. There are four kinds:
 | `chat` | One turn of a chat thread. |
 | `ask` | A one-shot question with a file answer: study-record updates, card drafts, practice problems and other features that expect a JSON file back. Also older, per-section questions. |
 | `sources` | Scanning a course folder on the Mac. |
-| `pipeline` | One step of the course pipeline (concepts, processing, pages). |
+| `pipeline` | Course processing, from an individual step to a multi-stage run with its own workspace. |
 
 ### A job's life
 
-![After ten minutes without a heartbeat, run B can reclaim the same job. The new claim makes a late update from run A stale.](figures/job-lease.svg)
+![After more than ten minutes without an update, run B can reclaim the job. Run A’s previous claim id is stale.](figures/job-lease.svg)
 
 1. **Create.** `POST /api/jobs` or a chat turn stores the question and small
    files inline. Declare large inputs (such as lecture PDFs and recordings) first,
@@ -193,13 +195,14 @@ A [[job]] is a piece of work for the Mac. There are four kinds:
    can use saved model overrides. Earlier active turns block their thread.
    The bridge reports busy courses. Each run gets a unique [[lease]] (`clm_…`).
 4. **Stream.** Send `output`, `thinking` and sub-agent cards via
-   `POST /api/bridge/jobs/:id`, with a [[heartbeat]] every few seconds.
+   `POST /api/bridge/jobs/:id`. The default [[heartbeat]] interval is five seconds.
 5. **Finish.** Send status and `resultFiles` in the last update. Output is
    limited to 200,000 characters and thinking to 100,000.
 
-After 10 quiet minutes (`STALE_AFTER_MS`), another claim can take over.
-Current clients include the claim id on updates. Reject stale ids and guard
-against duplicate results if a network partition leaves both runs active.
+A running job becomes reclaimable when `updated_at` is **more than** ten minutes
+old (`STALE_AFTER_MS`). Current bridges send the claim id. `holdsClaim` rejects a
+mismatched id but accepts a missing one for compatibility. Workspace writes require
+the current device and claim. Guard against duplicate results after a partition.
 
 ### Course workspaces and job inputs
 
@@ -210,9 +213,9 @@ queued or running. The bridge publishes through its separate leased route.
 workspace and steps for 30 days after completion. Published notebook entities
 have their own lifetime.
 
-Large inputs use `job_inputs` while the job is active. Chat resends and follow-ups
-can reuse retained inputs. Attachments can become unavailable. A stored answer
-does not guarantee that the original upload can be replayed.
+`job_inputs` holds active uploads. For replay, the latest turn of an undeleted
+thread can retain inline `jobs.chat_files` and `chat_input_parts`. Older active
+turns still need their inputs. A stored answer alone cannot guarantee replay.
 
 ## Chats
 

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1440" height="680" viewBox="0 0 720 340" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" stroke-linecap="round" stroke-linejoin="round">
 <title>A job hint prompts a separate read</title>
-<desc>The bridge writes step cards. A socket hint tells the client to fetch changes since its last revision. Polling recovers missed notifications.</desc>
+<desc>The bridge updates step cards. A job hint triggers a read using the last server timestamp. Workspace revisions are separate.</desc>
 <defs><pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="8" cy="8" r="0.85" fill="#d4dfea"/></pattern></defs>
 <rect x="0" y="0" width="720" height="340" rx="0" fill="#f3f6fb" stroke="none"/>
 <rect x="0" y="0" width="720" height="340" rx="0" fill="url(#dots)" stroke="none"/>
@@ -22,12 +22,12 @@
 <text x="481.5" y="174" text-anchor="middle" font-size="16" font-weight="600" fill="#192d4c">Job hint</text>
 <circle cx="360" cy="182" r="4" fill="#6247af"/>
 <path d="M360 182 H601 m-7 -6 l7 6 -7 6" stroke="#6247af" stroke-width="2.4" fill="none"/>
-<text x="481.5" y="216" text-anchor="middle" font-size="16" font-weight="600" fill="#192d4c">GET steps since revision</text>
+<text x="481.5" y="216" text-anchor="middle" font-size="16" font-weight="600" fill="#192d4c">GET steps?since=at</text>
 <circle cx="603" cy="224" r="4" fill="#087568"/>
 <path d="M603 224H362m7 -6l-7 6 7 6" stroke="#087568" stroke-width="2" fill="none"/>
 <text x="481.5" y="258" text-anchor="middle" font-size="16" font-weight="600" fill="#192d4c">Changed cards</text>
 <circle cx="360" cy="266" r="4" fill="#6247af"/>
 <path d="M360 266 H601 m-7 -6 l7 6 -7 6" stroke="#6247af" stroke-width="2.4" fill="none"/>
 <rect x="24" y="286" width="672" height="38" rx="8" fill="#192d4c" stroke="none"/>
-<text x="360" y="311" text-anchor="middle" font-size="16" font-weight="550" fill="#ffffff">A hint carries the job id. Poll every 8 s with a socket or every 1 s without.</text>
+<text x="360" y="311" text-anchor="middle" font-size="16" font-weight="550" fill="#ffffff">Poll every 8 s with a socket or 1 s without. Hidden tabs wait 5× as long.</text>
 </svg>

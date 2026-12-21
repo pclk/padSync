@@ -38,7 +38,7 @@ without a session.
 | `/` | `Library.tsx` | Folders, notebooks, the books shelf, courses, importing, search, *Continue*, *Recently deleted*. |
 | `/notebook?id=…` | `NotebookEditor.tsx` | Writing, the toolbar, and on the Mac the side panel. |
 | `/cards?notebook=…` | `cards/CardsView.tsx` | Reviewing, approving and browsing flashcards, with the cards chat beside them. |
-| `/sources?…` | `sources/SourcesView.tsx` | A course: its files, the pipeline that turns them into pages, the orphan tray. |
+| `/sources?course=…` | `sources/SourcesView.tsx` | Course files, processing and the orphan tray. |
 | `/review?job=…&notebook=…` | `ReviewView.tsx` | Inspect returned files and accept or reject proposed changes. |
 | `/mac-tools` | `MacReaderTools.tsx` | Compatibility route for earlier Mac clients. |
 | `/settings` | `SettingsView.tsx` | Device and account settings, AI models, device tokens, diagnostics. |
@@ -52,8 +52,7 @@ and the navigation list in `public/sw.js`. Exercise the route with a direct addr
 and offline. `tests/offline-build.test.ts` checks that these lists agree.
 
 In production the app registers a [[service worker|service-worker]] (`public/sw.js`)
-that caches one
-HTML page for all routes. For offline startup, `offlinePlugin` in
+that caches one HTML page for all routes. For offline startup, `offlinePlugin` in
 `scripts/vite-plugins.ts` lists every hashed `/assets/` file in `sw-assets.js`
 after each build, including lazy screens and the pdf.js worker.
 
@@ -89,9 +88,9 @@ the home screen:
 - **Courses** are folders with a course code. The library marks a course whose Mac job is running.
 - **Books** live on their own shelf (`Bookshelf.tsx`), apart from notebooks.
 
-"Last edited" and page counts are computed from database indexes alone
-(`lastEditedTimes`, `sectionCountsByNotebook` in `src/lib/store.ts`) rather than by reading rows:
-a library with tens of thousands of strokes would otherwise be slow to open.
+`lastEditedTimes` reads live notebooks and looks up the newest child stamp per
+edit kind. `sectionCountsByNotebook` counts index keys. Neither loads the ink
+payloads (`src/lib/store.ts`).
 
 ## Getting content in
 
@@ -99,14 +98,14 @@ a library with tens of thousands of strokes would otherwise be slow to open.
 | --- | --- | --- |
 | **PDF** | *Import PDF* on the library, or drop a file. Each page becomes a section. | `PdfImport.tsx`, `src/lib/pdf.ts`, `src/lib/pdf-meta.ts` |
 | **HTML study page** | Drop a padSync HTML file. Each `<section data-concept>` becomes a section. | `src/lib/html-page.ts` |
-| **Markdown, notebook JSON** | Drop the file; parsed into blocks. AI output is normalised and validated section by section, so one bad section doesn't sink the rest. | `src/lib/schema.ts`, `src/lib/roundtrip.ts` |
+| **AI notebook edits** | Review returned `notebook.json` against live sections. Markdown is a block type. The library picker accepts PDF, HTML and EPUB. | `src/lib/schema.ts`, `src/lib/roundtrip.ts` |
 | **EPUB** | Drop the file; it goes to the books shelf. | `src/lib/epub.ts`, `src/lib/zip.ts` |
 | **Problem sheet** | Imported as questions to write on, each matched to its worked solution. | `ProblemSheetImport.tsx`, `src/lib/problem-sheet.ts` |
 | **Share sheet (iPad app)** | Share a PDF to padSync from any app. | `ios/PadSyncShare`, imported by the native library |
 
-Before converting, a **fidelity preview** (`src/lib/fidelity.ts`, `FidelityPreviewDialog.tsx`) shows
-what will survive the conversion and what won't (for example, unsupported maths or pictures), so
-you can cancel before anything is written.
+Select **Preview first** to inspect a conversion before saving. The importer
+also prompts when the report lists issues, such as omitted images or unsupported
+maths (`src/lib/fidelity.ts`, `FidelityPreviewDialog.tsx`).
 
 ### PDFs in detail
 
@@ -114,8 +113,9 @@ you can cancel before anything is written.
 
 1. **Read.** [[pdf.js|pdfjs]] counts pages, extracts text and reports encrypted
    or broken files. The browser computes a [[SHA-256|sha256]] fingerprint.
-   Limits are 100 MiB and 2,000 pages. Each page becomes a 1,376-unit-wide
-   section (about 1,948 tall for portrait A4). Scans remain images without OCR.
+   Limits are 100 MiB and 2,000 pages. `pdfSections` rejects nonpositive or
+   nonfinite dimensions and pages taller than eight times their width. A standard
+   section is 1,376 units wide. Scans stay images without OCR.
 2. **Upload.** `/api/pdfs` issues short-lived Worker [[presigned URLs|presigned-url]]
    for 8 MiB parts. `worker/src/api/files.ts` writes parts to [[R2|r2]] and
    records them in the room before completing the [[multipart upload|multipart-upload]].
@@ -150,7 +150,7 @@ notebook is saved. A crash mid-import never loses a shared file.
 
 ## Books and reading mode
 
-![Page 4 is the furthest page read. Scrolling quickly past page 6 does not unlock later content for AI requests.](figures/reading-boundary.svg)
+![With page 4 focused and progress saved through page 3, pages 1–4 are eligible. Pages 5–7 are excluded.](figures/reading-boundary.svg)
 
 - **Import** (`src/lib/epub.ts`). The browser rejects DRM with a message and
   converts EPUBs locally to synced Markdown. It keeps paragraphs, headings,
@@ -161,9 +161,11 @@ notebook is saved. A crash mid-import never loses a shared file.
   picker and courses. The shelf manages sorting, progress (not started,
   reading, finished) and covers (EPUB cover or first picture, or first PDF page).
 - **Reading** (`src/lib/reading.ts`). The menu offers Explain, Why it works,
-  Words, Retell, Discuss and Recap so far. The spoiler boundary
-  `reached` advances only after sustained viewing. Book prompts exclude later pages and include `reading.md` with
-  the reader's position and spoiler instructions.
+  Words, Retell, Discuss and Recap so far. After 8 seconds on a later page,
+  the web editor advances saved `reached`. Marking a book finished also advances it.
+  `readingContext` takes the farther of saved progress and the focused page, even
+  before the timer fires. `src/lib/context.ts` excludes later pages and adds
+  `reading.md` with the reader's position and spoiler instructions.
 
 ## The Mac's side panel
 

@@ -51,7 +51,7 @@ the live voice section of [Chat, sub-agents and voice](#md-chat-sub-agents-and-v
 
 ![With Keep Codex ready enabled, plain text without context or extra tools can reuse a per-login server. Attachments and verification use regular jobs.](figures/typed-routing.svg)
 
-**Settings → Models → Mac bridge** on the web shows the last reported catalog,
+**Settings → AI models → Mac bridge** on the web shows the last reported catalog,
 integrations, available quotas and average time to first text for models sampled
 since restart. Logins can expire between reports. These options default off,
 sync with **Sub-agents** and apply when the Mac claims the next typed chat,
@@ -69,10 +69,11 @@ including iPad requests.
   model's code. It can print results and return a small `plot.png`. Network connections,
   subprocesses and writes outside the scratch directory are denied. This applies to this
   tool only. The provider's own code tools still follow the chat's Run code setting.
-- **Keep Codex ready** reuses one app server per login for plain text without
-  notebook context, Web search, Run code or library search. Idle expiry and
-  conversation changes restore history. Attachments, verification and study
-  tasks take the regular path.
+- **Keep Codex ready** reuses a read-only app server per login for typed Codex
+  chat. `warmEligible` permits `README.md` alone but excludes other files,
+  uploads, images, notebook context, dialogue, follow-ups, code, web and library
+  search. Research, study and verification bypass reuse. A changed conversation
+  key or expired session restores history from the job.
 - **Choose a model automatically** overrides the selected lead for typed questions. It scores
   allowed models by question length and keywords, model family, measured latency and
   remaining quota. It skips hidden models and readings below 5%. Without an eligible
@@ -158,8 +159,8 @@ rebuilds it and refreshes Preview.
 
 The context chip selects a scope. Depending on the client, you can send the visible
 screen, a page, selected pages, a lasso selection, the notebook or no notebook
-context. A screen crop can span pages. Reading mode limits context to the furthest
-page reached. Preview attachments before sending.
+context. A screen crop can span pages. Book prompts stop at the farther of the
+focused page and saved reading progress. Preview attachments before sending.
 
 The browser's `DEFAULT_CONTEXT` enables renders, notes, solutions, images and
 edits to a copy. The calling screen supplies the scope. **Hidden solutions** can
@@ -180,35 +181,37 @@ For a standard command-line run the bridge (`withJobDir` in `bridge/lib.ts`):
 1. creates a fresh temporary folder readable only by you (`0700`);
 2. writes the bundle's files into it, checking that every path stays inside the folder and never
    following or overwriting existing files (`wx`), and creates an empty `out/` folder;
-3. starts the agent with that folder as its working directory. The prompt names each file by its
-   full path and, to save the agent a round trip per file, also includes the Markdown files and
-   pictures directly;
-4. deletes the folder afterwards, whatever happened: success, error, timeout, cancellation, shutdown
-   or a failed upload. Leftovers from a crash are swept at the next start.
+3. starts the agent there. The prompt lists file paths. Inline text and image
+   limits can leave some material for the agent to open with its file tools.
+4. removes the directory on exit. Startup sweeps abandoned job directories
+   older than an hour (`STALE_JOB_DIR_MS`).
 
 How each agent is restricted:
 
-- **Claude Code**: by default only the `Read` tool and no [[MCP|mcp]] servers
-  (`--tools Read --strict-mcp-config`). With *Let AI edit a copy*, also `Glob`, `Grep`, `Write` and
-  `Edit`, with edit approval configured for the run (`--permission-mode acceptEdits`).
-  *Allow running code* adds `Bash` with Claude Code's sandbox switched on.
-- **Codex**: `--sandbox read-only`, or `--sandbox workspace-write` when editing, and it ignores your
-  personal Codex configuration (`--ignore-user-config`).
+- **Claude Code** starts with `Read` on a standard file job and uses
+  `--strict-mcp-config`. Editing adds `Glob`, `Grep`, `Write` and `Edit`
+  (`--permission-mode acceptEdits`). Web search adds `WebSearch` and `WebFetch`.
+  Running code requires edits and adds sandboxed `Bash`. A configured harness
+  can also expose padSync's [[MCP|mcp]] tools.
+- **Codex** uses `--sandbox read-only` or `workspace-write` for editable file
+  jobs. Direct replies stay read-only. `--ignore-user-config` skips personal
+  configuration.
 - **Antigravity** runs in print mode with sandbox or accept-edits flags based on the job.
 - **All agents** start with padSync's own environment variables removed (`agentEnv`), so the token
   isn't visible to them.
 
 ### Sending changes back
 
-![A returned edit to A becomes a patch, omitted page B stays intact and new page C with blocks is proposed for addition.](figures/review-patch.svg)
+![Update page A by id, leave omitted B intact and propose a new page with blocks and no id. An unknown id is skipped.](figures/review-patch.svg)
 
 Treat agent output as untrusted. Require `out/` and its subdirectories to be
 real directories inside the job folder. Open files without following links,
 verify each against its listing and enforce 20 files and 2 MB total. The
 final update stores them as `resultFiles`.
 
-`src/lib/roundtrip.ts` compares returned `notebook.json` pages with the current
-notebook. Omitted pages stay intact. Review proposals in
+`src/lib/roundtrip.ts` patches supplied editable fields on known section ids.
+A new page needs blocks and no id. Unknown ids and duplicate updates are skipped.
+Omitting a page leaves it intact. Review proposals in
 `src/components/ReviewView.tsx` or `mac/PadSyncMac/Chat/MacReviewSheet.swift`.
 Only accepted edits reach the store.
 

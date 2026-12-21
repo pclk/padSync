@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1440" height="710" viewBox="0 0 720 355" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" stroke-linecap="round" stroke-linejoin="round">
 <title>What does a returned notebook change?</title>
-<desc>A returned edit to A becomes a patch, omitted page B stays intact and new page C with blocks is proposed for addition.</desc>
+<desc>Update page A by id, leave omitted B intact and propose a new page with blocks and no id. An unknown id is skipped.</desc>
 <defs><pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="8" cy="8" r="0.85" fill="#d4dfea"/></pattern></defs>
 <rect x="0" y="0" width="720" height="355" rx="0" fill="#f3f6fb" stroke="none"/>
 <rect x="0" y="0" width="720" height="355" rx="0" fill="url(#dots)" stroke="none"/>
@@ -27,13 +27,13 @@
 <rect x="483" y="165" width="211" height="46" rx="7" fill="#eaf0f7" stroke="none"/>
 <text x="588.5" y="193.78" text-anchor="middle" font-size="17" font-weight="650" fill="#445c77">Keep B</text>
 <rect x="25" y="227" width="191" height="46" rx="9" fill="#ffffff" stroke="#cbd9e9"/>
-<text x="121" y="256" text-anchor="middle" font-size="17" font-weight="600" fill="#445c77">No page C</text>
+<text x="121" y="256" text-anchor="middle" font-size="17" font-weight="600" fill="#445c77">No match</text>
 <rect x="246" y="227" width="191" height="46" rx="9" fill="#ffffff" stroke="#cbd9e9"/>
-<text x="342" y="256" text-anchor="middle" font-size="17" font-weight="600" fill="#192d4c">C   New blocks</text>
+<text x="342" y="256" text-anchor="middle" font-size="17" font-weight="600" fill="#192d4c">Blocks, no id</text>
 <path d="M221 250 H239 m-7 -6 l7 6 -7 6" stroke="#445c77" stroke-width="2.4" fill="none"/>
 <path d="M444 250 H474 m-7 -6 l7 6 -7 6" stroke="#087568" stroke-width="2.4" fill="none"/>
 <rect x="483" y="227" width="211" height="46" rx="7" fill="#dcf5ee" stroke="none"/>
-<text x="588.5" y="255.78" text-anchor="middle" font-size="17" font-weight="650" fill="#087568">Propose C</text>
+<text x="588.5" y="255.78" text-anchor="middle" font-size="17" font-weight="650" fill="#087568">Propose page</text>
 <rect x="24" y="301" width="672" height="38" rx="8" fill="#192d4c" stroke="none"/>
 <text x="360" y="326" text-anchor="middle" font-size="16" font-weight="550" fill="#ffffff">Apply approved changes only. Omission never deletes a page.</text>
 </svg>

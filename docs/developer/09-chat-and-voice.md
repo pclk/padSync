@@ -33,14 +33,15 @@ means changing all three together.
 
 ### Streaming without wasting requests
 
-![A current delta at the expected offset can append. Ignore older revisions. Fetch the turn when its offset leaves a gap.](figures/delta-merge.svg)
+![Match the turn and job. Ignore older or equal revisions. Merge at a valid offset, or fetch the turn on a gap or incompatible revision.](figures/delta-merge.svg)
 
 The room applies bridge appends or replacements and pushes `chat` over the
-device socket, embedding small deltas. `MacChatModel.applyStreamDelta` and
-the browser's `useChat.ts` / `mergeTurns` check job, revision and offset.
-Ignore older revisions. Fetch the turn on missing context or gaps. A replacement
-from a new claim invalidates the previous offset to avoid splicing answers. Count answer and thinking
-offsets separately in Unicode code points.
+device socket, embedding small deltas. Native `MacChatModel.applyStreamDelta`
+and web `applyTurnDelta` (`src/lib/chat-api.ts`) match turn number and job id,
+then ignore equal or older revisions. For output and thinking separately, keep
+Unicode code points before the offset and replace the rest. Offset zero can
+start a new stream revision. Fetch on an unknown turn, a gap or a revision
+mismatch at a nonzero offset. The native Mac also fetches completion metadata.
 
 Refresh by job revision always includes active turns, even unchanged ones.
 Polling covers missed notifications. Hidden tabs stop listening, but a parked
@@ -83,20 +84,22 @@ screen, selected pages and a selection. Screen context can come from the followi
 iPad viewport or the Mac's own view. Check the label and Preview attachments.
 A hidden solution can be included by a separate switch.
 
-An iPad prompt uses a recent `chatfocus-` row to find an open chat. Its `chatping-`
-row tells the computer which conversation to show. These are synced hints. The
+An iPad prompt can target a `chatfocus-` row under 12 hours old. The 10-minute
+open-chat indicator is separate. A successful online send can publish `chatping-`
+to bring that conversation into view. These are synced hints. The
 turn itself lives in the chat API. If the answer exists in another thread, check
 the notebook id and the age of the focus row before investigating the provider.
 See [The iOS app](#md-the-ios-app) for offline delivery.
 
 ### Sessions: how the AI remembers the conversation
 
-![A successful resume sends the new message and files. A failed resume starts a new session with the newest 60,000 characters of history at most.](figures/resume-history.svg)
+![A missing or expired session gets one fresh attempt with up to 60,000 characters of completed history. Other resume errors do not trigger that retry.](figures/resume-history.svg)
 
-For regular turns, resume a matching agent session with `claude -p --resume <id>`
-or `codex exec resume <id>`, sending only new input and files. If unavailable,
-expired, under another login or unsuccessful, start fresh with “the conversation
-so far”. Keep the newest 60,000 characters and flag truncation. Retry at most once.
+Regular turns can resume a matching session with `claude -p --resume <id>`,
+`codex exec resume <id>` or Antigravity's `--conversation` option. A missing or
+incompatible saved session starts fresh with prior completed exchanges. `chatHistory`
+keeps the newest text within 60,000 characters, including the truncation notice.
+`runChatWithFallback` retries a resume once only for a missing or expired session.
 
 Store the new session id on the thread. Routed turns, study packs and warm text
 turns can follow other paths. The room retains shared history independently.
@@ -177,19 +180,21 @@ option, gets a configuration file written into the lead's own job folder plus a 
 
 ### What the bridge enforces, whatever the lead asks
 
-![A lead with two active helpers has one free slot. If both use login A, another helper must use an eligible login with capacity.](figures/helper-capacity.svg)
+![Two active helpers leave one lead slot. Login A is full, so another helper on A queues until a slot opens.](figures/helper-capacity.svg)
 
 - **Permissions.** Synced `ai.subagents` selects models, logins and effort
   ranges. Default to all offered personal models. Work logins (`*_work`)
   require opt-in. Clamp effort to the nearest allowed value.
 - **Capacity.** Each lead defaults to 3 concurrent and 6 total starts per reply,
   configurable up to 6 and 12 respectively. Across leads, allow 2 concurrent
-  per login and 4 per Mac. Switch logins if any quota window reaches 98%.
+  per login and 4 per Mac by default. A busy slot queues the helper. A Claude
+  or Codex login with a known limit or a window at 98% used is ineligible.
 - **Isolation.** Give each helper a fresh folder containing only copied inputs
   from the lead. Disable editing, code and harness tools. No nested helpers.
-- **Lifetime.** Stop all helpers on cancellation and any remaining helpers
-  when the lead finishes. Each times out after 20 minutes. A helper the lead
-  awaits stops one minute before the lead's deadline.
+- **Lifetime.** Cancelling the lead stops all helpers. A successful finish
+  stops outstanding foreground helpers. Background tasks can continue for up
+  to 20 minutes. `subLimitMs` reserves the final minute of a known lead deadline
+  for synthesis, clamping the foreground timeout to 1–20 minutes.
 
 ### Figures and callouts
 
@@ -262,16 +267,18 @@ Voice-only turns, typical for recall and quick checks, keep it visible.
 
 **Native Mac.** Opening dialogue starts two local `bridge/transcribe.py`
 processes to warm [[Parakeet|parakeet]] TDT v3 and [[Kokoro|kokoro]] independently.
-After 650 ms of silence, a private pipe carries 16 kHz mono audio. Only text
-and selected context reach chat. Replies play sentence by sentence with system
+After 450 ms of silence, the Mac keeps utterances spanning at least 180 ms
+of speech. It sends 16 kHz mono audio through a private pipe. Only text and
+selected context reach chat. Replies play sentence by sentence with system
 voice fallback. Closing dialogue stops both workers.
 
-**Browser and voice attachments.** After 700 ms of silence ([[VAD|vad]]), the
-browser attaches the recording. The Mac bridge keeps models loaded via
+**Browser and voice attachments.** Browser dialogue uses [[VAD|vad]] defaults
+of 700 ms trailing silence, 450 ms minimum speech and a 60-second cap.
+It attaches the recording. The Mac bridge keeps models loaded via
 `bridge/speech.ts` and `bridge/transcribe.py`. The speech worker stops when
 idle and restarts on demand.
 
-- [[Whisper|whisper]] ([[speech to text|stt]]) imitates prompt style. Hint at
+- By default, [[Whisper|whisper]] ([[speech to text|stt]]) imitates prompt style. Hint at
   study terms in a thinking-aloud prompt of about 120 tokens maximum to
   preserve the verbatim transcript, including hesitations and self-corrections.
   Decode each turn independently
@@ -290,7 +297,7 @@ uses the full stamps below. Native Mac transcription skips audio upload.
 | Step | Stamps |
 | --- | --- |
 | You stop talking | `client.speech_end` (the last loud moment) |
-| The quiet that ends your turn | until `client.recorded` (700 ms) |
+| The quiet that ends your turn | 700 ms by default before `client.recorded`, unless the duration cap ends the turn |
 | To the Mac | `client.sent` → server → `bridge.claimed` |
 | Speech to text | `bridge.transcribe_start` → `bridge.transcribed`, split into waiting and computing |
 | The model | `bridge.agent_spawn` → `bridge.agent_first_event` → `bridge.first_text` → `bridge.agent_exit` |
@@ -372,9 +379,10 @@ player.
 The bridge serves the library on `127.0.0.1:4749` (`bridge/lectern.ts`) and makes it reachable from
 any device through a [[Cloudflare tunnel|cloudflare-tunnel]]. A quick tunnel gets a new random address each start,
 which the bridge reports to `/api/bridge/lectern` so the app finds it; a named tunnel gives a fixed
-address (`"lectern": { "tunnel": { "name": …, "hostname": … } }` in `bridge.json`). Every request
-needs a 12-hour ticket from `/api/lectern`, signed with the bridge token's hash, so knowing the
-tunnel's address opens nothing, and revoking the token stops lectures too. Videos stream from the Mac
+  address (`"lectern": { "tunnel": { "name": …, "hostname": … } }` in `bridge.json`). Media requests
+use a 12-hour ticket from `/api/lectern`, signed with the bridge token's hash.
+Revocation stops new ticket issuance. The local server checks the signature and
+expiry of existing tickets. Videos stream from the Mac
 through Cloudflare's network and aren't stored there. The same server lets the Sources page open a
 course's files.
 

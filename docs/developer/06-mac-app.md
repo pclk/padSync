@@ -7,14 +7,14 @@ for a route and `mac/PadSyncMac/App/MainMenu.swift` for keyboard commands.
 
 | Surface | What runs there |
 | --- | --- |
-| Native window | Library, Books, Cards and approvals, Chats, notebook reader and chat, Sources, Settings, imports, result review and this guide |
+| Native window | Library, Books, Cards and approvals, Chats, notebook reading and text/image editing, Sources, Settings, imports, result review and this guide |
 | Document views | PDFKit, AVKit, native rich text and isolated web views for content such as interactive activities |
 | Background web service | Shares course processing, revision requests, forecasts and writing preferences with the web code |
-| Write on this Mac | Opens the web notebook editor in a scoped [[WKWebView|wkwebview]] |
+| Write on This Mac… | Opens the web notebook editor in a scoped [[WKWebView|wkwebview]] |
 | Browser tab | Runs the independent React app. It can sync with the native store through the Worker. |
 
 Full Web Mode remains available for compatibility and testing. The Debug harness
-can start it with `-webShell`. For ordinary writing use **Write on this Mac**.
+can start it with `-webShell`. For pen, highlighter and eraser tools use **Write on This Mac…**.
 
 ## Native sync and system integrations
 
@@ -53,7 +53,7 @@ notifications, menus and Handoff outside notebooks. Live ink works before
 | `PadSyncMac/Chat/` | `MacChatClient`, `MacChatModel`, `MacChatView`, and `MacDialogueEngine` (audio capture and local speech through `LocalSpeech.swift`). |
 | `PadSyncMac/Settings/` | `MacSettingsModel` and `MacSettingsView` (`⌘,`) manage local appearance, library and notebook preferences, synced AI models and sub-agents, Canvas status and bridge tokens. `MacTimingSettings` edits shared sync presets and timings for admins. Native gesture and lasso controls configure this Mac’s web editor. |
 | `PadSyncMac/Sources/` | `MacSourcesModel` and `MacSourcesView` (GRDB course sources, direct-from-disk `PDFKit`/`AVKit`/`MacRichText` preview, Pipeline job runner & watcher). `MacSourceInspection` shares the browser’s week assignments, PDF ranges and file checks through the same job service. |
-| `PadSyncMac/Notebook/` | `MacNotebookModel`, `MacNotebookCanvas` (windowed `NSScrollView` + `CATiledLayer` + split settled/live CoreGraphics ink) and `MacNotebookView` (with native `MacChatView` split panel and Quartz vector PDF export). |
+| `PadSyncMac/Notebook/` | `MacNotebookModel`, `MacNotebookCanvas` (windowed `NSScrollView`, `CATiledLayer`, saved and live Core Graphics ink), `MacNotebookEditor` (image and text edits) and `MacNotebookView` (chat split and Quartz vector PDF export). |
 | `PadSyncMac/Web/` | `WebController` (lazy scoped web view), `ArtifactMaker` (canonical layouts for iPad), `NativeBridge` (`padsyncMacNative` PDFKit/Quartz offloads) and `QuartzRenderer`. |
 | `PadSyncMac/Window/MainWindowController.swift` | Window modes, parking, focus and visibility. |
 | `PadSyncMac/Bridge/` | Reading the bridge's status and steering it. |
@@ -89,15 +89,16 @@ just brings the window back, still on that chat.
 
 ## Keeping the page awake: parking
 
-![A parked web editor can keep its socket and polling active. Drawing, following and chat focus require a visible page.](figures/visibility-gates.svg)
+![A parked Mac editor keeps its socket and polling. A hidden tab closes the socket and can still poll. Drawing, following and publishing chat focus require a visible page.](figures/visibility-gates.svg)
 
 In `src/lib/mac-app.ts`, `pageAwake()` evaluates `pageShown() || keepAwake()`.
 Only the Mac app enables `keepAwake()`.
 
-- Use `pageAwake()` for the socket (`sync-socket.ts`), sync polling (`sync.ts`),
-  course-job polling and chat polls and live updates (`useChat.ts`).
-- Require `pageShown()` for drawing, follow animation and `publishChatFocus`
-  so the iPad only directs replies to a visible Mac chat.
+- `sync-socket.ts` suspends the socket when `pageAwake()` is false. `sync.ts`
+  still schedules HTTP polls at the hidden interval, subject to idle backoff
+  and browser throttling. Course and chat updates also consult `pageAwake()`.
+- Drawing, follow animation and `publishChatFocus` require `pageShown()`.
+  A previously published focus can still route an [iPad prompt](#md-the-ios-app).
 
 `MainWindowController.park` sends the window behind others, transparent and
 click-through (`alphaValue = 0`, `ignoresMouseEvents`). Parking excludes it from
@@ -155,6 +156,20 @@ and passes web destinations to `WebController`. Web Mode uses `padsyncNavigate` 
 
 While a notebook is open, `ios/PadSync/Notebook/Handoff.swift` publishes its
 id, page id and Safari fallback URL. Native Handoff requires the same signing team.
+
+## Editing images and text on the native canvas
+
+Click a page and press ⌘V, drop an item, or use **Paste onto Page**, **Add Text Box…**
+or **Insert Image…**. `MacNotebookEditor.swift` holds the selection, draft and undo
+history across recycled page views. `NotebookGeometry.swift` maps edits back to
+section coordinates. Move, resize, duplicate or delete an item, edit text and font
+size, or crop a picture. Applying a crop replaces `src` and the picture frame.
+
+`NotebookObject.swift` limits the encoded image URL to 1,100,000 bytes. The editor
+rejects text payloads over 6,000,000 bytes. Each completed edit validates the live
+notebook, section and item version in the save transaction, then requests edit sync.
+Undoing an insertion writes a tombstone. A stale edit cannot overwrite another
+device's work. See `mac/PadSyncMacTests/NotebookEditingTests.swift`.
 
 ## Working in the native window
 

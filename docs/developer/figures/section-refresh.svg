@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1440" height="680" viewBox="0 0 720 340" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" stroke-linecap="round" stroke-linejoin="round">
 <title>Where does annotated work go on refresh?</title>
-<desc>A matched concept keeps its section id and ink. A removed concept with notes moves to the orphan tray. A removed empty section is deleted.</desc>
+<desc>Matched concepts keep their section ids. Removed sections with ink, text boxes, pictures or blocks go to the orphan tray. Empty sections are soft-deleted.</desc>
 <defs><pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="8" cy="8" r="0.85" fill="#d4dfea"/></pattern></defs>
 <rect x="0" y="0" width="720" height="340" rx="0" fill="#f3f6fb" stroke="none"/>
 <rect x="0" y="0" width="720" height="340" rx="0" fill="url(#dots)" stroke="none"/>
@@ -27,10 +27,10 @@
 <text x="130" y="244" text-anchor="middle" font-size="16" font-weight="600" fill="#192d4c">Removed and empty</text>
 <path d="M241 238 H265 m-7 -6 l7 6 -7 6" stroke="#a44a16" stroke-width="2.4" fill="none"/>
 <rect x="273" y="215" width="181" height="46" rx="7" fill="#ffeddc" stroke="none"/>
-<text x="363.5" y="243.44" text-anchor="middle" font-size="16" font-weight="650" fill="#a44a16">No ink or text</text>
+<text x="363.5" y="243.44" text-anchor="middle" font-size="16" font-weight="650" fill="#a44a16">No marks or blocks</text>
 <path d="M460 238 H483 m-7 -6 l7 6 -7 6" stroke="#a44a16" stroke-width="2.4" fill="none"/>
 <rect x="491" y="215" width="204" height="46" rx="9" fill="#ffffff" stroke="#cbd9e9"/>
-<text x="593" y="244" text-anchor="middle" font-size="16" font-weight="600" fill="#a44a16">Delete section</text>
+<text x="593" y="244" text-anchor="middle" font-size="16" font-weight="600" fill="#a44a16">Soft-delete</text>
 <rect x="24" y="286" width="672" height="38" rx="8" fill="#192d4c" stroke="none"/>
 <text x="360" y="311" text-anchor="middle" font-size="16" font-weight="550" fill="#ffffff">Match the notebook by padsync-doc, then its sections by data-concept.</text>
 </svg>

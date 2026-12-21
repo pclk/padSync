@@ -36,7 +36,7 @@ it's worked out from the study records and cards on hand each turn; the iPad bui
 ## The study record
 
 `src/lib/study.ts`, `src/components/StudyPanel.tsx`. There is one `study` [[entity]] per course
-concept (`study-<course>-<concept>`), synced like everything else. It holds:
+concept (`study-<course>-<concept>`, truncated to 100 characters). It syncs these fields across devices.
 
 - **questions**: what you asked in the Survey (or added by hand), open until answered in a dialogue
   or ticked off;
@@ -53,12 +53,13 @@ Nothing is deleted: answered questions and resolved gaps are closed and can be r
 
 ### How it's recorded
 
-![After 90 quiet seconds or leaving the page, the browser sends new turns in a separate study job. Only new changes are applied.](figures/study-collector.svg)
+![After 90 quiet seconds or when the tab is hidden, the browser submits finished turns by concept and applies each study result once.](figures/study-collector.svg)
 
-The sending device (usually the Mac) collects finished turns per concept.
-After 90 seconds without a new turn or on page exit, the browser submits new turns,
-`transcript.md`, page text and open items to the Mac. This separate `ask`
-job uses `notebookId` = `study:<course>` to stay out of page chat.
+While chat is open, `startStudyRecorder` checks for finished turns by concept
+immediately and every 20 seconds. It waits for 90 seconds of quiet unless the
+page becomes hidden. A separate `ask` job (`notebookId` = `study:<course>`)
+sends the Mac `transcript.md` (last 60,000 characters), `section.md` (first
+30,000 characters of page text) and `record.json`.
 
 `out/study.json` contains changes only. Apply new questions and gaps, resolved
 or answered ids, the satisfaction verdict and revised summary once per reading.
@@ -89,9 +90,9 @@ context. A browser can adopt an iPad turn via the chat hand-off.
 
 ## Flashcards
 
-`src/lib/cards.ts`, `src/components/cards/`. Flashcards are reviewed with **[[FSRS|fsrs]]** (version 7 of
-the algorithm, through the `ts-fsrs` library with its default parameters and no random fuzz), an
-algorithm that predicts when you're about to forget each card and schedules it just before.
+`src/lib/cards.ts` uses the `ts-fsrs` scheduler with **[[FSRS|fsrs]]**-7 weights,
+configurable target recall (default 90%) and `enableFuzz: false` for reproducible
+review dates. The browser UI lives in `src/components/cards/`.
 
 ### Cards and their schedules
 
@@ -164,7 +165,7 @@ Cards the AI makes from a week's pages wait in an **[[approval queue|approval-qu
   verdict, an error (wrong, contradicts the sources or a conversation's conclusion, or its quote
   isn't in the Reference) or a warning (ambiguous, duplicate, trivia), then adds cards for gaps no
   card covers.
-- **Cards → Approve**: one card at a time, with its source, *why* note, the automatic checks it fails
+- **Cards → To approve** in the desktop browser shows one card at a time, with its source, *why* note, the automatic checks it fails
   (one question per card, cloze syntax, length, closed maths, a quote and a note) and the weekly
   verdict. Keys: D approve, Q exclude, W request a change (F "I don't understand", S "something is
   broken"), R reset, E edit, Z undo, arrows to move; on a touch screen, swipe right to approve and
@@ -187,14 +188,14 @@ a cards chat, since ticking them is approving them.
 
 ### Reviewing on a phone
 
-On iPhone, `ios/PadSync/Cards/PhoneCards.swift` opens one-handed review. The
-browser counterpart is `PhoneCards.tsx`. Tap for the
-answer, swipe left for Again or right for Good (Hard and Easy are left to the keyboard). A tap only
-ever reveals, never grades, and **Undo** takes back the last answer. Sessions can be dropped at any
-moment (nothing counts until a card is graded, and coming back within half an hour continues the same
-session), and can have a length (10 or 20 cards, or 5 minutes) that ends with a summary. Answers are
-saved on the phone first, so review works offline. The **Approve** view works the same way, with a
-long press to ask the AI for a change.
+On iPhone, `ios/PadSync/Cards/PhoneCards.swift` supports one-handed review.
+The browser counterpart is `PhoneCards.tsx`. Tap to reveal, swipe left for Again
+or right for Good. Native accessibility actions also offer Hard and Easy after
+reveal. **Undo** reverses the last answer.
+
+Only graded cards count. Grades save locally for offline review. Returning within
+30 minutes resumes the session. Optional limits of 10 cards, 20 cards or 5 minutes
+end with a summary. In **Approve**, long press to request an AI revision.
 
 ### The phone as a remote
 
@@ -205,7 +206,7 @@ screen (review or approval) and commits decisions locally. `ios/PadSync/Cards/Re
 and `src/components/cards/remote.ts` exchange live `cards` [[frames|frame]]
 on the signed-in room socket without offline queuing.
 
-- During standalone review the phone sends `probe` every few seconds.
+- During standalone review the iPhone sends `probe` every three seconds.
   Displays showing Cards reply `here`.
 - In remote mode it sends `find` every second. Only the topmost view replies
   to recent requests with an `offer` containing choices, phone display data
@@ -221,13 +222,12 @@ device only after sync. See [The iOS app](#md-the-ios-app).
 
 ## Practice and assessment
 
-These features were added in steps 30 to 44 of the implementation sequence. Each lives mostly in one
-module whose opening comment explains it in full; this is the map.
+The following modules implement practice and assessment.
 
 ### Recovering and repeating work
 
-- **Page history** (`history.ts`, `revisions.ts`, `PageHistory.tsx`): see a page at any moment and
-  bring back chosen strokes. See [Data model](#md-data-model).
+- **Page history** (`history.ts`, `revisions.ts`, `PageHistory.tsx`) lets you inspect
+  retained versions and restore selected strokes. See [Data model](#md-data-model).
 - **Handwriting layers** (`layers.ts`, `LayerControl.tsx`): attempt a problem again on the same page
   with the first attempt hidden, then add corrections on top.
 
@@ -268,22 +268,24 @@ module whose opening comment explains it in full; this is the map.
   missed (the delayed checks retest it later). Practice is corpus first: an untried problem page of the
   course on the concept (tutorials and past papers before anything generated; with an exam near, ones
   with marks first, `findPracticeProblem`) before a new one is written.
-- **Delayed checks** (`follow-ups.ts`, `follow-up-schedule.ts`) retest corrected
-  misconceptions on fresh problems. After an independent pass, check once
-  more in two weeks. A hint or peek triggers a three-day retry. Failure
-  reopens the gap.
+- **Delayed checks** (`follow-ups.ts`, `follow-up-schedule.ts`) schedule a fresh
+  problem three days after a misconception closes. Reopening the gap dismisses
+  pending checks. Solving with a hint or a solution peek schedules a three-day
+  retry. An independent pass schedules a 14-day check unless it already confirms
+  that interval. An incorrect answer reopens the gap.
 
-![An independent solution schedules another check in two weeks. Help shortens the interval to three days. Failure reopens the gap.](figures/delayed-check.svg)
+![Three days after correction, an independent pass schedules a 14-day check. Passing that alone ends the checks. An assisted solution schedules a three-day retry. Failure reopens the gap.](figures/delayed-check.svg)
 
 ### Sources and evidence
 
 - **Citations** (`citations.ts`): replies and cards cite slides, PDF regions, recording moments or
   pages, which open at the spot.
-- **Evidence and authority** (`evidence-check.ts`, `EvidenceFlags.tsx`): the chat can receive
-  `course-evidence.md`, every passage of the course's Reference pages with its source and its
-  authority: the lecturer's own material first, then the course's (tutorials, recitations), then
-  textbooks and outside references. When sources disagree, the lecturer wins, and explanations are
-  flagged where they go beyond the evidence.
+- **Evidence and authority** (`evidence-check.ts`, `EvidenceFlags.tsx`) packages
+  Reference passages and source labels in `course-evidence.md`. The formatter
+  counts characters against `MAX_EVIDENCE_BYTES` (400,000) and marks omitted
+  passages. In a conflict, lecturer material takes precedence over tutorials and
+  recitations, then textbooks and outside references. Flags identify claims that
+  go beyond the evidence.
 
 ### Exams
 
@@ -311,10 +313,10 @@ module whose opening comment explains it in full; this is the map.
 - **Resume** (`study-session.ts`, `ResumeBanner.tsx`): each device keeps a synced `session-<device>`
   row with where it is in its study (notebook, page, chat, lecture and time, selected passage), and
   another device offers to pick up from there.
-- **Phone capture** (`phone-capture.ts`, `PhoneCapture.tsx`): a whiteboard photo or voice note taken
-  on the phone goes to the page the iPad or Mac is on, decided when you take it, not when the phone
-  reconnects. It's saved locally at once under an id made from the capture's own id, so however often
-  sync retries, it lands once.
+- **Phone capture** (`phone-capture.ts`, `PhoneCapture.tsx`) suggests a page open
+  on the iPad or Mac. Pick another page if needed, or choose one when none is open.
+  Each photo or voice note saves locally with its target and a capture-derived id,
+  so a sync retry cannot redirect or duplicate it.
 - **Offline questions** (`offline-ask.ts`): a question asked offline is kept exactly as asked and sent
   when the connection returns, with a client request id so the server makes one turn however often
   it's retried.
@@ -323,19 +325,29 @@ module whose opening comment explains it in full; this is the map.
 
 ### Planning
 
-- **Daily session** (`daily-session.ts`, `DailySession.tsx`): today's plan, worked out on the device so
-  it opens at once and offline, from the study records and cards alone: delayed checks first
-  (corrected misconceptions slip), then at most one **diagnostic** (the highest-priority concept under
-  0.65 mastery with two or more open gaps, not diagnosed in the last 7 days), then due cards, then the
-  concept with the most open gaps (not the one being diagnosed), then up to two **practice** items
-  (one when more than 30 cards are due: the highest-priority concepts that are solid or that the AI
-  judged explained, whose record is over 4 days old or that have no check due; exam style when an
-  assessment is within two weeks), then exam preparation. Priority is the course's (importance ×
-  urgency × (1 − mastery)); mastery blends card recall with the dialogues. *Start* on a diagnostic or
-  practice opens the course page with the tool running (`StudyTools.tsx`, `?tool=…`); on the iPad
-  practice opens the untried problem page directly. The iPad and the Mac app work out the same plan
-  (`PadModel/Today.swift`, checked against `tests/fixtures/daily-tutor.ts` through the Today goldens).
-  Done and skipped items are remembered for the day.
+`daily-session.ts` builds the **Daily session** offline from local courses,
+notebooks, assessment dates, study records and card data. Priority is importance ×
+urgency × (1 − mastery). Mastery blends recall and dialogue evidence. Unknown
+mastery counts as zero for ranking.
+
+1. List due misconception checks.
+2. Pick at most one diagnostic across courses. Take the highest-priority concept
+   with unknown mastery or mastery below 0.65, at least two open gaps and no
+   diagnostic in the last seven days.
+3. List due and new cards by course.
+4. In each course, pick the remaining concept with the most open gaps. Reopened
+   records also qualify, even with no open gaps.
+5. Pick up to two practice concepts by priority across courses, or one if more
+   than 30 cards are due. Skip diagnostic and gap selections. Require mastery
+   ≥ 0.65 or AI satisfaction, plus at least one of these conditions — no study
+   record, a record over four days old or no check due.
+6. For each course with an assessment in the next 14 days, use exam-style
+   practice and add preparation for the earliest assessment.
+
+**Start** in `DailySession.tsx` opens diagnostics or practice through
+`StudyTools.tsx` (`?tool=…`). On iPad, practice opens the untried problem page
+directly. The native planner lives in `PadModel/Today.swift`. Its golden tests
+use `tests/fixtures/daily-tutor.ts`. Done and skipped items persist for the day.
 - **Study exports** (`workbook-export.ts`, `reference-sheet.ts`): printable worksheets with a separate
   answer key, and formula or reference sheets capped to a number of pages, as allowed in many exams.
 

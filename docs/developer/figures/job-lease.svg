@@ -26,7 +26,7 @@
 <path d="M314 173H489" stroke="#ae461b" stroke-width="2" stroke-dasharray="4 6"/>
 <path d="M483 167l12 12m0 -12 -12 12" stroke="#ae461b" stroke-width="3"/>
 <path d="M314 157V142H416V157" stroke="#425b77" stroke-width="1.6"/>
-<text x="356" y="130" text-anchor="middle" font-size="16" font-weight="600" fill="#ae461b">10 min quiet</text>
+<text x="356" y="130" text-anchor="middle" font-size="16" font-weight="600" fill="#ae461b">&gt;10 min idle</text>
 <path d="M416 98L416 247" stroke="#007762" stroke-width="2.6"/>
 <path d="M411 239L416 247l5 -8" stroke="#007762" stroke-width="2.6"/>
 <path d="M416 256h126" stroke="#007762" stroke-width="5"/>

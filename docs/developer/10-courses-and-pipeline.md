@@ -92,7 +92,10 @@ files and Panopto recordings, the bridge scans up to 1,000 files per course,
 skipping hidden files and links. It returns path, size, modification time,
 [[SHA-256|sha256]] fingerprint and class. Automatic week assignment runs separately.
 
-The submitting device compares this metadata with `source` rows.
+The submitting device compares this metadata with `source` rows. A missing
+course directory leaves them unchanged. A partial scan can infer disappearance
+or a move only where it had coverage. Unreadable paths and truncation at the
+file limit are not evidence of deletion.
 
 | Found in the scan | Becomes |
 | --- | --- |
@@ -101,7 +104,7 @@ The submitting device compares this metadata with `source` rows.
 | The same path, new content | **Changed** if it had been processed, else still **New** |
 | A missing file's fingerprint at a new path | the same source, moved (it keeps its history) |
 | A known path that's missing | **Gone**, kept until you remove it |
-| Processed content back after being gone | **Processed** again |
+| Processed content back after being gone | **Processed** only for a matching completed fingerprint with no partial reads |
 
 **Classes** come from the file's extension and folder names: *video* (`.mp4`, `.mov`, `.m4a`…),
 *admin* (syllabus, schedule, rubric…), *problem* (tutorial, lab, assignment, past year, exam, quiz…),
@@ -135,11 +138,13 @@ course tray. Move the original out of the Mac folder to prevent rediscovery.
 
 ## Step 1: the concept tree
 
-**Propose concepts from the syllabus** sends a `pipeline` job (step `concepts`). The Mac reads the
-admin files in full and the first pages of everything else, and the AI drafts a tree of
-**[[concept]]s** with ids such as `C5`, `C5.1` and `C5.1.2` (at most four levels), each with the week
-it is first taught. When sub-agents are allowed, one from another model family independently lists
-the course's objectives, definitions and weeks, and the lead reconciles the two drafts.
+**Propose concepts from the syllabus** submits a `pipeline` job (`concepts`).
+The Mac spends a 250,000-character budget on admin files first. While at least
+5,000 characters remain, it samples up to 3,000 characters from the first three
+pages of each readable or problem file. Videos and interactive files are excluded.
+The parser accepts up to 400 **[[concept]]s** with ids such as `C5`, `C5.1` and
+`C5.1.2` (up to four levels) and a teaching week. An eligible helper can draft
+objectives, definitions and weeks for the lead to reconcile.
 
 You untick what you don't want and **Approve**, or say what to change and **Ask again**. Once
 approved, **a concept's id never changes**: pages, ink, flashcards and study records are filed under
@@ -185,10 +190,11 @@ It skips admin and held files. For books in book folders, select pages
 or enter **all** if the preset permits whole books. Chapter samples stay
 within selected pages.
 
-`bridge/week-assignment.ts` groups identical content and ranges. Each call
-uses course settings and job limits, sending up to 12 samples of at most
-1,440 characters each. High-confidence matches require a quoted excerpt
-and an approved topic, which determines the week.
+`bridge/week-assignment.ts` groups identical fingerprints and page ranges.
+Ordinary matching batches up to 12 files with 1,440 characters per file.
+Split-page matching uses the smaller batches described below. A high-confidence
+model assignment needs an approved topic and a matching 8–120 character quote
+on the cited page. The topic determines the week.
 
 ![A Week 5 update reads eligible Week 5 pages. Matching can still see other weeks and unassigned files remain outside the limited update.](figures/week-scope.svg)
 
@@ -280,8 +286,8 @@ pages it can also omit an introductory paragraph when both text extractions agre
 a clear gap separates plain prose from the rest. It restores that paragraph after checking
 the transcription. Scans retain the full page. Select full maths pages to disable cropping.
 
-Small PDF tasks from the same week and reading pass may share a model call, up to
-three files, six images or 18,000 characters of text. Separate slots and image names keep
+Small PDF tasks from the same week and reading pass can batch up to three files
+with at most six images for maths or 18,000 characters for text. Separate slots and image names keep
 the results with their file. Each quotation must match that file. A missing slot is retried
 alone. Choose separate calls to isolate files. For revised PDFs or shared slides, the
 bridge checks the rendered pixels, text, scan status, figures, week and reading context.
@@ -456,11 +462,12 @@ are checkpointed on the Mac until delivery so the same bridge can resume a recla
 
 ## Reading live progress
 
-![Six attempts have finished, one is in progress and three are waiting. A failed attempt counts towards progress and is also reported separately.](figures/progress-count.svg)
+![At position 7 of 10 the indicator counts six earlier attempts. Failures are reported separately. Concurrent calls can still be active.](figures/progress-count.svg)
 
-The Mac sidebar and pipeline show the active file or week. The percentage
-counts finished attempts, including failures reported separately. Several files can run
-at once. Filters reflect the last applied results.
+`pipelineProgress` reads the latest valid `(i/n)` start marker and estimates
+progress as `(i − 1) / n`. It reports failures separately. Concurrent files and
+retries make this an estimate of progress, not a count of successful files.
+Filters reflect the last applied results.
 
 - **Auto** tracks the active call's original and PDF page. Older bridges
   match unique filenames. Selecting a file pins it. **Follow live** releases
@@ -534,15 +541,15 @@ A short, clearly headed document can bypass planning and extraction calls.
 
 1. **Fingerprint.** Rescan files changed since the last scan.
 2. **Read by format.**
-   - `bridge/extract.py` ([[pypdf]] via [[uv]]) reads PDF, DOCX and PPTX.
-     Preserve PowerPoint presentation order. Read text and code directly
+   - `bridge/extract.py` runs via [[uv]]. It uses [[pypdf]] for PDFs and reads
+     DOCX and PPTX XML from their archives in document or presentation order. Read text and code directly
      and notebooks cell by cell.
    - macOS Vision [[OCR|ocr]] handles scanned PDF pages. Report their count for review.
    - Treat JPEG, PNG, WebP and still GIF up to 50 megapixels as single pages.
      Correct orientation, run local OCR and optionally attach the image for
      verification. Textless drawings can become figures.
-   - Mac [[Parakeet|parakeet]] produces word and sentence timings in about
-     one minute per lecture hour once loaded.
+   - Mac [[Parakeet|parakeet]] produces word and sentence timings. Processing
+     time depends on the hardware and whether the worker is warm.
    - **Source-faithful maths transcription** (`bridge/math-pages.ts`). A PDF's text layer flattens maths
      (21/41 comes out as `21 41`, 10² as `102`) and turns formulas in maths fonts into noise. A page
      that looks like that is rendered and transcribed to Markdown with LaTeX. A long,
@@ -591,11 +598,12 @@ A short, clearly headed document can bypass planning and extraction calls.
    preserve work. Syllabus or range changes and explicit reprocessing can
    require a fresh pass.
 
-The Lecture tab plays recordings linked into Lectern (`~/Lectern/library/<CODE>/`),
-with transcript subtitles and a chapter per concept clip. Durations matching
-within two seconds count as duplicates.
+The Lecture tab plays recordings in `~/Lectern/library/<CODE>/` with transcript
+subtitles. `bridge/lectern-export.ts` merges consecutive passage clips for the
+same primary concept into a chapter. It reuses a curated recording if durations
+differ by less than two seconds. padSync recordings use fingerprint-derived ids.
 
-![A unique matching statement can supply a solution. A changed sign or two possible matches leaves the question without a transferred key.](figures/answer-match.svg)
+![A complete solution can fill a missing key when the question matches uniquely in both directions and labels agree where present.](figures/answer-match.svg)
 
 ## Handwritten solutions
 
@@ -755,7 +763,7 @@ Weeks without ink can publish sources before commentary.
 
 On result delivery, `chainedWeeks` in `src/lib/course-jobs.ts` queues unfinished
 weeks, plain pages awaiting commentary and stale writing. **Study pages** labels
-follow-ups. After 20 consecutive jobs, use **Render weeks …**.
+follow-ups. After 20 automatic follow-ups, use **Render weeks …**.
 
 **Lecture clips** in Balanced and Learning-first use local cleanup. When syllabus
 headings match the transcript, the bridge selects up to three timestamped clips
@@ -826,9 +834,10 @@ Calculate impact before modifying existing work.
 - **Pages.** Create one notebook per page in the course folder. Match
   `padsync-doc` to `notebook.doc`, then match sections by `data-concept`.
   Replace print, title, sources and solution while retaining section id,
-  pad and ink. Add new sections for new concepts. Removed concepts with ink
-  or text go to the orphan tray and return if reintroduced. Delete empty
-  ones. Personal pages stay below their previous neighbours.
+  pad and ink. Add sections for new concepts. A removed concept goes to the
+  orphan tray if its section has live strokes, text boxes, pictures or pad blocks.
+  It can return if reintroduced. Soft-delete empty sections. Personal pages
+  follow their surviving neighbours or move to the end if their neighbour leaves.
 - **Sources.** Mark successes processed unless a newer scan supersedes them.
   Record failure reasons for **Process** retries. Expand a filename in Sources
   for `ProcessedInfo` on its row, including units, rejected quotes and reasons,
@@ -848,7 +857,7 @@ orphaned and removed pages, ink destinations and affected flashcards without
 writing until **Apply**. For revised PDFs, `src/lib/pdf-migration.ts` matches
 annotations page by page and holds uncertain matches in the placement tray.
 
-![A matched concept keeps its section id and ink. A removed concept with notes moves to the orphan tray. A removed empty section is deleted.](figures/section-refresh.svg)
+![Matched concepts keep their section ids. Removed sections with ink, text boxes, pictures or blocks go to the orphan tray. Empty sections are soft-deleted.](figures/section-refresh.svg)
 
 ## Live workspace
 
@@ -935,10 +944,12 @@ verification and the writing cache. Drafts cannot create notebooks.
 - **Workspace.** The current claim writes to `/api/bridge/jobs/:id/workspace`.
   Signed-in clients read changes since a revision and send controls via
   `/api/jobs/:id/workspace`.
-- **Retention.** The Worker keeps the latest version per artifact key, with
-  a 10 MB model artifact threshold, 16 MB per job including pages and a
-  small control reserve. Oversized artifacts can be missing. History includes
-  input text and binary sizes. Prune finished artifacts after 30 days.
+- **Retention.** The Worker keeps the latest value per key. Each write checks
+  the resulting **total** UTF-8 bytes for the job. The cap is 10,000,000 for
+  `call/` writes, 16,000,000 for ordinary artifacts, 16,200,000 for `recovery`
+  and 16,300,000 for `control`. A rejected write can leave a gap in history.
+  History includes text inputs and binary sizes. Cleanup prunes completed
+  workspaces after 30 days.
 - **Publication.** Under the job lock, the submitting client creates and syncs
   notebooks from checked snapshots. Older bridges fall back to final results.
   If the client closes, work and previews continue but publication and
@@ -984,7 +995,7 @@ Each unattended step has 20 minutes. It can flag missing inputs or conflicting
 instructions in `out/problems.md`. Even if output succeeds, each line appears
 in progress as *<step>: problem reported: …*.
 
-![The bridge writes step cards. A socket hint tells the client to fetch changes since its last revision. Polling recovers missed notifications.](figures/step-updates.svg)
+![The bridge updates step cards. A job hint triggers a read using the last server timestamp. Workspace revisions are separate.](figures/step-updates.svg)
 
 - **Record.** `StepLog` (`bridge/steps.ts`) creates a card per call (`a1`,
   `a2`, …), streams thinking and text at most once per 0.7 s in batches of
@@ -996,10 +1007,12 @@ in progress as *<step>: problem reported: …*.
   alongside chat helper cards. Finished runs retain steps for 30 days.
 - **Refresh.** For non-chat updates, claims, progress lines and cancellations,
   `jobHint` in `worker/src/api/jobs.ts` sends `{t: "job", jobId}` over the
-  sync socket. Chat uses `{t: "chat"}`. Coalesce hints into one
-  `GET /api/jobs/:id/steps?since=` read. Poll every 8 s with a socket or
-  every second without. The same hint wakes `src/lib/course-jobs.ts` to
-  apply completed runs.
+  sync socket. Chat uses `{t: "chat"}`. `PipelineRun.tsx` coalesces hints for
+  120 ms and reads `GET /api/jobs/:id/steps?since=` using the previous response's
+  `at` (server milliseconds). A full 400-row response backs up one millisecond
+  to include tied timestamps. Live polling runs every 8 s with a socket or 1 s
+  without, five times slower in a hidden tab. Job hints also wake
+  `src/lib/course-jobs.ts` to apply completed runs.
 - **Progress.** At each source or week start, the pipeline emits `(i/n) …`.
   `runFraction` reads the latest line for the Library count and stage bar,
   which estimates remaining time from progress so far. Older Workers receive
@@ -1043,8 +1056,8 @@ The pipeline's pages are plain HTML files, which you can also write by hand and 
 
 Rules for what a page may contain:
 
-- Any HTML, inline SVG and MathML. Pictures as `https:` addresses or inline `data:` images, so the
-  file is self-contained. Relative addresses are dropped.
+- Sanitised HTML, inline SVG and MathML. Images can use `https:` or an inline
+  image data URL. Remote images may need a connection. Relative paths are dropped.
 - **No scripts.** The page is rendered inline, not in a frame, so the lasso's *Copy image*, exports
   and the iPad renderer capture it like any other content. Scripts, frames, forms, event handlers and
   `javascript:` links are removed by [[DOMPurify|dompurify]] on import and again on every render. Fold-out
@@ -1064,11 +1077,13 @@ Rules for what a page may contain:
 **By priority** sorts the concept tree using `importance × urgency × (1 − mastery)`
 in `src/lib/priority.ts`.
 
-- **Importance** includes descendants. Scale past-paper marks and questions,
-  problems, lecture time, passages and figures against each category's maximum.
-  Use a neutral weight before processing.
-- **Urgency** is `1 / (1 + days / 7)` for the next exam or quiz after teaching
-  starts. Ignore deadlines. Use 0.1 if none qualifies.
+- **Importance** sums each concept and its descendants. Divide each signal by
+  its course maximum. Weight marks plus twice the past-paper question count
+  at 35%, problems at 25%, lecture time at 25% and passages plus figures at 15%.
+  Renormalise over nonempty signals. With none, use 0.5.
+- **Urgency** is `1 / (1 + days / 7)` for the earliest exam or quiz from today
+  onward, strictly after the teaching start when known. Ignore deadlines. Use
+  0.1 if none qualifies.
 - **Mastery** combines 60% [[FSRS|fsrs]] recall (unanswered cards score zero)
   and 40% dialogue evidence (student and AI satisfaction, review and open-gap
   penalties). `blendMastery` uses either score alone if the other is missing.
@@ -1089,7 +1104,7 @@ Among positive scores, label the top quarter **High** and the next third
 - **Canvas** (`bridge/canvas.ts`): with a course linked, Update sources first downloads its Canvas
   files into `<course>/Canvas/<folder>/` and each announcement as Markdown (classed as admin, so dates
   reach the calendar). Download only; your own file at the same path is never overwritten; files
-  over 300 MB are skipped. Setup:
+  over 300 MiB are skipped. Setup:
   `pbpaste | node bridge/padsync-bridge.ts canvas --base https://canvas.nus.edu.sg --course CS1231S=12345`
   with a token from Canvas → Account → Settings.
 - **Panopto** (`bridge/panopto.ts`): downloads a linked course's recordings into
@@ -1156,8 +1171,9 @@ Two more checks need a person's judgement first:
 ![Rewrite saves a concept note on the course. Later jobs use it with the original sources until Undo rewrite removes the note.](figures/rewrite-note.svg)
 
 **Study pages → Pages to improve** (`src/lib/struggle.ts`) counts each
-dialogue gap once, open gaps twice and misconceptions once more. Low recall
-contributes from three cards onwards.
+dialogue gap once, adds one for each open gap and one for each misconception.
+With at least three cards, add `10 × max(0, 0.6 − mean recall)`. Round the
+score to one decimal place.
 
 **Rewrite** saves the gap wording as a course note in the concept's evidence.
 Rendering the week rewrites and source-checks only that section. **How this

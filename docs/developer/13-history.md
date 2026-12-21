@@ -17,8 +17,9 @@ Git history contains the original design notes and implementation sequence.
 | 2 Dec | Books and the reading companion shipped. |
 | 7 Dec | Vite and React Router replaced Next.js. The first Mac app hosted the web editor in a Swift window. |
 | 8 Dec | iOS screens moved to Swift. Recovery code remained for unsynced web edits. |
-| From 12 Dec | The Mac gained native navigation, notebooks, chat, course controls, settings and an offline guide. |
+| From 11 Dec | The Mac gained a native shell with lazy WebKit startup, then native navigation, notebooks, chat, course controls, settings and an offline guide. |
 | 19–20 Dec | Direct page generation and handwriting review became separate workflows. |
+| 21 Dec | The native Mac canvas added paste and drop for text and images, with resizing and image cropping. |
 
 ## Why it is built this way
 
@@ -71,29 +72,32 @@ readings for review. The checks depend on the writing mode.
 
 ## Lessons from the Pencil work
 
-![A lost pointerup left the old gesture open. A fresh pen-down now commits the stale gesture and starts a new stroke.](figures/lost-pointer.svg)
+![A fresh pen-down finishes the previous gesture even when its pointerup was lost. The normal stroke filters still apply.](figures/lost-pointer.svg)
 
 - **Pencil freeze.** A lost `pointerup` left the controller listening only
   to the stale pointer, blocking later strokes and pinch zoom. Triggers
   included lost capture, Scribble, edge swipes and mid-stroke unmounts.
-  A new pen-down now commits the stale gesture. Lost capture, blur, page
-  hide and unmount also end gestures.
+  A new pen-down finishes the old gesture before starting another. Lost
+  capture, a move with no buttons pressed, blur, page hide and unmount can
+  also end a gesture. Only strokes that pass the filters are saved.
 - **Scrolling.** A non-passive `touchstart` cancels browser scrolling for
   Pencil input while preserving finger scrolling. If WebKit cancels a pen
   touch during momentum scrolling, commit and release the pen.
-- **Main thread.** Defer stroke logging and activity notifications until
-  browser idle time. Pause background sync during gestures.
+- **Main thread.** Pen and eraser saves defer logging and activity notifications
+  until idle. Non-manual sync can wait up to three seconds for an ink, lasso,
+  move or resize gesture to finish. Erasing does not hold sync.
 - **Safari's quirks** (measured from real recordings): a placeholder pressure of 0.08 at the start of
   every stroke, a lift-off point that often hooks backwards, positions on a half-unit grid, and
   coalesced samples at 240 Hz. Each has a render-time fix; see
   [Ink and the notebook editor](#md-ink-and-the-notebook-editor).
-- **The live stroke matches the saved one.** The stroke in progress is outlined exactly as the saved
-  stroke will be (perfect-freehand's `last: true`), so nothing jumps when the pen lifts. Predicted
-  points are capped at two and carry the last real pressure.
+- **Stroke preview.** The live and saved paths use perfect-freehand's `last: true`.
+  Only the preview adds predicted points with the last measured pressure.
+  `maxPredicted` defaults to two and is adjustable from zero to eight.
 
 ## Lessons from the native app
 
-- PencilKit widths aren't point sizes (pen `2 × (size − 2)`, marker `0.485 × size`).
+- `StrokeCodec` estimates visible width from PencilKit point size with
+  `max(0.25, 2 × (size − 2))` for a pen and `0.485 × size` for a marker.
 - PencilKit's undo steps refer to a drawing by an internal id, so remote strokes must be appended,
   not applied by rebuilding the drawing.
 - PencilKit's lasso has no public API, and reading its selection would trigger iOS's paste prompt,
