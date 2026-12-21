@@ -117,6 +117,8 @@ redrawing a whole page for every new stroke would be slow.
 
 ### Drawing a stroke: `render.ts`
 
+![A lift-off point that reverses direction by at least 90 degrees can be trimmed. A forward tail remains. Stored points are unchanged.](figures/lift-off.svg)
+
 Each stroke's outline is computed with [[perfect-freehand]], which turns a line of points with
 pressure into a filled shape that looks like ink, and cached as a [[Path2D|path2d]] keyed by the stroke's id
 and stamp (so an edited stroke is recomputed).
@@ -179,6 +181,8 @@ moved; the others are drawn but can't be edited. Removing a layer soft-deletes i
 history can bring them back.
 
 ## Recording and replaying the Pencil
+
+![Replay the same recorded inputs. Compare committed points first, then compare rendered outlines to isolate a rendering regression.](figures/replay-diff.svg)
 
 Handwriting quality is hard to test without a person and a Pencil. padSync records real Pencil input
 once and replays it through the engine as often as needed.

@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="680" viewBox="0 0 720 340" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" stroke-linecap="round" stroke-linejoin="round">
+<title>Which prompt bytes can be reused?</title>
+<desc>Two voice turns share an identical prefix for the same section. File paths, notes and speech follow it so changing them leaves the prefix intact.</desc>
+<defs><pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="8" cy="8" r="0.85" fill="#d4dfea"/></pattern></defs>
+<rect x="0" y="0" width="720" height="340" rx="0" fill="#f3f6fb" stroke="none"/>
+<rect x="0" y="0" width="720" height="340" rx="0" fill="url(#dots)" stroke="none"/>
+<text x="25" y="38" text-anchor="start" font-size="23" font-weight="700" fill="#192d4c">Which prompt bytes can be reused?</text>
+<text x="694" y="37" text-anchor="end" font-size="14" font-weight="700" fill="#285bb4" font-family="Menlo, Consolas, monospace">dialogueParts</text>
+<path d="M26 56H694" stroke="#cbd9e9" stroke-width="1" fill="none"/>
+<text x="26" y="143" text-anchor="start" font-size="16" font-weight="700" fill="#192d4c">Turn 1</text>
+<rect x="100" y="115" width="102" height="45" rx="7" fill="#e5eeff" stroke="none"/>
+<text x="151.0" y="142.94" text-anchor="middle" font-size="16" font-weight="650" fill="#285bb4">Rules</text>
+<rect x="207" y="115" width="142" height="45" rx="7" fill="#e5eeff" stroke="none"/>
+<text x="278.0" y="142.94" text-anchor="middle" font-size="16" font-weight="650" fill="#285bb4">Page text</text>
+<rect x="364" y="115" width="151" height="45" rx="7" fill="#eee8ff" stroke="none"/>
+<text x="439.5" y="142.94" text-anchor="middle" font-size="16" font-weight="650" fill="#6247af">Files + notes</text>
+<rect x="520" y="115" width="174" height="45" rx="7" fill="#dcf5ee" stroke="none"/>
+<text x="607.0" y="142.94" text-anchor="middle" font-size="16" font-weight="650" fill="#087568">“Why?”</text>
+<text x="26" y="215" text-anchor="start" font-size="16" font-weight="700" fill="#192d4c">Turn 2</text>
+<rect x="100" y="187" width="102" height="45" rx="7" fill="#e5eeff" stroke="none"/>
+<text x="151.0" y="214.94" text-anchor="middle" font-size="16" font-weight="650" fill="#285bb4">Rules</text>
+<rect x="207" y="187" width="142" height="45" rx="7" fill="#e5eeff" stroke="none"/>
+<text x="278.0" y="214.94" text-anchor="middle" font-size="16" font-weight="650" fill="#285bb4">Page text</text>
+<rect x="364" y="187" width="151" height="45" rx="7" fill="#eee8ff" stroke="none"/>
+<text x="439.5" y="214.94" text-anchor="middle" font-size="16" font-weight="650" fill="#6247af">Files + notes</text>
+<rect x="520" y="187" width="174" height="45" rx="7" fill="#dcf5ee" stroke="none"/>
+<text x="607.0" y="214.94" text-anchor="middle" font-size="16" font-weight="650" fill="#087568">“Show me.”</text>
+<text x="224" y="89" text-anchor="middle" font-size="17" font-weight="600" fill="#285bb4">Stable prefix</text>
+<text x="528" y="89" text-anchor="middle" font-size="17" font-weight="600" fill="#6247af">Changes each turn</text>
+<path d="M356 72V259" stroke="#445c77" stroke-width="1.5" fill="none" stroke-dasharray="5 5"/>
+<rect x="24" y="286" width="672" height="38" rx="8" fill="#192d4c" stroke="none"/>
+<text x="360" y="311" text-anchor="middle" font-size="16" font-weight="550" fill="#ffffff">Move timestamps and temporary paths after the shared page text.</text>
+</svg>

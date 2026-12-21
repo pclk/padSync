@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="680" viewBox="0 0 720 340" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" stroke-linecap="round" stroke-linejoin="round">
+<title>How a 19 MiB PDF reaches R2</title>
+<desc>A 19 MiB PDF uses two 8 MiB parts and a 3 MiB final part. Completion checks part sizes, total length and the PDF signature.</desc>
+<defs><pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="8" cy="8" r="0.85" fill="#d4dfea"/></pattern></defs>
+<rect x="0" y="0" width="720" height="340" rx="0" fill="#f3f6fb" stroke="none"/>
+<rect x="0" y="0" width="720" height="340" rx="0" fill="url(#dots)" stroke="none"/>
+<text x="25" y="38" text-anchor="start" font-size="23" font-weight="700" fill="#192d4c">How a 19 MiB PDF reaches R2</text>
+<text x="694" y="37" text-anchor="end" font-size="14" font-weight="700" fill="#285bb4" font-family="Menlo, Consolas, monospace">api/files.ts</text>
+<path d="M26 56H694" stroke="#cbd9e9" stroke-width="1" fill="none"/>
+<text x="26" y="91" text-anchor="start" font-size="17" font-weight="500" fill="#445c77">Signed PUT URLs last one hour</text>
+<rect x="26" y="109" width="277" height="59" rx="7" fill="#e5eeff" stroke="none"/>
+<text x="164.5" y="144.62" text-anchor="middle" font-size="18" font-weight="650" fill="#285bb4">8 MiB</text>
+<text x="164.5" y="192" text-anchor="middle" font-size="15" font-weight="600" fill="#445c77">Part 1</text>
+<rect x="308" y="109" width="277" height="59" rx="7" fill="#e5eeff" stroke="none"/>
+<text x="446.5" y="144.62" text-anchor="middle" font-size="18" font-weight="650" fill="#285bb4">8 MiB</text>
+<text x="446.5" y="192" text-anchor="middle" font-size="15" font-weight="600" fill="#445c77">Part 2</text>
+<rect x="590" y="109" width="104" height="59" rx="7" fill="#eee8ff" stroke="none"/>
+<text x="642.0" y="144.62" text-anchor="middle" font-size="18" font-weight="650" fill="#6247af">3 MiB</text>
+<text x="642.0" y="192" text-anchor="middle" font-size="15" font-weight="600" fill="#445c77">Part 3</text>
+<path d="M26 204v9H694v-9" stroke="#087568" stroke-width="2" fill="none"/>
+<text x="360" y="249" text-anchor="middle" font-size="17" font-weight="600" fill="#087568">Complete only after checking all 19 MiB and the PDF signature</text>
+<rect x="24" y="286" width="672" height="38" rx="8" fill="#192d4c" stroke="none"/>
+<text x="360" y="311" text-anchor="middle" font-size="16" font-weight="550" fill="#ffffff">Downloads use a separate five-minute URL and support range requests.</text>
+</svg>

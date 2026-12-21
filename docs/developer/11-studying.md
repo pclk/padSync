@@ -53,6 +53,8 @@ Nothing is deleted: answered questions and resolved gaps are closed and can be r
 
 ### How it's recorded
 
+![After 90 quiet seconds or leaving the page, the browser sends new turns in a separate study job. Only new changes are applied.](figures/study-collector.svg)
+
 In the browser, the study collector turns a conversation into a proposed update.
 
 1. The device that sent the turns (usually the Mac) keeps each finished turn about a concept section.
@@ -202,6 +204,8 @@ long press to ask the AI for a change.
 
 ### The phone as a remote
 
+![A display offers a single-use token. A phone action consumes it. Replaying the same action cannot grade the next card.](figures/remote-token.svg)
+
 Open Cards on the display device and use the remote control on the phone.
 Native Mac and iPad can display cards. Browser review also supports the remote.
 The actions offered depend on the active screen, such as review or approval.
@@ -280,6 +284,8 @@ module whose opening comment explains it in full; this is the map.
   fresh problem on the same reasoning comes back later. Solving it alone passes (one more check in two
   weeks); with a hint or a peek it's assisted (another in three days); otherwise it fails and the gap
   reopens.
+
+![An independent solution schedules another check in two weeks. Help shortens the interval to three days. Failure reopens the gap.](figures/delayed-check.svg)
 
 ### Sources and evidence
 

@@ -49,6 +49,8 @@ the live voice section of [Chat, sub-agents and voice](#md-chat-sub-agents-and-v
 
 ## Study tools in typed chat
 
+![With Keep Codex ready enabled, plain text without context or extra tools can reuse a per-login server. Attachments and verification use regular jobs.](figures/typed-routing.svg)
+
 Open **Settings → Models → Mac bridge** in the web app. The panel shows the last catalog the
 Mac reported, configured integrations, quota readings when available and average time to first
 text across models with samples since the last restart. It is a configuration snapshot. A login

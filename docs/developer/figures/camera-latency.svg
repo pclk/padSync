@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="680" viewBox="0 0 720 340" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" stroke-linecap="round" stroke-linejoin="round">
+<title>Measure contact to visible ink</title>
+<desc>Contact in frame 100 and visible ink in frame 104 span four frame intervals. At 240 frames per second the delay is about 16.7 milliseconds.</desc>
+<defs><pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="8" cy="8" r="0.85" fill="#d4dfea"/></pattern></defs>
+<rect x="0" y="0" width="720" height="340" rx="0" fill="#f3f6fb" stroke="none"/>
+<rect x="0" y="0" width="720" height="340" rx="0" fill="url(#dots)" stroke="none"/>
+<text x="25" y="38" text-anchor="start" font-size="23" font-weight="700" fill="#192d4c">Measure contact to visible ink</text>
+<text x="694" y="37" text-anchor="end" font-size="14" font-weight="700" fill="#285bb4" font-family="Menlo, Consolas, monospace">240 FPS EXAMPLE</text>
+<path d="M26 56H694" stroke="#cbd9e9" stroke-width="1" fill="none"/>
+<rect x="28" y="105" width="121" height="95" rx="5" fill="#ffffff" stroke="#cbd9e9"/>
+<text x="88" y="90" text-anchor="middle" font-size="16" font-weight="600" fill="#445c77" font-family="Menlo, Consolas, monospace">100</text>
+<path d="M45 176h87" stroke="#cbd9e9" stroke-width="2" fill="none"/>
+<path d="M63 173l33 -52" stroke="#192d4c" stroke-width="6" fill="none"/>
+<rect x="163" y="105" width="121" height="95" rx="5" fill="#ffffff" stroke="#cbd9e9"/>
+<text x="223" y="90" text-anchor="middle" font-size="16" font-weight="600" fill="#445c77" font-family="Menlo, Consolas, monospace">101</text>
+<path d="M180 176h87" stroke="#cbd9e9" stroke-width="2" fill="none"/>
+<path d="M208 173l33 -52" stroke="#192d4c" stroke-width="6" fill="none"/>
+<rect x="298" y="105" width="121" height="95" rx="5" fill="#ffffff" stroke="#cbd9e9"/>
+<text x="358" y="90" text-anchor="middle" font-size="16" font-weight="600" fill="#445c77" font-family="Menlo, Consolas, monospace">102</text>
+<path d="M315 176h87" stroke="#cbd9e9" stroke-width="2" fill="none"/>
+<path d="M353 173l33 -52" stroke="#192d4c" stroke-width="6" fill="none"/>
+<rect x="433" y="105" width="121" height="95" rx="5" fill="#ffffff" stroke="#cbd9e9"/>
+<text x="493" y="90" text-anchor="middle" font-size="16" font-weight="600" fill="#445c77" font-family="Menlo, Consolas, monospace">103</text>
+<path d="M450 176h87" stroke="#cbd9e9" stroke-width="2" fill="none"/>
+<path d="M498 173l33 -52" stroke="#192d4c" stroke-width="6" fill="none"/>
+<rect x="568" y="105" width="121" height="95" rx="5" fill="#ffffff" stroke="#cbd9e9"/>
+<text x="628" y="90" text-anchor="middle" font-size="16" font-weight="600" fill="#445c77" font-family="Menlo, Consolas, monospace">104</text>
+<path d="M585 176h87" stroke="#cbd9e9" stroke-width="2" fill="none"/>
+<path d="M643 173l33 -52" stroke="#192d4c" stroke-width="6" fill="none"/>
+<path d="M603 173q18 -9 40 0" stroke="#087568" stroke-width="4" fill="none"/>
+<text x="88" y="226" text-anchor="middle" font-size="16" font-weight="600" fill="#285bb4">Contact</text>
+<text x="628" y="226" text-anchor="middle" font-size="16" font-weight="600" fill="#087568">First ink</text>
+<text x="360" y="257" text-anchor="middle" font-size="18" font-weight="700" fill="#192d4c">4 intervals ÷ 240 fps ≈ 16.7 ms</text>
+<rect x="24" y="286" width="672" height="38" rx="8" fill="#192d4c" stroke="none"/>
+<text x="360" y="311" text-anchor="middle" font-size="16" font-weight="550" fill="#ffffff">Use at least 20 strokes. Keep hardware, mode, zoom and refresh rate fixed.</text>
+</svg>

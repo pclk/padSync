@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="680" viewBox="0 0 720 340" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" stroke-linecap="round" stroke-linejoin="round">
+<title>How the Swift port is checked</title>
+<desc>Fixed inputs run in TypeScript to produce expected results. Swift runs the same cases and compares its output with the fixtures.</desc>
+<defs><pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="8" cy="8" r="0.85" fill="#d4dfea"/></pattern></defs>
+<rect x="0" y="0" width="720" height="340" rx="0" fill="#f3f6fb" stroke="none"/>
+<rect x="0" y="0" width="720" height="340" rx="0" fill="url(#dots)" stroke="none"/>
+<text x="25" y="38" text-anchor="start" font-size="23" font-weight="700" fill="#192d4c">How the Swift port is checked</text>
+<text x="694" y="37" text-anchor="end" font-size="14" font-weight="700" fill="#285bb4" font-family="Menlo, Consolas, monospace">PadModel</text>
+<path d="M26 56H694" stroke="#cbd9e9" stroke-width="1" fill="none"/>
+<rect x="26" y="127" width="155" height="82" rx="9" fill="#ffffff" stroke="#cbd9e9"/>
+<text x="103.5" y="164.0" text-anchor="middle" font-size="18" font-weight="700" fill="#285bb4">Fixed case</text>
+<text x="103.5" y="186.0" text-anchor="middle" font-size="15" font-weight="500" fill="#445c77">Review a card</text>
+<path d="M181 168H203V115H224" stroke="#285bb4" stroke-width="2" fill="none"/>
+<rect x="225" y="76" width="185" height="78" rx="9" fill="#ffffff" stroke="#cbd9e9"/>
+<text x="317.5" y="111.0" text-anchor="middle" font-size="18" font-weight="700" fill="#285bb4">TypeScript</text>
+<text x="317.5" y="133.0" text-anchor="middle" font-size="15" font-weight="500" fill="#445c77">Expected fixture</text>
+<path d="M410 115H437V168H456" stroke="#285bb4" stroke-width="2" fill="none"/>
+<path d="M181 168H203V222H224" stroke="#6247af" stroke-width="2" fill="none"/>
+<rect x="225" y="183" width="185" height="78" rx="9" fill="#ffffff" stroke="#cbd9e9"/>
+<text x="317.5" y="218.0" text-anchor="middle" font-size="18" font-weight="700" fill="#6247af">Swift port</text>
+<text x="317.5" y="240.0" text-anchor="middle" font-size="15" font-weight="500" fill="#445c77">Actual result</text>
+<path d="M410 222H437V168H456" stroke="#6247af" stroke-width="2" fill="none"/>
+<path d="M455 168 H479 m-7 -6 l7 6 -7 6" stroke="#087568" stroke-width="2.4" fill="none"/>
+<rect x="488" y="127" width="206" height="82" rx="9" fill="#ffffff" stroke="#cbd9e9"/>
+<text x="591.0" y="164.0" text-anchor="middle" font-size="18" font-weight="700" fill="#087568">swift test</text>
+<text x="591.0" y="186.0" text-anchor="middle" font-size="15" font-weight="500" fill="#445c77">Compare both results</text>
+<rect x="24" y="286" width="672" height="38" rx="8" fill="#192d4c" stroke="none"/>
+<text x="360" y="311" text-anchor="middle" font-size="16" font-weight="550" fill="#ffffff">check:golden detects stale fixtures. check:ported flags code awaiting review.</text>
+</svg>

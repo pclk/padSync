@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="680" viewBox="0 0 720 340" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" stroke-linecap="round" stroke-linejoin="round">
+<title>Which weeks need rewriting?</title>
+<desc>A changed source formerly served weeks 3 and 4 and now serves 4 and 5. Rewrite their union, including week 3 where the source was removed.</desc>
+<defs><pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="8" cy="8" r="0.85" fill="#d4dfea"/></pattern></defs>
+<rect x="0" y="0" width="720" height="340" rx="0" fill="#f3f6fb" stroke="none"/>
+<rect x="0" y="0" width="720" height="340" rx="0" fill="url(#dots)" stroke="none"/>
+<text x="25" y="38" text-anchor="start" font-size="23" font-weight="700" fill="#192d4c">Which weeks need rewriting?</text>
+<text x="694" y="37" text-anchor="end" font-size="14" font-weight="700" fill="#285bb4" font-family="Menlo, Consolas, monospace">compose.ts</text>
+<path d="M26 56H694" stroke="#cbd9e9" stroke-width="1" fill="none"/>
+<text x="28" y="108" text-anchor="start" font-size="17" font-weight="650" fill="#192d4c">Before edit</text>
+<rect x="164" y="81" width="97" height="42" rx="9" fill="#ffffff" stroke="#cbd9e9"/>
+<text x="212" y="108" text-anchor="middle" font-size="16" font-weight="600" fill="#445c77">—</text>
+<rect x="271" y="81" width="97" height="42" rx="7" fill="#eaf0f7" stroke="none"/>
+<text x="319.5" y="107.44" text-anchor="middle" font-size="16" font-weight="650" fill="#445c77">Week 3</text>
+<rect x="378" y="81" width="97" height="42" rx="7" fill="#eaf0f7" stroke="none"/>
+<text x="426.5" y="107.44" text-anchor="middle" font-size="16" font-weight="650" fill="#445c77">Week 4</text>
+<rect x="485" y="81" width="97" height="42" rx="9" fill="#ffffff" stroke="#cbd9e9"/>
+<text x="533" y="108" text-anchor="middle" font-size="16" font-weight="600" fill="#445c77">—</text>
+<rect x="592" y="81" width="97" height="42" rx="9" fill="#ffffff" stroke="#cbd9e9"/>
+<text x="640" y="108" text-anchor="middle" font-size="16" font-weight="600" fill="#445c77">—</text>
+<text x="28" y="174" text-anchor="start" font-size="17" font-weight="650" fill="#192d4c">After edit</text>
+<rect x="164" y="147" width="97" height="42" rx="9" fill="#ffffff" stroke="#cbd9e9"/>
+<text x="212" y="174" text-anchor="middle" font-size="16" font-weight="600" fill="#445c77">—</text>
+<rect x="271" y="147" width="97" height="42" rx="9" fill="#ffffff" stroke="#cbd9e9"/>
+<text x="319" y="174" text-anchor="middle" font-size="16" font-weight="600" fill="#445c77">—</text>
+<rect x="378" y="147" width="97" height="42" rx="7" fill="#e5eeff" stroke="none"/>
+<text x="426.5" y="173.44" text-anchor="middle" font-size="16" font-weight="650" fill="#285bb4">Week 4</text>
+<rect x="485" y="147" width="97" height="42" rx="7" fill="#e5eeff" stroke="none"/>
+<text x="533.5" y="173.44" text-anchor="middle" font-size="16" font-weight="650" fill="#285bb4">Week 5</text>
+<rect x="592" y="147" width="97" height="42" rx="9" fill="#ffffff" stroke="#cbd9e9"/>
+<text x="640" y="174" text-anchor="middle" font-size="16" font-weight="600" fill="#445c77">—</text>
+<text x="28" y="240" text-anchor="start" font-size="17" font-weight="650" fill="#192d4c">Rewrite</text>
+<rect x="164" y="213" width="97" height="42" rx="9" fill="#ffffff" stroke="#cbd9e9"/>
+<text x="212" y="240" text-anchor="middle" font-size="16" font-weight="600" fill="#445c77">—</text>
+<rect x="271" y="213" width="97" height="42" rx="7" fill="#dcf5ee" stroke="none"/>
+<text x="319.5" y="239.44" text-anchor="middle" font-size="16" font-weight="650" fill="#087568">Week 3</text>
+<rect x="378" y="213" width="97" height="42" rx="7" fill="#dcf5ee" stroke="none"/>
+<text x="426.5" y="239.44" text-anchor="middle" font-size="16" font-weight="650" fill="#087568">Week 4</text>
+<rect x="485" y="213" width="97" height="42" rx="7" fill="#dcf5ee" stroke="none"/>
+<text x="533.5" y="239.44" text-anchor="middle" font-size="16" font-weight="650" fill="#087568">Week 5</text>
+<rect x="592" y="213" width="97" height="42" rx="9" fill="#ffffff" stroke="#cbd9e9"/>
+<text x="640" y="240" text-anchor="middle" font-size="16" font-weight="600" fill="#445c77">—</text>
+<rect x="24" y="286" width="672" height="38" rx="8" fill="#192d4c" stroke="none"/>
+<text x="360" y="311" text-anchor="middle" font-size="16" font-weight="550" fill="#ffffff">Include old and new weeks so a removed source leaves no stale explanation.</text>
+</svg>

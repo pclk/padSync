@@ -55,6 +55,8 @@ through **one route**, `AppModel.route`: `padsync://notebook/<id>?section=…&of
 
 ## Shared logic: ports and golden fixtures
 
+![Fixed inputs run in TypeScript to produce expected results. Swift runs the same cases and compares its output with the fixtures.](figures/golden-parity.svg)
+
 Logic that must give the same answer on every device (scheduling a flashcard, the review queue,
 sorting the library, Today's plan, what a prompt sends to the AI, merging a streamed reply, reading a
 citation, the exam clock, EPUB import) lives in the `PadModel` Swift package as a port of the
@@ -221,6 +223,8 @@ recognition are size-capped to keep memory bounded.
 
 ## Asking the AI from the iPad
 
+![Use the focused Mac chat if its focus is under ten minutes old. Otherwise choose the newest notebook chat or create one.](figures/chat-target.svg)
+
 The Mac runs the AI and has the full chat; the iPad asks from the page and can read the answer.
 Two synced [[presence]] rows coordinate the hand-off (`src/lib/chat-handoff.ts`, `PadSync/Chat/MacChat.swift`):
 
@@ -252,6 +256,8 @@ and moves anything not yet synced into the native store, with a receipt so it ne
 The receipt is local. A successful migration on the phone says nothing about the iPad's copy.
 
 ## The share extension and the widget
+
+![The share extension puts the file in the app group. The foreground app imports it and removes it only after the notebook is saved.](figures/share-inbox.svg)
 
 - **Share sheet** (`PadSyncShare/`): share a PDF from any app to padSync. The extension writes it to
   an inbox in the [[app group|app-group]] folder with a collision-free name; the app imports it natively the

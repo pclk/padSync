@@ -46,6 +46,8 @@ settings, selected inputs and model choices together.
 
 ## Making a course
 
+![The course code connects a synced library folder to a directory on the Mac. The course folder stores topics and weeks while the Mac holds originals.](figures/course-roots.svg)
+
 In the native Mac app, open **Sources** and choose **New course**. **Import files** copies files
 into the default course folder. To replace an existing file, open the folder in Finder and replace
 it there. Choose **Scan folder** on the Sources page. Select a preset, model and effort, then
@@ -125,6 +127,8 @@ file, including nearby PDF pages. Check that selection before asking a question.
 
 ### Provenance and removing a source
 
+![Removing source A leaves B on a mixed page. A page with only A moves to the orphan tray with its ink. The file remains on the Mac.](figures/remove-source.svg)
+
 Whatever is made from a source records it ([[provenance]]): a page lists the source in
 `data.sources`, and every element of a generated page taken from a source carries
 `data-source="<source id>"`. **Remove…** first shows the trace: each page that uses the source and
@@ -189,6 +193,8 @@ sends up to 12 samples of at most 1,440 characters each per call and checks each
 match against a quoted excerpt and an approved topic. The topic determines the week.
 Model calls use the course settings and count toward this job's usage limits.
 
+![A Week 5 update reads eligible Week 5 pages. Matching can still see other weeks and unassigned files remain outside the limited update.](figures/week-scope.svg)
+
 Check **AI assigned** for the topic and PDF page, or **Unassigned** for uncertain files.
 Use the week menu to override a match or **Leave unassigned** to prevent automatic matching.
 Limited updates skip unassigned files. **All weeks** can include files without a week.
@@ -237,6 +243,8 @@ the file under the preset's book settings. Requests with week limits or chapter 
 require a bridge that understands them.
 
 ## Keeping usage down
+
+![With the filter on, three OCR pages out of eight fall below the threshold. Four of eight trigger a hold even when the scan is readable.](figures/ocr-hold.svg)
 
 In **Processing & estimate** on the Mac or **Study pages** in the browser, open
 **Customize** for the current preset. Three optional checks control the next update
@@ -309,6 +317,8 @@ or the browser’s **Controls** to resume.
 
 ## Strategy and model roles
 
+![Manual uses selected inputs, Assisted waits for approval of the proposed plan and Autonomous runs the plan immediately.](figures/plan-approval.svg)
+
 Open **Strategy & model roles** in Sources on the Mac, or in **Study pages** in a
 browser. Settings, approvals and reports stay on the device that starts the update,
 per course. **Autonomous** is the initial setting. Saved strategies and explicit manual selections are preserved. **Manual** uses the processing preset. You can still
@@ -379,6 +389,8 @@ Skipped and unused reserve files stay pending. Scheduled scans skip an unchanged
 deferred set and reconsider it when later material arrives. A manual run can retry it.
 
 ## Reference writing and source reuse
+
+![Source-faithful processing can recover a supplied grading key. A derived practice answer cannot become one.](figures/grading-key.svg)
 
 Open **Inspect sources → Source quality and reuse → Reference writing** on the Mac
 or in the browser. **Balanced** is the default when no mode is saved. The writer
@@ -525,6 +537,8 @@ Each stage’s average is multiplied by its expected call count.
 
 ## How the bridge reads a source
 
+![Scanned pages use Vision for text. Recordings use Parakeet for timed words. Source-faithful maths can require a rendered page instead of flattened text.](figures/source-paths.svg)
+
 The bridge chooses a path per file and page. Local matches, original images,
 cached units and model extraction can contribute to the same week. A short
 document with a clear heading can reach the writer without a planning or
@@ -598,6 +612,8 @@ extraction call. The following stages describe what happens when needed.
 A processed recording is also added to Lectern (`~/Lectern/library/<CODE>/`), the lecture library the
 Lecture tab plays: linked rather than copied, with the transcript as subtitles and one chapter per
 concept clip. A recording Lectern already has (same length within two seconds) isn't added twice.
+
+![A unique matching statement can supply a solution. A changed sign or two possible matches leaves the question without a transferred key.](figures/answer-match.svg)
 
 ## Handwritten solutions
 
@@ -686,6 +702,8 @@ helpers run locally with pinned Python packages via `uv`.
 
 ## Step 3: writing the pages
 
+![A changed source formerly served weeks 3 and 4 and now serves 4 and 5. Rewrite their union, including week 3 where the source was removed.](figures/affected-weeks.svg)
+
 Every **week touched** (the weeks of every concept that new units serve, plus those a changed file's
 old units served) is written from all the units in use (`bridge/compose.ts`). A unit is filed under
 every concept it names.
@@ -751,6 +769,8 @@ first.
 
 ### Pages sooner
 
+![In this example week 5 starts before minute eight and finishes at minute ten. Budget checks occur between weeks, so week 6 can wait for a follow-up.](figures/writing-budget.svg)
+
 The starting order in `src/lib/urgency.ts` favours current and upcoming weeks.
 Adaptive plans and live controls can change the order. After writing has begun,
 the default eight-minute writing budget is checked between weeks. Later weeks can
@@ -807,6 +827,8 @@ The Overview's *at a glance* section has the same fold for the week's summary.
 
 ### For you
 
+![With unchanged evidence, a new study gap refreshes the personal block while the shared explanation stays in place. Closed gaps remove the block on the next render.](figures/personal-block.svg)
+
 A concept you have studied gets a **For you** block at the very end of its Reference section, from
 what your dialogues left open in its study record: gaps, misconceptions and questions. Every page
 job carries them (`study` in `pipeline.json`, `src/lib/for-you.ts`), and the Mac writes the block in
@@ -855,6 +877,8 @@ anything, what a finished job would change: pages added, updated, orphaned or re
 on them ends up, and which flashcards rest on changed material. Nothing changes until **Apply**.
 When a lecturer uploads a **revised PDF**, annotations move page by page to where the content now is
 (`src/lib/pdf-migration.ts`); pages that don't match confidently wait in a placement tray for you.
+
+![A matched concept keeps its section id and ink. A removed concept with notes moves to the orphan tray. A removed empty section is deleted.](figures/section-refresh.svg)
 
 ## Live workspace
 
@@ -931,6 +955,8 @@ The web viewer uses a scripts-only sandbox. The iPad uses an isolated ephemeral
 web view with external navigation disabled. Activities must work without network
 requests or external libraries. Closing an activity resets its working state.
 
+![Two jobs in one course run sequentially but each pending revision keeps its own job id. Applying one leaves the other available for review.](figures/revision-jobs.svg)
+
 ### Publication, storage and scheduling
 
 The bridge renders snapshots from complete blocks of streamed JSON or a growing output file where available,
@@ -990,6 +1016,8 @@ Nobody can answer a step's questions while it runs, so each step is told its tim
 and that it may report problems with the task itself (a file it names is missing, the instructions
 contradict the material) in `out/problems.md`. The bridge shows each line in the run's progress as
 *<step>: problem reported: …*, so a broken input is visible even when the step still wrote its output.
+
+![The bridge writes step cards. A socket hint tells the client to fetch changes since its last revision. Polling recovers missed notifications.](figures/step-updates.svg)
 
 How it travels: the bridge's `StepLog` (`bridge/steps.ts`) makes a card (`a1`, `a2`, …) when a call
 starts, updates it as thinking and text stream (sent at most every 0.7 s, a dozen cards per
@@ -1066,6 +1094,8 @@ Rules for what a page may contain:
   page's rules always win. Pages are light-themed, like paper.
 
 ## Priority
+
+![With other factors equal, urgency rises from one third two weeks before a quiz to one half one week before and one on the day.](figures/urgency.svg)
 
 Under the concept tree, **By priority** orders concepts by importance × urgency × how much you'd
 forget (`src/lib/priority.ts`):
@@ -1157,6 +1187,8 @@ Two more checks need a person's judgement first:
 `--stream` prints every model call's thinking and text as they arrive.
 
 ## Pages to improve
+
+![Rewrite saves a concept note on the course. Later jobs use it with the original sources until Undo rewrite removes the note.](figures/rewrite-note.svg)
 
 Under **Study pages**, *Pages to improve* lists the concepts whose sections aren't working, judged by
 what happened after students read them (`src/lib/struggle.ts`): every gap their dialogues recorded

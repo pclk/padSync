@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="680" viewBox="0 0 720 340" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" stroke-linecap="round" stroke-linejoin="round">
+<title>How timing changes concept priority</title>
+<desc>With other factors equal, urgency rises from one third two weeks before a quiz to one half one week before and one on the day.</desc>
+<defs><pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="8" cy="8" r="0.85" fill="#d4dfea"/></pattern></defs>
+<rect x="0" y="0" width="720" height="340" rx="0" fill="#f3f6fb" stroke="none"/>
+<rect x="0" y="0" width="720" height="340" rx="0" fill="url(#dots)" stroke="none"/>
+<text x="25" y="38" text-anchor="start" font-size="23" font-weight="700" fill="#192d4c">How timing changes concept priority</text>
+<text x="694" y="37" text-anchor="end" font-size="14" font-weight="700" fill="#285bb4" font-family="Menlo, Consolas, monospace">priority.ts</text>
+<path d="M26 56H694" stroke="#cbd9e9" stroke-width="1" fill="none"/>
+<text x="27" y="108" text-anchor="start" font-size="17" font-weight="600" fill="#192d4c">Two weeks out</text>
+<rect x="184" y="84" width="420" height="35" rx="5" fill="#e4ebf4" stroke="none"/>
+<rect x="184" y="84" width="140" height="35" rx="5" fill="#445c77" stroke="none"/>
+<text x="624" y="109" text-anchor="start" font-size="18" font-weight="700" fill="#445c77">1/3</text>
+<text x="27" y="173" text-anchor="start" font-size="17" font-weight="600" fill="#192d4c">One week out</text>
+<rect x="184" y="149" width="420" height="35" rx="5" fill="#e4ebf4" stroke="none"/>
+<rect x="184" y="149" width="210" height="35" rx="5" fill="#285bb4" stroke="none"/>
+<text x="624" y="174" text-anchor="start" font-size="18" font-weight="700" fill="#285bb4">1/2</text>
+<text x="27" y="238" text-anchor="start" font-size="17" font-weight="600" fill="#192d4c">Exam day</text>
+<rect x="184" y="214" width="420" height="35" rx="5" fill="#e4ebf4" stroke="none"/>
+<rect x="184" y="214" width="420" height="35" rx="5" fill="#087568" stroke="none"/>
+<text x="624" y="239" text-anchor="start" font-size="18" font-weight="700" fill="#087568">1</text>
+<rect x="24" y="286" width="672" height="38" rx="8" fill="#192d4c" stroke="none"/>
+<text x="360" y="311" text-anchor="middle" font-size="16" font-weight="550" fill="#ffffff">Hold importance and mastery fixed. Exam and quiz dates drive urgency.</text>
+</svg>

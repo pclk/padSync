@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="680" viewBox="0 0 720 340" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" stroke-linecap="round" stroke-linejoin="round">
+<title>Can a lead start one more helper?</title>
+<desc>A lead with two active helpers has one free slot. If both use login A, another helper must use an eligible login with capacity.</desc>
+<defs><pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="8" cy="8" r="0.85" fill="#d4dfea"/></pattern></defs>
+<rect x="0" y="0" width="720" height="340" rx="0" fill="#f3f6fb" stroke="none"/>
+<rect x="0" y="0" width="720" height="340" rx="0" fill="url(#dots)" stroke="none"/>
+<text x="25" y="38" text-anchor="start" font-size="23" font-weight="700" fill="#192d4c">Can a lead start one more helper?</text>
+<text x="694" y="37" text-anchor="end" font-size="14" font-weight="700" fill="#285bb4" font-family="Menlo, Consolas, monospace">DEFAULT LIMITS</text>
+<path d="M26 56H694" stroke="#cbd9e9" stroke-width="1" fill="none"/>
+<text x="28" y="101" text-anchor="start" font-size="17" font-weight="600" fill="#192d4c">Lead running</text>
+<rect x="208" y="77" width="49" height="31" rx="5" fill="#285bb4" stroke="#285bb4"/>
+<rect x="265" y="77" width="49" height="31" rx="5" fill="#285bb4" stroke="#285bb4"/>
+<rect x="322" y="77" width="49" height="31" rx="5" fill="#ffffff" stroke="#285bb4"/>
+<text x="576" y="100" text-anchor="start" font-size="16" font-weight="700" fill="#285bb4">1 free</text>
+<text x="28" y="151" text-anchor="start" font-size="17" font-weight="600" fill="#192d4c">Login A</text>
+<rect x="208" y="127" width="49" height="31" rx="5" fill="#a44a16" stroke="#a44a16"/>
+<rect x="265" y="127" width="49" height="31" rx="5" fill="#a44a16" stroke="#a44a16"/>
+<text x="576" y="150" text-anchor="start" font-size="16" font-weight="700" fill="#a44a16">Full</text>
+<text x="28" y="201" text-anchor="start" font-size="17" font-weight="600" fill="#192d4c">Mac total</text>
+<rect x="208" y="177" width="49" height="31" rx="5" fill="#087568" stroke="#087568"/>
+<rect x="265" y="177" width="49" height="31" rx="5" fill="#087568" stroke="#087568"/>
+<rect x="322" y="177" width="49" height="31" rx="5" fill="#ffffff" stroke="#087568"/>
+<rect x="379" y="177" width="49" height="31" rx="5" fill="#ffffff" stroke="#087568"/>
+<text x="576" y="200" text-anchor="start" font-size="16" font-weight="700" fill="#087568">2 free</text>
+<text x="28" y="251" text-anchor="start" font-size="17" font-weight="600" fill="#192d4c">Started this reply</text>
+<rect x="208" y="227" width="49" height="31" rx="5" fill="#6247af" stroke="#6247af"/>
+<rect x="265" y="227" width="49" height="31" rx="5" fill="#6247af" stroke="#6247af"/>
+<rect x="322" y="227" width="49" height="31" rx="5" fill="#ffffff" stroke="#6247af"/>
+<rect x="379" y="227" width="49" height="31" rx="5" fill="#ffffff" stroke="#6247af"/>
+<rect x="436" y="227" width="49" height="31" rx="5" fill="#ffffff" stroke="#6247af"/>
+<rect x="493" y="227" width="49" height="31" rx="5" fill="#ffffff" stroke="#6247af"/>
+<text x="576" y="250" text-anchor="start" font-size="16" font-weight="700" fill="#6247af">4 left</text>
+<rect x="24" y="286" width="672" height="38" rx="8" fill="#192d4c" stroke="none"/>
+<text x="360" y="311" text-anchor="middle" font-size="16" font-weight="550" fill="#ffffff">A free lead slot still needs an eligible login and room under the Mac cap.</text>
+</svg>

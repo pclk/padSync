@@ -45,6 +45,8 @@ tested in-process with [[Vitest|vitest]] without Cloudflare.
 
 ### Sockets and hibernation
 
+![The bridge gets a wake-up over its socket and uses HTTP to claim the job and submit results. Device sync uses a separate socket.](figures/room-channels.svg)
+
 The room accepts two kinds of [[WebSocket|websocket]]:
 
 - **Device sockets** (`/ws`): every open copy of the app. They carry sync exchanges, receive `rows`
@@ -235,6 +237,8 @@ revision matches. If the answer restarted, it sends the replacement. Offsets
 count Unicode code points. See [Chat, sub-agents and voice](#md-chat-sub-agents-and-voice).
 
 ## PDFs in R2
+
+![A 19 MiB PDF uses two 8 MiB parts and a 3 MiB final part. Completion checks part sizes, total length and the PDF signature.](figures/upload-parts.svg)
 
 `api/files.ts` handles PDF storage in [[R2|r2]]:
 

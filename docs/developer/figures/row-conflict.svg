@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="680" viewBox="0 0 720 340" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" stroke-linecap="round" stroke-linejoin="round">
+<title>A newer row replaces the whole payload</title>
+<desc>Two offline edits start from the same section. The higher stamp wins, including fields unchanged by that writer.</desc>
+<defs><pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="8" cy="8" r="0.85" fill="#d4dfea"/></pattern></defs>
+<rect x="0" y="0" width="720" height="340" rx="0" fill="#f3f6fb" stroke="none"/>
+<rect x="0" y="0" width="720" height="340" rx="0" fill="url(#dots)" stroke="none"/>
+<text x="25" y="38" text-anchor="start" font-size="23" font-weight="700" fill="#192d4c">A newer row replaces the whole payload</text>
+<text x="694" y="37" text-anchor="end" font-size="14" font-weight="700" fill="#285bb4" font-family="Menlo, Consolas, monospace">Entity</text>
+<path d="M26 56H694" stroke="#cbd9e9" stroke-width="1" fill="none"/>
+<rect x="24" y="125" width="176" height="90" rx="9" fill="#ffffff" stroke="#cbd9e9"/>
+<text x="112.0" y="166.0" text-anchor="middle" font-size="18" font-weight="700" fill="#285bb4">Original section</text>
+<text x="112.0" y="188.0" text-anchor="middle" font-size="15" font-weight="500" fill="#445c77">Title A  /  2 marks</text>
+<path d="M200 170H219V120H237" stroke="#445c77" stroke-width="2" fill="none"/>
+<rect x="238" y="79" width="203" height="82" rx="9" fill="#ffffff" stroke="#cbd9e9"/>
+<text x="339.5" y="116.0" text-anchor="middle" font-size="18" font-weight="700" fill="#445c77">iPad edits title</text>
+<text x="339.5" y="138.0" text-anchor="middle" font-size="15" font-weight="500" fill="#445c77">Title B  /  2 marks</text>
+<rect x="458" y="100" width="94" height="40" rx="7" fill="#eaf0f7" stroke="none"/>
+<text x="505.0" y="124.76" text-anchor="middle" font-size="14" font-weight="650" fill="#445c77">Lower HLC</text>
+<path d="M200 170H219V223H237" stroke="#087568" stroke-width="2" fill="none"/>
+<rect x="238" y="182" width="203" height="82" rx="9" fill="#ffffff" stroke="#cbd9e9"/>
+<text x="339.5" y="219.0" text-anchor="middle" font-size="18" font-weight="700" fill="#087568">Mac edits marks</text>
+<text x="339.5" y="241.0" text-anchor="middle" font-size="15" font-weight="500" fill="#445c77">Title A  /  3 marks</text>
+<rect x="458" y="203" width="94" height="40" rx="7" fill="#dcf5ee" stroke="none"/>
+<text x="505.0" y="227.76" text-anchor="middle" font-size="14" font-weight="650" fill="#087568">Higher HLC</text>
+<path d="M558 223 H582 m-7 -6 l7 6 -7 6" stroke="#087568" stroke-width="2.4" fill="none"/>
+<rect x="589" y="188" width="106" height="69" rx="9" fill="#dcf5ee" stroke="none"/>
+<text x="642" y="216" text-anchor="middle" font-size="17" font-weight="600" fill="#087568">Title A</text>
+<text x="642" y="240" text-anchor="middle" font-size="16" font-weight="600" fill="#087568">3 marks</text>
+<rect x="24" y="286" width="672" height="38" rx="8" fill="#192d4c" stroke="none"/>
+<text x="360" y="311" text-anchor="middle" font-size="16" font-weight="550" fill="#ffffff">Preserve unfamiliar fields when editing. Sync never combines two payloads.</text>
+</svg>

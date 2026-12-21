@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="680" viewBox="0 0 720 340" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" stroke-linecap="round" stroke-linejoin="round">
+<title>A new gap changes only the last block</title>
+<desc>With unchanged evidence, a new study gap refreshes the personal block while the shared explanation stays in place. Closed gaps remove the block on the next render.</desc>
+<defs><pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="8" cy="8" r="0.85" fill="#d4dfea"/></pattern></defs>
+<rect x="0" y="0" width="720" height="340" rx="0" fill="#f3f6fb" stroke="none"/>
+<rect x="0" y="0" width="720" height="340" rx="0" fill="url(#dots)" stroke="none"/>
+<text x="25" y="38" text-anchor="start" font-size="23" font-weight="700" fill="#192d4c">A new gap changes only the last block</text>
+<text x="694" y="37" text-anchor="end" font-size="14" font-weight="700" fill="#285bb4" font-family="Menlo, Consolas, monospace">onlyPersonal</text>
+<path d="M26 56H694" stroke="#cbd9e9" stroke-width="1" fill="none"/>
+<text x="127" y="89" text-anchor="middle" font-size="16" font-weight="600" fill="#192d4c">First render</text>
+<rect x="24" y="105" width="206" height="156" rx="9" fill="#ffffff" stroke="#cbd9e9"/>
+<rect x="34" y="117" width="186" height="44" rx="7" fill="#dcf5ee" stroke="none"/>
+<text x="127.0" y="144.44" text-anchor="middle" font-size="16" font-weight="650" fill="#087568">Shared explanation</text>
+<path d="M49 176h145m-145 13h117" stroke="#cbd9e9" stroke-width="4" fill="none"/>
+<rect x="34" y="206" width="186" height="42" rx="7" fill="#e5eeff" stroke="none"/>
+<text x="127.0" y="232.44" text-anchor="middle" font-size="16" font-weight="650" fill="#285bb4">Gap A</text>
+<path d="M233 183 H252 m-7 -6 l7 6 -7 6" stroke="#285bb4" stroke-width="2.4" fill="none"/>
+<text x="360" y="89" text-anchor="middle" font-size="16" font-weight="600" fill="#192d4c">New question</text>
+<rect x="257" y="105" width="206" height="156" rx="9" fill="#ffffff" stroke="#cbd9e9"/>
+<rect x="267" y="117" width="186" height="44" rx="7" fill="#dcf5ee" stroke="none"/>
+<text x="360.0" y="144.44" text-anchor="middle" font-size="16" font-weight="650" fill="#087568">Shared explanation</text>
+<path d="M282 176h145m-145 13h117" stroke="#cbd9e9" stroke-width="4" fill="none"/>
+<rect x="267" y="206" width="186" height="42" rx="7" fill="#eee8ff" stroke="none"/>
+<text x="360.0" y="232.44" text-anchor="middle" font-size="16" font-weight="650" fill="#6247af">Gaps A + B</text>
+<path d="M466 183 H485 m-7 -6 l7 6 -7 6" stroke="#285bb4" stroke-width="2.4" fill="none"/>
+<text x="593" y="89" text-anchor="middle" font-size="16" font-weight="600" fill="#192d4c">All gaps closed</text>
+<rect x="490" y="105" width="206" height="156" rx="9" fill="#ffffff" stroke="#cbd9e9"/>
+<rect x="500" y="117" width="186" height="44" rx="7" fill="#dcf5ee" stroke="none"/>
+<text x="593.0" y="144.44" text-anchor="middle" font-size="16" font-weight="650" fill="#087568">Shared explanation</text>
+<path d="M515 176h145m-145 13h117" stroke="#cbd9e9" stroke-width="4" fill="none"/>
+<text x="593" y="232" text-anchor="middle" font-size="16" font-weight="500" fill="#445c77">Block removed</text>
+<rect x="24" y="286" width="672" height="38" rx="8" fill="#192d4c" stroke="none"/>
+<text x="360" y="311" text-anchor="middle" font-size="16" font-weight="550" fill="#ffffff">The personal cache uses both the evidence and the concept’s open items.</text>
+</svg>

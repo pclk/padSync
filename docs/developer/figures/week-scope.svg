@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="680" viewBox="0 0 720 340" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" stroke-linecap="round" stroke-linejoin="round">
+<title>A scan can find more than an update reads</title>
+<desc>A Week 5 update reads eligible Week 5 pages. Matching can still see other weeks and unassigned files remain outside the limited update.</desc>
+<defs><pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="8" cy="8" r="0.85" fill="#d4dfea"/></pattern></defs>
+<rect x="0" y="0" width="720" height="340" rx="0" fill="#f3f6fb" stroke="none"/>
+<rect x="0" y="0" width="720" height="340" rx="0" fill="url(#dots)" stroke="none"/>
+<text x="25" y="38" text-anchor="start" font-size="23" font-weight="700" fill="#192d4c">A scan can find more than an update reads</text>
+<text x="694" y="37" text-anchor="end" font-size="14" font-weight="700" fill="#285bb4" font-family="Menlo, Consolas, monospace">WEEK 5 ONLY</text>
+<path d="M26 56H694" stroke="#cbd9e9" stroke-width="1" fill="none"/>
+<rect x="25" y="79" width="211" height="46" rx="9" fill="#ffffff" stroke="#cbd9e9"/>
+<text x="130" y="108" text-anchor="middle" font-size="16" font-weight="600" fill="#192d4c">Slides 1–8</text>
+<path d="M241 102 H265 m-7 -6 l7 6 -7 6" stroke="#087568" stroke-width="2.4" fill="none"/>
+<rect x="273" y="79" width="181" height="46" rx="7" fill="#dcf5ee" stroke="none"/>
+<text x="363.5" y="107.44" text-anchor="middle" font-size="16" font-weight="650" fill="#087568">Week 5</text>
+<path d="M460 102 H483 m-7 -6 l7 6 -7 6" stroke="#087568" stroke-width="2.4" fill="none"/>
+<rect x="491" y="79" width="204" height="46" rx="9" fill="#ffffff" stroke="#cbd9e9"/>
+<text x="593" y="108" text-anchor="middle" font-size="16" font-weight="600" fill="#087568">Read selected pages</text>
+<rect x="25" y="147" width="211" height="46" rx="9" fill="#ffffff" stroke="#cbd9e9"/>
+<text x="130" y="176" text-anchor="middle" font-size="16" font-weight="600" fill="#192d4c">Slides 9–15</text>
+<path d="M241 170 H265 m-7 -6 l7 6 -7 6" stroke="#445c77" stroke-width="2.4" fill="none"/>
+<rect x="273" y="147" width="181" height="46" rx="7" fill="#eaf0f7" stroke="none"/>
+<text x="363.5" y="175.44" text-anchor="middle" font-size="16" font-weight="650" fill="#445c77">Week 6</text>
+<path d="M460 170 H483 m-7 -6 l7 6 -7 6" stroke="#445c77" stroke-width="2.4" fill="none"/>
+<rect x="491" y="147" width="204" height="46" rx="9" fill="#ffffff" stroke="#cbd9e9"/>
+<text x="593" y="176" text-anchor="middle" font-size="16" font-weight="600" fill="#445c77">Outside scope</text>
+<rect x="25" y="215" width="211" height="46" rx="9" fill="#ffffff" stroke="#cbd9e9"/>
+<text x="130" y="244" text-anchor="middle" font-size="16" font-weight="600" fill="#192d4c">Loose worksheet</text>
+<path d="M241 238 H265 m-7 -6 l7 6 -7 6" stroke="#a44a16" stroke-width="2.4" fill="none"/>
+<rect x="273" y="215" width="181" height="46" rx="7" fill="#ffeddc" stroke="none"/>
+<text x="363.5" y="243.44" text-anchor="middle" font-size="16" font-weight="650" fill="#a44a16">Unassigned</text>
+<path d="M460 238 H483 m-7 -6 l7 6 -7 6" stroke="#a44a16" stroke-width="2.4" fill="none"/>
+<rect x="491" y="215" width="204" height="46" rx="9" fill="#ffffff" stroke="#cbd9e9"/>
+<text x="593" y="244" text-anchor="middle" font-size="16" font-weight="600" fill="#a44a16">Skip limited update</text>
+<rect x="24" y="286" width="672" height="38" rx="8" fill="#192d4c" stroke="none"/>
+<text x="360" y="311" text-anchor="middle" font-size="16" font-weight="550" fill="#ffffff">Matching uses the full syllabus. The chosen week limits processing.</text>
+</svg>

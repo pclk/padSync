@@ -33,6 +33,8 @@ means changing all three together.
 
 ### Streaming without wasting requests
 
+![A current delta at the expected offset can append. Ignore older revisions. Fetch the turn when its offset leaves a gap.](figures/delta-merge.svg)
+
 The bridge reports new text or a replacement. The room updates the turn and sends a
 `chat` message over the device socket. Small changes can ride inside that message.
 `MacChatModel.applyStreamDelta` checks that it knows the job and can apply the
@@ -92,6 +94,8 @@ the notebook id and the age of the focus row before investigating the provider.
 See [The iOS app](#md-the-ios-app) for offline delivery.
 
 ### Sessions: how the AI remembers the conversation
+
+![A successful resume sends the new message and files. A failed resume starts a new session with the newest 60,000 characters of history at most.](figures/resume-history.svg)
 
 For a regular resumable run, the bridge uses the provider's saved session.
 
@@ -180,6 +184,8 @@ The tools are attached per run and never saved into the CLIs' own settings: Clau
 option, gets a configuration file written into the lead's own job folder plus a one-run permission.
 
 ### What the bridge enforces, whatever the lead asks
+
+![A lead with two active helpers has one free slot. If both use login A, another helper must use an eligible login with capacity.](figures/helper-capacity.svg)
 
 - **The setting** (`ai.subagents`, synced): which models on which logins, and each one's effort
   range. Unset, every model the chat offers on personal logins is allowed; work logins (`*_work`) are
@@ -347,6 +353,8 @@ Spoken turns have two execution paths in `bridge/live-voice.ts`.
   needs helper tools use a fresh run. Typed Codex chat has an independent
   opt-in warm path in `bridge/study-chat.ts`. It requires plain text without
   notebook context, attachments, code, web search or library search.
+
+![Two voice turns share an identical prefix for the same section. File paths, notes and speech follow it so changing them leaves the prefix intact.](figures/voice-prefix.svg)
 
 **Prompt order for the cache.** A spoken turn's prompt is built in two parts (`dialogueParts` in
 `bridge/lib.ts`): a **static prefix** — the role and the dialogue rules, then the page's own text

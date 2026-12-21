@@ -12,6 +12,8 @@ requires a local copy of the original or a successful download.
 
 ## The shape of an entity
 
+![Two offline edits start from the same section. The higher stamp wins, including fields unchanged by that writer.](figures/row-conflict.svg)
+
 ```ts
 // src/lib/types.ts
 interface Entity<K extends EntityKind, D> {
@@ -91,6 +93,8 @@ See `src/lib/handwriting.ts` and `ios/PadSync/Library/HandwritingReview.swift`.
    before clients start sending the new kind.
 
 ### A page (section) in more detail
+
+![A section keeps its 1,376-unit width. New writing extends its height below the old bottom without rescaling earlier ink.](figures/section-space.svg)
 
 A [[section]] is a page of continuous height, not a fixed sheet. Its width is always `PAGE_WIDTH` =
 1376 units, which is exactly the 13" iPad Pro's width in landscape, so one unit is one point on the
@@ -197,6 +201,8 @@ nothing could ever show it there. Deleted notebooks and folders still come down,
 deleted*.
 
 ## The event log
+
+![Drawing, erasing and undoing one stroke produce three successive row versions. The event log retains all three actions.](figures/undo-events.svg)
 
 Alongside entities there is an append-only log of **events** (`PadEvent`): strokes drawn, erases,
 undos, tool changes, which page you focused, zoom changes, visibility changes, copies, and card

@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="680" viewBox="0 0 720 340" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" stroke-linecap="round" stroke-linejoin="round">
+<title>Why a second swipe cannot grade the next card</title>
+<desc>A display offers a single-use token. A phone action consumes it. Replaying the same action cannot grade the next card.</desc>
+<defs><pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="8" cy="8" r="0.85" fill="#d4dfea"/></pattern></defs>
+<rect x="0" y="0" width="720" height="340" rx="0" fill="#f3f6fb" stroke="none"/>
+<rect x="0" y="0" width="720" height="340" rx="0" fill="url(#dots)" stroke="none"/>
+<text x="25" y="38" text-anchor="start" font-size="23" font-weight="700" fill="#192d4c">Why a second swipe cannot grade the next card</text>
+<text x="694" y="37" text-anchor="end" font-size="14" font-weight="700" fill="#285bb4" font-family="Menlo, Consolas, monospace">CARDS</text>
+<path d="M26 56H694" stroke="#cbd9e9" stroke-width="1" fill="none"/>
+<rect x="26" y="73" width="172" height="34" rx="7" fill="#e5eeff" stroke="none"/>
+<text x="112.0" y="95.44" text-anchor="middle" font-size="16" font-weight="650" fill="#285bb4">Phone</text>
+<path d="M112 107v164" stroke="#cbd9e9" stroke-width="2" fill="none" stroke-dasharray="4 4"/>
+<rect x="522" y="73" width="172" height="34" rx="7" fill="#dcf5ee" stroke="none"/>
+<text x="608.0" y="95.44" text-anchor="middle" font-size="16" font-weight="650" fill="#087568">Display</text>
+<path d="M608 107v164" stroke="#cbd9e9" stroke-width="2" fill="none" stroke-dasharray="4 4"/>
+<text x="360" y="132" text-anchor="middle" font-size="16" font-weight="600" fill="#285bb4">find</text>
+<path d="M112 140 H606 m-7 -6 l7 6 -7 6" stroke="#285bb4" stroke-width="2.4" fill="none"/>
+<text x="360" y="174" text-anchor="middle" font-size="16" font-weight="600" fill="#087568">offer  ·  card A, token 17</text>
+<path d="M608 182H114l7 -6m-7 6 7 6" stroke="#087568" stroke-width="2" fill="none"/>
+<text x="360" y="216" text-anchor="middle" font-size="16" font-weight="600" fill="#285bb4">act  ·  token 17 grades A</text>
+<path d="M112 224 H606 m-7 -6 l7 6 -7 6" stroke="#285bb4" stroke-width="2.4" fill="none"/>
+<text x="360" y="258" text-anchor="middle" font-size="16" font-weight="600" fill="#a44a16">repeat  ·  token 17 is stale</text>
+<path d="M112 266 H606 m-7 -6 l7 6 -7 6" stroke="#a44a16" stroke-width="2.4" fill="none"/>
+<rect x="24" y="286" width="672" height="38" rx="8" fill="#192d4c" stroke="none"/>
+<text x="360" y="311" text-anchor="middle" font-size="16" font-weight="550" fill="#ffffff">The display writes the decision. Live commands never queue offline.</text>
+</svg>

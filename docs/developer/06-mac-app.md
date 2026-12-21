@@ -145,6 +145,8 @@ it has to run with no window open. The app only shows and steers it (`PadSyncMac
 
 ## Links and Handoff
 
+![Handoff contains a notebook id, page id and web address. The Mac app opens the native destination. Without the app, Safari opens the address.](figures/handoff-route.svg)
+
 `Links.swift` turns external links and Handoff into paths. `MacAppModel` opens native destinations
 and passes web destinations to `WebController`. Web Mode uses `padsyncNavigate` to change pages.
 
@@ -210,6 +212,8 @@ preferences that belong to the optional writing editor.
 - The **window's place** is remembered, and Safari → Develop → padSync inspects the page.
 
 ## PDF rendering and printed layouts
+
+![The reader draws with Quartz, the embedded editor calls NativeBridge, and ArtifactMaker produces reusable vector layouts.](figures/mac-pdf-paths.svg)
 
 The Mac has three paths for pages. Identify the one in use before profiling
 a slow notebook or debugging a missing image.

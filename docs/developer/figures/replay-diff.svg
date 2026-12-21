@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="680" viewBox="0 0 720 340" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" stroke-linecap="round" stroke-linejoin="round">
+<title>Did capture or rendering change?</title>
+<desc>Replay the same recorded inputs. Compare committed points first, then compare rendered outlines to isolate a rendering regression.</desc>
+<defs><pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="8" cy="8" r="0.85" fill="#d4dfea"/></pattern></defs>
+<rect x="0" y="0" width="720" height="340" rx="0" fill="#f3f6fb" stroke="none"/>
+<rect x="0" y="0" width="720" height="340" rx="0" fill="url(#dots)" stroke="none"/>
+<text x="25" y="38" text-anchor="start" font-size="23" font-weight="700" fill="#192d4c">Did capture or rendering change?</text>
+<text x="694" y="37" text-anchor="end" font-size="14" font-weight="700" fill="#285bb4" font-family="Menlo, Consolas, monospace">runReplay</text>
+<path d="M26 56H694" stroke="#cbd9e9" stroke-width="1" fill="none"/>
+<rect x="24" y="127" width="188" height="86" rx="9" fill="#ffffff" stroke="#cbd9e9"/>
+<text x="118.0" y="166.0" text-anchor="middle" font-size="18" font-weight="700" fill="#285bb4">Replay events</text>
+<text x="118.0" y="188.0" text-anchor="middle" font-size="15" font-weight="500" fill="#445c77">Same tool and zoom</text>
+<path d="M212 170H235V117H254" stroke="#087568" stroke-width="2" fill="none"/>
+<path d="M252 117 H269 m-7 -6 l7 6 -7 6" stroke="#087568" stroke-width="2.4" fill="none"/>
+<rect x="276" y="97" width="159" height="40" rx="7" fill="#dcf5ee" stroke="none"/>
+<text x="355.5" y="122.44" text-anchor="middle" font-size="16" font-weight="650" fill="#087568">Points match</text>
+<path d="M441 117 H464 m-7 -6 l7 6 -7 6" stroke="#087568" stroke-width="2.4" fill="none"/>
+<rect x="472" y="75" width="222" height="84" rx="9" fill="#ffffff" stroke="#cbd9e9"/>
+<text x="583.0" y="113.0" text-anchor="middle" font-size="18" font-weight="700" fill="#087568">Check outlines</text>
+<text x="583.0" y="135.0" text-anchor="middle" font-size="15" font-weight="500" fill="#445c77">Compare drawn paths</text>
+<path d="M212 170H235V220H254" stroke="#a44a16" stroke-width="2" fill="none"/>
+<path d="M252 220 H269 m-7 -6 l7 6 -7 6" stroke="#a44a16" stroke-width="2.4" fill="none"/>
+<rect x="276" y="200" width="159" height="40" rx="7" fill="#ffeddc" stroke="none"/>
+<text x="355.5" y="225.44" text-anchor="middle" font-size="16" font-weight="650" fill="#a44a16">Points differ</text>
+<path d="M441 220 H464 m-7 -6 l7 6 -7 6" stroke="#a44a16" stroke-width="2.4" fill="none"/>
+<rect x="472" y="178" width="222" height="84" rx="9" fill="#ffffff" stroke="#cbd9e9"/>
+<text x="583.0" y="216.0" text-anchor="middle" font-size="18" font-weight="700" fill="#a44a16">Check input</text>
+<text x="583.0" y="238.0" text-anchor="middle" font-size="15" font-weight="500" fill="#445c77">Inspect committed samples</text>
+<circle cx="235" cy="170" r="4" fill="#285bb4"/>
+<rect x="24" y="286" width="672" height="38" rx="8" fill="#192d4c" stroke="none"/>
+<text x="360" y="311" text-anchor="middle" font-size="16" font-weight="550" fill="#ffffff">A matching point stream can still produce a different outline.</text>
+</svg>

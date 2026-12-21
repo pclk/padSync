@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="680" viewBox="0 0 720 340" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" stroke-linecap="round" stroke-linejoin="round">
+<title>Where does a notebook link open?</title>
+<desc>Handoff contains a notebook id, page id and web address. The Mac app opens the native destination. Without the app, Safari opens the address.</desc>
+<defs><pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="8" cy="8" r="0.85" fill="#d4dfea"/></pattern></defs>
+<rect x="0" y="0" width="720" height="340" rx="0" fill="#f3f6fb" stroke="none"/>
+<rect x="0" y="0" width="720" height="340" rx="0" fill="url(#dots)" stroke="none"/>
+<text x="25" y="38" text-anchor="start" font-size="23" font-weight="700" fill="#192d4c">Where does a notebook link open?</text>
+<text x="694" y="37" text-anchor="end" font-size="14" font-weight="700" fill="#285bb4" font-family="Menlo, Consolas, monospace">Links.swift</text>
+<path d="M26 56H694" stroke="#cbd9e9" stroke-width="1" fill="none"/>
+<rect x="24" y="127" width="188" height="86" rx="9" fill="#ffffff" stroke="#cbd9e9"/>
+<text x="118.0" y="166.0" text-anchor="middle" font-size="18" font-weight="700" fill="#285bb4">iPad Handoff</text>
+<text x="118.0" y="188.0" text-anchor="middle" font-size="15" font-weight="500" fill="#445c77">Notebook and page</text>
+<path d="M212 170H235V117H254" stroke="#087568" stroke-width="2" fill="none"/>
+<path d="M252 117 H269 m-7 -6 l7 6 -7 6" stroke="#087568" stroke-width="2.4" fill="none"/>
+<rect x="276" y="97" width="159" height="40" rx="7" fill="#dcf5ee" stroke="none"/>
+<text x="355.5" y="122.44" text-anchor="middle" font-size="16" font-weight="650" fill="#087568">App installed</text>
+<path d="M441 117 H464 m-7 -6 l7 6 -7 6" stroke="#087568" stroke-width="2.4" fill="none"/>
+<rect x="472" y="75" width="222" height="84" rx="9" fill="#ffffff" stroke="#cbd9e9"/>
+<text x="583.0" y="113.0" text-anchor="middle" font-size="18" font-weight="700" fill="#087568">MacAppModel</text>
+<text x="583.0" y="135.0" text-anchor="middle" font-size="15" font-weight="500" fill="#445c77">Open the native page</text>
+<path d="M212 170H235V220H254" stroke="#a44a16" stroke-width="2" fill="none"/>
+<path d="M252 220 H269 m-7 -6 l7 6 -7 6" stroke="#a44a16" stroke-width="2.4" fill="none"/>
+<rect x="276" y="200" width="159" height="40" rx="7" fill="#ffeddc" stroke="none"/>
+<text x="355.5" y="225.44" text-anchor="middle" font-size="16" font-weight="650" fill="#a44a16">No Mac app</text>
+<path d="M441 220 H464 m-7 -6 l7 6 -7 6" stroke="#a44a16" stroke-width="2.4" fill="none"/>
+<rect x="472" y="178" width="222" height="84" rx="9" fill="#ffffff" stroke="#cbd9e9"/>
+<text x="583.0" y="216.0" text-anchor="middle" font-size="18" font-weight="700" fill="#a44a16">Safari</text>
+<text x="583.0" y="238.0" text-anchor="middle" font-size="15" font-weight="500" fill="#445c77">Use the page URL</text>
+<circle cx="235" cy="170" r="4" fill="#285bb4"/>
+<rect x="24" y="286" width="672" height="38" rx="8" fill="#192d4c" stroke="none"/>
+<text x="360" y="311" text-anchor="middle" font-size="16" font-weight="550" fill="#ffffff">Native Handoff requires both apps to be signed by the same team.</text>
+</svg>

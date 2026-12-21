@@ -221,6 +221,8 @@ and `ios/PadSync/Notebook/PreviewThrottle.swift`.
 
 ## Live frames
 
+![Direct points 0 to 3 and relayed points 2 to 5 overlap. The Mac uses offsets to keep one copy of each point.](figures/frame-overlap.svg)
+
 Saved rows are the truth, but they arrive only after a stroke is finished and the send delay has
 passed. To make the Mac feel live, devices also send [[frame]]s: short messages sent directly or relayed by the room without storage.
 
@@ -297,6 +299,8 @@ common finding is that the receiving device was considered hidden and was on its
 negative. It is a hint, not a measurement of end-to-end delay.
 
 ## The Swift port
+
+![The app sends version 7, edits the row to version 8, then receives an acknowledgement for 7. Version 8 stays dirty.](figures/ack-race.svg)
 
 Both native apps use PadData. In `AppDatabase.swift`, batch reads can copy the JSON
 bytes directly into the request. The acknowledgement only needs each id and stamp.

@@ -213,6 +213,8 @@ off by name. Native outcomes are recorded by launching the Debug app with
 
 ### Measuring touch-to-ink latency
 
+![Contact in frame 100 and visible ink in frame 104 span four frame intervals. At 240 frames per second the delay is about 16.7 milliseconds.](figures/camera-latency.svg)
+
 A web page can't measure the time from the Pencil touching the glass to ink appearing; that needs a
 camera. With Low Power Mode off, zoom at 100%, and a camera recording at 240 frames per second or
 more that sees the Pencil tip and the screen's top-left corner: launch the app with
@@ -291,6 +293,8 @@ study tasks done with VoiceOver, the keyboard, the Pencil and the phone remote, 
 fixed format.
 
 ## CI and deploy
+
+![The same Markdown and SVGs ship through the web build and the Mac bundle. Deploying the Worker updates only the web copy.](figures/guide-release.svg)
 
 Run full local verification before committing. GitHub Actions deploys the
 site and Worker on relevant pushes to `main`. The workflow in

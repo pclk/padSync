@@ -164,6 +164,8 @@ notebook is saved. A crash mid-import never loses a shared file.
 
 ## Books and reading mode
 
+![Page 4 is the furthest page read. Scrolling quickly past page 6 does not unlock later content for AI requests.](figures/reading-boundary.svg)
+
 padSync can be a reading companion (`src/lib/epub.ts`, `src/lib/reading.ts`, `Bookshelf.tsx`):
 
 - **Import.** The browser reads the EPUB locally. Its converted pages sync like other notebook content. Its chapters are turned
