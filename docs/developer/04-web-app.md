@@ -1,29 +1,21 @@
 # The web app
 
-The web app includes the library, notebook editor, side panel and chat, flashcards, course pages,
-settings and this guide. Older Mac builds can still open `/mac-tools` (`MacReaderTools.tsx`)
-for import options, sources and session restore. Current builds handle those tasks in SwiftUI.
-The background service shares editor preferences and the revision queue through `mac-tools.ts`.
+The browser runs a React [[single-page app|single-page-app]]. For drawing and
+gestures, see [Ink and the notebook editor](#md-ink-and-the-notebook-editor).
 
-This chapter covers how it is built and served, how it works offline, and
-the screens around the editor. The editor and the handwriting engine have their own chapter,
-[Ink and the notebook editor](#md-ink-and-the-notebook-editor).
+Older Mac builds use `/mac-tools` (`MacReaderTools.tsx`) for imports, sources
+and session restore. Current builds use SwiftUI for those tasks and share editor
+preferences and the revision queue through `mac-tools.ts`.
 
 ## Built as static files
 
-The app is a React [[single-page app|single-page-app]] built with [[Vite|vite]] (`vite.config.ts`) and routed with
-[[React Router|react-router]]. `npm run build` writes a [[static export|static-export]] to `out/`: plain HTML,
-JavaScript and CSS files that any web server could serve. The Worker serves them as static assets.
+`npm run build` uses [[Vite|vite]] (`vite.config.ts`) to write a [[static export|static-export]]
+to `out/`. The Worker serves these files and the APIs for accounts, files,
+courses and AI jobs. Notebooks read local data during sync. The guide opens
+without a session.
 
-Notebook screens can draw from local data while the network catches up. The build
-also includes this guide, which can open without a session. The Worker supplies
-the online APIs for account data, files, courses and AI jobs.
-
-The consequences show up throughout the code:
-
-- **One page, every screen.** `index.html` loads `src/main.tsx`, which lists the routes. Each
-  screen's code is loaded the first time it's opened, and moving to a screen waits for its code
-  rather than flashing a blank page.
+- **Routing.** `index.html` loads `src/main.tsx`, which defines the [[React Router|react-router]]
+  routes. Navigation waits for each screen's code on first use.
 - **The addresses stay plain files.** The build writes a copy of the page for each screen
   (`notebook.html`, `cards.html`, …) and a `404.html`, so the Worker serves them as ordinary files
   (`/notebook` is `notebook.html`), and a missing file still gets a 404 rather than a page. The

@@ -10,9 +10,6 @@ Chat turns, job files, account preferences and uploaded PDFs have separate APIs.
 For example, syncing a PDF page gives another device a reference. Opening it still
 requires a local copy of the original or a successful download.
 
-This chapter describes that shape, the kinds of entity, the timestamps that decide which change
-wins, how deletion and history work, and where each device keeps its data.
-
 ## The shape of an entity
 
 ```ts

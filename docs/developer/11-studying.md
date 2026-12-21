@@ -1,25 +1,21 @@
 # Studying
 
-Once a course has pages, padSync helps you study them: spoken and typed dialogues that keep a record
-of what you understand, flashcards with spaced repetition, and practice generated from your own
-mistakes. This chapter explains the study record, the flashcard system, and the practice and
-assessment features built on them.
+The study record tracks open questions and misconceptions across sessions.
+Flashcards schedule review, and recorded mistakes can become practice questions.
 
 ## The study method behind the pages
 
-Each section of a generated page is studied in one **phase**, chosen from the page it's on. The
-phase decides how the AI behaves:
+The page determines the dialogue phase for each section.
 
-| Page | Phase | The AI is |
+| Page | Phase | AI behaviour |
 | --- | --- | --- |
-| The week's **Overview** | Survey and Question | a guide: asks what you think a figure shows and what you'd want to know, and doesn't teach the material yet |
-| A concept's section on the **Reference** | Read and Recite | a tutor that fades into a naive student: it checks the foundations first when the concept is cold or low or a prerequisite is weak, explains one small step (grounded in the page) when one is missing or you ask, then has you explain it in your own words, asks "why?", catches jargon and hedged guesses |
-| **Consolidation and Review** (`review-wNN`) | Consolidation and Review | an examiner and peer: the week's one idea, how the concepts connect, which preview questions you can now do |
-| A **problem** page about a concept (a problem set, diagnostic exercise, practice or follow-up check) | Problem Coaching | a coach, not a solver: asks for your next move, checks each step or two you write or say, nudges when you're stuck, and keeps the rest of the solution hidden unless you ask |
+| Weekly **Overview** | Survey and Question | Ask what a figure shows and what the student wants to learn. Defer instruction. |
+| Concept on the **Reference** | Read and Recite | Check unfamiliar concepts and weak prerequisites. Explain one missing step from the page when needed or requested. Ask the student to explain it back and clarify jargon or guesses. |
+| **Consolidation and Review** (`review-wNN`) | Consolidation and Review | Ask for the week's central idea, links between concepts and answers to earlier preview questions. |
+| Problem set, diagnostic, practice or follow-up | Problem Coaching | Ask for the next move, check one or two steps at a time and offer a prompt if needed. Reveal the remaining solution only on request. |
 
-You still learn by explaining: the AI explains only the one missing step, then hands the floor back
-with a check question. How much it scaffolds is its judgement, made from the Concept Context below;
-there is no mode switch or turn counter.
+The model uses **Concept Context** to decide how much help to give.
+There is no fixed turn count or manual mode switch.
 
 A problem page's concept comes from its practice metadata, its follow-up check or a concept-id tag
 (`conceptOf` in `src/lib/study-file.ts`).

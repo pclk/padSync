@@ -1,25 +1,21 @@
 # Courses and the pipeline
 
-A **course** connects a library folder to originals on the Mac. A scan finds
-files. An approved syllabus gives each topic a stable id. Processing then builds
-weekly study material, normally an **Overview** before the lecture and a
-**Reference** for study afterwards. Custom pages and interactive activities
-are separate outputs.
+A **course** links a library folder to original files on the Mac. The approved
+syllabus assigns stable topic ids. The pipeline normally writes a weekly
+**Overview** before the lecture and a **Reference** afterwards. Custom pages
+and interactive activities are separate outputs.
 
 ## Follow one update
 
-Suppose you add a tutorial and its answer sheet for Week 5. Scan the folder,
-check the week and page ranges, and select both files. The existing syllabus
-determines which topics can receive the material. An ordinary study run can
-give the writer the original page images. To recover handwritten grading keys,
-choose Source-faithful before processing the pair. A derived practice answer
-does not become an official key.
-
-The first preview can arrive while the model is still writing. Wait for checks
-before studying the result as a notebook. The submitting client can publish
-new pages and sync them to the iPad. Changes to existing material go through
-review. Approving an update reuses the existing sections so your ink stays
-with the same concepts.
+1. Scan the folder and select the Week 5 tutorial and answer sheet. Verify
+   the week and page ranges against the approved syllabus.
+2. For study pages, the writer can use the original page images. For handwritten
+   grading keys, choose **Source-faithful** before processing. Generated practice
+   answers cannot serve as official keys.
+3. Wait for checks to finish. A preview can appear while writing is in progress.
+4. The submitting client can publish new pages and sync them to the iPad.
+   Review edits to existing pages before applying them. Reusing sections keeps
+   ink attached to the same concepts.
 
 | Operation | Code and result |
 | --- | --- |
@@ -33,9 +29,7 @@ with the same concepts.
 
 ## Which settings change the result
 
-The following settings answer different questions. A course can use all these
-defaults together. Saved choices can differ between the Mac app and a browser
-profile on the same Mac.
+The native app and browser profiles on the same Mac can save different settings.
 
 | Choice | Initial value | Effect |
 | --- | --- | --- |

@@ -1,8 +1,7 @@
 # Chat, sub-agents and voice
 
-A notebook conversation can start with a selection on the iPad, continue by voice
-on the Mac and be read in a browser. The room owns the thread and turns. The
-[Mac bridge](#md-the-mac-bridge-and-ai-jobs) runs the model and optional tools.
+The room stores threads and orders turns across clients. The
+[Mac bridge](#md-the-mac-bridge-and-ai-jobs) runs the selected AI tools.
 
 | Client | Entry points | Responsibilities |
 | --- | --- | --- |
@@ -13,10 +12,9 @@ on the Mac and be read in a browser. The room owns the thread and turns. The
 
 ## Threads and turns
 
-A thread belongs to a notebook (or to none). Each message you send is a **turn**, stored as a
-[[job]] of kind `chat`: the question is your message, the output is the reply. Reusing jobs means a
-chat turn gets everything jobs already have: claiming, streaming, cancellation, input uploads,
-heartbeats and returned files.
+A thread can belong to a notebook or stand alone. Each turn is a `chat` [[job]]
+with the question as input and the reply as output. It uses the job system for
+claiming, streaming, cancellation, uploads, heartbeats and returned files.
 
 - **Order.** A turn is only claimed once every earlier turn of its thread has finished (done, failed
   or cancelled). You can send while a reply is still streaming; the new turn waits.

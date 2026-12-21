@@ -1,26 +1,21 @@
 # Ink and the notebook editor
 
-This chapter covers the web's notebook editor (`src/components/NotebookEditor.tsx`,
-`SectionView.tsx`) and its handwriting engine (`src/ink/`). On the iPad the native app draws ink
-with [[PencilKit|pencilkit]]. The native Mac reader uses Core Graphics.
-The engine here runs in the browser, the Mac's writing editor and replay tests.
-They share page coordinates and stroke data. See [The iOS app](#md-the-ios-app)
-for the PencilKit conversion.
+The browser, Mac writing editor and replay tests use `src/ink/`. The iPad uses
+[[PencilKit|pencilkit]] and the native Mac reader uses Core Graphics. All three
+share page coordinates and stroke data. See [The iOS app](#md-the-ios-app)
+for stroke conversion.
 
 ## The editor
 
-`NotebookEditor.tsx` owns a notebook's column of pages, the toolbar, zoom, panning, gestures and, on
-the Mac, the side panel. Each page is drawn by `SectionView.tsx`.
+`src/components/NotebookEditor.tsx` manages the page column, toolbar, zoom,
+panning, gestures and Mac side panel. `SectionView.tsx` draws one page.
 
 ### Only pages near the screen exist
 
-A notebook can have hundreds of pages and tens of thousands of strokes. Mounting all of them would
-make opening a notebook slow and use too much memory on the iPad. The editor uses [[windowing]]
-(`src/lib/section-window.ts`): every page keeps a slot in the column with the height it last
-measured, so the scroll bar, jumping to a page and following the iPad all work across the whole
-notebook, but only the slots near the screen hold a real `SectionView` with its database queries for
-ink, text boxes and pictures. As you scroll, slots in front of you mount and slots behind you
-unmount.
+[[Windowing|windowing]] (`src/lib/section-window.ts`) keeps a slot at each page's
+last measured height. Only nearby slots mount a `SectionView` and query ink,
+text boxes and pictures. The slots preserve scroll positions, page jumps and
+following as views mount and unmount.
 
 ### What a page is made of
 

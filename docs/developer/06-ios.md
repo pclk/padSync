@@ -1,31 +1,18 @@
 # The iOS app
 
-The iPad is where you study, and the native app is how you write there. It is **native Swift**
-throughout: the library, books, Today, flashcards, settings, capture and the notebook editor are
-SwiftUI and UIKit screens over the app's own [[SQLite|sqlite]] database (through [[GRDB|grdb]]), drawing ink with
-Apple's [[PencilKit|pencilkit]]. The same build installs on an iPhone, where it becomes a flashcard reviewer,
-a capture camera and a reader.
-
-The app draws printed content from shared [[layout artifacts|artifact]] and native
-layouts. It does not load the site's library, settings or editor. Two narrow uses
-of [[WebKit|wkwebview]] remain. One imports data from earlier builds. The other
-displays course previews and interactive activities in isolation.
+One SwiftUI and UIKit app serves both devices. The iPad editor uses
+[[PencilKit|pencilkit]]. The iPhone focuses on card review, capture and reading.
+See [Philosophy](#md-philosophy) for device roles.
 
 ## Why native
 
-padSync started as a [[PWA|pwa]] in Safari, and the web editor still works on the iPad. The app went
-native, screen by screen, for four reasons:
+Native input supports Pencil Pro squeeze, barrel roll, hover previews and haptics.
+The app owns its [[SQLite|sqlite]] database and offline queues through [[GRDB|grdb]].
+Safari can clear the web [[PWA|pwa]]'s storage independently.
 
-1. **Feel.** PencilKit draws with Apple's own low-latency path, and native lists, sheets, gestures
-   and haptics respond at the system's speed. The owner's rule: if an approach can't match native
-   smoothness, it isn't used.
-2. **Pencil Pro features.** Squeeze, barrel roll, hover previews and haptic feedback are only
-   available to native code.
-3. **Reliability.** A PWA's storage can be cleared by Safari; the app's database and its offline
-   queues are its own.
-4. **Fit to the device.** The iPad writes and browses; the iPhone reviews, approves and captures; the
-   Mac manages and talks to the AI (see [Philosophy](#md-philosophy)). Native screens can be shaped
-   for each instead of one page shrinking to fit.
+Printed pages use shared [[layout artifacts|artifact]] or native layouts.
+[[WebKit|wkwebview]] handles legacy data import and isolated course previews
+and activities.
 
 ## How the app is put together
 

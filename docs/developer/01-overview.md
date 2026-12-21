@@ -1,17 +1,12 @@
 # Overview
 
-Draw a line on the iPad. The Mac can show the tip moving before you lift the Pencil. Close
-the notebook and open it tomorrow, and the line is still there. Two different paths make
-this work. A live message carries the moving tip. A saved [[entity]] carries the finished
-stroke. Only the second path can restore a page after a disconnect.
+A stroke takes two paths. Live messages preview the moving Pencil tip on the Mac.
+The iPad saves the finished stroke as an [[entity]]. Only the saved row can
+restore the stroke after a disconnect.
 
-This guide follows those paths through the code. For the design priorities and the role of
-each device, start with [Philosophy](#md-philosophy). For a first local run, see
-[Testing and operations](#md-testing-and-operations). In the browser, hover, tap or focus a
-dotted term for its definition. The web glossary collects them all. The Mac app
-includes a searchable copy of the chapters under Help → Help and Developer Documentation.
-In either reader, select an illustration to enlarge it. **Zoom in** lets you inspect
-the labels and **Fit** returns to the whole drawing.
+See [Philosophy](#md-philosophy) for device roles and [Testing and operations](#md-testing-and-operations)
+for local setup. The web guide defines dotted terms on hover, tap or focus.
+On Mac, open **Help → Help and Developer Documentation** to search offline.
 
 ## The five programs
 
@@ -23,10 +18,9 @@ the labels and **Fit** returns to the whole drawing.
 | Cloudflare [[Worker|worker]] | Static site, sign-in, sync, chat, job queue, file access and live message routing | `worker/src/index.ts`, `worker/src/room.ts` and `worker/src/api/` |
 | Mac [[bridge]] | Runs local commands, reads course files, calls signed-in AI tools and reports results | `bridge/padsync-bridge.ts`, `bridge/lib.ts` and `bridge/pipeline.ts` |
 
-The **Mac app and the bridge are separate processes**. The bridge can keep taking jobs after
-the window closes or the app quits. A working notebook connection tells you that sync can
-reach the server. It tells you nothing about the Mac's power state, the bridge token or the
-provider's login. Check those separately if a question stays queued.
+The **Mac app and bridge run separately**. Quitting the app can leave the bridge
+running. If edits sync but questions stay queued, check whether the Mac is awake,
+the bridge token is valid and the provider is signed in.
 
 ## How they fit together
 
@@ -63,23 +57,19 @@ row from the native store and reading it from the web editor are different opera
    A chat can show text as it arrives. Applying proposed edits is a separate operation.
    Once accepted, notebook and card edits travel by ordinary sync.
 
-## The ideas everything rests on
+## What clients share
 
-- **Local writes come first.** Writing and reviewing downloaded material can continue
-  offline. A notebook's row can arrive before its PDF. Check file availability separately
-  before relying on a course offline. Guest data stays in a separate local store.
-- **Conflicts are per row.** The higher [[hybrid logical clock|hlc]] stamp wins
-  ([[last writer wins|lww]]). Two new strokes usually have different ids. Two edits to
-  the same text box compete for one row. A [[soft delete|soft-delete]] travels like an edit.
-- **Different records have different lifetimes.** The room stores notebook rows, chat turns
-  and job state. A live view message is disposable. Original course files can stay on the
-  Mac. Uploaded PDFs and shared page layouts live in [[R2|r2]].
-- **Printed content and handwriting must line up.** Devices share a page width and can
-  reuse a [[layout artifact|artifact]] for a given revision. Changing fonts or page layout
-  can affect existing annotations. See [The iOS app](#md-the-ios-app).
-- **Shared behaviour has two implementations.** Both native apps use the Swift packages in
-  `ios/Packages/`. TypeScript implements the browser side. Tests compare their answers
-  on shared examples. The Worker validates what can travel between them.
+- **Rows.** The higher [[hybrid logical clock|hlc]] stamp wins per row
+  ([[last writer wins|lww]]). Two strokes have separate ids. Edits to one text box
+  compete. A [[soft delete|soft-delete]] follows the same rule.
+- **Files.** A synced row can arrive before its PDF. Check downloads before
+  going offline. Uploaded PDFs and shared layouts live in [[R2|r2]]. Course
+  originals can stay on the Mac. Guest data stays local.
+- **Coordinates.** Clients share a page width and can reuse a [[layout artifact|artifact]]
+  per revision. Reflow can move text away from existing ink. See [The iOS app](#md-the-ios-app).
+- **Behaviour.** Both native apps use Swift packages in `ios/Packages/`. Shared
+  examples test Swift and browser TypeScript against the same inputs. The Worker
+  validates exchanged data.
 
 ## Who uses which device
 

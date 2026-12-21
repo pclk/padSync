@@ -11,9 +11,8 @@ lifecycle and [Courses and the pipeline](#md-courses-and-the-pipeline) for cours
 
 ## Installing and running the bridge
 
-The bridge needs Node 22.18 or later. It uses Node's built-in TypeScript type stripping, so its
-`.ts` files run directly with no build step; the catch is that they may only use TypeScript syntax
-that can be erased (no enums, no namespaces).
+Use Node 22.18 or later for the bridge. Node strips types and runs `.ts` files
+directly. Avoid syntax that requires compilation, including enums and namespaces.
 
 In the Mac app, choose **padSync → Set Up AI on This Mac…**. The app creates a
 bridge token, runs setup and installs the background agent. For manual setup,

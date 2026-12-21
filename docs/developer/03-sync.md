@@ -1,32 +1,25 @@
 # Sync
 
-Sync is how a stroke drawn on one device appears on another. It is the heart of padSync, and most
-of its subtle bugs have lived here, so this chapter goes into detail.
+Signed-in clients exchange notebook rows and events with the account's room.
+Files, account preferences and chats use separate requests.
 
-Code: `src/lib/sync.ts` (the web's sync engine), `src/lib/sync-socket.ts` (its connection to the
-room), `src/lib/sync-policy.ts` (timings), `worker/src/core.ts` (the server's store),
-`worker/src/room.ts` and `worker/src/index.ts` (sockets), and the Swift port in
-`ios/Packages/PadData/Sources/PadData/SyncEngine.swift` and `SyncSocket.swift`.
+| Component | Entry points |
+| --- | --- |
+| Browser | `src/lib/sync.ts`, `src/lib/sync-socket.ts`, `src/lib/sync-policy.ts` |
+| Worker | `worker/src/core.ts` for storage, `worker/src/room.ts` and `worker/src/index.ts` for sockets |
+| Native clients | `ios/Packages/PadData/Sources/PadData/SyncEngine.swift` and `SyncSocket.swift` |
 
 ## The big picture
 
 ![While the Pencil moves, live frames preview an unfinished line. After lift, sync commits a row that other devices can replay.](figures/ink-sync.svg)
 
-Each signed-in client keeps a local copy of synced entities. The exchange covers
-notebook data and events. Files, account preferences and chats have separate requests.
+1. A local edit marks its row [[dirty]]. Clear the flag after server acknowledgement.
+2. The server assigns each accepted row a sequence number ([[seq]]). Each client
+   requests rows after its last received number, the [[cursor]].
+3. Clients and server keep the higher [[HLC|hlc]] stamp for each row.
 
-- **Sending**: every local change marks its row [[dirty]]. The sync engine sends dirty rows to the
-  server and clears the flag once the server confirms it has them.
-- **Receiving**: every row the server accepts gets the next number in a sequence ([[seq]]). Each
-  device remembers the highest number it has received, its [[cursor]], and asks for "everything
-  after my cursor".
-- **Deciding**: when a row arrives that the device already has, the newer [[HLC|hlc]] stamp wins. The
-  server applies exactly the same rule, so every copy ends up with the same winner.
-
-Because the rule is applied per entity and entities are small, this is safe in practice: the iPad
-and the Mac drawing on the same page create different strokes, and nothing conflicts. A real
-conflict needs both devices to change the very same row, such as renaming the same notebook, and
-then the later rename wins.
+Two devices drawing on one page create separate strokes. Two devices renaming
+one notebook update the same row, so only one name survives.
 
 ## One exchange: send and receive together
 
@@ -153,13 +146,9 @@ starts one if `head - cursor` exceeds 20,000 after an exchange. The first
 continue from `after`. A row edited during the download gets a later sequence number
 and arrives through ordinary sync after the snapshot.
 
-Two refinements make a new device useful quickly:
-
-- **Priority kinds first.** A fresh device first downloads only `folder`, `notebook`, `card` and
-  `cardstate` (`PRIORITY_KINDS`). The library and flashcards work within seconds while years of ink
-  continue downloading in the background.
-- **No deleted ink.** If the device started with nothing at all, deleted strokes, text boxes and
-  images are left out: nothing would ever display them there.
+A new device downloads `folder`, `notebook`, `card` and `cardstate`
+(`PRIORITY_KINDS`) before ink. If the store starts empty, the snapshot can
+omit deleted strokes, text boxes and images.
 
 ## Recovery: room generations
 

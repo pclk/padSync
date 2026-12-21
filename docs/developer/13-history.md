@@ -1,9 +1,7 @@
 # History and decisions
 
-Use this chapter to understand decisions that still shape the code. Dates
-describe what shipped at the time. The [overview](#md-overview) shows what
-runs today. Earlier design notes and the original implementation sequence
-remain in Git history.
+For the current architecture, see the [overview](#md-overview).
+Git history contains the original design notes and implementation sequence.
 
 ## Timeline
 
@@ -11,39 +9,30 @@ remain in Git history.
 
 | When | What happened |
 | --- | --- |
-| 16 Nov 2026 | First version: an offline-first Pencil notebook as a [[PWA|pwa]], syncing to a Mac through Next.js API routes on Vercel and a Neon Postgres database. GitHub sign-in restricted to one account. |
-| 17 Nov | A redesign: the adaptive layout and the chat panel on the Mac, context controls for Ask AI, direct PDF notebooks (stored in Neon's object storage), library polish. Neon Realtime added so devices heard about changes without polling. |
-| 18 Nov | A night of Pencil work: the freeze where the Pencil stopped taking input, smoother lines, stray dots, every pen parameter made adjustable. Pencil recording and replay built in three stages. The chat revamp: logins and models read from the Mac. |
-| 19 Nov | An overnight run: Safari's placeholder pressure and lift-off point, pinch zoom fixes, lasso *Duplicate*, a clearer Settings page, a lighter notebook start-up. Zoom extended to 25–300%, the Mac tool sidebar. |
-| 21–22 Nov | The native iPad app: the shell and store on the 21st, then an overnight queue on the 22nd (page content via the bundled renderer, text boxes, pages, rotation, Pencil Pro, realtime, undo across remote changes, lasso to Ask AI, the store bridge). |
-| 1 Dec | **The move to Cloudflare.** Sync moved to a Durable Object; the API (sign-in, prefs, sync timing, jobs, chat, bridge, PDFs) was ported to the Worker; the web app became a static export served from the Worker; PDFs moved to R2; Neon and Vercel were retired with one-off migration scripts. |
-| 2 Dec | Books and the reading companion. |
-| 7 Dec | **Next.js retired.** The web app moved to Vite and React Router, with the same addresses and offline behaviour. Next.js was only building static files and routing between them, and its export needed workarounds for offline use. |
-| 7 Dec | The original Mac app put the web editor in a Swift window. Parking the window kept WebKit receiving ink and replies while it was out of sight. |
-| 8 Dec | The iPad and iPhone moved the remaining app screens to Swift. Older installations could still have unsynced edits in web storage, so recovery code stayed. |
-| 12 Dec onwards | The interface redesign clarified the roles of Library, Sources, Cards and Chats on each device. The Mac gained native navigation, notebooks, chat, course controls, settings and an offline guide. |
-| 19–20 Dec | Handwriting review and direct study-page generation separated two tasks. A writer can use the scoped originals to teach a topic. Source-faithful processing preserves detailed working and uncertain readings for inspection. |
+| 16 Nov 2026 | The offline [[PWA|pwa]] used Next.js routes on Vercel, Neon Postgres and single-account GitHub sign-in. |
+| 17 Nov | Neon Realtime delivered change notifications. The Mac gained the chat panel, context controls and PDF notebooks. |
+| 18–19 Nov | Pencil recording and replay helped diagnose lost input, stray dots and Safari pressure and lift-off samples. Zoom expanded to 25–300%. |
+| 21–22 Nov | The native iPad editor added a local store, bundled renderer, Pencil Pro support, undo across remote changes and lasso prompts. |
+| 1 Dec | The Cloudflare Worker took over the API and static site. Sync moved to a Durable Object and PDFs to R2. Neon and Vercel were retired. |
+| 2 Dec | Books and the reading companion shipped. |
+| 7 Dec | Vite and React Router replaced Next.js. The first Mac app hosted the web editor in a Swift window. |
+| 8 Dec | iOS screens moved to Swift. Recovery code remained for unsynced web edits. |
+| From 12 Dec | The Mac gained native navigation, notebooks, chat, course controls, settings and an offline guide. |
+| 19–20 Dec | Direct page generation and handwriting review became separate workflows. |
 
 ## Why it is built this way
 
-**Why one Durable Object instead of a database server?** The Postgres version needed a database lock
-around every write, so that sequence numbers were committed in order and a device's cursor never
-skipped a row that committed late. It also needed Neon Realtime for push notifications, Vercel for
-the API, and a separate object store, each with its own limits (Vercel's 4.5 MB request body limit
-shaped the AI bundle's size cap). Each room now orders writes and assigns
-sequence numbers in one Durable Object. Its SQLite store, connected sockets
-and change history share that boundary. Large files live in R2.
+**Write ordering.** Postgres needed a lock to keep sequence numbers in commit
+order. Otherwise a client could advance its cursor past a late commit. Each
+Durable Object now assigns sequence numbers and orders writes alongside its
+SQLite history and sockets. R2 stores large files. The original AI bundle cap
+reflected Vercel's 4.5 MB request limit.
 
-**Why a static export?** Every screen reads the device's own database, so server rendering had
-nothing to do. A static export can be served as cheap static assets and cached completely for
-offline use. That is also why Next.js was dropped for Vite: with no server, Next.js only bundled and
-routed, and its export needed extra build steps (listing its chunks and its router's page data for
-the service worker) that a single-page app doesn't.
+**Static export.** Screens read local data. Vite packages the app for offline
+use without the extra Next.js steps to list chunks and router data for caching.
 
-**Why does the Worker never call an AI model?** Running the CLIs on the Mac uses existing
-subscriptions instead of API credits, keeps keys off the server, gives the AI the Mac's files
-(course folders, recordings), and gets session resumption, web search and sandboxes from the tools
-themselves.
+**AI execution.** Mac command-line tools use existing subscriptions, local files,
+session resumption, search and sandboxes. Provider credentials stay off the Worker.
 
 **Why keep raw Pencil samples?** The web editor can replay recorded input
 and improve smoothing without rewriting every stored point. Keeping each

@@ -1,10 +1,9 @@
 # The Worker
 
-The Cloudflare [[Worker|worker]] serves the web build and the API at `p.siew.dev`.
-`sync.siew.dev` reaches the same deployment. `worker/cloudflare.config.ts` binds
-the static site, a [[Durable Object|durable-object]] per account and the [[R2|r2]]
-bucket. The Worker stores jobs and relays results. The Mac runs AI commands and
-processes course originals.
+The Cloudflare [[Worker|worker]] serves the site and API at `p.siew.dev` and
+`sync.siew.dev`. `worker/cloudflare.config.ts` binds static assets, one
+[[Durable Object|durable-object]] per account and an [[R2|r2]] bucket.
+The Worker queues jobs and relays results. The Mac runs AI commands and processes course files.
 
 ## How a request is handled
 

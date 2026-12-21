@@ -2,10 +2,8 @@
 
 ## Start from a clean checkout
 
-Run commands from the repository root. Use Node 26 as in the deployment
-workflow. The locked Worker CLI asks for at least 26.12 on that line. The web
-app and Worker have separate lockfiles. Install both even when you only plan
-to run the tests.
+Use Node 26.12 or later on the 26.x line to match deployment and the locked
+Worker CLI. Install both lockfiles from the repository root, including for tests.
 
 ```bash
 npm ci

@@ -16,24 +16,17 @@ for a route and `mac/PadSyncMac/App/MainMenu.swift` for keyboard commands.
 Full Web Mode remains available for compatibility and testing. The Debug harness
 can start it with `-webShell`. For ordinary writing use **Write on this Mac**.
 
-## Why an app at all
+## Native sync and system integrations
 
-The native store maintains its own [[WebSocket|websocket]] and can receive changes
-without loading the web editor. Browser tabs close the sync socket when hidden and
-can be throttled. A loaded Mac web view also needs protection from throttling.
-The original timing measurements are in `docs/mac-app-plan.md`.
+The native store keeps its own [[WebSocket|websocket]] even when the web editor
+is closed. Hidden browser tabs close their sync socket. The app parks loaded web
+views to limit throttling. See `docs/mac-app-plan.md` for timing measurements.
 
-The app adds several system integrations.
-
-- **The window stays awake out of sight**: the stroke drawn on the iPad and the reply the AI
-  writes reach the Mac at once, however long it was put away.
-- **Notifications** when a reply, a course job or another background job finishes, and when new
-  cards arrive for approval, only while you aren't looking at padSync.
-- **A Dock badge** counting the cards waiting for approval.
-- **The bridge in the menu bar**: whether it runs, which AI tools it found, and set-up without
-  pasting a token.
-- **padsync:// links and [[Handoff|handoff]]** from the iPad's notebook editor.
-- **Dialogue audio** that starts without a click.
+The Dock badge counts pending card approvals. When the app is out of view,
+notifications report completed jobs, replies and cards awaiting approval.
+The menu bar shows bridge status, detected AI tools and setup controls.
+The app also handles `padsync://` links, [[Handoff|handoff]] from the iPad editor
+and dialogue audio without a click.
 
 ## How the app is put together
 
