@@ -1,8 +1,8 @@
 # padSync for Mac
 
 The main window uses SwiftUI and AppKit. Library, Books, Cards, Chats,
-Sources, Settings and the notebook reader use the native store. **Write on
-this Mac** opens the web editor. Some course and document tools also use
+Sources, Settings and notebook editing use the native store. **Write on
+this Mac** opens the web editor for drawing. Some course and document tools also use
 WebKit. The [Mac app chapter](../docs/developer/06-mac-app.md) explains the
 boundary. A browser tab runs the [web client](../docs/developer/04-web-app.md)
 and syncs through the same Worker.
@@ -10,6 +10,19 @@ and syncs through the same Worker.
 The [AI bridge](../docs/developer/08-bridge.md) runs separately. Its menu
 bar item reports which tools can take jobs. The offline guide is under
 **Help → Help and Developer Documentation**.
+
+## Editing a notebook
+
+Click a page and press **⌘V** to paste an image or plain text at that point.
+You can also drop an image file or text onto the page. Right-click the
+page or use **+** to insert a picture or create a text box.
+
+- Drag an item to move it. Use the arrow keys to nudge it and Shift for larger steps.
+- Drag a picture corner to scale it proportionally. Double-click to crop,
+  adjust the edges or move the crop area, then press Return to apply or Esc to cancel.
+- Double-click a text box to change its text or font size. Drag either side to reflow the text.
+- Use **⌘C**, **⌘X**, Delete, **⌘Z** and **⇧⌘Z** on the focused page.
+  Click blank paper or press Esc to deselect and allow iPad following to resume.
 
 ## Build and run
 

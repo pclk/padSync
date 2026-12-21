@@ -195,6 +195,13 @@ public final class AppDatabase: Sendable {
     /// Stamps each entity with a fresh clock, marks it dirty and stores it. Returns what was written.
     @discardableResult
     public func save(_ entities: [Entity]) throws -> [Entity] {
+        try save(entities, validating: { _ in })
+    }
+
+    /// Validate a snapshot (e.g. an open crop or text draft) in the same transaction as the
+    /// write, so an incoming sync cannot change the row between the check and the edit.
+    @discardableResult
+    public func save(_ entities: [Entity], validating validate: @Sendable (Database) throws -> Void) throws -> [Entity] {
         #if DEBUG
         if StoreFaults.failSaves > 0 {
             StoreFaults.failSaves -= 1
@@ -202,6 +209,7 @@ public final class AppDatabase: Sendable {
         }
         #endif
         return try writer.write { db in
+            try validate(db)
             let now = Date().timeIntervalSince1970 * 1000
             if entities.count > 1 {
                 let historyIds = entities.compactMap { Self.historyKinds.contains($0.kind) ? $0.id : nil }

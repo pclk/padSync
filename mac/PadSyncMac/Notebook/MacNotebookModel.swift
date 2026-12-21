@@ -26,6 +26,7 @@ final class MacNotebookModel {
         let compiledStrokes: [QuartzRenderer.CompiledStroke]
         let texts: [QuartzRenderer.TextBoxSpec]
         let images: [QuartzRenderer.ImageSpec]
+        var objects: [NotebookObject] = []
         let hasPrintedContent: Bool
         let layoutRevision: String?
         /// O(1) fingerprint of settled ink/text/images so `SectionSettledInkView` skips redundant redraws.
@@ -36,6 +37,7 @@ final class MacNotebookModel {
 
     let notebookId: String
     let chat: MacChatModel
+    let editor: MacNotebookEditor
     private(set) var title: String = "Notebook"
     private(set) var sections: [SectionBundle] = []
     @ObservationIgnored private var sectionIndex: [String: Int] = [:]
@@ -76,6 +78,7 @@ final class MacNotebookModel {
 
     init(notebookId: String, store: MacStore, artifactMaker: ArtifactMaker) {
         self.notebookId = notebookId
+        self.editor = MacNotebookEditor(book: notebookId, store: store)
         self.chat = MacChatModel(scopeId: notebookId)
         self.store = store
         self.artifactMaker = artifactMaker
@@ -149,6 +152,11 @@ final class MacNotebookModel {
                     self.title = nbTitle
                     self.sectionIndex = Dictionary(uniqueKeysWithValues: bundles.enumerated().map { ($1.id, $0) })
                     self.sections = bundles
+                    if let selected = self.editor.selection {
+                        if let index = self.sectionIndex[selected.row.parentId] {
+                            self.editor.reconcile(bundles[index].objects.first { $0.row.id == selected.row.id })
+                        } else { self.editor.select(nil) }
+                    }
                     self.store.retireSavedInk(in: nbId) { section, stroke in
                         guard let index = self.sectionIndex[section] else { return false }
                         return bundles[index].strokeIDs.contains(stroke)
@@ -273,36 +281,17 @@ final class MacNotebookModel {
             }
         }
 
-        let secTexts = textRows
-        let texts: [QuartzRenderer.TextBoxSpec] = secTexts.compactMap { t in
-            guard let text = t.data["text"]?.string else { return nil }
-            return QuartzRenderer.TextBoxSpec(
-                x: t.data["x"]?.double ?? 40,
-                y: t.data["y"]?.double ?? 40,
-                w: t.data["w"]?.double ?? 320,
-                text: text,
-                fontSize: t.data["fontSize"]?.double ?? 18,
-                color: t.data["color"]?.string ?? "#111827"
-            )
-        }
+        // Same back-to-front order as Quartz. Keep the row identity for hit-testing and edits.
+        let objects = (imageRows + textRows).compactMap(NotebookObject.init)
+        let images = objects.compactMap(\.image)
+        let texts = objects.compactMap(\.text)
 
-        let secImages = imageRows
-        let images: [QuartzRenderer.ImageSpec] = secImages.compactMap { im in
-            guard let src = im.data["src"]?.string else { return nil }
-            return QuartzRenderer.ImageSpec(
-                x: im.data["x"]?.double ?? 40,
-                y: im.data["y"]?.double ?? 40,
-                w: im.data["w"]?.double ?? 200,
-                h: im.data["h"]?.double ?? 200,
-                src: src
-            )
-        }
-
-        let maxChildHLC = (secStrokes.map(\.hlc) + secTexts.map(\.hlc) + secImages.map(\.hlc)).max() ?? ""
-        let settledKey = "\(sec.hlc)|\(secStrokes.count)|\(secTexts.count)|\(secImages.count)|\(maxChildHLC)"
+        let maxChildHLC = (secStrokes.map(\.hlc) + textRows.map(\.hlc) + imageRows.map(\.hlc)).max() ?? ""
+        let settledKey = "\(sec.hlc)|\(secStrokes.count)|\(textRows.count)|\(imageRows.count)|\(maxChildHLC)"
 
         let inkBottom = Self.maxStrokeY(strokes)
-        let textBottom = texts.map { $0.y + 120 }.max() ?? 0
+        let textBottom = objects.filter { $0.row.kind == .textbox }
+            .map { max($0.frame.minY + 120, $0.frame.maxY) }.max() ?? 0
         let imageBottom = images.map { $0.y + $0.h }.max() ?? 0
         let minH = d["minHeight"]?.double ?? 0
         let hasPrinted = LayoutRevision.hasPrintedContent(d)
@@ -325,6 +314,7 @@ final class MacNotebookModel {
             compiledStrokes: compiledStrokes,
             texts: texts,
             images: images,
+            objects: objects,
             hasPrintedContent: hasPrinted,
             layoutRevision: rev,
             settledKey: settledKey,
@@ -411,7 +401,7 @@ final class MacNotebookModel {
     }
 
     var remoteFollowTarget: LiveViewFrame? {
-        guard followIPad, let v = store.latestRemoteView, v.at > ignoreFramesThrough, v.notebookId == notebookId else { return nil }
+        guard followIPad, !editor.isEditing, let v = store.latestRemoteView, v.at > ignoreFramesThrough, v.notebookId == notebookId else { return nil }
         return v
     }
 

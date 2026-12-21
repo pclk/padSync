@@ -36,6 +36,24 @@ enum QuartzRenderer {
         let text: String
         let fontSize: Double
         let color: String
+
+        var contentWidth: CGFloat { max(20, w - 8) }
+
+        var attributedText: NSAttributedString {
+            let style = NSMutableParagraphStyle()
+            style.lineBreakMode = .byWordWrapping
+            return NSAttributedString(string: text, attributes: [
+                .font: NSFont.systemFont(ofSize: max(8, fontSize)),
+                .foregroundColor: NSColor(cgColor: QuartzRenderer.cgColor(from: color)) ?? .black,
+                .paragraphStyle: style,
+            ])
+        }
+
+        var frame: CGRect {
+            let size = CGSize(width: contentWidth, height: CGFloat.greatestFiniteMagnitude)
+            let rect = attributedText.boundingRect(with: size, options: [.usesLineFragmentOrigin, .usesFontLeading])
+            return CGRect(x: x, y: y, width: w, height: ceil(max(fontSize, rect.height)) + 8)
+        }
     }
 
     struct ImageSpec: Sendable, Equatable {
@@ -334,18 +352,8 @@ enum QuartzRenderer {
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: true)
         for box in boxes {
-            let font = NSFont.systemFont(ofSize: CGFloat(max(8, box.fontSize)))
-            let nsColor = NSColor(cgColor: cgColor(from: box.color)) ?? .black
-            let style = NSMutableParagraphStyle()
-            style.lineBreakMode = .byWordWrapping
-            let attrs: [NSAttributedString.Key: Any] = [
-                .font: font,
-                .foregroundColor: nsColor,
-                .paragraphStyle: style,
-            ]
-            let attr = NSAttributedString(string: box.text, attributes: attrs)
-            attr.draw(with: CGRect(x: box.x + 4, y: box.y + 4, width: max(20, box.w - 8), height: 10_000),
-                      options: [.usesLineFragmentOrigin, .usesFontLeading])
+            box.attributedText.draw(with: CGRect(x: box.x + 4, y: box.y + 4, width: box.contentWidth, height: .greatestFiniteMagnitude),
+                                    options: [.usesLineFragmentOrigin, .usesFontLeading])
         }
         NSGraphicsContext.restoreGraphicsState()
         ctx.restoreGState()
@@ -360,7 +368,7 @@ enum QuartzRenderer {
 
     static func decodeDataURIImage(_ src: String) -> CGImage? {
         guard src.hasPrefix("data:image/"), let comma = src.firstIndex(of: ",") else { return nil }
-        let key = "\(src.count):\(src.prefix(48)):\(src.suffix(32))" as NSString
+        let key = src as NSString
         if let hit = decodedImageCache.object(forKey: key) { return hit }
         let b64 = String(src[src.index(after: comma)...])
         guard let data = Data(base64Encoded: b64),

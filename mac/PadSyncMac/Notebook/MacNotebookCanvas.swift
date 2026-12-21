@@ -72,6 +72,7 @@ struct MacNotebookCanvas: NSViewRepresentable {
         scroll.wantsLayer = true
 
         let document = NotebookColumnView(frame: NSRect(x: 0, y: 0, width: 1440, height: 1200))
+        document.registerForDraggedTypes([.fileURL, .png, .tiff, .init("public.jpeg"), .string, .rtf])
         scroll.documentView = document
         onColumn(document)
         scroll.magnification = zoom
@@ -379,7 +380,123 @@ struct MacNotebookCanvas: NSViewRepresentable {
 /// Vertical column of pages (`isFlipped = true`) inside the `NSScrollView` with binary-search
 /// viewport windowing, view recycling, and directional PDF prefetching.
 @MainActor
-final class NotebookColumnView: NSView {
+final class NotebookColumnView: NSView, NSMenuItemValidation {
+    weak var editor: MacNotebookEditor?
+    override var acceptsFirstResponder: Bool { editor != nil }
+    override var undoManager: UndoManager? {
+        guard let editor else { return super.undoManager }
+        return editor.available ? editor.history : nil
+    }
+
+    // The mounted pages are drawing layers. Route only clicks in the notebook to its responder.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        let hit = super.hitTest(point)
+        return editor != nil && hit != nil ? self : hit
+    }
+
+    func target(at p: CGPoint) -> MacNotebookEditor.Target? {
+        guard let (id, page) = mountedPageViews.first(where: { $0.value.frame.contains(p) }) else { return nil }
+        return .init(page: id, point: page.convert(p, from: self), width: page.bounds.width)
+    }
+
+    func pasteTarget() -> MacNotebookEditor.Target? {
+        let regions = viewport().regions
+        if let target = editor?.insertion, regions[target.page]?.contains(target.point) == true { return target }
+        // A stale click on a scrolled-away page must not swallow a paste.
+        guard let (id, area) = regions.max(by: { $0.value.height < $1.value.height }),
+              let width = sectionFrames[id]?.width else { return nil }
+        return .init(page: id, point: CGPoint(x: area.midX, y: area.midY), width: width)
+    }
+
+    func object(at target: MacNotebookEditor.Target) -> NotebookObject? {
+        sectionsById[target.page]?.objects.last { $0.frame.contains(target.point) }
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        editor?.mouseDown(convert(event.locationInWindow, from: nil), double: event.clickCount == 2)
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        editor?.mouseDragged(convert(event.locationInWindow, from: nil))
+    }
+
+    override func mouseUp(with event: NSEvent) { editor?.mouseUp() }
+
+    override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
+        draggingUpdated(sender)
+    }
+
+    override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation {
+        guard editor?.available == true, sender.draggingSourceOperationMask.contains(.copy),
+              target(at: convert(sender.draggingLocation, from: nil)) != nil else { return [] }
+        return .copy
+    }
+
+    override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
+        guard let editor, editor.available, let target = target(at: convert(sender.draggingLocation, from: nil))
+        else { return false }
+        editor.insertion = target
+        return editor.paste(sender.draggingPasteboard)
+    }
+
+    @objc func paste(_ sender: Any?) { editor?.paste() }
+    @objc func copy(_ sender: Any?) { editor?.copy() }
+    @objc func cut(_ sender: Any?) { editor?.copy(cut: true) }
+    @objc private func addBox(_ sender: Any?) { editor?.addText() }
+    @objc private func insertPicture(_ sender: Any?) { editor?.choosePicture() }
+    @objc private func cropPicture(_ sender: Any?) { editor?.beginCrop() }
+    @objc private func editBox(_ sender: Any?) { editor?.editText() }
+    @objc private func duplicateItem(_ sender: Any?) { editor?.duplicate() }
+    @objc private func removeItem(_ sender: Any?) { editor?.deleteSelection() }
+
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        guard let editor, editor.available else { return false }
+        if item.action == #selector(paste(_:)) || item.action == #selector(addBox(_:)) || item.action == #selector(insertPicture(_:)) {
+            return pasteTarget() != nil
+        }
+        return editor.selection != nil
+    }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        guard let editor, editor.available else { return nil }
+        editor.mouseDown(convert(event.locationInWindow, from: nil), double: false, menu: true)
+        let menu = NSMenu()
+        func add(_ title: String, _ action: Selector) {
+            menu.addItem(withTitle: title, action: action, keyEquivalent: "").target = self
+        }
+        if let selected = editor.selection {
+            if selected.image != nil { add("Crop Image", #selector(cropPicture(_:))) }
+            else { add("Edit Text…", #selector(editBox(_:))) }
+            add("Cut", #selector(cut(_:)))
+            add("Copy", #selector(copy(_:)))
+            add("Duplicate", #selector(duplicateItem(_:)))
+            add("Delete", #selector(removeItem(_:)))
+            menu.addItem(.separator())
+        }
+        add("Paste Here", #selector(paste(_:)))
+        add("Add Text Box…", #selector(addBox(_:)))
+        add("Insert Image…", #selector(insertPicture(_:)))
+        return menu
+    }
+
+    override func keyDown(with event: NSEvent) {
+        guard let editor, !editor.processing, editor.selection != nil else { super.keyDown(with: event); return }
+        let step: CGFloat = event.modifierFlags.contains(.shift) ? 10 : 1
+        switch event.keyCode {
+        case 53: editor.escape()
+        case 51, 117: editor.deleteSelection()
+        case 36, 76:
+            if editor.crop != nil { editor.applyCrop() }
+            else if editor.selection?.image != nil { editor.beginCrop() }
+            else { editor.editText() }
+        case 123: editor.nudge(dx: -step, dy: 0)
+        case 124: editor.nudge(dx: step, dy: 0)
+        case 125: editor.nudge(dx: 0, dy: step)
+        case 126: editor.nudge(dx: 0, dy: -step)
+        default: super.keyDown(with: event)
+        }
+    }
+
     override var isFlipped: Bool { true }
 
     private let horizontalPadding: CGFloat = 32
@@ -610,6 +727,7 @@ final class NotebookColumnView: NSView {
 
         // Recycle pages that left the viewport window.
         for (id, view) in mountedPageViews where !wanted.contains(id) {
+            if editor?.handles.superview === view { editor?.handles.removeFromSuperview() }
             view.prepareForReuse()
             view.removeFromSuperview()
             mountedPageViews.removeValue(forKey: id)
@@ -641,6 +759,7 @@ final class NotebookColumnView: NSView {
             )
         }
 
+        editor?.refreshHandles()
         if !isFastScrolling && !isLiveMagnifying {
             scheduleDirectionalPrefetch(mountRange: mountRange, targetScale: targetScale)
         } else {

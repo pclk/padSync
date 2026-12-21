@@ -71,6 +71,12 @@ struct MacNotebookView: View {
                 jumpTo(sectionId: remote.sectionId, offsetY: remote.offsetY, stamp: remote.at)
             }
         }
+        .onChange(of: model.editor.isEditing) { _, active in
+            if active {
+                scrollTarget = nil
+                pauseFollow()
+            }
+        }
         .task(id: resumeDelay) {
             guard let delay = resumeDelay else { return }
             do { try await Task.sleep(for: .seconds(delay)) } catch { return }
@@ -95,6 +101,7 @@ struct MacNotebookView: View {
                     if model.fitsWidth { model.zoom = fitZoom(w) }
                 }
                 .overlay(alignment: .top) { followChip }
+                .overlay(alignment: .bottom) { NotebookEditControls(editor: model.editor) }
             if model.showChatPanel {
                 MacChatView(model: model.chat, notebook: model, onReview: onOpenReview,
                             ipadPages: ipadPages, contextPages: pageRange(model.contextSections(model.chat.contextScope)))
@@ -129,7 +136,7 @@ struct MacNotebookView: View {
     }
 
     private var resumeDelay: Int? {
-        model.pausedForScroll && !scrolling && followIdle > 0 ? followIdle : nil
+        model.pausedForScroll && !model.editor.isEditing && !scrolling && followIdle > 0 ? followIdle : nil
     }
 
     private func resumeFollow() {
@@ -152,7 +159,7 @@ struct MacNotebookView: View {
     /// this small chip says so with Resume (P-22). Nothing shows while it simply follows.
     @ViewBuilder
     private var followChip: some View {
-        if iPadHere && !model.followIPad {
+        if iPadHere && !model.followIPad && !model.editor.isEditing {
             HStack(spacing: 6) {
                 Image(systemName: "pause.circle").font(Pad.font(11))
                 Text("Following paused")
@@ -204,10 +211,22 @@ struct MacNotebookView: View {
                     Image(systemName: "doc.on.doc")
                 }.buttonStyle(.pad(.ghost, small: true)).help("Copy Page as Image")
             }
+            Menu {
+                Button("Paste onto Page") { model.editor.paste() }
+                Button("Add Text Box…") { model.editor.addText() }
+                Button("Insert Image…") { model.editor.choosePicture() }
+            } label: {
+                Image(systemName: "plus.circle").frame(width: 30, height: 30).contentShape(Rectangle())
+            }
+            .menuStyle(.button).buttonStyle(PadIconButtonStyle(size: 30)).menuIndicator(.hidden).fixedSize()
+            .disabled(model.sections.isEmpty || !model.editor.available)
+            .help("Add text or an image. Click a page and press ⌘V to paste there.")
+            .accessibilityLabel("Insert on page")
             Button {
                 if model.followIPad { model.followIPad = false } else { resumeFollow() }
             } label: { Label("Follow iPad", systemImage: "ipad.landscape").fixedSize() }
                 .buttonStyle(.pad(.ghost, small: true, pressed: model.followIPad && iPadHere))
+                .disabled(model.editor.isEditing)
                 .help(model.followIPad ? "Stop following the iPad" : "Scroll along with the iPad")
             Button { model.showChatPanel.toggle() } label: { Label("Chat", systemImage: "bubble.left") }
                 .buttonStyle(.pad(.ghost, small: true, pressed: model.showChatPanel)).help("Show or hide the chat")
@@ -300,9 +319,13 @@ struct MacNotebookView: View {
                     screen: iPadHere ? store.latestRemoteView?.screen ?? [:] : [:],
                     zoom: model.zoom,
                     scrollTarget: scrollTarget,
-                    following: model.followIPad && iPadHere,
+                    following: model.followIPad && iPadHere && !model.editor.isEditing,
                     marker: contextMarker,
-                    onColumn: { model.column = $0 },
+                    onColumn: { column in
+                        model.column = column
+                        model.editor.column = column
+                        column.editor = model.editor
+                    },
                     onVisibleSectionChanged: { secId in
                         if model.remoteFollowTarget == nil && scrollTarget == nil { model.activeSectionId = secId }
                     },
