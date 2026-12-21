@@ -15,118 +15,105 @@ struct LibraryArrows: View {
     }
 }
 
-/// The inspector loads only the selected section, independently of the editor and its presence.
+/// A read-only preview. It neither opens an editor nor marks the notebook as read.
 struct LibraryPagePreview: View {
     let thumbs: MacThumbnails
-    let notebook: String
+    let id: String
     let stamp: Int64
     let count: Int
-    @State private var index = 0
+    @Binding var expanded: Bool
+    @State private var section = 0
     @State private var zoom: CGFloat = 1
-    @State private var rendered: MacThumbnails.Rendered?
-    @State private var loading = true
+    @State private var result: MacThumbnails.Rendered?
+    @State private var failed = false
+    @State private var attempt = 0
 
     var body: some View {
-        VStack(spacing: 12) {
-            GeometryReader { bounds in
-                if let image = rendered?.image {
-                    let w = CGFloat(image.width), h = CGFloat(image.height)
-                    let fit = min(bounds.size.width / w, bounds.size.height / h) * zoom
+        VStack(spacing: 0) {
+            GeometryReader { frame in
+                if let result {
+                    let page = result.image
+                    let fit = min(frame.size.width / CGFloat(page.width), frame.size.height / CGFloat(page.height))
                     ScrollView([.horizontal, .vertical]) {
-                        Image(decorative: image, scale: 1).resizable().interpolation(.high)
-                            .frame(width: w * fit, height: h * fit)
-                            .clipShape(RoundedRectangle(cornerRadius: 5))
-                            .shadow(color: Pad.shadowStrong, radius: 10, y: 6)
-                            .frame(minWidth: bounds.size.width, minHeight: bounds.size.height)
-                    }.scrollClipDisabled(zoom == 1).id(index)
-                } else if loading {
-                    ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                        Image(decorative: page, scale: 1)
+                            .resizable().interpolation(.high)
+                            .frame(width: CGFloat(page.width) * fit * zoom, height: CGFloat(page.height) * fit * zoom)
+                            .shadow(color: Pad.shadowStrong, radius: 9, y: 6)
+                            .frame(minWidth: frame.size.width, minHeight: frame.size.height)
+                    }
+                    .scrollDisabled(zoom == 1)
+                    .scrollClipDisabled(zoom == 1)
+                    .id(section)
+                    .accessibilityLabel("Section \(section + 1)")
+                } else if failed {
+                    ContentUnavailableView("No preview available", systemImage: "doc.text.magnifyingglass",
+                                           description: Text(count == 0 ? "This notebook has no sections." : "Try previewing this page again."))
                 } else {
-                    ContentUnavailableView("No preview available", systemImage: "doc")
+                    ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
-            if rendered?.complete == false {
-                Text("The original PDF is unavailable. Showing annotations only.").foregroundStyle(Pad.amber700)
+            if failed || result?.complete == false {
+                HStack {
+                    if result != nil { Text("Some page content is unavailable.").font(Pad.sm) }
+                    Button("Retry") { attempt += 1 }.buttonStyle(.link)
+                }.padding(.top, 6)
             }
-            HStack(spacing: 12) {
-                Button { index -= 1 } label: { Image(systemName: "chevron.left") }
-                    .disabled(index == 0).help("Previous section")
-                Text(count > 0 ? "Section \(index + 1) of \(count)" : "No sections").monospacedDigit()
-                Button { index += 1 } label: { Image(systemName: "chevron.right") }
-                    .disabled(index + 1 >= count).help("Next section")
-                Spacer()
-                Button { zoom = max(0.5, zoom - 0.25) } label: { Image(systemName: "minus.magnifyingglass") }
+            HStack(spacing: 10) {
+                Button { section -= 1 } label: { Image(systemName: "chevron.left") }
+                    .disabled(section == 0).help("Previous section")
+                Text(count == 0 ? "No sections" : "Section \(section + 1) of \(count)").monospacedDigit()
+                Button { section += 1 } label: { Image(systemName: "chevron.right") }
+                    .disabled(section + 1 >= count).help("Next section")
+                Spacer(minLength: 4)
+                Button { zoom = max(0.5, zoom / 1.4) } label: { Image(systemName: "minus.magnifyingglass") }
                     .disabled(zoom <= 0.5).help("Zoom out")
-                Button("Fit page") { zoom = 1 }
-                Button { zoom = min(4, zoom + 0.25) } label: { Image(systemName: "plus.magnifyingglass") }
-                    .disabled(zoom >= 4).help("Zoom in")
-            }.font(Pad.xs).foregroundStyle(Pad.textMuted).buttonStyle(.plain).padding(.top, 4)
+                Button(zoom == 1 ? "Fit page" : "\(Int((zoom * 100).rounded()))%") { zoom = 1 }.help("Fit page")
+                Button { zoom = min(8, zoom * 1.4) } label: { Image(systemName: "plus.magnifyingglass") }
+                    .disabled(zoom >= 8).help("Zoom in")
+                Divider().frame(height: 18)
+                Button { expanded.toggle() } label: {
+                    Image(systemName: expanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+                }.help(expanded ? "Show browser" : "Expand preview")
+            }
+            .buttonStyle(.plain).foregroundStyle(Pad.textMuted).font(.system(size: 13)).frame(height: 52)
         }
-        .onChange(of: count) { _, n in index = min(index, max(0, n - 1)) }
-        .task(id: "\(notebook):\(stamp):\(index):\(count)") {
-            loading = true
-            rendered = nil
-            let result = await thumbs.preview(notebook, index: index)
+        .onChange(of: count) { _, n in section = min(section, max(0, n - 1)) }
+        .onChange(of: section) { _, _ in zoom = 1 }
+        .task(id: "\(id):\(stamp):\(section):\(count):\(attempt)") {
+            failed = false
+            result = nil
+            // Let a quick series of arrow presses settle before fetching any PDF.
+            try? await Task.sleep(for: .milliseconds(80))
             guard !Task.isCancelled else { return }
-            rendered = result
-            loading = false
+            let page = await thumbs.preview(id, index: section)
+            guard !Task.isCancelled else { return }
+            result = page
+            failed = page == nil
         }
     }
 }
 
-struct LibraryCover: View {
+struct LibraryBrowserRow<Leading: View, Trailing: View>: View {
     let title: String
     let subtitle: String
-    let style: Int
-    nonisolated static let colors: [UInt32] = [0x4C548E, 0x146059, 0xD5A456, 0xAE4E29, 0x255E92, 0x713748, 0x71785D, 0x3C445C]
-
-    static func color(_ style: Int) -> Color {
-        Color(nsColor: NSColor(hex: colors[Int(style.magnitude % UInt(colors.count))]))
-    }
-
-    nonisolated static func seed(_ id: String) -> Int {
-        Int(id.utf8.reduce(UInt32(0)) { ($0 &* 31) &+ UInt32($1) } % UInt32(colors.count))
-    }
+    let active: Bool
+    @ViewBuilder let leading: () -> Leading
+    @ViewBuilder let trailing: () -> Trailing
+    @State private var hovered = false
 
     var body: some View {
-        GeometryReader { bounds in
-            let w = bounds.size.width, h = bounds.size.height
-            let ink = style % 8 == 2 ? Color.black.opacity(0.76) : Color.white.opacity(0.93)
-            ZStack(alignment: .topLeading) {
-                Self.color(style)
-                LinearGradient(colors: [.white.opacity(0.09), .clear, .black.opacity(0.12)],
-                               startPoint: .topLeading, endPoint: .bottomTrailing)
-                Canvas { ctx, size in
-                    for line in 0..<20 {
-                        let t = CGFloat(line) / 20
-                        var path = Path()
-                        switch style % 3 {
-                        case 0:
-                            let r = w * (0.12 + t * 0.32)
-                            path.addRoundedRect(in: CGRect(x: w / 2 - r, y: h * 0.88 - r, width: 2 * r, height: h),
-                                                cornerSize: CGSize(width: r, height: r))
-                        case 1:
-                            let r = w * (0.2 + t * 0.21)
-                            path.addEllipse(in: CGRect(x: w * (0.43 + t * 0.14) - r, y: h * 0.73 - r, width: r * 2, height: r * 2))
-                        default:
-                            path.move(to: CGPoint(x: -2, y: h * (0.58 + t * 0.27)))
-                            path.addCurve(to: CGPoint(x: w + 2, y: h * (0.66 + t * 0.19)),
-                                          control1: CGPoint(x: w * 0.62, y: h * 1.28),
-                                          control2: CGPoint(x: w * 0.53, y: h * 0.29))
-                        }
-                        ctx.stroke(path, with: .color(ink.opacity(0.7)), lineWidth: max(0.4, w * 0.004))
-                    }
+        HStack(spacing: 12) {
+            leading()
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).font(.system(size: 14, weight: .medium)).foregroundStyle(Pad.text)
+                if !subtitle.isEmpty {
+                    Text(subtitle).font(.system(size: 12)).foregroundStyle(active ? LibraryStyle.link : Pad.slate500)
                 }
-                Rectangle().fill(.black.opacity(0.17)).frame(width: w * 0.035)
-                Rectangle().fill(.white.opacity(0.3)).frame(width: 1).offset(x: w * 0.06)
-                VStack(alignment: .leading, spacing: w * 0.06) {
-                    Text(subtitle.uppercased()).font(Pad.font(w * 0.048, .semibold)).tracking(0.4).lineLimit(1)
-                    Text(title).font(.system(size: w * 0.13, design: .serif)).lineLimit(3).minimumScaleFactor(0.6)
-                }.foregroundStyle(ink).padding(.horizontal, w * 0.11).padding(.top, h * 0.08)
-            }
+            }.frame(maxWidth: .infinity, alignment: .leading)
+            trailing().font(.system(size: 11)).foregroundStyle(active ? LibraryStyle.link : Pad.slate500)
         }
-        .clipShape(RoundedRectangle(cornerRadius: 6))
-        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Pad.cardBorder))
-        .shadow(color: Pad.shadowStrong, radius: 6, y: 4)
+        .lineLimit(1).padding(.horizontal, 10).frame(height: subtitle.isEmpty ? 43 : 67)
+        .background(active ? LibraryStyle.selection : hovered ? LibraryStyle.soft : .clear, in: RoundedRectangle(cornerRadius: 12))
+        .contentShape(Rectangle()).onHover { hovered = $0 }
     }
 }

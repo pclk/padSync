@@ -99,11 +99,14 @@ struct MacCardsConversation: View {
                 var sections: [String] = []
                 for record in study {
                     let d = record.data
-                    var lines = (d["gaps"]?.array ?? []).map {
-                        "- " + ($0.yes("misconception") ? "Misconception" : "Gap") + ($0["closedAt"]?.jsNumber != nil ? " (resolved)" : "") + ": " + $0.str("text")
+                    var lines = (d["gaps"]?.array ?? []).map { gap -> String in
+                        let kind = gap.yes("misconception") ? "Misconception" : "Gap"
+                        let state = gap["closedAt"]?.jsNumber != nil ? " (resolved)" : ""
+                        return "- " + kind + state + ": " + gap.str("text")
                     }
-                    lines += (d["questions"]?.array ?? []).map {
-                        "- Question" + ($0["closedAt"]?.jsNumber != nil ? " (answered)" : "") + ": " + $0.str("text")
+                    lines += (d["questions"]?.array ?? []).map { question -> String in
+                        let state = question["closedAt"]?.jsNumber != nil ? " (answered)" : ""
+                        return "- Question" + state + ": " + question.str("text")
                     }
                     if !lines.isEmpty { sections.append("## " + d.str("concept") + "\n" + lines.joined(separator: "\n")) }
                 }

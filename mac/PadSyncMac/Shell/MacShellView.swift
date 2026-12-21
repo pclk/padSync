@@ -14,6 +14,8 @@ struct MacShellView: View {
     @State private var mountedSources = false
     @State private var mountedChats = false
     @State private var width: CGFloat = 1200
+    @AppStorage("padsync.library.sidebarWidth") private var sidebarWidth = 254.0
+    @State private var dragStart: Double?
     private var sidebarThreshold: CGFloat? {
         switch app.route {
         case .library, .books, .deleted, .chats: 965
@@ -51,13 +53,24 @@ struct MacShellView: View {
             // Settings replaces the sidebar with its own list (P-36).
             // Keep MacSidebar mounted and collapse width to 0 when hidden so warm Library ↔ Notebook swaps avoid tearing down & rebuilding the entire sidebar tree.
             let showSidebar = sidebarVisible && fitsSidebar
+            let available = min(max(210, sidebarWidth), min(340, max(210, width - 715)))
             navigation
-                .frame(width: showSidebar ? 254 : 0)
+                .frame(width: showSidebar ? (isLibraryGroup ? available : 254) : 0)
                 .clipped()
                 .opacity(showSidebar ? 1 : 0)
-                .allowsHitTesting(showSidebar)
+                .allowsHitTesting(showSidebar && (!isLibraryGroup || app.libraryDialog == nil))
                 .accessibilityHidden(!showSidebar)
-                .disabled(!showSidebar)
+                .disabled(!showSidebar || (isLibraryGroup && app.libraryDialog != nil))
+                .overlay(alignment: .trailing) {
+                    if isLibraryGroup && showSidebar && app.libraryDialog == nil {
+                        Color.clear.frame(width: 7).contentShape(Rectangle())
+                            .onHover { inside in if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() } }
+                            .gesture(DragGesture(coordinateSpace: .global).onChanged { drag in
+                                if dragStart == nil { dragStart = available }
+                                sidebarWidth = min(340, max(210, (dragStart ?? available) + drag.translation.width))
+                            }.onEnded { _ in dragStart = nil })
+                    }
+                }
             VStack(spacing: 0) {
                 if case .web(_, let title) = app.route {
                     HStack {
@@ -76,7 +89,7 @@ struct MacShellView: View {
                         } label: { Image(systemName: "sidebar.left") }
                             .accessibilityLabel("Show sidebar")
                             .help("Show sidebar")
-                            .popover(isPresented: $showNavigation) { navigation.frame(width: 240, height: 450) }
+                            .popover(isPresented: $showNavigation) { navigation.frame(width: 252, height: 638) }
                         Button(action: app.goBack) { Image(systemName: "chevron.left") }.help("Back").disabled(!app.canGoBack)
                         Button { app.paletteOpen = true } label: { Label("Go to…", systemImage: "magnifyingglass") }
                         Spacer()
@@ -92,7 +105,7 @@ struct MacShellView: View {
             }
         }
         .onChange(of: app.cards.deckNotebookId) { app.persistRoute() }
-        .background(Pad.chrome)
+        .background(isLibraryGroup ? LibraryStyle.background : Pad.chrome)
         .overlay(alignment: .top) {
             if app.paletteOpen {
                 ZStack(alignment: .top) {

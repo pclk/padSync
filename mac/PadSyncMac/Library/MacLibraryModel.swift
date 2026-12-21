@@ -35,6 +35,9 @@ final class MacLibraryModel {
         var loaded = false
     }
 
+    var presentation = LibraryPersonalization.read() {
+        didSet { presentation.save() }
+    }
     private(set) var snapshot = Snapshot()
     private(set) var importStatus: String?
     var importError: String?
@@ -251,10 +254,8 @@ final class MacLibraryModel {
         let found = Library.select(all, query: query, sort: sort, edited: snapshot.edited)
         guard !folder.isEmpty else { return found }
         // Search the open folder first, then everywhere (P-47): matches inside it lead.
-        let fmap = snapshot.folderMap
-        let inside = found.filter { Library.isWithin(Library.folderOf($0.folderId, folders: fmap), folder, folders: fmap) }
-        let ids = Set(inside.map(\.id))
-        return inside + found.filter { !ids.contains($0.id) }
+        let groups = LibraryPersonalization.splitSearch(found, in: folder, folders: snapshot.folderMap)
+        return groups.local + groups.elsewhere
     }
 
     func books(query: String = "", sort: LibrarySort = .recent) -> [LibraryNotebook] {

@@ -98,6 +98,26 @@ final class LibraryParityTests: XCTestCase {
         XCTAssertEqual(plain["minHeight"]?.int, 1032)
     }
 
+    func testPreviewUsesOrderedSectionsAndRetainsThemForRecovery() async throws {
+        let (db, lib) = try make()
+        let id = try lib.createNotebook(title: "Pages", paper: MacPaper.Choice(), pages: 3, folderId: "")
+        try await settle(lib) { $0.pages[id] == 3 }
+        let ids = try await db.writer.read { db in try AppDatabase.liveSections(db, notebookId: id).map(\.id) }
+        let second = try await db.writer.read { db in try MacThumbnails.page(db, notebookId: id, index: 1) }
+        XCTAssertEqual(second?.id, ids[1])
+        XCTAssertEqual(second?.index, 1)
+        let pastEnd = try await db.writer.read { db in try MacThumbnails.page(db, notebookId: id, index: 3) }
+        XCTAssertNil(pastEnd)
+        let undo = try XCTUnwrap(lib.delete([id]))
+        try await settle(lib) { $0.deleted.contains { $0.id == id } }
+        XCTAssertEqual(lib.snapshot.pages[id], 3)
+        let last = try await db.writer.read { db in try MacThumbnails.page(db, notebookId: id, index: 2) }
+        XCTAssertEqual(last?.id, ids[2])
+        undo()
+        try await settle(lib) { $0.notebookMap[id] != nil }
+        XCTAssertEqual(lib.snapshot.pages[id], 3)
+    }
+
     func testCourseCodeSuggestionAndCheck() {
         XCTAssertEqual(NewCourseDialog.suggestCode("CS1231S Discrete Structures"), "CS1231S")
         XCTAssertEqual(NewCourseDialog.suggestCode("  !!!  "), "COURSE")
@@ -132,6 +152,9 @@ final class LibraryParityTests: XCTestCase {
         XCTAssertEqual(card.height, 400)
         let cover = try XCTUnwrap(MacThumbnails.draw(page, kind: .cover, pdf: nil, printed: nil))
         XCTAssertEqual(cover.height, 630)
+        let preview = try XCTUnwrap(MacThumbnails.draw(page, kind: .card, pdf: nil, printed: nil, fullPage: true))
+        XCTAssertEqual(preview.width, 1400)
+        XCTAssertEqual(Double(preview.height), 1400 * page.height / page.width, accuracy: 1)
     }
 
     func testBookPlaces() {

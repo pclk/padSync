@@ -2,13 +2,15 @@ import PadModel
 import SwiftUI
 
 /// The cross-folder shortcuts are independent of the selection in the folder below them.
-struct LibraryContinue: View {
+struct LibraryContinue<MenuContent: View, Actions: View>: View {
     let app: MacAppModel
     let width: CGFloat
     let preferences: LibraryPersonalization
-    let togglePin: (String) -> Void
+    let allRecent: () -> Void
     let newCourse: () -> Void
-    @State private var expanded = false
+    @ViewBuilder let menu: (LibraryNotebook) -> MenuContent
+    @ViewBuilder let actions: () -> Actions
+    @AppStorage("padsync.resume.dismissed") private var resumeDismissed = ""
     private var model: MacLibraryModel { app.library }
 
     var body: some View {
@@ -17,11 +19,12 @@ struct LibraryContinue: View {
         VStack(alignment: .leading, spacing: 18) {
             if !items.isEmpty {
                 HStack {
-                    Text("Continue").font(Pad.font(23, .semibold)).tracking(-0.5)
+                    Text("Continue").modifier(LibraryHeading())
                     Spacer()
+                    actions()
                     if items.count > columns {
-                        Button { expanded.toggle() } label: {
-                            Label(expanded ? "Show less" : "All recent", systemImage: expanded ? "chevron.up" : "chevron.right")
+                        Button(action: allRecent) {
+                            Label("All recent", systemImage: "chevron.right")
                         }.buttonStyle(.plain).foregroundStyle(Pad.brand700)
                     }
                 }
@@ -34,13 +37,13 @@ struct LibraryContinue: View {
                             Text(plural(model.snapshot.pages[first.id] ?? 0, "section") + " · " + edited(first))
                                 .font(Pad.sm).foregroundStyle(Pad.textMuted)
                             Button { resume(first) } label: { Label("Open notebook", systemImage: "arrow.up.right") }
-                                .buttonStyle(.padPrimary)
+                                .buttonStyle(LibraryPill(primary: true))
                         }.frame(maxWidth: .infinity, alignment: .leading)
                         MoreMenu { menu(first) }
                     }.padding(22).background(Pad.slate50, in: RoundedRectangle(cornerRadius: 18))
                 } else {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 24), count: columns), spacing: 20) {
-                        ForEach(items.prefix(expanded ? items.count : columns)) { nb in
+                        ForEach(items.prefix(columns)) { nb in
                             VStack(alignment: .leading, spacing: 9) {
                                 thumbnail(nb)
                                 HStack(spacing: 6) {
@@ -62,7 +65,7 @@ struct LibraryContinue: View {
             if model.snapshot.courses.isEmpty && model.snapshot.loaded && !items.isEmpty {
                 Text("Courses").font(Pad.font(20, .semibold)).padding(.top, 10)
                 HStack(spacing: 22) {
-                    Image(systemName: "folder.fill").font(.system(size: 66)).foregroundStyle(Pad.brand500.gradient)
+                    LibraryFolderIcon(code: "").frame(width: 87, height: 76)
                     VStack(alignment: .leading, spacing: 6) {
                         Text("Set up your first course").font(Pad.baseMedium)
                         Text("Keep lecture notes, PDFs and tutorials together.").foregroundStyle(Pad.textMuted)
@@ -75,8 +78,10 @@ struct LibraryContinue: View {
     }
 
     private var recent: [LibraryNotebook] {
-        var items = model.continueNotebooks(limit: expanded ? model.snapshot.nonShelfCount : 4)
-        if let id = model.ipadNotebookId, let nb = model.snapshot.notebookMap[id], !nb.onShelf {
+        var items = model.continueNotebooks(limit: 4)
+        let handoff = app.today.remoteKey == resumeDismissed ? nil : app.today.remote?["notebookId"]?.string
+        for id in [model.ipadNotebookId, handoff].compactMap({ $0 }) {
+            guard let nb = model.snapshot.notebookMap[id], !nb.onShelf else { continue }
             items.removeAll { $0.id == id }
             items.insert(nb, at: 0)
         }
@@ -100,36 +105,21 @@ struct LibraryContinue: View {
 
     private func thumbnail(_ nb: LibraryNotebook) -> some View {
         Button { resume(nb) } label: {
-            Color.clear.aspectRatio(1.62, contentMode: .fit)
-                .overlay {
-                    NotebookThumbView(thumbs: app.thumbs, notebookId: nb.id, stamp: model.snapshot.thumbStamps[nb.id] ?? nb.createdAt)
-                }
-                .overlay(alignment: .leading) {
-                    LibraryCover.color(preferences.covers[nb.id] ?? LibraryCover.seed(nb.id)).frame(width: 8)
-                }
-                .clipShape(RoundedRectangle(cornerRadius: 12))
-                .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Pad.border))
-                .shadow(color: Pad.shadow, radius: 5, y: 3)
+            LibraryPageStack(thumbs: app.thumbs, id: nb.id, stamp: model.snapshot.thumbStamps[nb.id] ?? nb.createdAt,
+                             cover: preferences.covers[nb.id])
+                .aspectRatio(1.72, contentMode: .fit)
         }.buttonStyle(.plain).accessibilityLabel("Continue \(nb.title)")
             .contextMenu { menu(nb) }
             .onDrag { LibraryDrag.provider([nb.id]) }
     }
 
-    @ViewBuilder private func menu(_ nb: LibraryNotebook) -> some View {
-        Button("Open") { resume(nb) }
-        Button(preferences.pins.contains(nb.id) ? "Unpin" : "Pin to Library") { togglePin(nb.id) }
-        Button("Show in Library") { app.currentFolderId = model.parentOf(.notebook(nb)); app.librarySelection = [nb.id] }
-        Button("Move to…") { app.libraryDialog = .move([nb.id]) }
-        Button("Rename…") { app.libraryDialog = .rename(nb.id) }
-        Button("Export PDF…") { app.exportNotebooksVectorPDF([nb.id]) }
-    }
 }
 
-struct LibraryPins: View {
+struct LibraryPins<MenuContent: View>: View {
     let app: MacAppModel
     let notebooks: [LibraryNotebook]
     let preferences: LibraryPersonalization
-    let unpin: (String) -> Void
+    @ViewBuilder let menu: (LibraryNotebook) -> MenuContent
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -162,15 +152,11 @@ struct LibraryPins: View {
                                 }
                             }.buttonStyle(.plain).onDrag { LibraryDrag.provider([nb.id]) }
                             Spacer(minLength: 0)
-                            MoreMenu {
-                                Button("Unpin") { unpin(nb.id) }
-                                Button("Move to…") { app.libraryDialog = .move([nb.id]) }
-                                Button("Rename…") { app.libraryDialog = .rename(nb.id) }
-                            }
-                        }.frame(width: 252)
+                            MoreMenu { menu(nb) }
+                        }.frame(width: 256).contextMenu { menu(nb) }
                     }
                 }.padding(.vertical, 8)
-            }
+            }.frame(height: 148)
         }
     }
 }

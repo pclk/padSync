@@ -10,10 +10,11 @@ struct MacSidebar: View {
     let onNewCourse: () -> Void
     let onNewFolder: () -> Void
     @State private var dropTarget: String?
+    @State private var showActivity = false
+    @State private var todayOpen = false
     @AppStorage("padsync.sidebar.visible") private var sidebarVisible = true
     @Environment(\.colorScheme) private var scheme
-    @State private var showToday = false
-    @State private var showActivity = false
+    private var onHome: Bool { app.route == .library && app.currentFolderId.isEmpty }
 
     private var model: MacLibraryModel { app.library }
 
@@ -21,10 +22,10 @@ struct MacSidebar: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
                 Spacer()
-                Button { sidebarVisible = false } label: { Image(systemName: "sidebar.left") }
-                    .buttonStyle(.padIcon).help("Hide sidebar")
+                Button { sidebarVisible.toggle() } label: { Image(systemName: "sidebar.left") }
+                    .buttonStyle(.padIcon(size: 28)).help("Toggle sidebar")
             }
-            .frame(height: 48)
+            .frame(height: 46)
             .padding(.horizontal, 12)
             .background(WindowDragArea())
             HStack(spacing: 10) {
@@ -37,10 +38,11 @@ struct MacSidebar: View {
                     .buttonStyle(.padIcon).help("Search and commands (⌘K)")
                     .accessibilityLabel("Search and commands")
             }
-            .padding(.horizontal, 20).padding(.bottom, 16)
+            .padding(.horizontal, 18).padding(.vertical, 10).padding(.bottom, 8)
             VStack(spacing: 2) {
                 row("Library", icon: "books.vertical", here: app.route == .library && app.currentFolderId.isEmpty, drop: "") {
                     app.currentFolderId = ""
+                    app.libraryHomeRequest = UUID()
                     app.route = .library
                 }
                 let counts = app.cards.queueResult.counts
@@ -53,7 +55,7 @@ struct MacSidebar: View {
                 row("Chats", icon: "bubble.left.and.bubble.right", here: app.route == .chats) { app.route = .chats }
                 row("Books", icon: "book", here: app.route == .books) { app.route = .books }
                 row("Sources", icon: "doc.on.doc", here: showingSources) { app.openSources() }
-                if let id = model.ipadNotebookId, let nb = model.snapshot.notebooks.first(where: { $0.id == id }) {
+                if let id = model.ipadNotebookId, let nb = model.snapshot.notebookMap[id] {
                     // With a session left on it, this row resumes it (its page), so the home
                     // strip needn't show the notebook again (H-095).
                     row(nb.title, icon: "ipad.landscape", here: isNotebook(nb.id), hint: "On your iPad") {
@@ -68,7 +70,7 @@ struct MacSidebar: View {
                 VStack(alignment: .leading, spacing: 22) {
                     collections
                     let recent = model.continueNotebooks().filter { $0.id != model.ipadNotebookId }
-                    if !recent.isEmpty && (!model.opened.isEmpty || !model.snapshot.folders.isEmpty || model.snapshot.nonShelfCount > 3) {
+                    if !onHome && !recent.isEmpty && (!model.opened.isEmpty || !model.snapshot.folders.isEmpty || model.snapshot.nonShelfCount > 3) {
                         VStack(alignment: .leading, spacing: 2) {
                             groupTitle("Continue").padding(.horizontal, 10).padding(.bottom, 6)
                             ForEach(recent) { nb in
@@ -81,8 +83,9 @@ struct MacSidebar: View {
                 .padding(.bottom, 16)
             }
             if app.today.loaded && !app.today.activities.isEmpty {
-                todayButton.padding(.horizontal, 12).padding(.bottom, 12)
+                todayShortcut.padding(.horizontal, 12).padding(.vertical, 12)
             }
+            SyncBadge(store: app.store).padding(.horizontal, 10)
             VStack(spacing: 2) {
                 row("Recently Deleted", icon: "trash", here: app.route == .deleted) { app.route = .deleted }
                 row("Settings", icon: "gearshape", here: app.route == .settings) { app.route = .settings }
@@ -92,35 +95,49 @@ struct MacSidebar: View {
             footer
         }
         .frame(maxHeight: .infinity, alignment: .top)
-        .background(LinearGradient(colors: [Pad.current.opacity(0.48), Pad.rail, Pad.slate50],
-                                   startPoint: .topLeading, endPoint: .bottomTrailing),
-                    in: RoundedRectangle(cornerRadius: 23))
-        .overlay(RoundedRectangle(cornerRadius: 23).strokeBorder(Pad.cardBorder))
-        .padding(.vertical, 9).padding(.leading, 9)
+        .background {
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .fill(LinearGradient(colors: [Pad.dyn(0xE2EBFF, 0x2B3143), Pad.dyn(0xF3F5FC, 0x222631),
+                                              Pad.dyn(0xE8EDFB, 0x252B3C)], startPoint: .topLeading, endPoint: .bottomTrailing))
+        }
+        .overlay { RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Pad.cardBorder) }
+        .padding(8)
     }
 
     // MARK: Pieces
 
-    private var todayButton: some View {
-        let next = app.today.left.first { $0.status == "active" } ?? app.today.left.first
+    private var todayShortcut: some View {
+        let next = app.today.left.first(where: { $0.status == "active" }) ?? app.today.left.first
         let count = app.cards.queueResult.counts
-        return Button { showToday.toggle() } label: {
-            HStack(spacing: 12) {
-                Text("\(count.due + count.fresh)").font(Pad.smMedium)
-                    .frame(width: 34, height: 34).overlay(Circle().strokeBorder(Pad.brand500, lineWidth: 3))
+        let due = count.due + count.fresh
+        return Button { todayOpen = true } label: {
+            HStack(spacing: 11) {
+                ZStack {
+                    Circle().stroke(Pad.slate300.opacity(0.55), lineWidth: 3)
+                    let total = max(1, app.today.activities.count)
+                    Circle().trim(from: 0, to: CGFloat(total - app.today.left.count) / CGFloat(total))
+                        .stroke(LibraryStyle.blue, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                    if due > 0 { Text(String(due)).font(.system(size: 12, weight: .semibold)) }
+                    else { Image(systemName: next == nil ? "checkmark" : "sun.max") }
+                }.frame(width: 31, height: 31)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(next?.title ?? "Today").lineLimit(1).font(Pad.smMedium)
-                    Text(next.map { "About \($0.estimatedMinutes) min" } ?? "All done").font(Pad.xs).foregroundStyle(Pad.textMuted)
+                    Text(next?.title ?? "All done today").font(.system(size: 13, weight: .medium)).lineLimit(1)
+                    Text(next.map { "About \($0.estimatedMinutes) min" } ?? "View session").font(.system(size: 12)).foregroundStyle(Pad.slate500)
                 }
-                Spacer()
-                Image(systemName: "chevron.right").font(Pad.xs)
-            }.padding(12).background(Pad.surface.opacity(0.72), in: RoundedRectangle(cornerRadius: 15))
-        }.buttonStyle(.plain).popover(isPresented: $showToday) {
-            DailySessionCard(today: app.today, onOpen: { activity in
-                showToday = false
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.caption).foregroundStyle(Pad.textMuted)
+            }.foregroundStyle(Pad.text).padding(12)
+                .background(Pad.surface.opacity(0.68), in: RoundedRectangle(cornerRadius: 14))
+                .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(Pad.cardBorder) }
+        }
+        .buttonStyle(.plain).help("Today's study session")
+        .popover(isPresented: $todayOpen, arrowEdge: .trailing) {
+            DailySessionCard(today: app.today) { activity in
+                todayOpen = false
                 if activity.kind == "onboarding", activity.route == "/" { onNewCourse() }
                 else { app.navigate(to: activity.route) }
-            }).frame(width: 420).padding(8)
+            }.frame(width: 420).padding(5)
         }
     }
 
@@ -130,7 +147,7 @@ struct MacSidebar: View {
     }
 
     private func groupTitle(_ title: String) -> some View {
-        Text(title).font(Pad.font(Pad.small, .medium)).foregroundStyle(Pad.slate500)
+        Text(title).font(.system(size: 12, weight: .semibold)).foregroundStyle(Pad.slate500)
     }
 
     private var collections: some View {
@@ -159,10 +176,6 @@ struct MacSidebar: View {
 
     private var footer: some View {
         HStack(spacing: 6) {
-            SyncBadge(store: app.store)
-            Button { app.settings.appearance = scheme == .dark ? .light : .dark } label: {
-                Image(systemName: scheme == .dark ? "sun.max" : "moon")
-            }.buttonStyle(.padIcon(size: 26)).help("Switch light or dark appearance")
             if let login = MacAccount.shared.session?.login {
                 Label(login, systemImage: "person.crop.circle")
                     .labelStyle(PadLabelStyle(spacing: 6))
@@ -181,6 +194,20 @@ struct MacSidebar: View {
                 .help("\(job.runningLabel)…")
                 .popover(isPresented: $showActivity, arrowEdge: .top) { ActivityCentre(sources: app.sources, open: { app.openSources(courseId: $0) }) }
             }
+            if app.store.sync.status == .synced || app.store.sync.status == .syncing {
+                let syncing = app.store.sync.status == .syncing
+                Button { app.store.sync.requestSync(after: 0, reason: "manual") } label: {
+                    Image(systemName: syncing ? "arrow.triangle.2.circlepath" : "checkmark.icloud")
+                }.buttonStyle(.padIcon(size: 26)).help(syncing ? "Syncing…" : "Synced · Sync now")
+            }
+            Button { app.settings.appearance = scheme == .dark ? .light : .dark } label: {
+                Image(systemName: scheme == .dark ? "sun.max" : "moon")
+            }.buttonStyle(.padIcon(size: 26)).help("Switch appearance")
+                .contextMenu {
+                    ForEach(MacSettingsModel.AppearancePreference.allCases) { preference in
+                        Button(preference.rawValue) { app.settings.appearance = preference }
+                    }
+                }
             Button { app.navigate(to: "/doc") } label: {
                 Image(systemName: "questionmark.circle")
             }
@@ -199,10 +226,11 @@ struct MacSidebar: View {
         let course = f.courseCode != nil
         return AnyView(VStack(spacing: 2) {
             row(f.courseCode ?? f.name, icon: course ? "graduationcap" : "folder", here: here,
-                busy: app.sources.runningJob(courseId: f.id) != nil, drop: f.id, depth: depth) {
+                busy: app.sources.runningJob(courseId: f.id) != nil, drop: f.id, depth: depth, code: f.courseCode, open: onPath) {
                 app.currentFolderId = f.id
                 app.route = .library
             }
+            .help(f.name)
             if onPath && depth < path.count {
                 ForEach(model.folders(in: f.id)) { folderRows($0, depth: depth + 1) }
             }
@@ -210,9 +238,9 @@ struct MacSidebar: View {
     }
 
     private func row(_ title: String, icon: String?, here: Bool, count: Int = 0, hint: String? = nil,
-                     busy: Bool = false, drop: String? = nil, depth: Int = 0, action: @escaping () -> Void) -> some View {
+                     busy: Bool = false, drop: String? = nil, depth: Int = 0, code: String? = nil, open: Bool = false, action: @escaping () -> Void) -> some View {
         SidebarRow(title: title, icon: icon, here: here, count: count, hint: hint, busy: busy,
-                   isDrop: drop != nil && dropTarget == drop, leading: CGFloat(depth) * 14, action: action)
+                   isDrop: drop != nil && dropTarget == drop, leading: CGFloat(min(depth, 6)) * 14, code: code, open: open, action: action)
             .modifier(FolderDrop(folder: drop, onItems: drop.map { to in { ids in moveTo(ids, to) } },
                                  onFiles: drop.map { to in { urls in importFiles(urls, to) } }, dropTarget: $dropTarget))
     }
@@ -244,8 +272,7 @@ struct MacSidebar: View {
     }
 }
 
-/// One sidebar row: a quiet fill where you are and on hover, a ring as a drop target. Icons are
-/// monochrome (P-02); a count shows only when something waits (P-04).
+/// A quiet fill marks the active row. Course icons share their folder tint with Gallery.
 private struct SidebarRow: View {
     let title: String
     let icon: String?
@@ -255,6 +282,8 @@ private struct SidebarRow: View {
     let busy: Bool
     let isDrop: Bool
     let leading: CGFloat
+    let code: String?
+    let open: Bool
     let action: () -> Void
     @State private var hovering = false
 
@@ -263,8 +292,8 @@ private struct SidebarRow: View {
             HStack(spacing: 9) {
                 if let icon {
                     Image(systemName: icon)
-                        .font(Pad.font(13))
-                        .foregroundStyle(here ? Pad.brand700 : Pad.textMuted)
+                        .font(.system(size: 15))
+                        .foregroundStyle(code.map(LibraryStyle.tint) ?? (here ? LibraryStyle.link : Pad.textMuted))
                         .frame(width: 16)
                 }
                 VStack(alignment: .leading, spacing: 0) {
@@ -274,14 +303,19 @@ private struct SidebarRow: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 if busy { ActivityLabel(text: "").help("Working on the Mac") }
                 PadCount(value: count, tint: Pad.accent)
+                if code != nil { Image(systemName: open ? "chevron.down" : "chevron.right").font(.caption).foregroundStyle(Pad.slate500) }
             }
             .font(Pad.font(Pad.body, here ? .semibold : .regular))
             .foregroundStyle(isDrop || here ? Pad.brand700 : Pad.textBody)
             .padding(.leading, 10 + leading)
             .padding(.trailing, 8)
-            .frame(minHeight: 38)
+            .frame(minHeight: 36)
             .padding(.vertical, hint == nil ? 0 : 3)
-            .background(isDrop ? Pad.brand100 : here ? Pad.current : hovering ? Pad.surface : .clear, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .background {
+                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    .fill(isDrop ? Pad.brand100 : here ? Pad.dyn(0xFFFFFF, 0x39456A) : hovering ? Pad.surface : .clear)
+                    .shadow(color: here ? Pad.shadow : .clear, radius: 2, y: 1)
+            }
             .overlay { if isDrop { RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Pad.brand500, lineWidth: 2) } }
             .contentShape(Rectangle())
         }

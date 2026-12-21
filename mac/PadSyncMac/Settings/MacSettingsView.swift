@@ -169,7 +169,7 @@ struct MacSettingsView: View {
             }
         case "library":
             row("Library layout") {
-                PadSelect(selection: $libraryView, options: [("grid", "Grid"), ("list", "List")], width: 170)
+                PadSelect(selection: $libraryView, options: [("grid", "Gallery"), ("list", "List"), ("preview", "Preview")], width: 170)
             }
             divider
             row("Sort notebooks") {

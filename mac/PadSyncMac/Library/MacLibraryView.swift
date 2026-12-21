@@ -3,24 +3,35 @@ import PadModel
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The native library (src/components/Library.tsx): the same header, Today's session, course and
-/// resume banners, Continue, sticky search/sort/view bar, Courses/Folders/Notebooks groups with
-/// page previews or a list, selection (click, ⌘/⇧-click, drag a box, ⌘A) with its action bar,
-/// Move/Cut/Paste/Move up/Group, drag onto folders, delete with Undo, and the web's keys.
+/// Gallery and List share the virtualized AppKit document. Preview and search use
+/// the same selection, ordering, commands and dialogs as the document.
 struct MacLibraryView: View {
     enum Mode { case library, books, deleted }
 
     @Bindable var app: MacAppModel
     let mode: Mode
 
-    @AppStorage("padsync.library.appearance.v1") private var appearanceData = Data()
+    @State private var query = ""
+    @AppStorage("padsync.library.sort") private var sortRaw = LibrarySort.recent.rawValue
+    @AppStorage("padsync.library.view") private var defaultView = "grid"
+    @State private var recentOnly = false
+    @State private var previewExpanded = false
+    @State private var createdID: String?
+    @State private var createdIn = ""
     @State private var todayOpen = false
     @State private var deletedQuery = ""
     @State private var deletedID: String?
     @State private var soonestFirst = true
-    @State private var query = ""
-    @AppStorage("padsync.library.sort") private var sortRaw = LibrarySort.recent.rawValue
-    @AppStorage("padsync.library.view") private var view = "grid"
+    private var view: String {
+        get { recentOnly ? "preview" : model.presentation.layout(in: current, fallback: defaultView) }
+        nonmutating set {
+            recentOnly = false
+            if current.isEmpty { defaultView = newValue }
+            else { model.presentation.layouts[current] = newValue }
+            previewExpanded = false
+        }
+    }
+    private var inPreview: Bool { searching || view == "preview" }
     @State private var anchor: String?
     @State private var cut: [String]?
     @State private var toast: Toast?
@@ -28,9 +39,7 @@ struct MacLibraryView: View {
     @State private var fileDrop = false
     @State private var width: CGFloat = 1100
     @State private var error: String?
-    @AppStorage("padsync.resume.dismissed") private var resumeDismissed = ""
     @FocusState private var gridFocused: Bool
-    @FocusState private var searchFocused: Bool
 
     struct Toast: Equatable {
         let key = UUID()
@@ -53,6 +62,7 @@ struct MacLibraryView: View {
         nonmutating set { app.libraryDialog = newValue }
     }
     private var current: String { app.currentFolderId }
+    private var isPlainFolder: Bool { !current.isEmpty && model.snapshot.folderMap[current]?.courseCode == nil }
     private var sort: LibrarySort { LibrarySort(rawValue: sortRaw) ?? .recent }
     private var searching: Bool { !query.trimmingCharacters(in: .whitespaces).isEmpty }
     private var selecting: Bool { selectMode || !selected.isEmpty }
@@ -63,39 +73,53 @@ struct MacLibraryView: View {
             switch mode {
             case .books: MacBookshelfView(app: app, onDelete: { deleteNow($0) }, onRename: { dialog = .rename($0) }, showToast: showToast)
             case .deleted: deletedBody
-            case .library:
-                VStack(spacing: 0) {
-                    navigationBar
-                    libraryBody
-                }
-                .onChange(of: query) { clearSelection(); anchor = nil }
-                .onChange(of: current) { query = ""; anchor = nil }
+            case .library: libraryBody
             }
         }
-        .background(Pad.chrome)
-        .foregroundStyle(Pad.text)
+        .background(LibraryStyle.background)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .onChange(of: current) { _, _ in
+            recentOnly = false
+            previewExpanded = false
+            if current != createdIn { createdID = nil }
+            query = ""
+            anchor = nil
+        }
+        .onChange(of: query) { _, _ in clearSelection(); anchor = nil; previewExpanded = false }
+        .onChange(of: app.libraryHomeRequest) { _, _ in
+            recentOnly = false
+            query = ""
+            previewExpanded = false
+            anchor = nil
+            clearSelection()
+        }
+        .disabled(dialog != nil)
         .blur(radius: dialog == nil ? 0 : 4)
-        .overlay(alignment: .bottom) { bottomBars }
         .overlay { dialogOverlay }
+        .overlay(alignment: .bottom) { bottomBars }
         .onChange(of: app.importRequested) { pickAndImport(into: current, asBook: false) }
     }
 
     // MARK: - Library
 
     private var libraryBody: some View {
-        let folders = searching ? [] : model.folders(in: current)
+        let isRecent = recentOnly && current.isEmpty && !searching
+        let folders = searching || isRecent ? [] : model.folders(in: current)
         let courses = folders.filter { $0.courseCode != nil }
         let plain = folders.filter { $0.courseCode == nil }
-        let notebooks = model.notebooks(in: current, query: query, sort: sort)
+        let notebooks = isRecent ? model.continueNotebooks(limit: model.snapshot.nonShelfCount)
+            : model.notebooks(in: current, query: query.trimmingCharacters(in: .whitespaces), sort: sort)
+        let created = !searching && view == "grid" && !current.isEmpty ? notebooks.first { $0.id == createdID } : nil
         let order = courses.map(\.id) + plain.map(\.id) + notebooks.map(\.id)
         let nothingAtAll = model.snapshot.loaded && model.snapshot.nonShelfCount == 0 && model.snapshot.folders.isEmpty
-        let showEmpty = !model.snapshot.loaded || nothingAtAll || order.isEmpty
+        let home = current.isEmpty && !searching && !isRecent
+        let showEmpty = !model.snapshot.loaded || nothingAtAll || (order.isEmpty && !(home && model.snapshot.nonShelfCount > 0))
+        let pinned = home && view == "grid" ? model.presentation.pins.compactMap { model.snapshot.notebookMap[$0] }.filter { !$0.onShelf } : []
 
         let courseItems = courses.map { f in
             let n = model.inside(f.id)
             let sources = app.sources.sourcesByCourse[f.id]?.filter { $0.state != "deleted" }.count ?? 0
-            let metaText = [n == 0 ? nil : plural(n, "library item"), sources == 0 ? nil : plural(sources, "source file")]
+            let metaText = [n == 0 ? nil : plural(n, "item"), sources == 0 ? nil : plural(sources, "file")]
                 .compactMap { $0 }.joined(separator: " · ")
             let activity = app.sources.runningJob(courseId: f.id).map(activityText)
             return LibraryGridSnapshot.FolderItem(
@@ -120,11 +144,10 @@ struct MacLibraryView: View {
                 activity: activity
             )
         }
-        let coverStyles = preferences.covers
         let currentNow = now
-        let notebookItems = notebooks.map { nb in
+        let notebookItems = notebooks.filter { $0.id != created?.id }.map { nb in
             let edited = Library.edited(model.snapshot.edited[nb.id] ?? nb.createdAt, now: currentNow).text
-            let metaText = "\(plural(model.snapshot.pages[nb.id] ?? 0, "section")) · \(edited)" + (model.ipadNotebookId == nb.id ? " · On iPad" : "")
+            let metaText = "\(plural(model.snapshot.pages[nb.id] ?? 0, "section")) · \(edited)"
             return LibraryGridSnapshot.NotebookItem(
                 id: nb.id,
                 title: nb.title,
@@ -132,7 +155,8 @@ struct MacLibraryView: View {
                 location: searching ? model.location(.notebook(nb)) : nil,
                 stamp: stamp(nb),
                 isBook: nb.reading != nil,
-                cover: coverStyles[nb.id]
+                cover: model.presentation.covers[nb.id],
+                onPad: model.ipadNotebookId == nb.id
             )
         }
 
@@ -146,28 +170,20 @@ struct MacLibraryView: View {
             searching: searching,
             showEmptyState: showEmpty,
             showEmptyFolderNote: !showEmpty && notebooks.isEmpty && !searching && !current.isEmpty,
-            showToolbar: false,
-            showPins: !pinBooks.isEmpty,
+            showShelf: !pinned.isEmpty,
             countsText: "Name",
-            countsAllSelected: !order.isEmpty && selInOrder.count == order.count,
             countsAnySelected: !selInOrder.isEmpty,
             selected: selected,
             selecting: selecting,
             cut: Set(cut ?? []),
             dropTarget: dropTarget,
             bottomPadding: selecting || cut != nil ? 120 : 64,
-            headerKey: pinBooks.count,
-            toolbarKey: 0
+            folderID: current,
+            isPlainFolder: isPlainFolder,
+            hasNewNotebook: created != nil
         )
 
         let callbacks = LibraryGridCallbacks(
-            onCreate: { group in
-                switch group {
-                case "courses": dialog = .newCourse(under: current)
-                case "folders": dialog = .folderName(under: current, group: nil)
-                default: dialog = .newNotebook(under: current)
-                }
-            },
             onClick: { id in
                 guard let item = model.item(id) else { return }
                 click(id, order: order, open: { open(item) })
@@ -194,25 +210,26 @@ struct MacLibraryView: View {
             onDragIds: { id in selected.contains(id) ? order.filter(selected.contains) : [id] },
             onBuildItemMenu: { id in buildItemNSMenu(menuIds(id)) },
             onBuildPageMenu: { buildPageNSMenu(order: order) },
-            onWidthChanged: { w in width = w }
+            onCreate: { group in
+                switch group {
+                case "courses": dialog = .newCourse(under: current)
+                case "folders": dialog = .folderName(under: current, group: nil)
+                default: dialog = .newNotebook(under: current)
+                }
+            }
         )
 
         let headerView = VStack(alignment: .leading, spacing: 0) {
-            if home {
-                LibraryContinue(app: app, width: width, preferences: preferences, togglePin: togglePin,
-                                newCourse: { dialog = .newCourse(under: "") })
-            } else if !searching { folderTitle }
-            if let error {
-                PadInlineError(message: error, fixTitle: "Dismiss") { self.error = nil }.padding(.bottom, 16)
-            }
-            if !current.isEmpty { banners }
-            importRow
+            if !nothingAtAll && !searching && (!home || view == "list") { sectionTitle(order: order) }
+            if home && !nothingAtAll && view == "grid" { highlights(order: order) }
+            if let created { newNotebookSummary(created) }
+            else if !current.isEmpty { banners }
         }
+        .padding(.top, 14)
         .frame(maxWidth: 1152, alignment: .leading)
-        .fixedSize(horizontal: false, vertical: true)
         .padding(.horizontal, 32)
-        .padding(.top, 18)
         .frame(maxWidth: .infinity)
+        .fixedSize(horizontal: false, vertical: true)
 
         let emptyView = Group {
             if !model.snapshot.loaded {
@@ -223,11 +240,12 @@ struct MacLibraryView: View {
                 // Names the query and where it looked (L-017), with one way out (L-154: the query stays selected to edit).
                 PadEmpty(icon: "magnifyingglass", title: "No notebooks match “\(query.trimmingCharacters(in: .whitespaces))”",
                          message: current.isEmpty ? "Searched your whole library on this Mac." : "Searched this folder, then your whole library.") {
-                    Button("Clear search") { query = ""; searchFocused = true }.buttonStyle(.padSecondary)
+                    Button("Clear search") { query = "" }.buttonStyle(.padSecondary)
                 }
                 .padding(.top, 24)
             } else if let course = model.snapshot.folderMap[current], course.courseCode != nil, model.inside(current) == 0 {
                 // A new course's welcome (M-067): its files, or a first notebook.
+                LibraryFolderIcon(code: course.courseCode).frame(width: 148, height: 122).padding(.top, 58)
                 PadEmpty(icon: "graduationcap", title: "\(course.name) is ready",
                          message: "Put its files in ~/padSync/Courses/\(course.courseCode ?? "")/ or start a notebook.") {
                     Button("Open sources") { app.openSources(courseId: course.id) }.buttonStyle(.padPrimary)
@@ -242,24 +260,41 @@ struct MacLibraryView: View {
             }
         }
 
-        return Group {
-            if previewing {
-                VStack(spacing: 0) {
-                    importRow
-                    browser(order: order, notebooks: notebooks, folders: courses + plain)
+        return VStack(spacing: 0) {
+            navigationBar
+            if let error {
+                PadInlineError(message: error, fixTitle: "Dismiss") { self.error = nil }.padding(.horizontal, 32)
+            }
+            importRow.padding(.horizontal, 32)
+            Group {
+                if inPreview && !showEmpty {
+                    browser(notebooks: notebooks, folders: courses + plain, order: order)
+                } else {
+                    MacLibraryScrollView(
+                        snapshot: gridSnap, thumbs: app.thumbs, callbacks: callbacks, headerView: headerView,
+                        shelfView: pinnedShelf(pinned), emptyView: emptyView
+                    )
                 }
-            } else {
-                MacLibraryScrollView(
-                    snapshot: gridSnap, thumbs: app.thumbs, callbacks: callbacks,
-                    headerView: headerView, toolbarView: EmptyView(), emptyView: emptyView,
-                    pinsView: LibraryPins(app: app, notebooks: pinBooks, preferences: preferences, unpin: togglePin)
-                ).id(current)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .focusable()
+            .focused($gridFocused)
+            .focusEffectDisabled()
+            .onKeyPress(phases: .down) { press in
+                handleKey(press, order: order, preview: inPreview ? notebooks.first?.id : nil)
+            }
+            if view == "list", !searching, !order.isEmpty {
+                HStack(spacing: 14) {
+                    Text([folders.isEmpty ? nil : plural(folders.count, "folder"),
+                          notebooks.isEmpty ? nil : plural(notebooks.count, "notebook")]
+                        .compactMap { $0 }.joined(separator: " · "))
+                        .foregroundStyle(Pad.slate500)
+                    Spacer()
+                    Button { view = "preview" } label: { Label("Show preview", systemImage: "sidebar.right") }
+                        .buttonStyle(.plain).foregroundStyle(LibraryStyle.link)
+                }.font(Pad.sm).padding(.horizontal, 32).padding(.vertical, 12)
             }
         }
-        .focusable()
-        .focused($gridFocused)
-        .focusEffectDisabled()
-        .onKeyPress(phases: .down) { press in handleKey(press, order: order) }
         .overlay {
             if fileDrop {
                 RoundedRectangle(cornerRadius: 16)
@@ -273,6 +308,105 @@ struct MacLibraryView: View {
 
     // MARK: Header
 
+    private var navigationBar: some View {
+        let path = model.breadcrumb(for: current)
+        let folder = path.last
+        let compact = width < 1010
+        return HStack(spacing: compact ? 8 : 14) {
+            LibraryArrows(app: app)
+            HStack(spacing: 4) {
+                if current.isEmpty && !recentOnly {
+                    Text("Library").font(.system(size: 16, weight: .semibold))
+                } else {
+                    Button("Library") { recentOnly = false; query = ""; app.currentFolderId = "" }
+                        .buttonStyle(CrumbStyle(drop: dropTarget == ""))
+                        .modifier(destination(""))
+                    if recentOnly { Image(systemName: "chevron.right"); Text("Recent") }
+                    ForEach(path) { f in
+                        Image(systemName: "chevron.right").font(.system(size: 10, weight: .medium)).foregroundStyle(Pad.slate500)
+                        if f.id == current { Text(f.courseCode ?? f.name).font(.system(size: 15, weight: .semibold)) }
+                        else {
+                            Button(f.courseCode ?? f.name) { app.currentFolderId = f.id }
+                                .buttonStyle(CrumbStyle(drop: dropTarget == f.id)).modifier(destination(f.id))
+                        }
+                    }
+                }
+            }.lineLimit(1).foregroundStyle(Pad.text)
+            Spacer(minLength: 0)
+            if current.isEmpty && !searching && (app.today.remote != nil || !app.today.activities.isEmpty) {
+                Button { todayOpen = true } label: { Image(systemName: "sun.max") }
+                    .buttonStyle(.padIcon(size: 28)).help("Today and handoff")
+                    .popover(isPresented: $todayOpen) {
+                        VStack(spacing: 12) {
+                            ResumeBanner(today: app.today, title: { model.snapshot.notebookMap[$0]?.title }) {
+                                todayOpen = false
+                                app.resumeSession()
+                            }
+                            DailySessionCard(today: app.today) { activity in
+                                todayOpen = false
+                                if activity.kind == "onboarding", activity.route == "/" { dialog = .newCourse(under: "") }
+                                else { app.navigate(to: activity.route) }
+                            }
+                        }.frame(width: 440).padding(12)
+                    }
+            }
+            if !searching {
+                LibraryModePicker(mode: Binding(get: { view }, set: { view = $0 }), compact: compact)
+            }
+            LibrarySearch(prompt: "Search " + (folder?.courseCode ?? folder?.name ?? "Library"), text: $query)
+                .frame(width: compact ? 161 : 194)
+            Divider().frame(height: 21)
+            HStack(spacing: 4) {
+                Button { pickAndImport(into: current, asBook: false) } label: {
+                    HStack(spacing: 7) {
+                        Image(systemName: "tray.and.arrow.down")
+                        if !compact { Text("Import") }
+                    }
+                }.buttonStyle(LibraryPill()).help("Import PDFs, EPUBs or HTML")
+                Button { app.importOptions(folder: current) } label: { Image(systemName: "slider.horizontal.3") }
+                    .buttonStyle(.padIcon(size: 26)).help("Import options · preview and PDF storage")
+            }
+            newMenu(makeCourse: path.contains(where: { $0.courseCode != nil }) ? nil : folder)
+        }
+        .padding(.horizontal, compact ? 14 : 24).frame(height: 72)
+        .background(WindowDragArea())
+    }
+
+    private func destination(_ id: String) -> FolderDrop {
+        FolderDrop(folder: id, onItems: { moveTo($0, id) }, onFiles: { importFiles($0, into: id) }, dropTarget: $dropTarget)
+    }
+
+    private var sortMenu: some View {
+        PadSelect(selection: $sortRaw, options: [
+            (LibrarySort.recent.rawValue, "Recently edited"), (LibrarySort.newest.rawValue, "Newest first"),
+            (LibrarySort.oldest.rawValue, "Oldest first"), (LibrarySort.title.rawValue, "Title A–Z")
+        ], small: true).help("Sort by")
+    }
+
+    private var selectButton: some View {
+        Button {
+            if selectMode { clearSelection() } else { selectMode = true }
+            gridFocused = true
+        } label: { Label(selectMode ? "Done" : "Select", systemImage: "checkmark.circle") }
+        .buttonStyle(.plain).foregroundStyle(LibraryStyle.link)
+    }
+
+    private func sectionTitle(order: [String]) -> some View {
+        let folder = model.snapshot.folderMap[current]
+        return HStack(spacing: 12) {
+            Text(recentOnly ? "All recent" : folder?.name ?? "Library")
+                .font(.system(size: 26, weight: .semibold)).tracking(-0.65).foregroundStyle(Pad.text).lineLimit(1)
+            if let code = folder?.courseCode {
+                Label(code, systemImage: "graduationcap").font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(LibraryStyle.tint(code)).padding(.horizontal, 9).padding(.vertical, 4)
+                    .background(LibraryStyle.soft, in: Capsule())
+            }
+            Spacer()
+            if !recentOnly { sortMenu }
+            if !order.isEmpty { selectButton }
+        }.padding(.bottom, 14)
+    }
+
     private func newMenu(makeCourse folder: LibraryFolder?) -> some View {
         Menu {
             Button { dialog = .newNotebook(under: current) } label: { Label("Notebook", systemImage: "book.closed") }
@@ -280,18 +414,6 @@ struct MacLibraryView: View {
             Button { dialog = .newCourse(under: current) } label: { Label("Course", systemImage: "graduationcap") }
             Button { dialog = .folderName(under: current, group: nil) } label: { Label("Folder", systemImage: "folder.badge.plus") }
                 .keyboardShortcut("n", modifiers: [.command, .shift])
-            Divider()
-            if home {
-                Menu("Sort notebooks") {
-                    Picker("Sort by", selection: $sortRaw) {
-                        Text("Recently edited").tag(LibrarySort.recent.rawValue)
-                        Text("Newest first").tag(LibrarySort.newest.rawValue)
-                        Text("Oldest first").tag(LibrarySort.oldest.rawValue)
-                        Text("Title A–Z").tag(LibrarySort.title.rawValue)
-                    }
-                }
-            }
-            Button { app.importOptions(folder: current) } label: { Label("Import options…", systemImage: "slider.horizontal.3") }
             if let folder {
                 Divider()
                 Button { app.openSources(courseId: folder.id) } label: { Label("Make This Folder a Course…", systemImage: "graduationcap") }
@@ -304,7 +426,7 @@ struct MacLibraryView: View {
             }
         }
         .menuStyle(.button)
-        .buttonStyle(.padPrimary)
+        .buttonStyle(LibraryPill(primary: true))
         .menuIndicator(.hidden)
         .fixedSize()
     }
@@ -319,17 +441,6 @@ struct MacLibraryView: View {
                          sources: app.sources.sourcesByCourse[course.id] ?? (app.sources.courses.isEmpty ? nil : []),
                          job: app.sources.runningJob(courseId: course.id)) { app.openSources(courseId: course.id) }
                 .padding(.bottom, 16)
-        } else if current.isEmpty, !searching {
-            // Keep Today and hand-off available with the sidebar hidden.
-            let remoteId = app.today.remote?["notebookId"]?.string
-            let resume = app.today.remoteKey.flatMap { $0 == resumeDismissed ? nil : remoteId }.flatMap { model.snapshot.notebookMap[$0]?.title }
-            HomeStrip(today: app.today, resumeTitle: resume, resumeDevice: app.today.remoteDeviceName,
-                      onOpenActivity: { a in
-                          todayOpen = false
-                          if a.kind == "onboarding", a.route == "/" { dialog = .newCourse(under: "") }
-                          else { app.navigate(to: a.route) }
-                      }, onResume: app.resumeSession)
-                .padding(.bottom, 8)
         }
     }
 
@@ -354,11 +465,23 @@ struct MacLibraryView: View {
     // MARK: Empty State Card
 
     private var firstNotebookCard: some View {
-        PadEmpty(icon: "book.closed", title: "Start your first notebook", message: "Import PDFs to write on, or start a blank notebook.") {
-            Button { dialog = .newNotebook(under: current) } label: { Label("New notebook", systemImage: "plus") }.buttonStyle(.padPrimary)
-            Button { pickAndImport(into: current, asBook: false) } label: { Label("Import…", systemImage: "tray.and.arrow.down") }.buttonStyle(.padSecondary)
-        }
-        .padding(.top, 32)
+        VStack(spacing: 12) {
+            HStack(spacing: -32) {
+                ForEach(0..<3, id: \.self) { index in
+                    let paper = MacPaper.presets[index].paper
+                    PaperSwatch(template: paper.template, color: paper.color, weight: paper.weight, scale: 0.25)
+                        .frame(width: 105, height: 139).clipShape(RoundedRectangle(cornerRadius: 6))
+                        .shadow(color: Pad.shadowStrong, radius: 7, y: 3)
+                        .rotationEffect(.degrees(Double(index - 1) * 13)).zIndex(index == 1 ? 1 : 0)
+                }
+            }.padding(.bottom, 22)
+            Text("Start your first notebook").modifier(LibraryHeading())
+            Text("Drop a PDF here to annotate it, or choose a paper style.").foregroundStyle(Pad.slate500)
+            HStack(spacing: 10) {
+                Button { dialog = .newNotebook(under: current) } label: { Label("New notebook", systemImage: "plus") }.buttonStyle(.padPrimary)
+                Button { pickAndImport(into: current, asBook: false) } label: { Label("Import…", systemImage: "tray.and.arrow.down") }.buttonStyle(.padSecondary)
+            }.padding(.top, 12)
+        }.padding(.top, 88).frame(maxWidth: .infinity)
     }
 
     // MARK: Text
@@ -370,6 +493,7 @@ struct MacLibraryView: View {
         if let d = job.progressDone, let t = job.progressTotal { s += " \(d)/\(t)\(job.progressStage == "weeks" ? " weeks" : "")" }
         return s
     }
+
 
 
     // MARK: - Selection
@@ -407,13 +531,16 @@ struct MacLibraryView: View {
 
     // MARK: - Keys (the web's: arrows, Space, Enter, F2, Delete, ⌘A, ⌘X, ⌘V, ⌘↑, Esc)
 
-    private func handleKey(_ press: KeyPress, order: [String]) -> KeyPress.Result {
+    private func handleKey(_ press: KeyPress, order: [String], preview: String?) -> KeyPress.Result {
         let cmd = press.modifiers.contains(.command)
         let sel = order.filter(selected.contains)
         switch press.key {
         case .escape:
             if dialog != nil { return .ignored }
+            if previewExpanded { previewExpanded = false; return .handled }
             if selecting { clearSelection(); return .handled }
+            if searching { query = ""; return .handled }
+            if recentOnly { recentOnly = false; return .handled }
             if cut != nil { cut = nil; return .handled }
             return .ignored
         case .delete, .deleteForward:
@@ -421,21 +548,23 @@ struct MacLibraryView: View {
             deleteNow(sel)
             return .handled
         case .return:
-            guard sel.count == 1, let item = model.item(sel[0]) else { return .ignored }
+            guard sel.count <= 1, let id = sel.first ?? preview, let item = model.item(id) else { return .ignored }
             open(item)
             return .handled
         case .space:
-            guard let a = anchor ?? sel.first else { return .ignored }
+            guard let a = anchor ?? sel.first ?? preview, order.contains(a) else { return .ignored }
             toggle(a)
             return .handled
         case .upArrow where cmd:
             if !sel.isEmpty, let r = model.moveUp(sel) { movedToast(r.moved, target: r.target, undo: r.undo); return .handled }
+            if recentOnly { recentOnly = false; clearSelection(); return .handled }
             if !current.isEmpty { app.currentFolderId = Library.folderOf(model.snapshot.folderMap[current]?.folderId, folders: model.snapshot.folderMap); return .handled }
             return .ignored
         case .leftArrow, .rightArrow, .upArrow, .downArrow:
             guard !order.isEmpty else { return .ignored }
-            let cols = view == "list" || previewing ? 1 : LibraryGridMetrics.columns(width: width, count: order.count)
-            let here = (anchor ?? sel.first).flatMap { order.firstIndex(of: $0) }
+            let count = model.snapshot.notebooksByFolder[current]?.count ?? order.count
+            let cols = view == "list" || inPreview ? 1 : LibraryGridMetrics.columns(width: width, count: count, inFolder: isPlainFolder)
+            let here = (anchor ?? sel.first ?? preview).flatMap { order.firstIndex(of: $0) }
             let step = press.key == .leftArrow ? -1 : press.key == .rightArrow ? 1 : press.key == .upArrow ? -cols : cols
             let next = here.map { min(order.count - 1, max(0, $0 + step)) } ?? 0
             let id = order[next]
@@ -448,7 +577,7 @@ struct MacLibraryView: View {
         if cmd {
             switch press.characters.lowercased() {
             case "a": selected = Set(order); return .handled
-            case "x" where !sel.isEmpty: cut = sel; selected = []; return .handled
+            case "x" where !sel.isEmpty: cut = sel; clearSelection(); return .handled
             case "v" where cut != nil: paste(); return .handled
             default: return .ignored
             }
@@ -471,7 +600,16 @@ struct MacLibraryView: View {
         if let one {
             Button { open(one) } label: { Label("Open", systemImage: one.isFolder ? "folder" : "book.closed") }
             if case .notebook(let nb) = one {
-                Button(preferences.pins.contains(nb.id) ? "Unpin" : "Pin to Library") { togglePin(nb.id) }
+                let pinned = model.presentation.pins.contains(nb.id)
+                Button("Show in Library") {
+                    recentOnly = false
+                    query = ""
+                    app.currentFolderId = model.parentOf(.notebook(nb))
+                    selected = [nb.id]
+                    anchor = nb.id
+                }
+                Button { model.presentation.togglePin(nb.id) } label: { Label(pinned ? "Unpin" : "Pin to Library", systemImage: pinned ? "pin.slash" : "pin") }
+                coverMenu(nb)
                 Button { app.openWeb("/notebook?id=\(nb.id)", title: "Web Editor") } label: { Label("Open in Web Editor", systemImage: "globe") }
             }
             if case .folder(let f) = one {
@@ -489,7 +627,7 @@ struct MacLibraryView: View {
             Button { app.exportNotebooksVectorPDF(all.filter { !$0.isFolder }.map(\.id)) } label: { Label("Export as PDF…", systemImage: "arrow.down.doc") }
         }
         Button { dialog = .move(ids) } label: { Label("Move to…", systemImage: "folder") }
-        Button { cut = ids; selected = [] } label: { Label("Cut to Move Elsewhere", systemImage: "scissors") }
+        Button { cut = ids; clearSelection() } label: { Label("Cut to Move Elsewhere", systemImage: "scissors") }
         if !ups.isEmpty {
             Button { if let r = model.moveUp(ids) { movedToast(r.moved, target: r.target, undo: r.undo) } } label: { Label(upLabel, systemImage: "arrow.up") }
         }
@@ -518,8 +656,18 @@ struct MacLibraryView: View {
         if let one {
             add("Open", symbol: one.isFolder ? "folder" : "book.closed") { open(one) }
             if case .notebook(let nb) = one {
-                add(preferences.pins.contains(nb.id) ? "Unpin" : "Pin to Library", symbol: "pin") { togglePin(nb.id) }
-                add("Open in Preview", symbol: "rectangle.split.2x1") { selected = [nb.id]; anchor = nb.id; view = "preview" }
+                let pinned = model.presentation.pins.contains(nb.id)
+                add(pinned ? "Unpin" : "Pin to Library", symbol: pinned ? "pin.slash" : "pin") { model.presentation.togglePin(nb.id) }
+                let coverItem = NSMenuItem(title: "Notebook cover", action: nil, keyEquivalent: "")
+                let before = menu.items.count
+                for (index, name) in coverNames.enumerated() {
+                    add(name, symbol: index == 0 ? "doc" : "book.closed") { model.presentation.covers[nb.id] = index == 0 ? nil : index - 1 }
+                    menu.items.last?.state = (model.presentation.covers[nb.id] ?? -1) == index - 1 ? .on : .off
+                }
+                let choices = NSMenu()
+                for option in Array(menu.items.dropFirst(before)) { menu.removeItem(option); choices.addItem(option) }
+                coverItem.submenu = choices
+                menu.addItem(coverItem)
                 add("Open in Web Editor", symbol: "globe") { app.openWeb("/notebook?id=\(nb.id)", title: "Web Editor") }
             }
             if case .folder(let f) = one {
@@ -540,7 +688,7 @@ struct MacLibraryView: View {
             add("Export as PDF…", symbol: "arrow.down.doc") { app.exportNotebooksVectorPDF(all.filter { !$0.isFolder }.map(\.id)) }
         }
         add("Move to…", symbol: "folder") { dialog = .move(ids) }
-        add("Cut to Move Elsewhere", symbol: "scissors") { cut = ids; selected = [] }
+        add("Cut to Move Elsewhere", symbol: "scissors") { cut = ids; clearSelection() }
         if !ups.isEmpty {
             add(upLabel, symbol: "arrow.up") { if let r = model.moveUp(ids) { movedToast(r.moved, target: r.target, undo: r.undo) } }
         }
@@ -605,11 +753,18 @@ struct MacLibraryView: View {
             return
         }
         guard let r = model.move(ids, to: to) else { return }
-        selected.subtract(r.moved.map(\.id))
+        removeFromSelection(r.moved.map(\.id))
         showToast("Moved \(r.moved.count == 1 ? "“\(r.moved[0].name)”" : plural(r.moved.count, "item")) to \(model.folderName(to))", undo: r.undo)
     }
 
+    private func removeFromSelection(_ ids: [String]) {
+        selected.subtract(ids)
+        if selected.isEmpty { selectMode = false }
+        if let anchor, ids.contains(anchor) { self.anchor = nil }
+    }
+
     private func movedToast(_ moved: [MacLibraryModel.Item], target: String?, undo: @escaping MacLibraryModel.Undo) {
+        removeFromSelection(moved.map(\.id))
         showToast("Moved \(moved.count == 1 ? "“\(moved[0].name)”" : plural(moved.count, "item")) up to \(target.map(model.folderName) ?? "their parent folders")", undo: undo)
     }
 
@@ -649,10 +804,10 @@ struct MacLibraryView: View {
     @ViewBuilder
     private var bottomBars: some View {
         VStack(spacing: 10) {
-            if let toast {
+            if dialog == nil, let toast {
                 PadUndoToast(message: toast.message, undo: toast.undo) { self.toast = nil }
             }
-            if mode == .library, let cut, !cut.isEmpty, !selecting {
+            if dialog == nil, mode == .library, let cut, !cut.isEmpty, !selecting {
                 PadToast(message: "\(plural(cut.count, "item")) ready to move. Open the folder you want, then paste.") {
                     Button("Paste in \(current.isEmpty ? "top level" : model.snapshot.folderMap[current]?.name ?? "folder")") { paste() }
                         .buttonStyle(.pad(.primary, small: true))
@@ -662,14 +817,14 @@ struct MacLibraryView: View {
                 .frame(maxWidth: 576)
             }
             // A contextual bar only when two or more are selected (P-20); one item uses its menu.
-            if mode == .library && !previewing && selected.count >= 2 && dialog == nil { selectionBar }
+            if mode == .library && dialog == nil && !inPreview && selected.count >= 2 { selectionBar }
         }
         .padding(.horizontal, 16)
         .padding(.bottom, 24)
     }
 
     private var selectionBar: some View {
-        let order = (searching ? [] : model.folders(in: current).map(\.id)) + model.notebooks(in: current, query: query, sort: sort).map(\.id)
+        let order = recentOnly ? model.continueNotebooks(limit: model.snapshot.nonShelfCount).map(\.id) : model.folders(in: current).map(\.id) + model.notebooks(in: current, query: "", sort: sort).map(\.id)
         let sel = order.filter(selected.contains)
         let none = sel.isEmpty
         let canMoveUp = model.items(sel).contains { model.parentFolder($0) != nil }
@@ -699,19 +854,22 @@ struct MacLibraryView: View {
             let close = { self.dialog = nil }
             switch dialog {
             case .newNotebook(let under):
-                NewNotebookDialog(initial: model.lastPaper(), model: model, under: under, onCancel: close) { title, paper, pages, destination, cover in
+                NewNotebookDialog(model: model, initial: model.lastPaper(), under: under, onCancel: close) { title, paper, pages, destination, cover in
                     close()
                     do {
                         let id = try model.createNotebook(title: title, paper: paper, pages: pages, folderId: destination)
-                        if let cover { preferences.covers[id] = cover }
+                        if let cover { model.presentation.covers[id] = cover }
+                        createdID = id
+                        createdIn = destination
+                        if current != destination { app.currentFolderId = destination }
                         app.openNotebook(id)
-                    } catch { showToast(error.localizedDescription) }
+                    } catch { self.error = error.localizedDescription }
                 }
             case .newCourse(let under):
-                NewCourseDialog(onCancel: close) { name, code in
+                NewCourseDialog(model: model, under: under, onCancel: close) { name, code, destination in
                     close()
                     // Leave the owner in the new course, which offers files or a first notebook (M-067).
-                    if let id = try? model.createCourse(name: name, code: code, under: under) { app.currentFolderId = id; app.route = .library }
+                    if let id = try? model.createCourse(name: name, code: code, under: destination) { app.currentFolderId = id; app.route = .library }
                 }
             case .folderName(let under, let group):
                 NameDialog(title: group.map { "New folder with \(plural($0.count, "item"))" } ?? "New folder", placeholder: "Folder name", confirm: "Create folder", initial: "", onCancel: close) { name in
@@ -750,7 +908,7 @@ struct MacLibraryView: View {
             app.currentFolderId = model.parentOf(gone)
         }
         if let undo = model.delete(ids) {
-            selected.subtract(ids)
+            removeFromSelection(ids)
             showToast(all.count == 1 ? "Deleted “\(all[0].name)”" : "Deleted \(plural(all.count, "item"))", undo: undo)
         }
     }
@@ -758,15 +916,21 @@ struct MacLibraryView: View {
     // MARK: - Recently Deleted
 
     private var deletedBody: some View {
-        LibraryTrash(app: app, query: $deletedQuery, selected: $deletedID, soonestFirst: $soonestFirst) { item in
-            do {
-                try model.setDeleted(id: item.id, deleted: false)
-                showToast("Restored “\(item.name)”")
-            } catch { showToast(error.localizedDescription) }
-        }
+        LibraryTrash(app: app, query: $deletedQuery, selected: $deletedID, soonestFirst: $soonestFirst, restore: restore)
+    }
+
+    private func restore(_ item: MacLibraryModel.DeletedItem) {
+        do {
+            try model.setDeleted(id: item.id, deleted: false)
+            showToast("Restored “\(item.name)”") {
+                guard let undo = model.delete([item.id]) else { return }
+                showToast("Returned “\(item.name)” to Recently Deleted", undo: undo)
+            }
+        } catch { showToast(error.localizedDescription) }
     }
 }
 
+/// A breadcrumb: muted text with a subtle pill on hover, and a ring as a drop target.
 private struct CrumbStyle: ButtonStyle {
     let drop: Bool
     func makeBody(configuration: Configuration) -> some View {
@@ -800,269 +964,287 @@ private final class LibraryMenuTarget: NSObject {
 
 func plural(_ n: Int, _ one: String, _ many: String? = nil) -> String { "\(n) \(n == 1 ? one : (many ?? one + "s"))" }
 
+// MARK: - Library home
+
 private extension MacLibraryView {
-    var preferences: LibraryPersonalization {
-        get { LibraryPersonalization.read(appearanceData) }
-        nonmutating set {
-            if let encoded = try? JSONEncoder().encode(newValue) { appearanceData = encoded }
+    var coverNames: [String] { ["First page", "Indigo", "Pine", "Ochre", "Rust", "Ocean", "Merlot", "Sage", "Slate"] }
+
+    func coverMenu(_ nb: LibraryNotebook) -> some View {
+        Menu("Notebook cover") {
+            ForEach(coverNames.indices, id: \.self) { position in
+                Button {
+                    model.presentation.covers[nb.id] = position == 0 ? nil : position - 1
+                } label: {
+                    if (model.presentation.covers[nb.id] ?? -1) == position - 1 {
+                        Label(coverNames[position], systemImage: "checkmark")
+                    } else { Text(coverNames[position]) }
+                }
+            }
         }
     }
 
-    func togglePin(_ id: String) {
-        preferences.togglePin(id)
+    func subject(_ nb: LibraryNotebook) -> String {
+        let path = model.breadcrumb(for: nb.folderId ?? "")
+        return path.last(where: { $0.courseCode != nil })?.courseCode ?? path.last?.name ?? "Library"
     }
 
-    var path: [LibraryFolder] { current.isEmpty ? [] : model.breadcrumb(for: current) }
-    var previewing: Bool { view == "preview" || searching }
-    var home: Bool { current.isEmpty && !searching && view == "grid" }
-    var pinBooks: [LibraryNotebook] {
-        guard home else { return [] }
-        return preferences.pins.compactMap { model.snapshot.notebookMap[$0] }.filter { !$0.onShelf }
+    func modified(_ nb: LibraryNotebook) -> String {
+        model.editedLabel(for: nb).replacingOccurrences(of: "Edited ", with: "")
     }
 
-    var navigationBar: some View {
-        HStack(spacing: 12) {
-            LibraryArrows(app: app)
-            HStack(spacing: 4) {
-                ForEach([("", "Library")] + path.map { ($0.id, $0.courseCode ?? $0.name) }, id: \.0) { crumb in
-                    if !crumb.0.isEmpty { Image(systemName: "chevron.right").font(Pad.font(10)).foregroundStyle(Pad.textFaint) }
-                    Button(crumb.1) { query = ""; app.currentFolderId = crumb.0 }
-                        .buttonStyle(CrumbStyle(drop: dropTarget == crumb.0))
-                        .font(Pad.font(14, current == crumb.0 ? .semibold : .regular))
-                        .lineLimit(1)
-                        .modifier(FolderDrop(folder: crumb.0, onItems: { moveTo($0, crumb.0) },
-                                             onFiles: { importFiles($0, into: crumb.0) }, dropTarget: $dropTarget))
-                }
-            }.lineLimit(1)
-            Spacer(minLength: 0)
-            if current.isEmpty && !searching && (app.today.remote != nil || !app.today.activities.isEmpty) {
-                Button { todayOpen.toggle() } label: { Image(systemName: "sun.max") }
-                    .buttonStyle(.padIcon(size: 28)).help("Today and handoff")
-                    .popover(isPresented: $todayOpen) { banners.frame(width: 440).padding(14) }
+    @ViewBuilder
+    func highlights(order: [String]) -> some View {
+        LibraryContinue(app: app, width: width, preferences: model.presentation,
+                        allRecent: { clearSelection(); recentOnly = true },
+                        newCourse: { dialog = .newCourse(under: "") },
+                        menu: { nb in itemMenu([nb.id]) }) {
+            if !order.isEmpty {
+                Menu {
+                    sortMenuItems
+                    Divider()
+                    Button(selectMode ? "Done selecting" : "Select") {
+                        if selectMode { clearSelection() } else { selectMode = true }
+                    }
+                } label: { Image(systemName: "arrow.up.arrow.down") }
+                    .menuStyle(.borderlessButton).fixedSize().help("Sort and select")
             }
-            if !searching {
-                let icons = width < 980
-                PadSegmented(selection: $view, items: [
-                    .init(value: "grid", label: icons ? nil : "Gallery", icon: "square.grid.2x2", help: "Gallery"),
-                    .init(value: "list", label: icons ? nil : "List", icon: "list.bullet", help: "List"),
-                    .init(value: "preview", label: icons ? nil : "Preview", icon: "rectangle.split.2x1", help: "Preview")
-                ], iconOnly: icons).fixedSize()
-            }
-            HStack(spacing: 7) {
-                Image(systemName: "magnifyingglass")
-                TextField("Search " + (path.last?.courseCode ?? path.last?.name ?? "Library"), text: $query)
-                    .textFieldStyle(.plain).focused($searchFocused)
-                    .onExitCommand { query = ""; gridFocused = true }
-                if searching {
-                    Button { query = "" } label: { Image(systemName: "xmark.circle.fill") }.buttonStyle(.plain).help("Clear search")
-                } else if width > 900 { Text("⌘F").font(Pad.xs) }
-            }.foregroundStyle(Pad.textMuted).padding(.horizontal, 13).frame(minWidth: 90, maxWidth: width < 900 ? 135 : 206)
-                .frame(height: 34).background(Pad.slate100, in: Capsule())
-                .background { Button("") { searchFocused = true }.keyboardShortcut("f").hidden() }
-            Divider().frame(height: 20)
-            Button { pickAndImport(into: current, asBook: false) } label: {
-                HStack {
-                    Image(systemName: "tray.and.arrow.down")
-                    if width >= 760 { Text("Import") }
+        }
+    }
+
+    @ViewBuilder var sortMenuItems: some View {
+        Picker("Sort notebooks", selection: $sortRaw) {
+            Text("Recently edited").tag("recent")
+            Text("Newest first").tag("newest")
+            Text("Oldest first").tag("oldest")
+            Text("Title A–Z").tag("title")
+        }
+    }
+
+    func newNotebookSummary(_ book: LibraryNotebook) -> some View {
+        HStack(spacing: 28) {
+            Group {
+                if let style = model.presentation.covers[book.id] {
+                    LibraryCover(title: book.title, subtitle: subject(book), style: style)
+                } else {
+                    NotebookThumbView(thumbs: app.thumbs, notebookId: book.id, stamp: stamp(book), kind: .cover)
+                        .clipShape(RoundedRectangle(cornerRadius: 6))
                 }
-            }.buttonStyle(.padSecondary).help("Import PDFs, EPUBs or HTML")
-            newMenu(makeCourse: path.contains(where: { $0.courseCode != nil }) ? nil : path.last)
-        }.padding(.horizontal, width < 820 ? 14 : 28).frame(height: 72).background(WindowDragArea())
+            }.frame(width: 127, height: 174).shadow(color: Pad.shadowStrong, radius: 9, y: 7)
+            VStack(alignment: .leading, spacing: 7) {
+                Text("New notebook").font(Pad.smMedium).foregroundStyle(LibraryStyle.link)
+                Text(book.title).modifier(LibraryHeading()).lineLimit(2)
+                Text("\(subject(book)) · \(plural(model.snapshot.pages[book.id] ?? 0, "section"))").foregroundStyle(Pad.textMuted)
+                Button { app.openNotebook(book.id) } label: { Label("Open notebook", systemImage: "arrow.up.right") }
+                    .buttonStyle(LibraryPill(primary: true)).padding(.top, 12)
+            }.frame(maxWidth: .infinity, alignment: .leading)
+            Button { createdID = nil } label: { Image(systemName: "xmark") }
+                .buttonStyle(.padIcon(size: 28)).help("Back to folder")
+        }
+        .padding(24).background(LibraryStyle.soft, in: RoundedRectangle(cornerRadius: 18))
+        .contextMenu { itemMenu([book.id]) }.onDrag { LibraryDrag.provider([book.id]) }
     }
 
-    var selectionControl: some View {
-        Button {
-            if selecting { clearSelection() } else { selectMode = true; gridFocused = true }
-        } label: {
-            Label(selecting ? "Done" : "Select", systemImage: "checkmark.circle")
-        }.buttonStyle(.plain).foregroundStyle(Pad.brand700).fixedSize()
+    @ViewBuilder
+    func pinnedShelf(_ notebooks: [LibraryNotebook]) -> some View {
+        if !notebooks.isEmpty {
+            LibraryPins(app: app, notebooks: notebooks, preferences: model.presentation) { nb in itemMenu([nb.id]) }
+                .frame(maxWidth: 1152, alignment: .leading)
+                .padding(.horizontal, 32).padding(.top, 32).padding(.bottom, 10)
+                .frame(maxWidth: .infinity).fixedSize(horizontal: false, vertical: true)
+        }
     }
+}
 
-    var sortMenu: some View {
-        Menu {
-            Picker("Sort by", selection: $sortRaw) {
-                Text("Recently edited").tag(LibrarySort.recent.rawValue)
-                Text("Newest first").tag(LibrarySort.newest.rawValue)
-                Text("Oldest first").tag(LibrarySort.oldest.rawValue)
-                Text("Title A–Z").tag(LibrarySort.title.rawValue)
-            }
-        } label: {
-            HStack {
-                Image(systemName: "text.line.first.and.arrowtriangle.forward")
-                if !previewing {
-                    Text(["Recently edited", "Newest first", "Oldest first", "Title A–Z"][
-                        [LibrarySort.recent, .newest, .oldest, .title].firstIndex(of: sort) ?? 0])
-                }
-            }.foregroundStyle(Pad.textMuted)
-        }.menuStyle(.borderlessButton).fixedSize().help("Sort by")
-    }
+// MARK: - Preview and scoped search
 
-    var folderTitle: some View {
-        HStack(spacing: 12) {
-            Text(path.last?.name ?? "Library").font(Pad.font(26, .semibold)).tracking(-0.5).lineLimit(1)
-            if let code = path.last?.courseCode { PadChip(text: code) }
-            Spacer(minLength: 8)
-            sortMenu
-            Divider().frame(height: 18)
-            selectionControl
-        }.padding(.bottom, 18)
-    }
-
-    func browser(order: [String], notebooks: [LibraryNotebook], folders: [LibraryFolder]) -> some View {
+private extension MacLibraryView {
+    func browser(notebooks: [LibraryNotebook], folders: [LibraryFolder], order: [String]) -> some View {
         let ids = order.filter(selected.contains)
-        let focusID = ids.first ?? notebooks.first?.id ?? folders.first?.id
-        let selectedItem = focusID.flatMap { model.item($0) }
-        let local = !searching || current.isEmpty ? notebooks : notebooks.filter {
-            Library.isWithin(model.parentOf(.notebook($0)), current, folders: model.snapshot.folderMap)
-        }
-        return HStack(spacing: 16) {
-            VStack(spacing: 12) {
-                HStack {
-                    Text(searching ? "Search results" : path.last?.name ?? "Library").font(Pad.font(19, .semibold)).lineLimit(1)
-                    Spacer()
-                    sortMenu
-                    selectionControl
-                }.padding(.horizontal, 10)
-                if searching { Text(plural(notebooks.count, "notebook") + " matching “\(query)”").font(Pad.sm).foregroundStyle(Pad.textMuted).lineLimit(2) }
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 3) {
-                            if !folders.isEmpty {
-                                rowHeading("Folders")
-                                ForEach(folders) { f in previewRow(.folder(f), order: order, focused: f.id == focusID) }
-                            }
-                            if !local.isEmpty {
-                                rowHeading(searching && !current.isEmpty ? "In \(path.last?.name ?? "this folder") · \(local.count)" : "Notebooks")
-                                ForEach(local) { n in previewRow(.notebook(n), order: order, focused: n.id == focusID) }
-                            }
-                            if local.count < notebooks.count {
-                                rowHeading("Elsewhere in Library · \(notebooks.count - local.count)")
-                                ForEach(notebooks.dropFirst(local.count)) { n in previewRow(.notebook(n), order: order, focused: n.id == focusID) }
-                            }
-                            if order.isEmpty {
-                                Text(searching ? "No matching notebooks" : "This folder is empty.").foregroundStyle(Pad.textMuted).padding()
+        let focus = LibraryPersonalization.previewID(order: notebooks.map(\.id), selection: selected, anchor: anchor)
+        let folder = ids.count == 1 ? model.snapshot.folderMap[ids[0]] : nil
+        let expanded = previewExpanded && ids.count < 2 && folder == nil && focus != nil
+        return HStack(alignment: .top, spacing: 14) {
+            if !expanded {
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack {
+                        Text(searching ? "Search results" : recentOnly ? "Recent notebooks" : model.snapshot.folderMap[current]?.name ?? "Library")
+                            .font(.system(size: 20, weight: .semibold)).lineLimit(1).foregroundStyle(Pad.text)
+                        Spacer(minLength: 0)
+                        selectButton
+                        if !recentOnly {
+                            Menu { sortMenuItems } label: { Image(systemName: "arrow.up.arrow.down") }
+                                .menuStyle(.borderlessButton).fixedSize().help("Sort notebooks")
+                        }
+                    }.padding(.horizontal, 9)
+                    if searching {
+                        Text("\(plural(notebooks.count, "notebook")) matching “\(query)”").font(Pad.sm).foregroundStyle(Pad.slate500)
+                            .lineLimit(2).padding(.horizontal, 9)
+                    }
+                    ScrollViewReader { proxy in
+                        ScrollView {
+                            LazyVStack(alignment: .leading, spacing: 0) {
+                                if !folders.isEmpty {
+                                    browserLabel("Folders")
+                                    ForEach(folders) { f in
+                                        folderRow(f, order: order).id(f.id)
+                                    }
+                                }
+                                if searching {
+                                    let split = LibraryPersonalization.splitSearch(notebooks, in: current, folders: model.snapshot.folderMap)
+                                    if !split.local.isEmpty {
+                                        browserLabel("In \(model.snapshot.folderMap[current]?.name ?? "Library") · \(split.local.count)")
+                                        notebookRows(split.local, focus: focus, order: order)
+                                    }
+                                    if !split.elsewhere.isEmpty {
+                                        browserLabel("Elsewhere in Library · \(split.elsewhere.count)")
+                                        notebookRows(split.elsewhere, focus: focus, order: order)
+                                    }
+                                } else {
+                                    if !notebooks.isEmpty { browserLabel("Notebooks") }
+                                    notebookRows(notebooks, focus: folder == nil ? focus : nil, order: order)
+                                }
                             }
                         }
-                    }.onChange(of: anchor) { _, id in if let id { proxy.scrollTo(id) } }
-                }
-                if let course = path.last(where: { $0.courseCode != nil }) {
-                    Divider()
-                    Button { app.openSources(courseId: course.id) } label: {
-                        Label("Course sources · \(app.sources.sourcesByCourse[course.id]?.filter { $0.state != "deleted" }.count ?? 0) files", systemImage: "doc.on.doc")
-                    }.buttonStyle(.padGhost)
-                }
-            }.frame(width: min(336, max(230, width * 0.29))).padding(.vertical, 16)
-            .modifier(FolderDrop(folder: current, onItems: { moveTo($0, current) },
-                                 onFiles: { importFiles($0, into: current) }, dropTarget: $dropTarget))
+                        .onChange(of: anchor) { _, value in if let value { proxy.scrollTo(value) } }
+                        .onChange(of: query) { _, _ in if let first = notebooks.first { proxy.scrollTo(first.id, anchor: .top) } }
+                    }
+                    if !searching, let course = model.breadcrumb(for: current).last(where: { $0.courseCode != nil }) {
+                        Divider()
+                        Button { app.openSources(courseId: course.id) } label: {
+                            Label("Course sources", systemImage: "doc.on.doc").frame(maxWidth: .infinity, alignment: .leading)
+                            Image(systemName: "chevron.right")
+                        }.buttonStyle(.plain).padding(.horizontal, 10).padding(.bottom, 14)
+                    }
+                }.padding(.top, 16).frame(width: min(328, max(214, width * 0.29)))
+            }
             Group {
-                if ids.count > 1 {
-                    selectionPreview(ids)
-                } else if let item = selectedItem {
-                    inspector(item)
-                } else {
-                    ContentUnavailableView(searching ? "No matching notebooks" : "Choose a notebook", systemImage: "book.closed")
-                }
-            }.frame(maxWidth: .infinity, maxHeight: .infinity).padding(width < 820 ? 16 : 26)
-                .background(Pad.rail.opacity(0.72), in: RoundedRectangle(cornerRadius: 20))
-                .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(Pad.border))
-        }.padding(.horizontal, 14).padding(.bottom, 14)
+                if ids.count >= 2 {
+                    multiplePreview(ids)
+                } else if let folder {
+                    VStack(spacing: 16) {
+                        LibraryFolderIcon(code: folder.courseCode).frame(width: 144, height: 128)
+                        Text(folder.name).modifier(LibraryHeading())
+                        Text(plural(model.inside(folder.id), "item")).foregroundStyle(Pad.textMuted)
+                        Button("Open folder") { app.currentFolderId = folder.id }.buttonStyle(LibraryPill(primary: true))
+                        MoreMenu { itemMenu([folder.id]) }
+                    }.frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if let id = focus, let book = model.snapshot.notebookMap[id] {
+                    VStack(spacing: 18) {
+                        HStack(spacing: 12) {
+                            previewTitle(book.title, subtitle: model.location(.notebook(book)))
+                            Button { app.openNotebook(id) } label: { Label("Open notebook", systemImage: "arrow.up.right") }
+                                .buttonStyle(LibraryPill(primary: true)).fixedSize()
+                            MoreMenu { itemMenu([id]) }
+                        }
+                        LibraryPagePreview(thumbs: app.thumbs, id: id, stamp: stamp(book), count: model.snapshot.pages[id] ?? 0,
+                                           expanded: $previewExpanded).id(id)
+                    }
+                } else { ContentUnavailableView("Choose a folder", systemImage: "folder") }
+            }
+            .padding(.horizontal, width < 820 ? 14 : 25).padding(.top, 23)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(LibraryStyle.soft, in: RoundedRectangle(cornerRadius: 21))
+            .contextMenu { Button("New notebook") { dialog = .newNotebook(under: current) } }
+        }
+        .padding(.leading, 20).padding(.trailing, 12).padding(.bottom, 12)
+        .onDrop(of: [.fileURL], isTargeted: $fileDrop) { providers in
+            LibraryDrag.handle(providers, onItems: { _ in }, onFiles: { importFiles($0, into: current) })
+        }
     }
 
-    func rowHeading(_ text: String) -> some View {
-        Text(text).font(Pad.smMedium).foregroundStyle(Pad.textMuted).padding(.leading, 10).padding(.top, 19).padding(.bottom, 6)
+    func browserLabel(_ name: String) -> some View {
+        Text(name).font(.system(size: 13, weight: .medium)).foregroundStyle(Pad.slate500)
+            .padding(.horizontal, 10).padding(.top, 15).padding(.bottom, 8)
     }
 
-    func previewRow(_ item: MacLibraryModel.Item, order: [String], focused: Bool) -> some View {
-        let id = item.id
-        let checked = selected.contains(id)
-        return HStack(spacing: 12) {
-            if let nb = item.notebook {
-                NotebookThumbView(thumbs: app.thumbs, notebookId: id, stamp: stamp(nb), kind: .cover)
-                    .frame(width: 36, height: 48).clipShape(RoundedRectangle(cornerRadius: 4))
-            } else {
-                Image(systemName: "folder.fill").font(.system(size: 28)).foregroundStyle(Color.cyan.gradient).frame(width: 36)
-            }
-            VStack(alignment: .leading, spacing: 4) {
-                Text(item.name).font(Pad.font(14, .medium)).lineLimit(1)
-                if let nb = item.notebook {
-                    let prefix = searching ? (model.snapshot.folderMap[nb.folderId ?? ""]?.courseCode ?? model.location(item)) + " · " : ""
-                    Text(prefix + plural(model.snapshot.pages[id] ?? 0, "section")).font(Pad.xs).foregroundStyle(Pad.textMuted).lineLimit(1)
+    func previewTitle(_ name: String, subtitle: String) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(name).font(.system(size: 19, weight: .semibold)).foregroundStyle(Pad.text)
+            Text(subtitle).font(.system(size: 13)).foregroundStyle(Pad.slate500).truncationMode(.middle)
+        }.lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    func folderRow(_ f: LibraryFolder, order: [String]) -> some View {
+        LibraryBrowserRow(title: f.name, subtitle: "", active: selected.contains(f.id) || dropTarget == f.id) {
+            LibraryFolderIcon(code: f.courseCode).frame(width: 29, height: 28)
+        } trailing: {
+            Text(String(model.inside(f.id)))
+            Image(systemName: "chevron.right")
+        }
+        .onTapGesture {
+            if selectMode || !NSEvent.modifierFlags.intersection([.command, .shift]).isEmpty {
+                click(f.id, order: order) {}
+            } else { app.currentFolderId = f.id }
+        }
+        .contextMenu { itemMenu(menuIds(f.id)) }
+        .onDrag { LibraryDrag.provider(menuIds(f.id)) }
+        .modifier(destination(f.id))
+        .opacity(cut?.contains(f.id) == true ? 0.45 : 1)
+    }
+
+    func notebookRows(_ books: [LibraryNotebook], focus: String?, order: [String]) -> some View {
+        ForEach(books) { book in
+            let id = book.id
+            let detail = plural(model.snapshot.pages[id] ?? 0, "section")
+            let multiple = selectMode || selected.count > 1
+            LibraryBrowserRow(title: book.title, subtitle: searching || recentOnly ? "\(subject(book)) · \(detail)" : detail,
+                              active: multiple ? selected.contains(id) : focus == id) {
+                Group {
+                    if let style = model.presentation.covers[id] {
+                        LibraryCover(title: book.title, subtitle: subject(book), style: style)
+                    } else {
+                        NotebookThumbView(thumbs: app.thumbs, notebookId: id, stamp: stamp(book), kind: .cover)
+                    }
                 }
+                    .frame(width: 35, height: 49).clipShape(RoundedRectangle(cornerRadius: 4))
+                    .shadow(color: Pad.shadow, radius: 2, y: 1)
+            } trailing: {
+                if multiple {
+                    Image(systemName: selected.contains(id) ? "checkmark.circle.fill" : "circle").font(.system(size: 17))
+                } else if model.ipadNotebookId == id { Image(systemName: "ipad").help("On your iPad") }
+                else { Text(modified(book)).lineLimit(1) }
             }
-            Spacer(minLength: 0)
-            if selectMode || selected.count > 1 {
-                Image(systemName: checked ? "checkmark.circle.fill" : "circle").foregroundStyle(checked ? Pad.brand500 : Pad.slate400)
-            } else if item.isFolder {
-                Text("\(model.inside(id))").font(Pad.xs)
-                Image(systemName: "chevron.right")
-            } else if id == model.ipadNotebookId {
-                Image(systemName: "ipad")
-            } else if let date = model.snapshot.edited[id] {
-                PadRelativeDate(date: Date(timeIntervalSince1970: Double(date) / 1000)).font(Pad.font(11)).foregroundStyle(Pad.textFaint)
-            }
-        }.padding(.horizontal, 12).padding(.vertical, 9)
-            .background(checked || (focused && !selectMode && selected.isEmpty) || dropTarget == id ? Pad.current : .clear, in: RoundedRectangle(cornerRadius: 11))
-            .contentShape(Rectangle())
-            .onTapGesture(count: 2) { open(item) }
-            .simultaneousGesture(TapGesture().onEnded { click(id, order: order, open: { open(item) }) })
+            .opacity(cut?.contains(id) == true ? 0.45 : 1)
+            .onTapGesture(count: 2) { app.openNotebook(id) }
+            .onTapGesture { click(id, order: order) {} }
             .contextMenu { itemMenu(menuIds(id)) }
             .onDrag { LibraryDrag.provider(menuIds(id)) }
-            .modifier(FolderDrop(folder: item.isFolder ? id : nil, onItems: { moveTo($0, id) },
-                                 onFiles: { importFiles($0, into: id) }, dropTarget: $dropTarget))
             .id(id)
-    }
-
-    func inspector(_ item: MacLibraryModel.Item) -> some View {
-        VStack(spacing: 20) {
-            HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(item.name).font(Pad.font(19, .semibold)).lineLimit(1)
-                    Text(model.location(item)).font(Pad.sm).foregroundStyle(Pad.textMuted).lineLimit(1)
-                }
-                Spacer()
-                Button { open(item) } label: {
-                    Label(item.isFolder ? "Open folder" : "Open notebook", systemImage: "arrow.up.right")
-                }.buttonStyle(.padPrimary)
-                MoreMenu { itemMenu([item.id]) }
-            }
-            if let nb = item.notebook {
-                LibraryPagePreview(thumbs: app.thumbs, notebook: nb.id, stamp: stamp(nb), count: model.snapshot.pages[nb.id] ?? 0).id(nb.id)
-            } else {
-                Spacer()
-                Image(systemName: "folder.fill").font(.system(size: 118)).foregroundStyle(Color.cyan.gradient)
-                Text(plural(model.inside(item.id), "item")).foregroundStyle(Pad.textMuted)
-                Spacer()
-            }
         }
     }
 
-    func selectionPreview(_ ids: [String]) -> some View {
+    func multiplePreview(_ ids: [String]) -> some View {
         let items = model.items(ids)
-        return VStack(spacing: 18) {
-            ZStack {
-                ForEach(Array(items.prefix(2).enumerated()), id: \.element.id) { index, item in
-                    Group {
-                        if let nb = item.notebook {
-                            NotebookThumbView(thumbs: app.thumbs, notebookId: nb.id, stamp: stamp(nb), kind: .cover)
-                        } else {
-                            Image(systemName: "folder.fill").font(.system(size: 105)).foregroundStyle(Pad.brand500)
+        let books = items.filter { !$0.isFolder }.map(\.id)
+        return ScrollView {
+            VStack(spacing: 15) {
+                HStack(spacing: -50) {
+                    ForEach(Array(items.prefix(2).enumerated()), id: \.element.id) { i, item in
+                        Group {
+                            if let nb = item.notebook {
+                                NotebookThumbView(thumbs: app.thumbs, notebookId: nb.id, stamp: stamp(nb), kind: .cover)
+                                    .clipShape(RoundedRectangle(cornerRadius: 7))
+                            } else { LibraryFolderIcon(code: model.snapshot.folderMap[item.id]?.courseCode) }
                         }
-                    }.frame(width: 162, height: 225).clipShape(RoundedRectangle(cornerRadius: 6))
-                        .shadow(color: Pad.shadowStrong, radius: 10).rotationEffect(.degrees(index == 0 ? -10 : 10))
-                        .offset(x: index == 0 ? -44 : 44)
-                }
-            }.padding(.bottom, 16)
-            Text(plural(ids.count, items.contains { $0.isFolder } ? "item" : "notebook") + " selected").font(Pad.font(22, .semibold))
-            Text(items.map(\.name).joined(separator: " · ")).lineLimit(2).foregroundStyle(Pad.textMuted)
-            ViewThatFits(in: .horizontal) {
-                selectionBar.fixedSize()
-                HStack {
-                    Button("Move to…") { dialog = .move(ids) }.buttonStyle(.padPrimary)
-                    Button("Group") { dialog = .folderName(under: current, group: ids) }.buttonStyle(.padSecondary)
+                        .frame(width: min(191, width * 0.18), height: min(265, width * 0.25))
+                        .rotationEffect(.degrees(i == 0 ? -10 : 10)).shadow(color: Pad.shadowStrong, radius: 12, y: 6)
+                    }
+                }.padding(.vertical, 30)
+                Text("\(ids.count) \(books.count == ids.count ? "notebooks" : "items") selected").modifier(LibraryHeading())
+                Text(items.prefix(4).map(\.name).joined(separator: " · ")).lineLimit(2).foregroundStyle(Pad.slate500)
+                let layout = width > 870 ? AnyLayout(HStackLayout(spacing: 9)) : AnyLayout(VStackLayout(spacing: 9))
+                layout {
+                    Button { dialog = .move(ids) } label: { Label("Move to…", systemImage: "folder") }.buttonStyle(LibraryPill(primary: true))
+                    Button { dialog = .folderName(under: current, group: ids) } label: { Label("Group", systemImage: "folder.badge.plus") }.buttonStyle(LibraryPill())
+                    Button { app.exportNotebooksVectorPDF(books) } label: { Label("Export PDF", systemImage: "arrow.down.doc") }
+                        .buttonStyle(LibraryPill()).disabled(books.isEmpty)
+                    Button { deleteNow(ids) } label: { Image(systemName: "trash").foregroundStyle(Pad.rose600) }
+                        .buttonStyle(LibraryPill()).help("Delete")
                     MoreMenu { itemMenu(ids) }
                 }
+                Button("Clear selection", action: clearSelection).buttonStyle(.link)
             }
-            Button("Clear selection", action: clearSelection).buttonStyle(.plain).foregroundStyle(Pad.brand700)
+            .padding(.vertical, 45).frame(maxWidth: .infinity)
         }
     }
 }

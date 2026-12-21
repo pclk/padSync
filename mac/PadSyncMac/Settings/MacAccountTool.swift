@@ -123,14 +123,20 @@ struct MacAccountTool: View {
         ForEach(accounts, id: \.accountKey) { account in
             Section(account.str("account") + "  " + account.str("plan")) {
                 ForEach(account["windows"]?.array ?? [], id: \.rowID) { line in
-                    let reset = Date(timeIntervalSince1970: (line["resetsAt"]?.jsNumber ?? 0) / 1000)
-                    let left: Double = reset < .now && line["resetsAt"]?.jsNumber != nil ? 100.0 : max(0, 100 - (line["usedPercent"]?.jsNumber ?? 0))
-                    ProgressView(value: min(1, left / 100)) {
-                        Text(line.str("label") + " · \(Int(left.rounded()))% remaining")
-                    } currentValueLabel: { if reset > .now { Text("Resets " + reset.formatted()) } }
+                    usageLine(line)
                 }
             }
         }
+    }
+
+    private func usageLine(_ line: JSONValue) -> some View {
+        let time = line["resetsAt"]?.jsNumber
+        let reset = Date(timeIntervalSince1970: (time ?? 0) / 1000)
+        let used = line["usedPercent"]?.jsNumber ?? 0
+        let left: Double = reset < .now && time != nil ? 100 : max(0, 100 - used)
+        return ProgressView(value: min(1, left / 100)) {
+            Text(line.str("label") + " · \(Int(left.rounded()))% remaining")
+        } currentValueLabel: { if reset > .now { Text("Resets " + reset.formatted()) } }
     }
 
     private var performance: some View {

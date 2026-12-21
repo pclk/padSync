@@ -1,9 +1,10 @@
 import Foundation
+import PadModel
 
 enum LibraryGridMetrics {
-    static func columns(width: CGFloat, count: Int) -> Int {
+    static func columns(width: CGFloat, count: Int, inFolder: Bool = false) -> Int {
         let available = min(1152, max(200, width - 64))
-        let limit = count > 0 && count <= 4 && count != 3 ? 2 : 3
+        let limit = inFolder || (count > 0 && count <= 4 && count != 3) ? 2 : 3
         return min(limit, max(1, Int((available + 22) / 306)))
     }
 
@@ -17,17 +18,78 @@ enum LibraryGridMetrics {
     }
 }
 
-/// Cover preferences are local to this Mac. Notebook contents and synced schema stay unchanged.
+/// Mac-only presentation choices. Notebook data and paper templates remain portable.
 struct LibraryPersonalization: Codable, Equatable {
     var pins: [String] = []
     var covers: [String: Int] = [:]
+    var layouts: [String: String] = [:]
+
+    static let key = "padsync.library.appearance.v1"
+    static let layoutsAvailable = ["grid", "list", "preview"]
+
+    static func read(_ defaults: UserDefaults = .standard) -> Self {
+        read(defaults.data(forKey: key) ?? Data())
+    }
+
+    init() {}
+
+    // Earlier versions stored only pins and covers under this key.
+    init(from decoder: Decoder) throws {
+        let data = try decoder.container(keyedBy: CodingKeys.self)
+        pins = try data.decode([String].self, forKey: .pins)
+        covers = try data.decode([String: Int].self, forKey: .covers)
+        layouts = try data.decodeIfPresent([String: String].self, forKey: .layouts) ?? [:]
+    }
 
     static func read(_ data: Data) -> Self {
-        (try? JSONDecoder().decode(Self.self, from: data)) ?? Self()
+        guard var saved = try? JSONDecoder().decode(Self.self, from: data) else { return Self() }
+        var seen = Set<String>()
+        saved.pins = saved.pins.filter { seen.insert($0).inserted }
+        saved.covers = saved.covers.filter { (0..<8).contains($0.value) }
+        return saved
+    }
+
+    func save(_ defaults: UserDefaults = .standard) {
+        if let data = try? JSONEncoder().encode(self) { defaults.set(data, forKey: Self.key) }
     }
 
     mutating func togglePin(_ id: String) {
-        if pins.contains(id) { pins.removeAll { $0 == id } }
-        else { pins.insert(id, at: 0) }
+        if pins.contains(id) { pins.removeAll { $0 == id } } else { pins.insert(id, at: 0) }
+    }
+
+    func layout(in folder: String, fallback: String) -> String {
+        let value = layouts[folder] ?? fallback
+        return Self.layoutsAvailable.contains(value) ? value : "grid"
+    }
+
+    static func index(_ id: String, count: Int = 8) -> Int {
+        Int(id.utf8.reduce(UInt32(5381)) { ($0 &* 33) &+ UInt32($1) } % UInt32(count))
+    }
+
+    static func courseStyle(_ code: String) -> Int {
+        let subject = code.uppercased().prefix { $0.isLetter }
+        switch subject {
+        case "CS", "IT", "IS": return 0
+        case "MA", "ST", "DSA": return 1
+        case "NGN", "EL", "EN", "GEX": return 2
+        default: return index(code, count: 6)
+        }
+    }
+
+    static func previewID(order: [String], selection: Set<String>, anchor: String?) -> String? {
+        if let anchor, selection.contains(anchor), order.contains(anchor) { return anchor }
+        return order.first(where: selection.contains) ?? order.first
+    }
+
+    static func splitSearch(_ matches: [LibraryNotebook], in folder: String, folders: [String: LibraryFolder])
+        -> (local: [LibraryNotebook], elsewhere: [LibraryNotebook]) {
+        guard !folder.isEmpty else { return (matches, []) }
+        var local: [LibraryNotebook] = [], other: [LibraryNotebook] = []
+        for book in matches {
+            let parent = Library.folderOf(book.folderId, folders: folders)
+            if Library.isWithin(parent, folder, folders: folders) { local.append(book) }
+            else { other.append(book) }
+        }
+        return (local, other)
     }
 }

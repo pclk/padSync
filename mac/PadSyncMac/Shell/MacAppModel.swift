@@ -256,6 +256,8 @@ final class MacAppModel {
     }
     /// The library's open dialog; the sidebar opens New course and New folder here too.
     var libraryDialog: LibraryDialog?
+    /// A second click on Library also leaves transient searches and the Recent browser.
+    var libraryHomeRequest = UUID()
     /// The library's selection, kept while you visit a notebook and come back.
     var librarySelection: Set<String> = []
     var librarySelectMode = false

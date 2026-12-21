@@ -8,6 +8,7 @@ struct LibraryTrash: View {
     @Binding var selected: String?
     @Binding var soonestFirst: Bool
     let restore: (Item) -> Void
+    @State private var expanded = false
 
     private var filtered: [Item] {
         app.library.snapshot.deleted.filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) }
@@ -21,42 +22,45 @@ struct LibraryTrash: View {
                 LibraryArrows(app: app)
                 Text("Recently Deleted").font(Pad.baseMedium)
                 Spacer()
-                PadField(placeholder: "Search deleted", text: $query, icon: "magnifyingglass").frame(maxWidth: 234)
+                LibrarySearch(prompt: "Search deleted", text: $query).frame(maxWidth: 234)
             }.padding(.horizontal, 26).frame(height: 72).background(WindowDragArea())
             HStack(spacing: 16) {
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack {
-                        Text("Recently deleted").font(Pad.font(19, .semibold))
-                        Spacer()
-                        Button { soonestFirst.toggle() } label: {
-                            Image(systemName: soonestFirst ? "arrow.up" : "arrow.down")
-                        }.buttonStyle(.padIcon).help(soonestFirst ? "Show newest first" : "Show expiring first")
-                    }
-                    Text("Deleted items stay here for 30 days.").font(Pad.sm).foregroundStyle(Pad.textMuted)
-                    ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 3) {
-                            ForEach([soonestFirst, !soonestFirst], id: \.self) { soon in
-                                let group = items.filter { (days($0) <= 7) == soon }
-                                if !group.isEmpty {
-                                    Text(soon ? "Expiring soon" : "Other items").font(Pad.smMedium).foregroundStyle(Pad.textMuted)
-                                        .padding(.top, 20).padding(.leading, 10).padding(.bottom, 6)
-                                    ForEach(soonestFirst ? Array(group.reversed()) : group) { item in
-                                        row(item, active: current?.id == item.id)
+                if !expanded || current == nil || current?.isFolder == true {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack {
+                            Text("Recently deleted").font(Pad.font(19, .semibold))
+                            Spacer()
+                            Button { soonestFirst.toggle() } label: {
+                                Image(systemName: soonestFirst ? "arrow.up" : "arrow.down")
+                            }.buttonStyle(.padIcon).help(soonestFirst ? "Show newest first" : "Show expiring first")
+                        }
+                        Text("Deleted items stay here for 30 days.").font(Pad.sm).foregroundStyle(Pad.textMuted)
+                        ScrollView {
+                            LazyVStack(alignment: .leading, spacing: 3) {
+                                ForEach([soonestFirst, !soonestFirst], id: \.self) { soon in
+                                    let group = items.filter { (days($0) <= 7) == soon }
+                                    if !group.isEmpty {
+                                        Text(soon ? "Expiring soon" : "Other items").font(Pad.smMedium).foregroundStyle(Pad.textMuted)
+                                            .padding(.top, 20).padding(.leading, 10).padding(.bottom, 6)
+                                        ForEach(soonestFirst ? Array(group.reversed()) : group) { item in
+                                            row(item, active: current?.id == item.id)
+                                        }
                                     }
                                 }
                             }
                         }
-                    }
-                }.padding(.top, 14).frame(minWidth: 220, idealWidth: 322, maxWidth: 340)
+                    }.padding(.top, 14).frame(minWidth: 220, idealWidth: 322, maxWidth: 340)
+                }
                 Group {
                     if let current { inspector(current) }
                     else {
                         ContentUnavailableView(query.isEmpty ? "Nothing deleted" : "No matches", systemImage: "trash")
                     }
                 }.frame(maxWidth: .infinity, maxHeight: .infinity).padding(26)
-                    .background(Pad.rail.opacity(0.7), in: RoundedRectangle(cornerRadius: 20))
+                    .background(LibraryStyle.soft, in: RoundedRectangle(cornerRadius: 20))
                     .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(Pad.border))
             }.padding(.horizontal, 16).padding(.bottom, 16)
+                .onChange(of: query) { _, _ in expanded = false }
         }
     }
 
@@ -77,7 +81,7 @@ struct LibraryTrash: View {
         Button { selected = item.id } label: {
             HStack(spacing: 12) {
                 if item.isFolder {
-                    Image(systemName: "folder.fill").font(.system(size: 28)).foregroundStyle(Pad.brand500)
+                    LibraryFolderIcon().frame(width: 35, height: 34)
                 } else {
                     NotebookThumbView(thumbs: app.thumbs, notebookId: item.id, stamp: item.deletedAt, kind: .cover)
                         .frame(width: 34, height: 46).clipShape(RoundedRectangle(cornerRadius: 4))
@@ -101,16 +105,16 @@ struct LibraryTrash: View {
                     Text("\(parent(item)) / Deleted \(date(item))").font(Pad.sm).foregroundStyle(Pad.textMuted)
                 }
                 Spacer()
-                Button { restore(item) } label: { Label("Restore", systemImage: "arrow.uturn.backward") }.buttonStyle(.padPrimary)
+                Button { expanded = false; restore(item) } label: { Label("Restore", systemImage: "arrow.uturn.backward") }.buttonStyle(LibraryPill(primary: true))
             }
             Label("\(plural(days(item), "day")) left to restore this \(item.isFolder ? "folder" : "notebook").", systemImage: "clock")
                 .foregroundStyle(days(item) <= 7 ? Pad.amber700 : Pad.textMuted)
             if item.isFolder {
-                Image(systemName: "folder.fill").font(.system(size: 128)).foregroundStyle(Pad.brand500.gradient)
+                LibraryFolderIcon().frame(width: 170, height: 150)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                LibraryPagePreview(thumbs: app.thumbs, notebook: item.id, stamp: item.deletedAt,
-                                   count: app.library.snapshot.pages[item.id] ?? 0).id(item.id)
+                LibraryPagePreview(thumbs: app.thumbs, id: item.id, stamp: item.deletedAt,
+                                   count: app.library.snapshot.pages[item.id] ?? 0, expanded: $expanded).id(item.id)
             }
         }
     }

@@ -223,11 +223,12 @@ final class TestControlServer {
                 let json = try await app.web.materials(request)
                 let review = try JSONDecoder().decode(MaterialsReview.self, from: Data(json.utf8))
                 let selected = review.presets.first { $0.id == review.selected }
-                return (200, ["topics": review.topics, "pending": review.pending, "presets": review.presets.count,
+                let payload: [String: Any] = ["topics": review.topics, "pending": review.pending, "presets": review.presets.count,
                               "included": review.inspection?.count ?? -1, "scope": review.inspection?.label ?? "",
                               "fallbacks": selected?.fallbacks?.map(\.model) ?? [],
                               "account": selected?.account ?? "", "model": selected?.modelId ?? "",
-                              "effort": selected?.effort ?? "", "tokens": selected?.estimate.sourceTokens ?? 0])
+                              "effort": selected?.effort ?? "", "tokens": selected?.estimate.sourceTokens ?? 0]
+                return (200, payload)
             } catch { return (200, ["error": error.localizedDescription]) }
         case "library":
             // Puts the native library in a state to check or screenshot: a folder, a view, a selection, a dialog.
@@ -236,7 +237,10 @@ final class TestControlServer {
                 m.route = route == "books" ? .books : route == "deleted" ? .deleted : .library
             }
             if let folder = body["folder"] as? String { m.currentFolderId = folder; m.route = .library }
-            if let view = body["view"] as? String { UserDefaults.standard.set(view, forKey: "padsync.library.view") }
+            if let view = body["view"] as? String, LibraryPersonalization.layoutsAvailable.contains(view) {
+                if m.currentFolderId.isEmpty { UserDefaults.standard.set(view, forKey: "padsync.library.view") }
+                else { m.library.presentation.layouts[m.currentFolderId] = view }
+            }
             if let ids = body["select"] as? [String] { m.librarySelection = Set(ids) }
             if let dialog = body["dialog"] as? String {
                 let ids = body["ids"] as? [String] ?? []
