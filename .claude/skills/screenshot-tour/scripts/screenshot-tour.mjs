@@ -18,7 +18,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { emit, parseArgs, preferIpadProSimulator, REPO, run, simulatorNamed, wait } from "../../_lib/padsync.mjs";
-import { NATIVE_SCREENS, planTour, WEB_SCREENS } from "./tour-lib.mjs";
+import { NATIVE_SCREENS, planTour, tourCourse, WEB_SCREENS } from "./tour-lib.mjs";
 
 const a = parseArgs();
 const list = (k, d) => String(a[k] ?? d).split(",").map((s) => s.trim()).filter(Boolean);
@@ -99,6 +99,15 @@ try {
       writeFileSync(file, pdf("padSync screenshot tour"));
       notebook = await d.importFile(seedPage, file).catch(() => null);
     }
+  }
+
+  const coursePage = macPage ?? ipadWebPage;
+  if (coursePage && screens.includes("sources")) {
+    await coursePage.goto(base, { waitUntil: "load" });
+    const status = await coursePage.evaluate(async (changes) => (await fetch("/api/sync", {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ since: 0, events: [], changes }),
+    })).status, tourCourse());
+    if (status !== 200) throw new Error(`seeding the course answered ${status}`);
   }
 
   for (const s of shots) {

@@ -1,8 +1,8 @@
 import { HandwritingReview } from "./HandwritingReview";
 import { useLiveQuery } from "dexie-react-hooks";
 import { EmptyLine } from "../Quiet";
-import { FOLDER_KEY, LibrarySidebar, sourcesHref } from "../LibraryNav";
-import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
+import { FOLDER_KEY, LibrarySidebar } from "../LibraryNav";
+import { Link, Navigate, useNavigate, useSearchParams } from "react-router";
 import "@/lib/rich-styles";
 import { useEffect, useMemo, useState } from "react";
 import { db } from "@/lib/db";
@@ -63,7 +63,8 @@ const size = (n: number) => (n < 1e6 ? `${Math.max(1, Math.round(n / 1e3))} KB` 
 export default function SourcesView() {
   const [params] = useSearchParams();
   const courseId = params.get("course");
-  return courseId ? <CourseSources key={courseId} courseId={courseId} params={params} /> : <CourseIndex missing={false} />;
+  // Sources belong to a course, and the Library lists the courses.
+  return courseId ? <CourseSources key={courseId} courseId={courseId} params={params} /> : <Navigate to="/" replace />;
 }
 
 function noMatches(s: SourceEntity) {
@@ -71,7 +72,6 @@ function noMatches(s: SourceEntity) {
 }
 
 function CourseSources({ courseId, params }: { courseId: string; params: URLSearchParams }) {
-  const fromIndex = useLocation().state?.fromSources === true;
   const folder = useLiveQuery(async () => ((await db.entities.get(courseId)) as FolderEntity | undefined) ?? null, [courseId]);
   const sources = useLiveQuery(() => courseSources(courseId), [courseId]);
   const tray = useLiveQuery(() => orphans(courseId), [courseId]);
@@ -105,7 +105,7 @@ function CourseSources({ courseId, params }: { courseId: string; params: URLSear
 
   if (folder === undefined || !sources) return null;
   if (!folder || folder.deleted || folder.kind !== "folder")
-    return <CourseIndex missing />;
+    return <MissingCourse />;
 
   const counts = Object.fromEntries((Object.keys(STATE) as SourceState[]).map((s) => [s, sources.filter((x) => x.data.state === s).length])) as Record<SourceState, number>;
   const term = query.trim().toLocaleLowerCase();
@@ -139,12 +139,12 @@ function CourseSources({ courseId, params }: { courseId: string; params: URLSear
       processing();
     } finally { setStarting(false); }
   };
-  const backLabel = fromIndex ? "Sources" : folder.data.name;
+  const backLabel = folder.data.name;
   const back = {
-    to: fromIndex ? "/sources" : "/",
+    to: "/",
     "aria-label": `Back to ${backLabel}`,
     title: `Back to ${backLabel}`,
-    onClick: fromIndex ? undefined : () => {
+    onClick: () => {
       try { sessionStorage.setItem(FOLDER_KEY, courseId); } catch {}
     },
   };
@@ -633,20 +633,18 @@ export function ProcessedNote({ info }: { info: ProcessedInfo }) {
   );
 }
 
-/** A direct route to each course's files, including nested courses. */
-function CourseIndex({ missing }: { missing: boolean }) {
+/** A link to a course that was deleted, or that hasn't reached this device. */
+function MissingCourse() {
   const navigate = useNavigate();
   const folders = useLiveQuery(listFolders, []);
   const toLibrary = (folderId = "", create?: "course" | "folder") => {
     try { sessionStorage.setItem(FOLDER_KEY, folderId); } catch { /* the Library opens at the top */ }
     navigate("/", { state: create ? { create } : null });
   };
-  const courses = folders?.filter((f) => !!f.data.course?.code).sort((a, b) => a.data.name.localeCompare(b.data.name));
   return (
     <div className="md:flex">
       <aside className="hidden md:sticky md:top-0 md:block md:h-screen md:w-60 md:shrink-0 lg:w-64">
         <LibrarySidebar
-          sources
           folders={folders ?? []}
           path={[]}
           shelf={false}
@@ -659,29 +657,8 @@ function CourseIndex({ missing }: { missing: boolean }) {
         />
       </aside>
       <main className="min-w-0 flex-1 px-5 py-8 sm:px-8">
-        <div className="mx-auto max-w-6xl">
-          <Link to="/" className="btn btn-ghost mb-4 md:hidden"><Icon name="back" />Library</Link>
-          <header className="mb-6 flex items-center justify-between gap-2">
-            <h1 className="workspace-title">Sources</h1>
-            <button className="btn btn-primary" onClick={() => toLibrary("", "course")}><Icon name="plus" />New course</button>
-          </header>
-          {missing && <p role="status" className="mb-4 text-sm text-slate-600">This course isn't here.</p>}
-          {courses?.length === 0 && <EmptyLine className="mt-16" title="No courses yet" message="Create a course to bring in files from your Mac." />}
-          <ul className="grid gap-4 lg:grid-cols-2 xl:grid-cols-3">
-            {courses?.map((course) => (
-              <li key={course.id}>
-                <Link to={sourcesHref(course.id)} state={{ fromSources: true }} className="card flex items-center gap-3 p-4 hover:shadow-lift">
-                  <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-brand-50 text-xl text-brand-700"><Icon name="school" /></span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate font-semibold">{course.data.name}</span>
-                    <span className="block truncate text-sm text-slate-500">{course.data.course?.code}</span>
-                  </span>
-                  <Icon name="chevronRight" className="text-slate-500" />
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </div>
+        <EmptyLine className="mt-16" title="This course isn't here" message="It may have been deleted, or not synced to this device yet."
+          action={<button type="button" className="btn btn-primary" onClick={() => toLibrary()}>Back to Library</button>} />
       </main>
     </div>
   );

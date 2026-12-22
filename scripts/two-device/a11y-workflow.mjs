@@ -129,28 +129,31 @@ try {
   await wait(1500);
   await stage(page, "Cards");
 
-  // Enter Sources from the sidebar, create a course and return from both entry points.
-  await page.goto(`${BASE}/`, { waitUntil: "load" });
-  const sources = page.getByRole("navigation", { name: "Library" }).getByRole("link", { name: "Sources" });
-  await sources.press("Enter");
+  // Sources belong to a course: create one from the sidebar, then reach its Sources from the
+  // course's page and from its card in the Library.
+  await page.goto(`${BASE}/sources`, { waitUntil: "load" });
+  check(!!(await until(() => new URL(page.url()).pathname === "/", 5000)), "Sources without a course opens the Library");
+  const nav = page.getByRole("navigation", { name: "Library" });
   const main = page.getByRole("main");
-  const create = main.getByRole("button", { name: "New course" });
-  await create.waitFor();
-  await stage(page, "Sources");
-  await create.press("Enter");
+  await nav.getByRole("button", { name: "New course" }).press("Enter");
   const course = "MA1522 Linear algebra";
   const name = page.getByRole("textbox", { name: "Course name" });
   await name.waitFor();
   check(!!(await until(() => name.evaluate((el) => document.activeElement === el), 3000)), "New course focuses the course name");
   await name.fill(course);
   await page.getByRole("button", { name: "Create course", exact: true }).press("Enter");
-  await page.getByRole("link", { name: `Back to ${course}` }).first().press("Enter");
+  const back = page.getByRole("link", { name: `Back to ${course}` }).first();
+  await back.waitFor();
+  await stage(page, "Sources");
+  await back.press("Enter");
   await main.getByRole("heading", { name: course }).waitFor();
-  await sources.press("Enter");
-  await main.getByRole("link", { name: new RegExp(course) }).press("Enter");
-  await page.getByRole("link", { name: "Back to Sources" }).first().press("Enter");
-  await create.waitFor();
-  check(await main.getByRole("link", { name: new RegExp(course) }).isVisible(), "Sources returns to the course list when opened from there");
+  await main.getByRole("link", { name: /^Sources/ }).press("Enter");
+  await back.press("Enter");
+  await main.getByRole("heading", { name: course }).waitFor();
+  await nav.getByRole("button", { name: "Library" }).press("Enter");
+  await main.getByRole("link", { name: "Sources and study pages" }).press("Enter");
+  await back.waitFor();
+  check(new URL(page.url()).searchParams.has("course"), "the Library opens a course's Sources by keyboard");
 } catch (e) {
   check(false, "the run finished", e.stack ?? String(e));
 } finally {
