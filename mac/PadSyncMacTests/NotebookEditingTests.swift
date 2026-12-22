@@ -90,8 +90,12 @@ final class NotebookEditingTests: XCTestCase {
         let data = try XCTUnwrap(QuartzRenderer.renderPNG(page: page, scale: 1) { _ in nil })
         board.setString("fallback", forType: .string)
         board.setData(data, forType: .png)
+        // This offscreen test has no user events to separate paste and crop.
+        editor.history.groupsByEvent = false
+        editor.history.beginUndoGrouping()
         editor.paste(board)
         for _ in 0..<200 where editor.processing { try await Task.sleep(for: .milliseconds(10)) }
+        editor.history.endUndoGrouping()
         let item = try XCTUnwrap(editor.selection)
         XCTAssertEqual(item.frame, CGRect(x: 240, y: 180, width: 320, height: 240))
         XCTAssertTrue(editor.handles.superview === column.mountedPageViews["page"])
@@ -103,8 +107,10 @@ final class NotebookEditingTests: XCTestCase {
         XCTAssertEqual(editor.selection?.row.hlc, item.row.hlc)
         editor.beginCrop()
         editor.setCrop(keep)
+        editor.history.beginUndoGrouping()
         editor.applyCrop()
         for _ in 0..<200 where editor.processing { try await Task.sleep(for: .milliseconds(10)) }
+        editor.history.endUndoGrouping()
         XCTAssertEqual(editor.selection?.frame, keep)
         XCTAssertEqual(editor.selection?.row.id, item.row.id)
         let src = try XCTUnwrap(editor.selection?.image?.src)

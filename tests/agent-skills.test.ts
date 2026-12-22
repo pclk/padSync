@@ -276,9 +276,9 @@ describe("panel", () => {
 
   it("briefs with the device roles from the philosophy chapter", () => {
     const roles = deviceRoles(read("docs/developer/00-philosophy.md"), ["ipad", "mac"]);
-    expect(roles).toContain("So the iPad is for");
-    expect(roles).toContain("So the desktop is for");
-    expect(roles).not.toContain("So the iPhone is for");
+    expect(roles).toContain("Pencil input, PDF annotation");
+    expect(roles).toContain("Use the Mac for course files");
+    expect(roles).not.toContain("one-handed, interruptible offline review");
   });
 
   it("collates by agreement and drops UI findings without screenshots", () => {
