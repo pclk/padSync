@@ -58,15 +58,19 @@ enum MacImportFile {
         _ = try? await MacChatClient().json("/api/pdfs", method: "POST", body: .object(["action":"abort", "id":.string(id)]))
     }
 
-    /// Signed multipart upload used by the browser. The server never receives a local-only PDF.
-    @MainActor static func upload(_ data: Data, _ pdf: NativeBridge.ExtractedPDF, name: String, notebook: String,
+    /// Signed multipart upload used by the browser. `kept`: the `local-` id of a PDF whose pages
+    /// already use it, which the server then stores it under; otherwise the server picks the id.
+    @MainActor static func upload(_ data: Data, _ pdf: NativeBridge.ExtractedPDF, name: String, notebook: String, id kept: String? = nil,
                                   client: MacChatClient = .init(), progress: (String) -> Void) async throws -> String {
-        let response = try await client.json("/api/pdfs", method: "POST", body: .object([
+        var create: [String: JSONValue] = [
             "action":"create", "notebookId":.string(notebook), "name":.string(name), "size":.int(Int64(data.count)),
             "pageCount":.int(Int64(pdf.pages.count)), "sha256":.string(pdf.sha256)
-        ]))
+        ]
+        if let kept { create["id"] = .string(kept) }
+        let response = try await client.json("/api/pdfs", method: "POST", body: .object(create))
         let id = response.rowID, chunk = 8 * 1024 * 1024
-        guard UUID(uuidString: id) != nil else { throw URLError(.badServerResponse) }
+        guard kept.map({ $0 == id }) ?? (UUID(uuidString: id) != nil) else { throw URLError(.badServerResponse) }
+        if response["ready"]?.bool == true { return id } // already there, the same bytes
         do {
             guard let urls = response["urls"]?.array, urls.count == (data.count + chunk - 1) / chunk else { throw URLError(.badServerResponse) }
             for (i, part) in urls.enumerated() {
@@ -99,7 +103,7 @@ struct MacImportSheet: View {
     @State private var selected: URL?
     @State private var finished: [URL: String] = [:]
     @State private var failures: [URL: String] = [:]
-    @State private var upload = false
+    @State private var upload = true
     @State private var preview = true
     @State private var document: PDFDocument?
     @State private var summary = ""
@@ -122,8 +126,8 @@ struct MacImportSheet: View {
                 Spacer()
                 Toggle("Preview", isOn: $preview).disabled(problems)
             }
-            Toggle("Upload original PDFs for other devices", isOn: $upload)
-            Text("With upload off, original PDFs stay on this Mac. Notebook entries, extracted text, HTML and EPUB contents sync when signed in. EPUBs go to Books.")
+            Toggle("Make original PDFs available on other devices", isOn: $upload)
+            Text("PDFs are stored on the server, so your iPad can open them while this Mac is off. Turn this off to keep them on this Mac only. Notebook entries, extracted text, HTML and EPUB contents sync when signed in. EPUBs go to Books.")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if onePDF && finished.isEmpty {
                 HStack {

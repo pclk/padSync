@@ -170,6 +170,103 @@ final class NativeToolsTests: XCTestCase {
         func add(_ event: String) { events.append(event) }
     }
 
+    /// The Worker's PDF routes, as far as an upload needs them. `online` false: no network.
+    private actor PDFServer {
+        var online = true
+        var created: [JSONValue] = []
+        var stored: Set<String> = []
+        func set(online: Bool) { self.online = online }
+        func answer(_ request: URLRequest) throws -> (Data, Int) {
+            guard online else { throw URLError(.notConnectedToInternet) }
+            guard request.httpMethod == "POST" else { return (Data(), 200) }
+            let body = try JSONValue.parse(request.httpBody ?? Data())
+            guard body.str("action") == "create" else {
+                if body.str("action") == "complete" { stored.insert(body.str("id")) }
+                return (JSONValue.object(["ready":.bool(true)]).serialized(), 200)
+            }
+            created.append(body)
+            let id = body["id"]?.string ?? UUID().uuidString.lowercased()
+            return (JSONValue.object(["id":.string(id), "urls":.array([.string("/api/pdfs/\(id)/parts/1")])]).serialized(), 200)
+        }
+    }
+
+    private func onePage() throws -> Data {
+        let data = NSMutableData()
+        var box = CGRect(x: 0, y: 0, width: 612, height: 792)
+        let pdf = try XCTUnwrap(CGContext(consumer: XCTUnwrap(CGDataConsumer(data: data)), mediaBox: &box, nil))
+        pdf.beginPDFPage(nil)
+        pdf.fill(CGRect(x: 72, y: 600, width: 200, height: 40))
+        pdf.endPDFPage()
+        pdf.closePDF()
+        return data as Data
+    }
+
+    /// The iPad can open a PDF while the Mac is off: imports go to the server unless you keep one here.
+    func testPDFImportsReachTheServerByDefault() async throws {
+        let db = try AppDatabase.inMemory(), server = PDFServer(), bytes = try onePage()
+        let uploads = MacPDFUploads(database: db, client: MacChatClient(transport: { try await server.answer($0) }), signedIn: { true })
+        let library = MacLibraryModel(database: db, sync: SyncEngine(db: db, transport: Offline()), uploads: uploads)
+        var made: [String] = []
+        defer { for id in made { try? FileManager.default.removeItem(at: PDFFiles.localURL(id)) } }
+        func imported(_ name: String, upload: Bool? = nil) async throws -> Entity {
+            let url = URL(fileURLWithPath: "/tmp/\(name).pdf")
+            let id = if let upload { await library.importFile(url: url, upload: upload, prepared: bytes) } else { await library.importFile(url: url, prepared: bytes) }
+            let book = try XCTUnwrap(id, library.importError ?? "")
+            let page = try await db.writer.read { try AppDatabase.liveSections($0, notebookId: book) }.first
+            made.append(try XCTUnwrap(page?.data["pdf"]?.str("documentId")))
+            return try XCTUnwrap(page)
+        }
+
+        _ = try await imported("Online")
+        XCTAssertNotNil(UUID(uuidString: made[0]))
+        var stored = await server.stored
+        XCTAssertEqual(stored, [made[0]])
+
+        // Offline, the import still works. Later the PDF is sent under the id its page already has.
+        await server.set(online: false)
+        let offline = try await imported("Offline")
+        XCTAssertTrue(made[1].hasPrefix("local-"))
+        let failed = await uploads.pass()
+        XCTAssertFalse(failed)
+        XCTAssertEqual(uploads.waiting, ["Offline.pdf"])
+        XCTAssertNotNil(uploads.status)
+        await server.set(online: true)
+
+        // Kept by choice: never sent.
+        _ = try await imported("Private", upload: false)
+        let sent = await uploads.pass()
+        XCTAssertTrue(sent)
+        stored = await server.stored
+        XCTAssertEqual(stored, [made[0], made[1]])
+        XCTAssertNil(uploads.status)
+        let after = try await db.writer.read { try Entity.fetchOne($0, key: offline.id) }
+        XCTAssertEqual(after?.hlc, offline.hlc, "the page wasn't rewritten")
+
+        // Nothing is sent twice.
+        let before = await server.created.count
+        _ = await uploads.pass()
+        let count = await server.created.count
+        XCTAssertEqual(count, before)
+    }
+
+    func testDeletedNotebooksAndOtherMacsPDFsAreNotSent() async throws {
+        let db = try AppDatabase.inMemory(), server = PDFServer()
+        let here = "local-\(UUID().uuidString)"
+        try onePage().write(to: PDFFiles.localURL(here))
+        defer { try? FileManager.default.removeItem(at: PDFFiles.localURL(here)) }
+        let page = { (doc: String) in JSONValue.object(["pdf":.object(["documentId":.string(doc), "name":"A.pdf", "page":1])]) }
+        var gone = row("math", .notebook, .object(["title":"Math"]))
+        gone.deleted = true
+        try db.save([gone, row("one", .section, page(here)),
+                     row("cs", .notebook, .object(["title":"CS"]), book: "cs"), row("two", .section, page("local-elsewhere"), book: "cs")])
+        let uploads = MacPDFUploads(database: db, client: MacChatClient(transport: { try await server.answer($0) }), signedIn: { true })
+        let done = await uploads.pass()
+        let created = await server.created
+        XCTAssertTrue(done)
+        XCTAssertTrue(created.isEmpty)
+        XCTAssertNil(uploads.status)
+    }
+
     func testPassageSelectsOnlyTheSavedInkAndChecksPaths() {
         let selected = QuartzRenderer.StrokeSpec(tool: "pen", color: "#000000", size: 2, pts: [10,10,1,0,14,14,1,0], stride: 4)
         let neighbor = QuartzRenderer.StrokeSpec(tool: "pen", color: "#ff0000", size: 2, pts: [11,11,1,0,13,13,1,0], stride: 4)

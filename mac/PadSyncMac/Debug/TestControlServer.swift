@@ -1,6 +1,8 @@
 #if DEBUG
 import AppKit
 import Network
+import PadData
+import PadModel
 import WebKit
 
 /// Debug builds only: a JSON control surface for the Mac app check (scripts/two-device/mac-app.mjs),
@@ -264,6 +266,22 @@ final class TestControlServer {
                 }
             }
             return (200, ["ok": true, "folder": m.currentFolderId, "selected": Array(m.librarySelection), "notebooks": m.library.snapshot.notebooks.count])
+        case "importPDF":
+            // {path, upload?}: an import as the library makes it, or one kept on this Mac by choice.
+            guard let path = body["path"] as? String else { return (400, ["error": "no path"]) }
+            let library = app.appModel.library, url = URL(fileURLWithPath: path)
+            let made = body["upload"] as? Bool == false ? await library.importFile(url: url, upload: false) : await library.importFile(url: url)
+            guard let made, let page = try? await app.store.database.writer.read({ try AppDatabase.liveSections($0, notebookId: made).first }) else {
+                return (500, ["error": library.importError ?? "import failed"])
+            }
+            return (200, ["notebook": made, "document": page.data["pdf"]?.str("documentId") ?? "", "hlc": page.hlc])
+        case "sendKeptPDFs":
+            // {undecided?}: the pass a connection starts; first as if nothing had been chosen for the
+            // PDFs here, as for ones imported before uploading was the default.
+            if body["undecided"] as? Bool == true {
+                try? await app.store.database.writer.write { try AppDatabase.setMeta($0, MacPDFUploads.placesKey, .object([:])) }
+            }
+            return (200, ["done": await app.store.pdfUploads.pass(), "waiting": app.store.pdfUploads.waiting])
         case "snapshot":
             // The window drawn in-process to a PNG at {path}: screenshots without Screen Recording permission.
             guard let path = body["path"] as? String, let content = app.window.window?.contentView else { return (400, ["error": "no path or window"]) }

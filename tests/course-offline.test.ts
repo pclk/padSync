@@ -119,12 +119,15 @@ describe("downloading a course", () => {
     expect(r.pdfsReady).toBe(1);
   });
 
-  it("says a Local only PDF is on another device, without asking the server", async () => {
+  it("names a PDF still only on another device, and gets it once that device sends it", async () => {
     await putEntities([pdfPage("s7", "nb1", "local-xyz", "scan.pdf", 3)]);
+    const only = "This PDF is only on the device that imported it";
+    const r = await downloadCourseOffline(COURSE, { pdfs: fakePdfs({ "local-xyz": new Error(only) }).adapter });
+    expect(r.missingPdfs.find((m) => m.documentId === "local-xyz")?.reason).toBe(only);
     const { adapter, fetched } = fakePdfs();
-    const r = await downloadCourseOffline(COURSE, { pdfs: adapter });
-    expect(fetched).not.toContain("local-xyz");
-    expect(r.missingPdfs.map((m) => [m.name, m.reason])).toEqual([["scan.pdf", "Kept on another device only"]]);
+    const later = await downloadCourseOffline(COURSE, { pdfs: adapter });
+    expect(fetched).toContain("local-xyz");
+    expect(later.status).toBe("ready");
   });
 });
 

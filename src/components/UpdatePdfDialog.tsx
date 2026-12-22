@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { applyPdfRevision, planPdfRevision, type PdfRevisionPlan } from "@/lib/pdf-migration";
+import { pdfOnServer } from "@/lib/pdf";
 import { readRevisedPdf, storeRevisedPdf, type RevisedPdf } from "@/lib/pdf-revise";
 import { Dialog } from "./Dialog";
 import { mb, ProgressBar } from "./ProgressBar";
@@ -46,8 +47,9 @@ export function UpdatePdfDialog({ notebookId, onClose }: { notebookId: string; o
     if (!revised || !plan) return;
     setBusy(true);
     try {
-      const local = plan.oldDocumentId.startsWith("local-");
       const ctl = (abort.current = new AbortController());
+      // A PDF kept on one device by choice stays there when it's revised.
+      const local = !(await pdfOnServer(plan.oldDocumentId, ctl.signal));
       setStatus("");
       setWork({ value: local ? null : 0, detail: local ? "Storing the revised PDF…" : "Uploading the revised PDF…" });
       const id = await storeRevisedPdf(revised, notebookId, { local, signal: ctl.signal, onProgress: (done, total) => setWork({ value: done / total, detail: `Uploading the revised PDF: ${mb(done, total)}` }) });

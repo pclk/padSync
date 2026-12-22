@@ -95,14 +95,14 @@ public enum PDFFiles {
                                 fetch: @Sendable (URL) async throws -> (Data, Int) = PDFFiles.fetch) async throws -> URL {
         let file = localURL(id)
         if FileManager.default.fileExists(atPath: file.path) { return file }
-        // Imported "Local only" on another device (or in this app's web view before the app kept a
-        // copy): the server never had it, so don't ask.
-        if id.hasPrefix("local-") { throw Failure.unavailable("This PDF is stored on another device only") }
         var comps = URLComponents()
         comps.path = "/api/pdfs"
         comps.queryItems = [URLQueryItem(name: "id", value: id)]
         let (meta, status) = try await transport.get(comps.string!, timeout: 60)
         let info = (try? JSONSerialization.jsonObject(with: meta) as? [String: Any]) ?? [:]
+        if status == 401 { throw Failure.unavailable("Sign in to download this PDF") }
+        // Imported on one device, which may send it later under this same id (MacPDFUploads).
+        if status == 404, id.hasPrefix("local-") { throw Failure.unavailable("This PDF is only on the device that imported it") }
         guard status == 200, let urlString = info["url"] as? String, let url = URL(string: urlString) else {
             throw Failure.unavailable(info["error"] as? String ?? "PDF unavailable (it may be stored on another device only)")
         }

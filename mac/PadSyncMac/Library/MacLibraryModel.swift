@@ -48,6 +48,8 @@ final class MacLibraryModel {
 
     @ObservationIgnored let database: AppDatabase
     @ObservationIgnored let sync: SyncEngine
+    /// Sends the PDFs an import couldn't. Without it (tests) every PDF stays on this Mac.
+    @ObservationIgnored let uploads: MacPDFUploads?
     @ObservationIgnored private var observation: Task<Void, Never>?
     @ObservationIgnored private var presenceObservation: Task<Void, Never>?
     @ObservationIgnored private var localRefreshTask: Task<Void, Never>?
@@ -55,9 +57,10 @@ final class MacLibraryModel {
 
     nonisolated static let deletedRetention: Int64 = 30 * 86_400_000
 
-    init(database: AppDatabase, sync: SyncEngine) {
+    init(database: AppDatabase, sync: SyncEngine, uploads: MacPDFUploads? = nil) {
         self.database = database
         self.sync = sync
+        self.uploads = uploads
         observation = Task { [weak self, database] in
             // Gate on non-presence entity changes so iPad scroll/presence heartbeats never wake Library reads.
             // Use `.bufferingNewest(1)` so rapid sync/stroke bursts coalesce instead of forming a 500ms × N FIFO backlog.
@@ -393,7 +396,7 @@ final class MacLibraryModel {
 
     /// Native PDF / EPUB import directly from disk using PDFKit + CryptoKit or PadModel.Epub.
     @discardableResult
-    func importFile(url: URL, folderId: String? = nil, asBook: Bool = false, upload: Bool = false, drafts: [JSONValue]? = nil, prepared: Data? = nil) async -> String? {
+    func importFile(url: URL, folderId: String? = nil, asBook: Bool = false, upload: Bool = true, drafts: [JSONValue]? = nil, prepared: Data? = nil) async -> String? {
         importError = nil
         let ext = url.pathExtension.lowercased()
         guard ext == "pdf" || ext == "epub" || (!asBook && ["html","htm","xhtml"].contains(ext)) else {
@@ -429,9 +432,17 @@ final class MacLibraryModel {
             throw MacChatClient.Failure.server("Unsupported PDF dimensions or empty document.")
         }
         let notebookId = Self.nanoid()
-        let documentId = upload ? try await MacImportFile.upload(data, extracted, name: fileName, notebook: notebookId) { self.importStatus = $0 } : "local-\(Self.nanoid())"
+        // On the server before the notebook exists, so the iPad never gets pages it can't draw.
+        // Offline or refused, the PDF is saved here all the same and `uploads` sends it later.
+        var remoteId: String?
+        if upload, let uploads {
+            remoteId = try await uploads.importing(data, extracted, name: fileName, notebook: notebookId) { self.importStatus = $0 }
+        }
+        let documentId = remoteId ?? "local-\(Self.nanoid())"
+        defer { if upload, remoteId == nil { uploads?.start() } }
         let localFile = PDFFiles.localURL(documentId)
         do {
+            if !upload { try await database.writer.write { try MacPDFUploads.note($0, documentId, .mac) } }
             try data.write(to: localFile, options: .atomic)
             let title = (fileName as NSString).deletingPathExtension
             if let drafts {
@@ -443,7 +454,7 @@ final class MacLibraryModel {
                                folderId: folderId, asBook: asBook)
         } catch {
             try? FileManager.default.removeItem(at: localFile)
-            if upload { await MacImportFile.abort(documentId) }
+            if let remoteId { await MacImportFile.abort(remoteId) }
             throw error
         }
     }

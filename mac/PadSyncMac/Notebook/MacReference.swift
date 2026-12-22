@@ -180,7 +180,7 @@ struct MacSourceViewer: View {
         var resolution = Citations.resolve(anchor, env)
         let documentID = anchor.str("documentId")
         if anchor.str("kind") != "section", anchor.str("kind") != "recording",
-           PDFFiles.validId(documentID), !documentID.hasPrefix("local-"), !PDFFiles.hasLocalFile(documentID),
+           PDFFiles.validId(documentID), !PDFFiles.hasLocalFile(documentID),
            source?.deleted != true, source?.data.str("state") != "deleted", MacReference.localFile(anchor) == nil,
            (try? await app.store.pdfURL(documentId: documentID)) != nil {
             resolution = Citations.resolve(anchor, env)

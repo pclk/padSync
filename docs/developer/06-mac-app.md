@@ -182,8 +182,10 @@ device's work. See `mac/PadSyncMacTests/NotebookEditingTests.swift`.
   with the site deployment.
 - **Navigate** with ⌘K to find notebooks, conversations and commands. ⌃⌘S toggles the sidebar.
   ⌘[ and ⌘] step through history, including folder and deck selections.
-- **Import** with ⌘I. Direct PDF imports keep the original on this Mac. In **Import options**,
-  preview a batch and opt in to uploading originals. A single PDF can become a problem sheet
+- **Import** with ⌘I. PDF imports go to the server, so the iPad can open them while this Mac is
+  off. In **Import options**, preview a batch or turn that off to keep the originals on this Mac.
+  An import made offline is saved here and sent once the Mac reconnects. `MacPDFUploads.swift`
+  also sends PDFs imported before this was the default. A single PDF can become a problem sheet
   with paired solutions. Notebook entries, extracted text, HTML and EPUB content still sync
   when signed in. EPUBs go to Books.
 - **Read** with ⇧⌘F to filter Contents. Chat remembers its width. Resume restores the page,

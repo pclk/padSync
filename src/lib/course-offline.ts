@@ -112,7 +112,7 @@ export async function inspectCourseReadiness(courseId: string, o: { pdfs?: PdfSt
   const all = coursePdfs(c.notebooks, c.sections);
   const have = all.length ? await pdfs.has(all.map((p) => p.documentId)) : new Set<string>();
   const missingPdfs = all.filter((p) => !have.has(p.documentId)).map((p) => {
-    const reason = record?.failures?.[p.documentId] ?? (p.documentId.startsWith("local-") ? "Kept on another device only" : undefined);
+    const reason = record?.failures?.[p.documentId];
     return reason ? { ...p, reason } : p;
   });
   const withPages = new Set(c.sections.map((s) => s.notebookId));
@@ -150,8 +150,7 @@ export async function downloadCourseOffline(courseId: string, o: { pdfs?: PdfSto
   try {
     await o.sync?.().catch(() => {});
     const before = await inspectCourseReadiness(courseId, { ...o, pdfs });
-    const todo = before.missingPdfs.filter((p) => !p.documentId.startsWith("local-"));
-    for (const p of before.missingPdfs) if (p.documentId.startsWith("local-")) failures[p.documentId] = "Kept on another device only";
+    const todo = before.missingPdfs;
     let done = 0;
     o.onProgress?.({ done, total: todo.length });
     for (const [i, p] of todo.entries()) {

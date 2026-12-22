@@ -216,7 +216,7 @@ up to a minute of continued operation unless the other device gets a reset.
 - For a shared PDF, the iPad still gets the size, digest and download URL
   from the Worker. A matching copy on the Mac can supply the bytes locally.
   The iPad verifies them before saving and uses the URL on a miss or transfer
-  failure. Originals imported as local only stay on the Mac.
+  failure. Originals you chose to keep on the Mac stay there.
 - Saved strokes, deletes, settings, chat and jobs keep their usual routes.
   A preview cannot acknowledge an edit or advance a cursor.
 

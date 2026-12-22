@@ -39,14 +39,27 @@ struct PDFFilesTests {
         #expect(!PDFFiles.hasLocalFile(id))
     }
 
-    @Test func neverAsksForALocalOnlyPdf() async throws {
-        struct Unasked: SyncTransport {
-            func send(_ method: String, _ path: String, body: Data?) async throws -> (Data, Int) {
-                Issue.record("asked the server for \(path)")
-                return (Data(), 500)
-            }
+    /// A PDF imported on the Mac before uploads were the default: missing until the Mac sends it
+    /// under the same id, then downloaded like any other.
+    @Test func getsAKeptPdfOnceItsDeviceSendsIt() async throws {
+        let id = "local-\(UUID().uuidString)"
+        defer { try? FileManager.default.removeItem(at: PDFFiles.localURL(id)) }
+        do {
+            _ = try await PDFFiles.download(id, transport: Described(info: .object(["error": .string("PDF not found")]), status: 404))
+            Issue.record("a PDF the server doesn't have was returned")
+        } catch { #expect(error.localizedDescription == "This PDF is only on the device that imported it") }
+        let sent = Described(info: .object(["url": .string("https://files.test/x.pdf"), "size": .int(Int64(Self.pdf.count)), "sha256": .string(Self.sha)]))
+        let file = try await PDFFiles.download(id, transport: sent, fetch: { _ in (Self.pdf, 200) })
+        #expect(try Data(contentsOf: file) == Self.pdf)
+    }
+
+    @Test func signedOutSaysToSignIn() async throws {
+        for id in ["local-\(UUID().uuidString)", UUID().uuidString] {
+            do {
+                _ = try await PDFFiles.download(id, transport: Described(info: .object(["error": .string("unauthorized")]), status: 401))
+                Issue.record("downloaded while signed out")
+            } catch { #expect(error.localizedDescription == "Sign in to download this PDF") }
         }
-        await #expect(throws: PDFFiles.Failure.self) { try await PDFFiles.download("local-abc", transport: Unasked()) }
     }
 
     @Test func stagedChunksAreCheckedBeforeTheyLand() throws {
