@@ -83,7 +83,7 @@ final class MacNotebookModel {
         self.store = store
         self.artifactMaker = artifactMaker
         self.chat.contextProvider = { [weak self] scope in
-            guard let self else { return .init() }
+            guard let self, !self.loaded || !self.sections.isEmpty else { return .init() }
             return try await self.buildChatContext(scope: scope)
         }
         chat.onToggleDialogue = { [weak self] on in self?.setDialogue(on) }

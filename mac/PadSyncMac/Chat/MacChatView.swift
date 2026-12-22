@@ -38,7 +38,7 @@ struct MacChatView: View {
             } else {
                 conversationArea
             }
-            if let contextPages {
+            if let contextPages, !withoutPages {
                 HStack(spacing: 12) {
                     if let ipadPages {
                         Label("iPad · \(ipadPages)", systemImage: "ipad.landscape")
@@ -430,7 +430,9 @@ struct MacChatView: View {
             .padding(.top, 8)
 
             HStack(spacing: 6) {
-                if let notebook {
+                if withoutPages {
+                    Label("No pages", systemImage: "doc").font(Pad.xs).foregroundStyle(Pad.textMuted)
+                } else if let notebook {
                     NotebookContextPicker(book: notebook, chat: model)
                 } else {
                     PadDropdown(items: sourceItems, width: 220, edge: .top) {
@@ -498,7 +500,10 @@ struct MacChatView: View {
         .padding(12)
     }
 
+    private var withoutPages: Bool { notebook?.sections.isEmpty == true }
+
     private var emptyPrompt: String {
+        if withoutPages { return "Ask a question without attaching a page." }
         if model.scopeId.hasPrefix("cards:") { return model.contextScope == .none ? "Ask anything." : "Ask about this deck or propose changes." }
         if notebook == nil { return model.contextScope == .none ? "Ask anything." : "Ask about your sources." }
         switch model.contextScope {
@@ -522,6 +527,7 @@ struct MacChatView: View {
 
     /// At most two, chosen by what's attached (P-25).
     private var suggestions: [String] {
+        if withoutPages { return [] }
         if model.scopeId.hasPrefix("cards:"), model.contextScope != .none { return ["Explain this card", "Find gaps in this deck"] }
         return switch model.contextScope {
         case .activePage: ["Explain this page", "Check my working"]

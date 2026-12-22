@@ -182,8 +182,14 @@ device's work. See `mac/PadSyncMacTests/NotebookEditingTests.swift`.
   with the site deployment.
 - **Navigate** with ⌘K to find notebooks, conversations and commands. ⌃⌘S toggles the sidebar.
   ⌘[ and ⌘] step through history, including folder and deck selections.
-- **Sources** open from a course: click the file count on its card, use the line at the top of its
-  page in the Library, or right-click it in the sidebar and choose **Open Sources**. ⌘K → **Sources** returns to the last
+- **Library** keeps top-level notebooks in the grid. **Continue** shows shortcuts into
+  other folders, skipping pinned notebooks. **All recent** includes the whole library.
+  Blank notebooks use a title cover until content arrives. A cover you choose stays in place.
+- **Courses** open on **Overview**, with the course notebooks and the usual Library sidebar.
+  Switch to **Sources**, **AI activity**, **Review** or **Study** above the course title.
+  **Tools** opens Topics, the inspector, the run log and settings. Choose **All weeks**
+  to browse teaching weeks. Right-click a course in the sidebar to open **Sources**
+  directly. ⌘K → **Sources** returns to the last
   course. The amber number beside a course counts its new, changed and failed files
   (`MacSourcesModel.pendingFiles`). A spinner replaces it while a job runs.
 - **Import** with ⌘I. PDF imports go to the server, so the iPad can open them while this Mac is
@@ -192,7 +198,10 @@ device's work. See `mac/PadSyncMacTests/NotebookEditingTests.swift`.
   also sends PDFs imported before this was the default. A single PDF can become a problem sheet
   with paired solutions. Notebook entries, extracted text, HTML and EPUB content still sync
   when signed in. EPUBs go to Books.
-- **Read** with ⇧⌘F to filter Contents. Chat remembers its width. Resume restores the page,
+- **Read** with ⇧⌘F to filter Contents by title or page number. Page previews use the
+  canvas cache. In narrow windows, Contents opens over the page. **Fit Width** keeps
+  the page edges visible as you resize the window or toggle Chat. Manual zoom turns it off.
+  Chat remembers its width. Resume restores the page,
   offset, conversation and selected ink. Recordings open at the saved time with playback
   paused. If a recording is unavailable, you can retry it without leaving the page.
 - **Follow the iPad** in the reader. `NotebookFollow.swift` interpolates timestamped

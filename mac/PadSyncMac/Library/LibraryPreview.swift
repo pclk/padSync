@@ -44,10 +44,10 @@ struct LibraryPagePreview: View {
                     .scrollDisabled(zoom == 1)
                     .scrollClipDisabled(zoom == 1)
                     .id(section)
-                    .accessibilityLabel("Section \(section + 1)")
+                    .accessibilityLabel("Page \(section + 1)")
                 } else if failed {
                     ContentUnavailableView("No preview available", systemImage: "doc.text.magnifyingglass",
-                                           description: Text(count == 0 ? "This notebook has no sections." : "Try previewing this page again."))
+                                           description: Text(count == 0 ? "This notebook has no pages." : "Try previewing this page again."))
                 } else {
                     ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
@@ -60,10 +60,10 @@ struct LibraryPagePreview: View {
             }
             HStack(spacing: 10) {
                 Button { section -= 1 } label: { Image(systemName: "chevron.left") }
-                    .disabled(section == 0).help("Previous section")
-                Text(count == 0 ? "No sections" : "Section \(section + 1) of \(count)").monospacedDigit()
+                    .disabled(section == 0).help("Previous page")
+                Text(count == 0 ? "No pages" : "Page \(section + 1) of \(count)").monospacedDigit()
                 Button { section += 1 } label: { Image(systemName: "chevron.right") }
-                    .disabled(section + 1 >= count).help("Next section")
+                    .disabled(section + 1 >= count).help("Next page")
                 Spacer(minLength: 4)
                 Button { zoom = max(0.5, zoom / 1.4) } label: { Image(systemName: "minus.magnifyingglass") }
                     .disabled(zoom <= 0.5).help("Zoom out")

@@ -193,16 +193,16 @@ async function nativeShell(notebook, bridge) {
   // Opening Contents and Chat together used to pin a 1,052 pt minimum across every later screen.
   const initialLayout = await act("notebookLayout");
   try {
-    for (const [width, panes] of [[1280, 3], [760, 2]]) {
-      let layout = await act("notebookLayout", { width });
+    for (const [width, panes, chat] of [[1280, 3, true], [940, 2, true], [760, 2, true], [940, 2, false], [1280, 3, true]]) {
+      let layout = await act("notebookLayout", { width, chat });
       const fits = await until(async () => {
         layout = await act("notebookLayout");
-        return layout.width === width && layout.panes === panes && layout.left === 0 && layout.right === width;
+        return layout.width === width && layout.panes === panes && layout.left === 0 && layout.right === width && layout.documentFits && layout.canvasWidth >= 320;
       }, 5000);
       check(!!fits, `Native notebook fits ${panes} panes at ${width} pt`, JSON.stringify(layout));
     }
   } finally {
-    await act("notebookLayout", { width: initialLayout.width });
+    await act("notebookLayout", { width: initialLayout.width, chat: true });
   }
   await act("open", { path: "/settings" });
   await act("open", { path: "/sources" });

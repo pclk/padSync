@@ -51,30 +51,3 @@ struct LibrarySearch: View {
         .overlay { Capsule().strokeBorder(focused ? Pad.brand500 : Pad.cardBorder, lineWidth: focused ? 2 : 1) }
     }
 }
-
-/// The original page pinned at the top of a small stack of paper.
-struct LibraryPageStack: View {
-    let thumbs: MacThumbnails
-    let id: String
-    let stamp: Int64
-    let cover: Int?
-
-    var body: some View {
-        ZStack {
-            ForEach([2, 1], id: \.self) { i in
-                RoundedRectangle(cornerRadius: 11).fill(Pad.paper)
-                    .overlay { RoundedRectangle(cornerRadius: 11).strokeBorder(.black.opacity(0.1)) }
-                    .padding(.horizontal, CGFloat(i) * 3).offset(y: CGFloat(i) * 3)
-            }
-            NotebookThumbView(thumbs: thumbs, notebookId: id, stamp: stamp)
-                .overlay(alignment: .leading) {
-                    LinearGradient(colors: [.black.opacity(0.15), .white.opacity(0.20), .black.opacity(0.24)],
-                                   startPoint: .leading, endPoint: .trailing)
-                        .frame(width: 10).background(LibraryStyle.color(cover ?? LibraryPersonalization.index(id)))
-                }
-                .clipShape(RoundedRectangle(cornerRadius: 11))
-                .overlay { RoundedRectangle(cornerRadius: 11).strokeBorder(.black.opacity(0.1)) }
-        }
-        .shadow(color: Pad.shadow, radius: 4, y: 3)
-    }
-}

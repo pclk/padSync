@@ -342,6 +342,19 @@ final class MacAppModel {
         route = next
     }
 
+    func showCourse(_ id: String, panel: String) {
+        if panel == "Overview" {
+            currentFolderId = id
+            route = .library
+        } else if case .sources = route, sources.selectedCourseId == id {
+            if panel != sources.workspaceTab { record() }
+            sources.workspaceTab = panel
+        } else {
+            openSources(courseId: id)
+            sources.workspaceTab = panel
+        }
+    }
+
     func openSources(courseId: String? = nil) {
         sources.courseSetup = library.snapshot.folders.first { $0.id == courseId && $0.courseCode == nil }
         if let courseId, !courseId.isEmpty, sources.courseSetup == nil {

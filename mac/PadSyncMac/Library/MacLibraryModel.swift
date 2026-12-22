@@ -21,6 +21,7 @@ final class MacLibraryModel {
         var notebooks: [LibraryNotebook] = []
         var edited: [String: Int64] = [:]
         var pages: [String: Int] = [:]
+        var blankNotebooks: Set<String> = []
         /// Changes whenever a notebook's first-page preview may have: its newest edit and how much ink it has.
         var thumbStamps: [String: Int64] = [:]
         var deleted: [DeletedItem] = []
@@ -146,8 +147,8 @@ final class MacLibraryModel {
     }
 
     /// The notebooks opened or edited last across every folder (`continueNotebooks`).
-    func continueNotebooks(limit: Int = 4) -> [LibraryNotebook] {
-        let live = snapshot.notebooks.filter { !$0.onShelf }
+    func continueNotebooks(limit: Int = 4, excluding: Set<String> = []) -> [LibraryNotebook] {
+        let live = snapshot.notebooks.filter { !$0.onShelf && !excluding.contains($0.id) }
         func rank(_ nb: LibraryNotebook) -> Int64 { max(opened[nb.id] ?? 0, snapshot.edited[nb.id] ?? nb.createdAt) }
         return Array(live.sorted { a, b in
             let ra = rank(a), rb = rank(b)
@@ -178,12 +179,18 @@ final class MacLibraryModel {
             SELECT notebookId,
                    max(CASE WHEN kind NOT IN ('presence', 'cardstate') THEN hlc END) AS newest,
                    sum(CASE WHEN kind = 'section' AND deleted = 0 THEN 1 ELSE 0 END) AS pages,
+                   max(CASE WHEN kind = 'section' AND deleted = 0 THEN
+                       json_type(data, '$.pdf') IS NOT NULL OR json_type(data, '$.html') IS NOT NULL
+                       OR json_type(data, '$.blocks[0]') IS NOT NULL OR json_type(data, '$.title') IS NOT NULL
+                       OR json_type(data, '$.margin') IS NOT NULL OR json_type(data, '$.kind') IS NOT NULL
+                       ELSE 0 END) AS printed,
                    sum(CASE WHEN kind IN ('stroke', 'textbox', 'image') AND deleted = 0 THEN 1 ELSE 0 END) AS ink
             FROM entity
             WHERE notebookId != ''
             GROUP BY notebookId
             """) {
             let nbId: String = row["notebookId"]
+            if !(row["printed"] as Bool) && (row["ink"] as Int) == 0 { s.blankNotebooks.insert(nbId) }
             statsByNb[nbId] = (row["newest"], row["pages"] ?? 0, row["ink"] ?? 0)
         }
 

@@ -72,9 +72,25 @@ struct LibraryCover: View {
     let style: Int
     var landscape = false
 
-    private var ink: Color {
+    // Gallery cells reuse the eight backgrounds. The title is a separate text layer
+    // so recycling a card never requires rasterizing a whole new cover.
+    @MainActor private static var backgrounds: [Int: CGImage] = [:]
+
+    @MainActor static func galleryBackground(style: Int) -> CGImage? {
+        if let hit = backgrounds[style] { return hit }
+        let art = LibraryCover(title: "", subtitle: "padSync", style: style, landscape: true)
+            .frame(width: 400, height: 208)
+        let renderer = ImageRenderer(content: art)
+        renderer.scale = 2
+        backgrounds[style] = renderer.cgImage
+        return backgrounds[style]
+    }
+
+    private var ink: Color { Color(nsColor: Self.inkColor(style)) }
+
+    static func inkColor(_ style: Int) -> NSColor {
         let colors: [UInt32] = [0xE1E3FF, 0xFFE0A9, 0x4A2B18, 0xFFDEB5, 0xCEE8FF, 0xFFE2A8, 0xFFF0C2, 0xE2DFFF]
-        return Color(nsColor: NSColor(hex: colors[style]))
+        return NSColor(hex: colors[style])
     }
 
     var body: some View {
@@ -89,9 +105,11 @@ struct LibraryCover: View {
                 VStack(alignment: .leading, spacing: unit * 0.09) {
                     Text(subtitle.uppercased()).font(.system(size: max(6, unit * 0.05), weight: .medium))
                         .tracking(unit * 0.005).lineLimit(2)
-                    Text(title.isEmpty ? "Untitled notebook" : title)
-                        .font(.system(size: unit * (landscape ? 0.19 : 0.136), weight: .medium, design: .serif))
-                        .tracking(-unit * 0.004).lineLimit(3).minimumScaleFactor(0.65)
+                    if !landscape || !title.isEmpty {
+                        Text(title.isEmpty ? "Untitled notebook" : title)
+                            .font(.system(size: unit * (landscape ? 0.19 : 0.136), weight: .medium, design: .serif))
+                            .tracking(-unit * 0.004).lineLimit(3).minimumScaleFactor(0.65)
+                    }
                 }
                 .foregroundStyle(ink)
                 .frame(width: size.width * (landscape ? 0.48 : 0.8), alignment: .leading)

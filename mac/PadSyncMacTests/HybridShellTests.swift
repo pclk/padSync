@@ -70,6 +70,34 @@ final class HybridShellTests: XCTestCase {
         XCTAssertEqual(app.sources.selectedCourseId, "course")
     }
 
+    func testCourseDestinationsAndBackNavigation() throws {
+        let app = MacAppModel(store: MacStore(database: try AppDatabase.inMemory(), transport: StubTransport()), webController: WebController())
+        app.showCourse("logic", panel: "Overview")
+        app.showCourse("logic", panel: "Pipeline")
+        app.showCourse("logic", panel: "Activity")
+        app.showCourse("logic", panel: "Study")
+        app.goBack()
+        XCTAssertEqual(app.sources.workspaceTab, "Activity")
+        app.goBack()
+        XCTAssertEqual(app.sources.workspaceTab, "Pipeline")
+        app.goBack()
+        XCTAssertEqual(app.route, .library)
+        XCTAssertEqual(app.currentFolderId, "logic")
+        app.goForward()
+        XCTAssertEqual(app.route, .sources(courseId: "logic"))
+        XCTAssertEqual(app.sources.workspaceTab, "Pipeline")
+    }
+
+    func testFittedScaleIncludesMarginsAndScroller() {
+        for width: CGFloat in [320, 360, 530, 760, 940, 1280, 1512] {
+            for page: CGFloat in [1376, 1600] {
+                let scale = MacNotebookView.fittedScale(pane: width, page: page)
+                XCTAssertLessThanOrEqual((page + 64) * scale + 18, width + 0.01)
+                XCTAssertGreaterThanOrEqual(scale, 0.15)
+            }
+        }
+    }
+
     func testMacRoutesPreserveDeckAndReturnThroughTemporaryTools() throws {
         let defaults = UserDefaults.standard
         let saved = defaults.string(forKey: MacAppModel.lastRouteKey)

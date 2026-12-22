@@ -4,6 +4,15 @@ import XCTest
 @testable import padSync
 
 final class LibraryPresentationTests: XCTestCase {
+    func testBlankCoverYieldsToContentUnlessUserSelectedArtwork() {
+        var state = LibraryPersonalization()
+        XCTAssertEqual(state.cover(for: "math", blank: true), LibraryPersonalization.index("math"))
+        XCTAssertNil(state.cover(for: "math", blank: false))
+        state.covers["math"] = 6
+        XCTAssertEqual(state.cover(for: "math", blank: false), 6)
+        XCTAssertEqual(state.cover(for: "math", blank: true), 6)
+    }
+
     func testPreferencesRoundTripAndUnpin() throws {
         let suite = "padSync.test.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
