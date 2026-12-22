@@ -311,7 +311,8 @@ struct MacLibraryView: View {
     private var navigationBar: some View {
         let path = model.breadcrumb(for: current)
         let folder = path.last
-        let compact = width < 1010
+        // Narrower than this, the full labels leave no room for a course code in the path.
+        let compact = width < 1024
         return HStack(spacing: compact ? 8 : 14) {
             LibraryArrows(app: app)
             HStack(spacing: 4) {
@@ -362,7 +363,7 @@ struct MacLibraryView: View {
                         Image(systemName: "tray.and.arrow.down")
                         if !compact { Text("Import") }
                     }
-                }.buttonStyle(LibraryPill()).help("Import PDFs, EPUBs or HTML")
+                }.buttonStyle(LibraryPill()).fixedSize().help("Import PDFs, EPUBs or HTML")
                 Button { app.importOptions(folder: current) } label: { Image(systemName: "slider.horizontal.3") }
                     .buttonStyle(.padIcon(size: 26)).help("Import options · preview and PDF storage")
             }
