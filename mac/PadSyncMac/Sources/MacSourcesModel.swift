@@ -29,7 +29,7 @@ final class MacSourcesModel {
             state == "processed" && sourceClass != "admin" && raw.data["processed"]?["units"]?.int == 0
         }
         var readingIssue: String? {
-            if noMatches { return "Use “Look for new concepts”, approve missing topics, then reprocess." }
+            if noMatches { return "No passages found last time. Reprocess with the current topics." }
             return state == "failed" ? raw.data["error"]?.string : nil
         }
 
@@ -366,6 +366,21 @@ struct MacSourceSelection: Equatable {
     typealias Item = MacSourcesModel.SourceItem
     var excluded = Set<String>()
     var reprocess = [String: String]()
+    // A pending file can be checked explicitly even when the automatic
+    // update would leave it out, e.g. it has no week in its name.
+    var requested = [String: String]()
+
+    func checked(_ item: Item, row: SourceInspectionData.Row?) -> Bool {
+        includes(item) && (row?.included != false || requested[item.id] == item.fingerprint || item.state == "processed")
+    }
+
+    func batch(_ rows: [SourceInspectionData.Row], browsing week: Int?) -> [SourceInspectionData.Row] {
+        rows.filter { row in
+            guard row.reason != "Not selected", !excluded.contains(row.id) else { return false }
+            if let week, row.week != week { return false }
+            return row.included || requested[row.id] == row.fingerprint || reprocess[row.id] == row.fingerprint
+        }
+    }
 
     func includes(_ item: Item) -> Bool {
         if item.needsProcessing { return !excluded.contains(item.id) }
@@ -383,12 +398,16 @@ struct MacSourceSelection: Equatable {
         if item.state == "processed" {
             reprocess[item.id] = selected ? item.fingerprint : nil
         } else if item.needsProcessing {
+            requested[item.id] = selected ? item.fingerprint : nil
             if selected { excluded.remove(item.id) } else { excluded.insert(item.id) }
         }
     }
 
     mutating func reconcile(_ files: [Item]) {
         excluded.formIntersection(files.filter(\.needsProcessing).map(\.id))
+        requested = requested.filter { id, fingerprint in
+            files.contains { $0.id == id && $0.needsProcessing && $0.fingerprint == fingerprint }
+        }
         let current = Set(files.filter { $0.state == "processed" && includes($0) }.map(\.id))
         reprocess = reprocess.filter { current.contains($0.key) }
     }

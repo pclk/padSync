@@ -29,6 +29,22 @@ final class SourceWeekTests: XCTestCase {
         XCTAssertTrue(selection.reprocess.isEmpty)
     }
 
+    func testBatchIncludesExplicitUnscheduledPickAndRespectsTheWeekBeingViewed() {
+        func row(_ id: String, _ fingerprint: String, _ week: Int) -> SourceInspectionData.Row {
+            .init(id: id, path: id, fingerprint: fingerprint, reason: week == 0 ? "Assign a week" : "",
+                  size: 1, week: week, inferred: week, assignment: nil, choice: .init(week: nil, role: nil, pages: nil),
+                  warnings: [], pdf: true, duplicate: false)
+        }
+        let rows = [row("book", "b", 0), row("slides", "s", 1), row("next", "n", 2)]
+        var selection = MacSourceSelection()
+        XCTAssertEqual(selection.batch(rows, browsing: nil).map(\.id), ["slides", "next"])
+        selection.requested["book"] = "b"
+        XCTAssertEqual(selection.batch(rows, browsing: nil).map(\.id), ["book", "slides", "next"])
+        XCTAssertEqual(selection.batch(rows, browsing: 1).map(\.id), ["slides"])
+        selection.requested["book"] = "old"
+        XCTAssertEqual(selection.batch(rows, browsing: nil).map(\.id), ["slides", "next"])
+    }
+
     func testWeekLabels() {
         XCTAssertEqual(MacTeachingWeek.fileWeek("Week 09/Week 9 notes.pdf", lectures: false), 9)
         XCTAssertEqual(MacTeachingWeek.fileWeek("wk_04.pdf", lectures: false), 4)

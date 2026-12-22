@@ -45,6 +45,7 @@ export interface ReadingPlan {
   settings: string;
   picked?: string[];
   reusePending?: boolean;
+  direct?: Record<string,string>;
   scope: string;
 }
 export interface ReadingReport { proposal: SourceProposal; coverage?: Coverage; scope: string; deferredContext?: string }
@@ -324,7 +325,7 @@ export async function approveReadingPlan(folder: FolderEntity, jobId: string, ch
     Object.hasOwn(changes, d.id) ? { ...d, use: changes[d.id], reason: "Your selection" } : d) };
   if (!proposal.files.some(d => d.use === "read")) throw new Error("Choose at least one primary file.");
   const id = await startPipeline(folder, "process", { only: pending.picked, reusePending: pending.reusePending },
-    { approved: { ...pending, proposal } });
+    { approved: { ...pending, proposal }, direct: pending.direct });
   writeValue(key, null);
   return id;
 }
@@ -388,8 +389,19 @@ async function processScheduled(job: CourseJob, folder: FolderEntity) {
   await startPipeline(folder, "process", { plainFirst: false });
 }
 
+// Both Sources UIs submit the exact files visible at click time. Keep
+// required reviews, model preferences and scheduled settings intact.
+export async function processFilesNow(folder: FolderEntity, files: Record<string,string>) {
+  const keys = courseKeys(folder.id);
+  if (!folder.data.course?.concepts?.length) throw new Error("Approve the course topics first.");
+  if (activeCourseJobs(folder.id).length) throw new Error("This course already has a job in progress.");
+  if (read(keys.proposal,null) || read(keys.readingPlan,null) || (await pendingReviews(folder.id)).length)
+    throw new Error("Review the pending course changes first.");
+  return startPipeline(folder,"process",{only:Object.keys(files),reusePending:true},{direct:files});
+}
+
 /** A pipeline step for a course, on the Mac. Proposing concepts clears the proposal waiting to be reviewed. */
-export async function startPipeline(folder: FolderEntity, step: PipelineStep, extra: Parameters<typeof requestPipeline>[2] = {}, opts: { chain?: number; processing?: Processing; workflow?: Workflow; approved?: ReadingPlan } = {}) {
+export async function startPipeline(folder: FolderEntity, step: PipelineStep, extra: Parameters<typeof requestPipeline>[2] = {}, opts: { chain?: number; processing?: Processing; workflow?: Workflow; approved?: ReadingPlan; direct?: Record<string,string> } = {}) {
   if (step === "assign") {
     const id = await queueAssignments(folder, extra.only);
     if (!id) throw new Error("No unassigned files to match. Check the approved topics and file selection.");
@@ -442,7 +454,16 @@ export async function startPipeline(folder: FolderEntity, step: PipelineStep, ex
   // A previous group's cached units must not enter planning, writing or a page rebuild either.
   const sources = (await courseSources(folder.id)).filter(s => step === "concepts" || inLectureGroup(plan, s.data.path));
   if (step === "process") {
-    const selection = sourceSelection(sources, plan, folder.data.course!, extra.only, selected.excludeBookPdfs);
+    const direct = opts.direct;
+    const selection = sourceSelection(sources, plan, folder.data.course!, extra.only, selected.excludeBookPdfs, !!direct);
+    if (direct) {
+      const ids = Object.keys(direct);
+      const rows = selection.rows.filter(r=>Object.hasOwn(direct,r.id));
+      if (!ids.length || rows.length !== ids.length || rows.some(r=>!r.fingerprint || direct[r.id] !== r.fingerprint))
+        throw new Error("A selected file changed or is no longer available. Check the file list and try again.");
+      const blocked = rows.find(r=>r.reason);
+      if (blocked) throw new Error(blocked.name + " · " + blocked.reason);
+    }
     count = selection.files.length;
     extra.quality = {...plan.quality};
     if (plan.teaching==="faithful") extra.maxMathsPages = selected.maxMathsPages;
@@ -455,9 +476,9 @@ export async function startPipeline(folder: FolderEntity, step: PipelineStep, ex
       const settings = readingSettings(folder, selection.scope, processing);
       const context = readingContext(settings, workflow, selection.files.map(s =>
         [s.id, s.data.fingerprint, selection.sourceWeeks[s.id], selection.pageRanges[s.id]]));
-      review = {settings, context, picked:extra.only, reusePending:extra.reusePending, scope:selection.label};
+      review = {settings, context, picked:extra.only, reusePending:extra.reusePending, direct, scope:selection.label};
       if (opts.approved && context !== opts.approved.context) throw new Error("Files, weeks or settings changed. Dismiss this plan and plan again.");
-      extra.planning = { requireAll: plan.requireAll, instructions:workflow.instructions, strategy:workflow.strategy,
+      extra.planning = { requireAll: direct ? true : plan.requireAll, instructions:workflow.instructions, strategy:workflow.strategy,
         criteria:workflow.criteria, locked:workflow.locked, rounds:workflow.rounds, approved:opts.approved?.proposal };
       extra.sourceWeeks = selection.sourceWeeks;
     }

@@ -28,7 +28,7 @@ import { PipelineWorkspace } from "./PipelineWorkspace";
 import { PipelinePanel } from "./PipelinePanel";
 import { initialNarrowPane, visiblePanes, type NarrowPane } from "./layout";
 
-import { cancelCourseJob, courseKeys, startScan, useCourseJobs, useCourseValue } from "@/lib/course-jobs";
+import { cancelCourseJob, courseKeys, processFilesNow, startScan, useCourseJobs, useCourseValue } from "@/lib/course-jobs";
 
 import { CourseOffline } from "./CourseOffline";
 import { AUTHORITY_TAG, sourceAuthority } from "@/lib/evidence-check";
@@ -75,7 +75,9 @@ function CourseSources({ courseId, params }: { courseId: string; params: URLSear
   const folder = useLiveQuery(async () => ((await db.entities.get(courseId)) as FolderEntity | undefined) ?? null, [courseId]);
   const sources = useLiveQuery(() => courseSources(courseId), [courseId]);
   const tray = useLiveQuery(() => orphans(courseId), [courseId]);
-  const processingFiles = useCourseJobs(courseId).some(j => j.kind === "process" && j.status === "running");
+  const jobs = useCourseJobs(courseId);
+  const [starting, setStarting] = useState(false);
+  const processingFiles = jobs.some(j => j.kind === "process" && j.status === "running");
   const [filter, setFilter] = useState<SourceState | "all">("all");
   const [query, setQuery] = useState("");
   // By kind of file, or by the folder it sits in on the Mac (usually its week).
@@ -123,6 +125,20 @@ function CourseSources({ courseId, params }: { courseId: string; params: URLSear
   const closeLeft = () => wide ? setLeftOpen(false) : setPane("preview");
   const toggleRight = (open: boolean) => wide ? setRightOpen(open) : setPane(open ? "panel" : "preview");
   const processing = () => { setTab("Study pages"); toggleRight(true); };
+  const canProcess = !!folder.data.course?.concepts?.length;
+  const processNow = async (files: SourceEntity[]) => {
+    if (!canProcess) return processing();
+    setStarting(true);
+    setError("");
+    try {
+      await processFilesNow(folder, Object.fromEntries(files.map(s=>[s.id,s.data.fingerprint])));
+      setPicked(current => new Set([...current].filter(id=>!files.some(s=>s.id===id))));
+      processing();
+    } catch (e) {
+      setError((e as Error).message);
+      processing();
+    } finally { setStarting(false); }
+  };
   const backLabel = fromIndex ? "Sources" : folder.data.name;
   const back = {
     to: fromIndex ? "/sources" : "/",
@@ -187,14 +203,12 @@ function CourseSources({ courseId, params }: { courseId: string; params: URLSear
               {code ? <UpdateBar courseId={courseId} code={code} onError={setError} /> : <p className="text-xs text-slate-500">Make this folder a course to see its files.</p>}
               {!!live.length && <Progress counts={counts} total={live.length} />}
               {live.some(noMatches) && !processingFiles && (
-                <p className="text-xs text-amber-800">For files marked “No matches”, open Study pages, look for new concepts and approve missing topics before reprocessing.</p>
+                <p className="text-xs text-amber-800">“No matches” means the previous run found no material. Use Reprocess to try again with the current topics.</p>
               )}
               {processingFiles && <p className="text-xs text-slate-500">Saved file results update when this run is applied. Live progress is in the pipeline.</p>}
               {!!counts.failed && !processingFiles && (
-                <button className="btn btn-secondary btn-sm" onClick={() => {
-                  setPicked(new Set(live.filter(s => s.data.state === "failed").map(s => s.id)));
-                  processing();
-                }}>Select only failed files ({counts.failed})</button>
+                <button className="btn btn-secondary btn-sm" disabled={starting || !!jobs.length}
+                  onClick={() => void processNow(live.filter(s => s.data.state === "failed"))}>Retry failed files ({counts.failed})</button>
               )}
               <CourseOffline courseId={courseId} />
               <HandwritingReview folder={folder} />
@@ -275,12 +289,12 @@ function CourseSources({ courseId, params }: { courseId: string; params: URLSear
                 );
               })}
             </div>
-            {/* Ticked files are processed on their own from Study pages. */}
             {!!pickedLive.length && (
               <div role="status" className="flex items-center gap-2 border-t border-slate-200 px-3 py-2.5 text-sm">
                 <span className="min-w-0 flex-1 font-medium text-slate-800">{pickedLive.length} ticked</span>
                 <button className="btn btn-ghost btn-sm" onClick={() => setPicked(new Set())}>Clear</button>
-                {code && <button className="btn btn-primary btn-sm" onClick={processing}>{rereads.length === pickedLive.length ? "Reprocess…" : "Process…"}</button>}
+                {code && <button className="btn btn-primary btn-sm" disabled={starting || !!jobs.length}
+                  onClick={() => void processNow(live.filter(s=>picked.has(s.id)))}>{!canProcess ? "Set up topics…" : rereads.length === pickedLive.length ? "Reprocess" : "Process"}</button>}
               </div>
             )}
           </aside>
@@ -321,10 +335,11 @@ function CourseSources({ courseId, params }: { courseId: string; params: URLSear
                     {(["lecturer", "course", "textbook", "external"] as const).map((a) => <option key={a} value={a}>{AUTHORITY_TAG[a]}</option>)}
                   </select>
                 </label>
-                {code && file.data.state === "processed" && (
-                  <button className="btn btn-secondary btn-sm shrink-0" disabled={processingFiles} title="Select only this file to reprocess"
-                    onClick={() => { setPicked(new Set([file.id])); processing(); }}>
-                    <Icon name="refresh" /><span className="@max-lg:sr-only">Reprocess…</span>
+                {code && file.data.state !== "deleted" && (
+                  <button className="btn btn-secondary btn-sm shrink-0" disabled={starting || !!jobs.length}
+                    title={!canProcess ? "Set up topics" : file.data.state === "processed" ? "Reprocess this file" : "Process this file"}
+                    onClick={() => void processNow([file])}>
+                    <Icon name="refresh" /><span className="@max-lg:sr-only">{!canProcess ? "Set up topics…" : file.data.state === "processed" ? "Reprocess" : "Process"}</span>
                   </button>
                 )}
                 {file.data.state !== "deleted" && (

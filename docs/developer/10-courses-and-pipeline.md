@@ -7,8 +7,9 @@ and interactive activities are separate outputs.
 
 ## Follow one update
 
-1. Scan the folder and select the Week 5 tutorial and answer sheet. Verify
-   the week and page ranges against the approved syllabus.
+1. In **Sources**, add the Week 5 tutorial and answer sheet. The Mac scans
+   imported files automatically. With course topics approved, click
+   **Process** beside a file or select both for a single update.
 2. For study pages, the writer can use the original page images. For handwritten
    grading keys, choose **Source-faithful** before processing. Generated practice
    answers cannot serve as official keys.
@@ -160,8 +161,8 @@ ranges. A held file, reuse, retry or missing usage report can change the result.
 
 ### Choosing weeks and checking files
 
-On the Mac choose **Sources → Inspect sources**. In the browser use **Study pages → Inspect
-sources**. Select **Only Week 1** to read that week's files. **Through Week 3** also collects
+For optional controls on the Mac, open **Sources → Source scope and inspections → Inspect sources**.
+In the browser use **Study pages → Inspect sources**. Select **Only Week 1** to read that week's files. **Through Week 3** also collects
 late additions from weeks 1 and 2. **All weeks** is the initial setting. These choices stay
 with the course on this device, including scheduled updates. Ticking files narrows one update.
 
@@ -176,7 +177,8 @@ An explicit Week 01, W1 or Wk 1 in the path assigns a file automatically. Turn o
 number matching for courses where Lecture01 means Week 1. Tutorial numbers, lecture groups
 like L2 and dates alone do not identify a week. A limited update leaves
 unassigned files waiting. Weeks detected from file names can be planned before topic
-approval. Their files wait until the week has at least one approved topic. To use a shared source, assign it a week and optionally choose a chapter.
+approval. A direct **Process** action can read a shared file using the approved topics
+without changing the scheduled weeks. File holds, group filters and page selections still apply.
 
 After topic approval, **Assign weeks with AI** matches pending unassigned files.
 Tick files to narrow the pass. **Auto-assign after scans** defaults off. When
@@ -453,17 +455,24 @@ the original job's choices. Changing presets starts no work.
 
 ### Reading a file again
 
-On the Mac, tick one or more processed files in **Sources**. To exclude all
-other files, use **Select only this file to reprocess** in the file menu. In
-a browser, **Reprocess…** opens **Study pages** for the file. Check the scope,
-model and estimate before starting. The bridge selects passages again from
-the saved text and checks them against the approved topics. Other files keep
-their readings. **Render again** only rebuilds pages from existing evidence.
+On the Mac click **Reprocess** beside a file in **Sources**. In a browser open the
+file and click **Reprocess**. The action uses the current models and requests
+only that file. Assisted mode still asks you to approve the reading plan.
+The bridge selects passages again from the saved text and checks them against
+the approved topics. Other files keep their readings. **Render again** only
+rebuilds pages from existing evidence.
+
+In Balanced and Learning-first, a dated file can supply evidence for approved
+topics that have no week. The bridge saves the file week with the evidence
+for later page rebuilds. The approved syllabus stays unchanged. In lecture
+slides, a continuation can use the enclosing topic of nearby matched slides.
+An unresolved page no longer disqualifies a whole file. Reliable text can
+still yield checked passages, and unmatched scans are reported separately.
 
 If a teaching file yields no verified material, the run reports a failure
 and keeps any previous good reading of that file. A schedule can still
 succeed with calendar events alone. Older empty readings show **No matches**.
-Check the selected weeks and pages first. If the file introduces a new
+Try **Reprocess** with the current topics. If the file introduces a new
 subject, choose **Look for new concepts**, approve the missing topics and
 reprocess the file.
 

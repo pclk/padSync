@@ -30,6 +30,7 @@ struct MacSourcesView: View {
     @State private var showStudyMenu = false
     @State private var selection = MacSourceSelection()
     @State private var importing = false
+    @State private var startingFile: String?
     @State private var message: String?
     @State private var needsScan = Set<String>()
     @State private var showTopics = false
@@ -284,9 +285,9 @@ struct MacSourcesView: View {
     private var sourceTable: some View {
         let assignments = fileWeeks
         let shown = model.filteredSources.filter { selectedWeek == nil || assignments[$0.id] == selectedWeek }
-        let eligible = Set(shown.filter(\.needsProcessing).map(\.id))
-        let all = eligible.isDisjoint(with: selection.excluded)
         let rows = Dictionary((materials?.inspection?.rows ?? []).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let eligible = shown.filter(\.needsProcessing)
+        let all = eligible.allSatisfy { selection.checked($0, row: rows[$0.id]) }
         return VStack(alignment: .leading, spacing: 18) {
             HStack {
                 Text("Source files").font(Pad.font(20, .semibold))
@@ -304,13 +305,13 @@ struct MacSourcesView: View {
             }
             HStack(spacing: 12) {
                 Button {
-                    if all { selection.excluded.formUnion(eligible) } else { selection.excluded.subtract(eligible) }
+                    for item in eligible { selection.set(item, selected: !all) }
                 } label: {
                     Image(systemName: all && !eligible.isEmpty ? "checkmark.square.fill" : "square")
                 }.disabled(eligible.isEmpty || processingFiles).buttonStyle(.plain).help("Toggle visible pending files")
                 Text("File").frame(maxWidth: .infinity, alignment: .leading)
                 Text("Status").frame(width: 90, alignment: .leading)
-                Text("Next run").frame(width: 102, alignment: .leading)
+                Text("Action").frame(width: 126, alignment: .leading)
             }.font(Pad.xs).foregroundStyle(Pad.textMuted).padding(12).background(Pad.surface, in: RoundedRectangle(cornerRadius: 8))
             ScrollView {
                 LazyVStack(spacing: 0) {
@@ -338,7 +339,7 @@ struct MacSourcesView: View {
     private func fileToggle(_ item: MacSourcesModel.SourceItem) -> some View {
         let reread = item.state == "processed"
         return Toggle((reread ? "Reprocess " : "Include ") + item.name, isOn: Binding(
-            get: { selection.includes(item) },
+            get: { selection.checked(item, row: materials?.inspection?.rows.first { $0.id == item.id }) },
             set: { selection.set(item, selected: $0) }
         )).labelsHidden().toggleStyle(.checkbox)
             .disabled(model.runningJob(courseId: model.selectedCourseId) != nil)
@@ -346,8 +347,8 @@ struct MacSourcesView: View {
     }
 
     private func fileRow(_ item: MacSourcesModel.SourceItem, row: SourceInspectionData.Row?) -> some View {
-        let checked = selection.includes(item)
-        let read = checked && row?.included == true
+        let checked = selection.checked(item, row: row)
+        let planOnly = materials?.orchestration?.config.mode == "assisted"
         let label = item.noMatches ? "No matches" : item.state == "changed" ? "Revised" : item.state == "deleted" ? "Missing" : item.state.capitalized
         let color = item.state == "processed" && !item.noMatches ? Pad.emerald700 : item.state == "new" ? Pad.brand500 : Pad.amber700
         return HStack(spacing: 12) {
@@ -359,8 +360,9 @@ struct MacSourcesView: View {
                         .frame(width: 38, height: 48).background(Pad.current, in: RoundedRectangle(cornerRadius: 5))
                     VStack(alignment: .leading, spacing: 6) {
                         Text(item.name).font(Pad.font(14, .medium)).lineLimit(1).truncationMode(.middle)
-                        let reason = row?.reason ?? ""
-                        let detail = !reason.isEmpty && checked ? reason : item.readingIssue ?? ByteCountFormatter.string(fromByteCount: item.sizeBytes, countStyle: .file)
+                        let reason = row?.reason == "Assign a week" || row?.reason == "Check uncertain week match"
+                            ? "Outside the automatic update. Process this file directly." : row?.reason ?? ""
+                        let detail = !reason.isEmpty && reason != "Not selected" && !checked ? reason : item.readingIssue ?? ByteCountFormatter.string(fromByteCount: item.sizeBytes, countStyle: .file)
                         Text(detail).font(Pad.xs).foregroundStyle(Pad.textMuted).lineLimit(2).help(detail)
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
@@ -369,16 +371,22 @@ struct MacSourcesView: View {
                 Circle().fill(color).frame(width: 7, height: 7)
                 Text(label).lineLimit(1)
             }.font(Pad.xs).frame(width: 90, alignment: .leading)
-            Text(read ? (item.state == "processed" ? "Reprocess" : item.state == "changed" ? "Read again" : "Read") : "Skip")
-                .font(Pad.sm).frame(width: 65, alignment: .leading)
+            Group {
+                if item.state == "deleted" {
+                    Text("—").foregroundStyle(Pad.textMuted)
+                } else if startingFile == item.id {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Button(planOnly ? "Plan…" : item.state == "processed" ? "Reprocess" : "Process") {
+                        processFile(item)
+                    }.buttonStyle(.pad(.secondary, small: true))
+                        .help("Use only \(item.name) with the current course topics")
+                        .disabled(startingFile != nil || model.runningJob(courseId: item.courseId) != nil ||
+                            materials == nil || needsScan.contains(item.courseId) || materials?.topics == 0)
+                }
+            }.frame(width: 92, alignment: .leading)
             MoreMenu {
                 Button("Preview") { selectFile(item.id, inspect: false); panel = .preview }
-                if item.state == "processed" {
-                    Button("Select only this file to reprocess") {
-                        selection = MacSourceSelection(excluded: Set(files.filter(\.needsProcessing).map(\.id)))
-                        selection.set(item, selected: true)
-                    }.disabled(model.runningJob(courseId: model.selectedCourseId) != nil)
-                }
                 Button("Inspect with study page") { selectFile(item.id) }
                 if let url = model.localURL(for: item) {
                     Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
@@ -386,6 +394,19 @@ struct MacSourcesView: View {
                 }
             }
         }.padding(.horizontal, 10).frame(minHeight: 82)
+    }
+
+    private func processFile(_ item: MacSourcesModel.SourceItem) {
+        guard startingFile == nil, item.courseId == model.selectedCourseId else { return }
+        startingFile = item.id
+        Task {
+            defer { startingFile = nil }
+            do {
+                _ = try await web.materials(["action": "processFiles", "courseId": item.courseId,
+                                             "files": [item.id: item.fingerprint]])
+                model.materialsRevision += 1
+            } catch { message = error.localizedDescription }
+        }
     }
 
     private func selectFile(_ id: String, inspect: Bool = true) {
@@ -471,7 +492,14 @@ struct MacSourcesView: View {
                 }.value
                 importing = false
                 if !errors.isEmpty { message = errors.joined(separator: "\n") }
-                if errors.count < urls.count { needsScan.insert(id) }
+                if errors.count < urls.count {
+                    needsScan.insert(id)
+                    guard model.runningJob(courseId: id) == nil else { return }
+                    do {
+                        _ = try await web.materials(["action": "scan", "courseId": id])
+                        needsScan.remove(id)
+                    } catch { message = error.localizedDescription }
+                }
             }
         } catch { message = error.localizedDescription }
     }
