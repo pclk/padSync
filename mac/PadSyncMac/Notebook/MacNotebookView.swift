@@ -23,7 +23,7 @@ struct MacNotebookView: View {
     @State private var outlineFilter = ""
     @State private var floatingContents = false
     @State private var width: CGFloat = 1000
-    @AppStorage("padsync.notebook.chatWidth") private var chatWidth = 460.0
+    @AppStorage("padsync.notebook.chatWidth") private var chatWidth = 400.0
     @FocusState private var finding: Bool
     private var compact: Bool { width < (model.showChatPanel ? 1200 : 820) }
 
@@ -88,10 +88,16 @@ struct MacNotebookView: View {
         }
     }
 
+    private var chatLimit: CGFloat {
+        // Leave the larger share of the split to the page, even with both sidebars open.
+        let available = width - (showOutline && !compact ? 232 : 0)
+        return max(340, min(520, available * 0.39))
+    }
+
     private var panes: some View {
         HSplitView {
-            if showOutline && !compact {
-                outline.frame(minWidth: 180, idealWidth: 220, maxWidth: 320, maxHeight: .infinity)
+            if showOutline && !compact && !model.sections.isEmpty {
+                outline.frame(minWidth: 168, idealWidth: 196, maxWidth: 232, maxHeight: .infinity)
             }
             canvasPane
                 .frame(minWidth: min(530, max(320, width - 350)), maxWidth: .infinity, maxHeight: .infinity)
@@ -127,9 +133,9 @@ struct MacNotebookView: View {
                         model.publishFocus(closed: true)
                         model.publishStatus(closed: true)
                     }
-                    .frame(minWidth: 340, idealWidth: min(chatWidth, max(340, width - 530)), maxWidth: .infinity, maxHeight: .infinity)
+                    .frame(minWidth: 340, idealWidth: min(chatWidth, chatLimit), maxWidth: chatLimit, maxHeight: .infinity)
                     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { w in
-                        if width > 1100 && w >= 340 && w < width - 530 { chatWidth = w }
+                        if NSEvent.pressedMouseButtons == 1 && width > 1100 && w >= 340 { chatWidth = w }
                     }
             }
         }
@@ -192,6 +198,7 @@ struct MacNotebookView: View {
             Button { if compact { floatingContents.toggle() } else { showOutline.toggle() } } label: { Image(systemName: "sidebar.left") }
                 .buttonStyle(.padIcon(size: 32, active: compact ? floatingContents : showOutline))
                 .popover(isPresented: $floatingContents) { outline.frame(width: 320, height: 430) }
+                .disabled(model.sections.isEmpty)
                 .help("Show or hide contents").accessibilityLabel("Contents")
             Text(model.title).font(Pad.font(Pad.title, .semibold)).foregroundStyle(Pad.text).lineLimit(1)
             if let pageIndex, model.sections.count > 1 {
@@ -201,12 +208,12 @@ struct MacNotebookView: View {
                 PadChip(text: msg)
             }
             Spacer(minLength: 12)
-            if abs(model.zoom - 1) > 0.01 {
+            if !model.sections.isEmpty && abs(model.zoom - 1) > 0.01 {
                 Button("\(Int((model.zoom * 100).rounded()))%") { model.fitsWidth = false; model.zoom = 1 }
                     .buttonStyle(.plain).font(Pad.numbers(12, .regular)).foregroundStyle(Pad.textFaint)
                     .help("Actual size (⌘0)")
             }
-            if copyButton {
+            if copyButton && !model.sections.isEmpty {
                 Button { Task { await model.copySectionPNGToClipboard(sectionId: model.activeSectionId) } } label: {
                     Image(systemName: "doc.on.doc")
                 }.buttonStyle(.pad(.ghost, small: true)).help("Copy Page as Image")
@@ -238,13 +245,15 @@ struct MacNotebookView: View {
             Button { model.showChatPanel.toggle() } label: { Label("Chat", systemImage: "bubble.left") }
                 .buttonStyle(.pad(.ghost, small: true, pressed: model.showChatPanel)).help("Show or hide the chat")
             Menu {
-                Button("Copy Page as Image") { Task { await model.copySectionPNGToClipboard(sectionId: model.activeSectionId) } }
-                Button("Export as PDF…") { Task { await model.exportVectorPDFWithSavePanel() } }
-                Divider()
-                Button("Zoom In") { model.fitsWidth = false; model.zoom = min(4.0, model.zoom + 0.1) }
-                Button("Zoom Out") { model.fitsWidth = false; model.zoom = max(0.25, model.zoom - 0.1) }
-                Button("Actual Size") { model.fitsWidth = false; model.zoom = 1 }
-                Button("Fit Width") { model.fitsWidth = true; model.zoom = fitZoom(paneWidth) }
+                Group {
+                    Button("Copy Page as Image") { Task { await model.copySectionPNGToClipboard(sectionId: model.activeSectionId) } }
+                    Button("Export as PDF…") { Task { await model.exportVectorPDFWithSavePanel() } }
+                    Divider()
+                    Button("Zoom In") { model.fitsWidth = false; model.zoom = min(4.0, model.zoom + 0.1) }
+                    Button("Zoom Out") { model.fitsWidth = false; model.zoom = max(0.25, model.zoom - 0.1) }
+                    Button("Actual Size") { model.fitsWidth = false; model.zoom = 1 }
+                    Button("Fit Width") { model.fitsWidth = true; model.zoom = fitZoom(paneWidth) }
+                }.disabled(model.sections.isEmpty)
                 Divider()
                 Button("Write on This Mac…", action: onOpenWebEditor)
             } label: {
@@ -264,17 +273,24 @@ struct MacNotebookView: View {
             Text("Contents").font(Pad.baseMedium).foregroundStyle(Pad.text)
                 .padding(.horizontal, 16).padding(.top, 16).padding(.bottom, 6)
             PadField(placeholder: "Filter pages", text: $outlineFilter, icon: "magnifyingglass").padding(.horizontal, 8).padding(.top, 8).focused($finding)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 1) {
-                    ForEach(rows) { sec in
-                        ContentsRow(index: sec.index, title: sec.title, here: model.activeSectionId == sec.id) {
-                            floatingContents = false
-                            model.requestJump(sec.id, offset: 0)
-                            pauseFollow()
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 4) {
+                        ForEach(rows) { sec in
+                            ContentsRow(page: sec, model: model, here: model.activeSectionId == sec.id) {
+                                floatingContents = false
+                                model.requestJump(sec.id, offset: 0)
+                                pauseFollow()
+                            }
                         }
-                    }
+                        if rows.isEmpty {
+                            Text("No matching pages").foregroundStyle(Pad.textMuted).padding(8)
+                            Button("Clear filter") { outlineFilter = "" }.buttonStyle(.link).padding(.horizontal, 8)
+                        }
+                    }.padding(6)
+                }.onChange(of: model.activeSectionId, initial: true) { _, id in
+                    if q.isEmpty, let id { proxy.scrollTo(id) }
                 }
-                .padding(6)
             }
         }
         .background(Pad.rail)
@@ -285,7 +301,12 @@ struct MacNotebookView: View {
     /// The zoom at which the widest page fills the pane, less the canvas's side padding.
     private func fitZoom(_ width: CGFloat) -> CGFloat {
         let page = max(1376, model.sections.map { CGFloat($0.width) }.max() ?? 1376)
-        return min(1.5, max(0.25, (width - 64) / page))
+        return Self.fittedScale(pane: width, page: page)
+    }
+
+    static func fittedScale(pane: CGFloat, page: CGFloat) -> CGFloat {
+        // Page margins are in document points, while the legacy scroller consumes screen points.
+        min(1.5, max(0.15, (pane - 18) / (page + 64)))
     }
 
     private var contextMarker: MacNotebookCanvas.ContextMarker {
@@ -314,7 +335,9 @@ struct MacNotebookView: View {
             }
         return ZStack {
             if model.loaded && model.sections.isEmpty {
-                PadEmpty(icon: "doc", title: "No pages yet", message: "Pages written on the iPad appear here as they sync.") { EmptyView() }.frame(maxWidth: 420)
+                PadEmpty(icon: "doc", title: "No pages yet", message: "Add a page on your iPad or start writing on this Mac.") {
+                    Button("Write on this Mac", action: onOpenWebEditor).buttonStyle(.padPrimary)
+                }.frame(maxWidth: 420)
             } else {
                 MacNotebookCanvas(
                     sections: model.sections,
@@ -324,7 +347,7 @@ struct MacNotebookView: View {
                     documentsRevision: model.documentsRevision,
                     liveStrokesBySection: liveMap,
                     screen: iPadHere ? store.latestRemoteView?.screen ?? [:] : [:],
-                    zoom: model.zoom,
+                    zoom: model.zoom, fitsWidth: model.fitsWidth,
                     scrollTarget: scrollTarget,
                     following: model.followIPad && iPadHere && !model.editor.isEditing,
                     marker: contextMarker,
@@ -384,26 +407,85 @@ private struct NotebookPageStatus: View {
 }
 
 private struct ContentsRow: View {
-    let index: Int
-    let title: String
+    let page: MacNotebookModel.SectionBundle
+    let model: MacNotebookModel
     let here: Bool
     let action: () -> Void
     @State private var hovering = false
+
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 6) {
-                Image(systemName: "checkmark").font(Pad.font(10, .semibold)).foregroundStyle(Pad.text).opacity(here ? 1 : 0).frame(width: 12)
-                Text(title).font(Pad.sm).foregroundStyle(here ? Pad.text : Pad.textBody).fontWeight(here ? .medium : .regular).lineLimit(1)
-                Spacer()
-                Text("\(index + 1)").font(Pad.numbers(11, .regular)).foregroundStyle(Pad.textFaint)
+            HStack(spacing: 10) {
+                OutlinePreview(page: page, model: model)
+                    .id(page.settledKey)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(page.title).font(Pad.sm).foregroundStyle(here ? Pad.brand700 : Pad.textBody)
+                        .fontWeight(here ? .semibold : .regular).lineLimit(2)
+                    if page.title != "Page \(page.index + 1)" {
+                        Text("Page \(page.index + 1)").font(Pad.xs).foregroundStyle(Pad.textMuted)
+                    }
+                }
+                Spacer(minLength: 0)
+                if here { Image(systemName: "checkmark").font(Pad.xs).foregroundStyle(Pad.brand700) }
             }
-            .padding(.horizontal, 8)
-            .frame(height: 28)
-            .background(here ? Pad.slate100 : hovering ? Pad.slate50 : .clear, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .padding(8)
+            .background(here ? Pad.current : hovering ? Pad.slate50 : .clear, in: RoundedRectangle(cornerRadius: 8))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.plain).accessibilityAddTraits(here ? .isSelected : [])
         .onHover { hovering = $0 }
+    }
+}
+
+/// Lazy rows reuse the canvas rasterizer. Scrolling the outline never fetches files
+/// or takes the drawing lock away from an on-screen page.
+private struct OutlinePreview: View {
+    let page: MacNotebookModel.SectionBundle
+    let model: MacNotebookModel
+    @State private var paper: CGImage?
+    @State private var ink: CGImage?
+    @State private var paperRequest: MacPDFPageCache.RenderToken?
+    @State private var inkRequest: MacPDFPageCache.RenderToken?
+
+    var body: some View {
+        let size = CGSize(width: page.width, height: page.height)
+        return ZStack(alignment: .top) {
+            Color.white
+            if let paper { Image(decorative: paper, scale: 1).resizable().scaledToFit() }
+            if let ink { Image(decorative: ink, scale: 1).resizable().scaledToFit() }
+        }
+        .aspectRatio(page.width / max(page.height, 1), contentMode: .fit)
+        .clipShape(RoundedRectangle(cornerRadius: 3))
+        .frame(width: 44, height: 58)
+        .accessibilityHidden(true)
+        .onChange(of: model.documentsRevision, initial: true) { _, _ in
+            guard paper == nil, paperRequest == nil else { return }
+            if let ref = page.pdfRef, let doc = model.pdfDocuments[ref.documentId] {
+                draw("pdf:\(ref.documentId)", doc, ref.page, CGSize(width: ref.pdfWidth, height: ref.height))
+            } else if let rev = page.layoutRevision, let doc = model.artifactDocuments[rev] {
+                draw("art:\(rev)", doc, 1, CGSize(width: page.width, height: page.artifactHeight ?? page.height))
+            }
+        }
+        .onAppear {
+            guard ink == nil, !page.compiledStrokes.isEmpty || !page.texts.isEmpty || !page.images.isEmpty else { return }
+            inkRequest = MacPDFPageCache.shared.requestSettledInk(
+                sectionId: page.id, settledKey: page.settledKey, size: size, scale: 0.25,
+                compiledStrokes: page.compiledStrokes, texts: page.texts, images: page.images, priority: .prefetch
+            ) { image, _ in Task { @MainActor in ink = image } }
+        }
+        .onDisappear {
+            paperRequest?.cancel()
+            inkRequest?.cancel()
+            paperRequest = nil
+            inkRequest = nil
+        }
+    }
+
+    private func draw(_ key: String, _ doc: CGPDFDocument, _ number: Int, _ size: CGSize) {
+        paperRequest = MacPDFPageCache.shared.requestPage(
+            docKey: key, document: SendablePDFDoc(doc), pageNumber: number, targetSize: size, scale: 0.25,
+            priority: .prefetch
+        ) { image, _ in Task { @MainActor in paper = image } }
     }
 }
 

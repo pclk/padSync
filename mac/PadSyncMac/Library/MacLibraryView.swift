@@ -147,7 +147,7 @@ struct MacLibraryView: View {
         let currentNow = now
         let notebookItems = notebooks.filter { $0.id != created?.id }.map { nb in
             let edited = Library.edited(model.snapshot.edited[nb.id] ?? nb.createdAt, now: currentNow).text
-            let metaText = "\(plural(model.snapshot.pages[nb.id] ?? 0, "section")) · \(edited)"
+            let metaText = "\(plural(model.snapshot.pages[nb.id] ?? 0, "page")) · \(edited)"
             return LibraryGridSnapshot.NotebookItem(
                 id: nb.id,
                 title: nb.title,
@@ -155,7 +155,7 @@ struct MacLibraryView: View {
                 location: searching ? model.location(.notebook(nb)) : nil,
                 stamp: stamp(nb),
                 isBook: nb.reading != nil,
-                cover: model.presentation.covers[nb.id],
+                cover: model.presentation.cover(for: nb.id, blank: model.snapshot.blankNotebooks.contains(nb.id)),
                 onPad: model.ipadNotebookId == nb.id
             )
         }
@@ -262,6 +262,10 @@ struct MacLibraryView: View {
 
         return VStack(spacing: 0) {
             navigationBar
+            if !searching, let folder = model.snapshot.folderMap[current], folder.courseCode != nil {
+                CourseNavigation(app: app, course: current, live: app.sources.runningJob(courseId: current) != nil)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 24).padding(.bottom, 6)
+            }
             if let error {
                 PadInlineError(message: error, fixTitle: "Dismiss") { self.error = nil }.padding(.horizontal, 32)
             }
@@ -397,7 +401,7 @@ struct MacLibraryView: View {
         return HStack(spacing: 12) {
             Text(recentOnly ? "All recent" : folder?.name ?? "Library")
                 .font(.system(size: 26, weight: .semibold)).tracking(-0.65).foregroundStyle(Pad.text).lineLimit(1)
-            if let code = folder?.courseCode {
+            if let code = folder?.courseCode, code != folder?.name {
                 Label(code, systemImage: "graduationcap").font(.system(size: 13, weight: .medium))
                     .foregroundStyle(LibraryStyle.tint(code)).padding(.horizontal, 9).padding(.vertical, 4)
                     .background(Pad.slate100, in: Capsule())
@@ -1026,7 +1030,7 @@ private extension MacLibraryView {
     func newNotebookSummary(_ book: LibraryNotebook) -> some View {
         HStack(spacing: 28) {
             Group {
-                if let style = model.presentation.covers[book.id] {
+                if let style = model.presentation.cover(for: book.id, blank: model.snapshot.blankNotebooks.contains(book.id)) {
                     LibraryCover(title: book.title, subtitle: subject(book), style: style)
                 } else {
                     NotebookThumbView(thumbs: app.thumbs, notebookId: book.id, stamp: stamp(book), kind: .cover)
@@ -1036,7 +1040,7 @@ private extension MacLibraryView {
             VStack(alignment: .leading, spacing: 7) {
                 Text("New notebook").font(Pad.smMedium).foregroundStyle(Pad.brand700)
                 Text(book.title).modifier(LibraryHeading()).lineLimit(2)
-                Text("\(subject(book)) · \(plural(model.snapshot.pages[book.id] ?? 0, "section"))").foregroundStyle(Pad.textMuted)
+                Text("\(subject(book)) · \(plural(model.snapshot.pages[book.id] ?? 0, "page"))").foregroundStyle(Pad.textMuted)
                 Button { app.openNotebook(book.id) } label: { Label("Open notebook", systemImage: "arrow.up.right") }
                     .buttonStyle(LibraryPill(primary: true)).padding(.top, 12)
             }.frame(maxWidth: .infinity, alignment: .leading)
@@ -1139,8 +1143,13 @@ private extension MacLibraryView {
                                 .buttonStyle(LibraryPill(primary: true)).fixedSize()
                             MoreMenu { itemMenu([id]) }
                         }
-                        LibraryPagePreview(thumbs: app.thumbs, id: id, stamp: stamp(book), count: model.snapshot.pages[id] ?? 0,
-                                           expanded: $previewExpanded).id(id)
+                        if let count = model.snapshot.pages[id], count > 0 {
+                            LibraryPagePreview(thumbs: app.thumbs, id: id, stamp: stamp(book), count: count,
+                                               expanded: $previewExpanded).id(id)
+                        } else {
+                            PadEmpty(icon: "doc", title: "No pages yet", message: "Open this notebook to start writing on your Mac or add a page on your iPad.")
+                                .frame(maxHeight: .infinity)
+                        }
                     }
                 } else { ContentUnavailableView("Choose a folder", systemImage: "folder") }
             }
@@ -1188,12 +1197,12 @@ private extension MacLibraryView {
     func notebookRows(_ books: [LibraryNotebook], focus: String?, order: [String]) -> some View {
         ForEach(books) { book in
             let id = book.id
-            let detail = plural(model.snapshot.pages[id] ?? 0, "section")
+            let detail = plural(model.snapshot.pages[id] ?? 0, "page")
             let multiple = selectMode || selected.count > 1
             LibraryBrowserRow(title: book.title, subtitle: searching || recentOnly ? "\(subject(book)) · \(detail)" : detail,
                               active: multiple ? selected.contains(id) : focus == id) {
                 Group {
-                    if let style = model.presentation.covers[id] {
+                    if let style = model.presentation.cover(for: id, blank: model.snapshot.blankNotebooks.contains(id)) {
                         LibraryCover(title: book.title, subtitle: subject(book), style: style)
                     } else {
                         NotebookThumbView(thumbs: app.thumbs, notebookId: id, stamp: stamp(book), kind: .cover)
