@@ -80,6 +80,24 @@ describe.runIf(process.platform === "darwin")("Mac verification limits", () => {
     expect(log()).toEqual(["create", "managed", "stop managed", "override"]);
   });
 
+  it("sleeps while queued instead of spending a CPU core on lock contention", async () => {
+    const options = fixture();
+    const locks = pathToFileURL(join(root, "scripts/host-lock.mjs")).href;
+    // Include CPU time of the lock helpers. Checking only the waiting Node
+    // process misses macOS lockf's busy loop in descriptor mode.
+    const { stderr } = await run("/usr/bin/time", ["-p", process.execPath, "--input-type=module", "-e", `
+      import { hostLock } from "${locks}";
+      const release = await hostLock("simulator");
+      let held = true;
+      setTimeout(() => { held = false; release(); }, 1200);
+      const next = await hostLock("simulator");
+      if (held) throw new Error("acquired a held lock");
+      next();
+    `], options("waiter"));
+    const seconds = (key: string) => Number(stderr.match(new RegExp("^" + key + " +([0-9.]+)", "m"))?.[1]);
+    expect(seconds("user") + seconds("sys")).toBeLessThan(0.6);
+  });
+
   it("allows the next checkout to proceed if a lock owner exits abruptly", async () => {
     const options = fixture();
     const moduleUrl = pathToFileURL(join(root, "scripts/host-lock.mjs")).href;
