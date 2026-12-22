@@ -11,7 +11,7 @@ import { courseNotebooks, courseSources } from "@/lib/sources";
 import { createFolder, newEntity, putEntities } from "@/lib/store";
 import type { FolderEntity, SourceData } from "@/lib/types";
 
-vi.mock("@/lib/sync", () => ({ requestSync: vi.fn(), requestEditSync: vi.fn() }));
+vi.mock("@/lib/sync", () => ({ requestSync: vi.fn(), requestEditSync: vi.fn(), syncOnce: vi.fn(async () => false) }));
 
 // Course jobs (src/lib/course-jobs.ts): started from one screen, applied wherever you are, several
 // courses at once, each result applied once.
@@ -151,6 +151,33 @@ describe("course jobs", () => {
     const picked = await startPipeline(course, "process", { only: [paths[1], paths[2]], reusePending: true });
     expect(posted[1].pipeline?.only).toEqual([paths[2]]);
     await cancelCourseJob(picked);
+  });
+
+  it("catches up a missing Mac selection once during review and never substitutes pending files", async () => {
+    const { syncOnce } = await import("@/lib/sync");
+    const pull = vi.mocked(syncOnce).mockClear();
+    const { id: courseId } = await makeCourse("LinAlg");
+    const file = (id: string, state: "new" | "processed") => newEntity<"source", SourceData>("source", courseId, "", {
+      name: id + ".pdf", path: id + ".pdf", class: "readable", origin: "folder", fingerprint: id, size: 500,
+      state, modifiedAt: 1, addedAt: 1, seenAt: 1,
+    }, id);
+    await putEntities([file("pending", "new")]);
+    pull.mockImplementationOnce(async () => {
+      await putEntities([file("MATLAB", "processed")]);
+      return false;
+    });
+    const review = { courseId, action: "review" as const, picked: ["MATLAB"], reprocess: { MATLAB: "MATLAB" } };
+    expect(await macMaterials(review)).toMatchObject({
+      pending: ["pending"], inspection: { count: 1, rows: [{ id: "MATLAB", reason: "" }, { id: "pending", reason: "Not selected" }] },
+    });
+    expect(pull).toHaveBeenCalledTimes(1);
+    await macMaterials(review);
+    expect(pull).toHaveBeenCalledTimes(1);
+    await expect(macMaterials({ ...review, picked: ["gone"] })).rejects.toThrow("missing or still syncing");
+    expect(pull).toHaveBeenCalledTimes(2);
+    await expect(macMaterials({ ...review, action: "process", picked: ["gone"] })).rejects.toThrow("file list changed");
+    expect(pull).toHaveBeenCalledTimes(2);
+    expect(posted).toEqual([]);
   });
 
   it("reprocesses the exact Mac selection even when it has the same size as the pending set", async () => {

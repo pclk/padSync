@@ -74,9 +74,10 @@ extension WebController {
     /// Bring up the shared job service on a cold launch without attaching or navigating a visible view.
     func materials(_ request: [String: Any]) async throws -> String {
         if !hasStarted || (!web.isLoading && web.url == nil) { await start() }
+        var refreshed = false
         for _ in 0..<400 {
             try Task.checkCancellation()
-            if let url = web.url, Server.isServer(url),
+            if (!refreshed || !web.isLoading), let url = web.url, Server.isServer(url),
                (try? await web.evaluateJavaScript("typeof window.padsyncMaterials === 'function'") as? Bool) == true {
                 let result = try await web.callAsyncJavaScript("""
                     const duration = request.action === "inspect" || request.op === "revise" || ["tool:pdf", "tool:workbook"].includes(request.op) ? 300000 : 20000;
@@ -88,11 +89,52 @@ extension WebController {
                     } catch (error) { return {error: String(error.message || error)}; }
                     """, arguments: ["request": request], in: nil, contentWorld: .page) as? [String: String]
                 if let json = result?["json"] { return json }
+                // The old offline page only accepts pending IDs. Native Sources can't see
+                // its web update banner. Replay only this read, never a submission.
+                if request["action"] as? String == "review",
+                   let rereads = request["reprocess"] as? [String: String], !rereads.isEmpty,
+                   result?["error"] == "The file list changed. Reload to review it." {
+                    guard !refreshed else {
+                        throw MaterialsError(message: "Reprocessing needs an updated course service. Connect to the internet and retry.")
+                    }
+                    refreshed = true
+                    try await updateCourseService()
+                    continue
+                }
                 throw MaterialsError(message: result?["error"] ?? "Couldn’t read the course response.")
             }
             try await Task.sleep(for: .milliseconds(25))
         }
         throw MaterialsError(message: "Course jobs are unavailable. Check your connection and sign-in, then retry.")
+    }
+
+    /// A plain reload can still be served by the old worker. Use the same activation
+    /// as the web update banner, including when the new build is still downloading.
+    private func updateCourseService() async throws {
+        _ = try await web.callAsyncJavaScript("""
+            const sw = navigator.serviceWorker;
+            if (!sw) return;
+            async function activate() {
+              const reg = await sw.getRegistration();
+              if (!reg) return;
+              if (!reg.waiting && !reg.installing) await reg.update();
+              const worker = reg.installing;
+              if (worker) await new Promise(resolve => {
+                worker.addEventListener("statechange", () => {
+                  if (worker.state !== "installing") resolve();
+                });
+              });
+              const next = reg.waiting;
+              if (next) await new Promise(resolve => {
+                sw.addEventListener("controllerchange", resolve, { once: true });
+                next.postMessage({ type: "SKIP_WAITING" });
+              });
+            }
+            await Promise.race([activate().catch(() => {}), new Promise(resolve => setTimeout(resolve, 10000))]);
+            """, arguments: [:], in: nil, contentWorld: .page)
+        try Task.checkCancellation()
+        guard let url = web.url, Server.isServer(url) else { throw CancellationError() }
+        web.reload()
     }
 
     private struct MaterialsError: LocalizedError {
@@ -132,7 +174,7 @@ struct MacMaterialsView: View {
 
     private var selectionSummary: String {
         let count = (model.sourcesByCourse[course] ?? []).filter { $0.state != "deleted" }.count
-        if let inspection = review?.inspection {
+        if let review, matches(review), let inspection = review.inspection {
             return "\(inspection.count) to read · \(inspection.label)"
         }
         return "\(picked.count) selected for update out of \(count) course files"
@@ -253,10 +295,17 @@ struct MacMaterialsView: View {
             }
             if let error {
                 PadInlineError(message: error)
-                Button("Retry") {
-                    if job == nil && review == nil { web.reload() }
-                    revision += 1
-                }.disabled(submitting)
+                HStack {
+                    Button("Retry") {
+                        if job == nil && review == nil { web.reload() }
+                        revision += 1
+                    }
+                    if job == nil && !picked.isEmpty && selection != MacSourceSelection() {
+                        Button("Clear selection") {
+                            selection = MacSourceSelection(excluded: Set(pending.map(\.id)))
+                        }
+                    }
+                }.disabled(busy)
             }
             if let job {
                 HStack {
@@ -382,8 +431,8 @@ struct MacMaterialsView: View {
         refreshing = true
         defer { if !Task.isCancelled { refreshing = false } }
         do {
-            var request: [String: Any] = ["action": "review", "courseId": course, "refreshCatalog": refreshCatalog]
-            if !selection.excluded.isEmpty || !selection.reprocess.isEmpty { request["picked"] = picked }
+            var request = selection.reviewRequest(course: course, files: model.sourcesByCourse[course] ?? [],
+                                                  refreshCatalog: refreshCatalog)
             // GRDB and the job store can receive a scan in either order. A later
             // job-store update alone doesn't invalidate this SwiftUI view.
             for attempt in 0...30 {
