@@ -969,12 +969,12 @@ final class LibraryDocumentView: NSView, NSDraggingSource {
                 if let existing = mountedNotebooks[item.id] {
                     if existing.frame != rect { existing.setCardFrame(rect) }
                     if forceReconfigure {
-                        existing.configure(item: item, thumbs: thumbs, palette: palette, selected: isSel, selecting: snap.selecting, cut: isCut)
+                        existing.configure(item: item, thumbs: thumbs, selected: isSel, selecting: snap.selecting, cut: isCut)
                     }
                 } else {
                     let card = notebookPool.popLast() ?? NotebookCardLayer(palette: palette)
                     if card.frame != rect { card.setCardFrame(rect) }
-                    card.configure(item: item, thumbs: thumbs, palette: palette, selected: isSel, selecting: snap.selecting, cut: isCut)
+                    card.configure(item: item, thumbs: thumbs, selected: isSel, selecting: snap.selecting, cut: isCut)
                     card.isHidden = false
                     if card.superlayer == nil { canvasLayer?.addSublayer(card) }
                     mountedNotebooks[item.id] = card
@@ -1569,7 +1569,6 @@ private final class NotebookCardLayer: CALayer {
     func applyPalette(_ p: ResolvedLibraryPalette) {
         palette = p
         cardLayer.backgroundColor = p.clear
-        borderLayer.borderColor = isSelectedCard ? p.brand500 : p.border
         ringLayer.borderColor = p.brand500Ring
         thumbClipLayer.backgroundColor = p.slate100
         hairlineLayer.backgroundColor = p.slate100
@@ -1586,17 +1585,20 @@ private final class NotebookCardLayer: CALayer {
     func configure(
         item: LibraryGridSnapshot.NotebookItem,
         thumbs: MacThumbnails,
-        palette: ResolvedLibraryPalette,
         selected: Bool,
         selecting: Bool,
         cut: Bool
     ) {
-        let coverChanged = currentCover != item.cover || titleLayer.string as? String != item.title
+        // Only a switch between artwork and a page preview changes the crop and title geometry.
+        let coverLayoutChanged = (currentCover == nil) != (item.cover == nil)
+        let coverChanged = currentCover != item.cover || (item.cover != nil && titleLayer.string as? String != item.title)
         let idChanged = itemId != item.id || currentStamp != item.stamp || coverChanged
         currentCover = item.cover
         bindingLayer.isHidden = item.cover != nil
         coverTitle.isHidden = item.cover == nil
-        bindingLayer.backgroundColor = NSColor(hex: LibraryStyle.palette[LibraryPersonalization.index(item.id)]).cgColor
+        if item.cover == nil {
+            bindingLayer.backgroundColor = NSColor(hex: LibraryStyle.palette[LibraryPersonalization.index(item.id)]).cgColor
+        }
         itemId = item.id
         currentStamp = item.stamp
         isSelectedCard = selected
@@ -1622,7 +1624,8 @@ private final class NotebookCardLayer: CALayer {
         ringLayer.isHidden = !selected
         selectedTintLayer.isHidden = !selected
         opacity = cut ? 0.5 : 1.0
-        applyPalette(palette)
+        // refreshPalette updates both pooled and mounted cards when the appearance changes.
+        updateInteractiveColors()
 
         if idChanged || thumbLayer.contents == nil {
             requestGeneration &+= 1
@@ -1645,7 +1648,7 @@ private final class NotebookCardLayer: CALayer {
             }
         }
 
-        if bounds.size != lastLayoutSize || locChanged || bookChanged || coverChanged {
+        if bounds.size != lastLayoutSize || locChanged || bookChanged || coverLayoutChanged {
             layoutSublayersForSize(bounds.size)
         }
     }
@@ -1661,7 +1664,6 @@ private final class NotebookCardLayer: CALayer {
         cardLayer.frame = localBounds
         borderLayer.frame = localBounds
         ringLayer.frame = localBounds.insetBy(dx: -2, dy: -2)
-        shadowPath = CGPath(roundedRect: localBounds, cornerWidth: 16, cornerHeight: 16, transform: nil)
 
         thumbClipLayer.frame = CGRect(x: 0, y: 0, width: w, height: thumbH)
         let page = CGRect(x: 0, y: 0, width: w, height: thumbH)
@@ -1699,6 +1701,7 @@ private final class NotebookCardLayer: CALayer {
 
     private func updateInteractiveColors() {
         guard let p = palette else { return }
+        borderLayer.borderColor = isSelectedCard ? p.brand500 : p.border
         let showCheck = isSelectedCard || isHovering || isSelectingMode
         checkLayer.isHidden = !showCheck
         checkLayer.backgroundColor = isSelectedCard ? p.accent : p.surface

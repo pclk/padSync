@@ -51,7 +51,7 @@ final class LibraryScrollPerformanceTests: XCTestCase {
         return url
     }
 
-    private func makePopulatedApp(courses: Int = 6, folders: Int = 8, notebooks: Int = 120) async throws -> (MacAppModel, [URL]) {
+    private func makePopulatedApp(courses: Int = 6, folders: Int = 8, notebooks: Int = 120, blank: Bool) async throws -> (MacAppModel, [URL]) {
         let db = try AppDatabase.inMemory()
         let now = Int64(Date.now.timeIntervalSince1970 * 1000)
         var entities: [Entity] = []
@@ -102,18 +102,22 @@ final class LibraryScrollPerformanceTests: XCTestCase {
                 deleted: false,
                 dirty: false
             ))
+            // Blank notebooks use generated artwork. Give the thumbnail fixture real page
+            // content so it continues to exercise the JPEG path.
+            var page: [String: JSONValue] = [
+                "order": .int(1),
+                "createdAt": .int(now - Int64(i * 60_000)),
+                "template": .string("dots"),
+                "minHeight": .int(1032),
+                "blocks": .array([]),
+            ]
+            if !blank { page["title"] = .string("Lecture \(i + 1)") }
             entities.append(Entity(
                 id: "bench-sec-\(i)",
                 kind: .section,
                 notebookId: nbId,
                 parentId: "",
-                data: .object([
-                    "order": .int(1),
-                    "createdAt": .int(now - Int64(i * 60_000)),
-                    "template": .string("dots"),
-                    "minHeight": .int(1032),
-                    "blocks": .array([]),
-                ]),
+                data: .object(page),
                 hlc: "h-s-\(i)",
                 deleted: false,
                 dirty: false
@@ -131,6 +135,8 @@ final class LibraryScrollPerformanceTests: XCTestCase {
         }
         XCTAssertEqual(app.library.snapshot.notebooks.count, notebooks)
 
+        XCTAssertEqual(app.library.snapshot.blankNotebooks.count, blank ? notebooks : 0)
+        if blank { return (app, []) }
         var createdURLs: [URL] = []
         for nb in app.library.snapshot.notebooks {
             let stamp = app.library.snapshot.thumbStamps[nb.id] ?? nb.createdAt
@@ -194,7 +200,15 @@ final class LibraryScrollPerformanceTests: XCTestCase {
     }
 
     func testAllNotebooksScrollBenchmark() async throws {
-        let (app, thumbURLs) = try await makePopulatedApp(courses: 6, folders: 8, notebooks: 120)
+        try await benchmarkScroll(blank: false)
+    }
+
+    func testAutomaticCoverScrollBenchmark() async throws {
+        try await benchmarkScroll(blank: true)
+    }
+
+    private func benchmarkScroll(blank: Bool) async throws {
+        let (app, thumbURLs) = try await makePopulatedApp(blank: blank)
         defer {
             for url in thumbURLs { try? FileManager.default.removeItem(at: url) }
         }

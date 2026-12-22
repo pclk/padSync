@@ -162,6 +162,14 @@ final class TestControlServer {
             guard let path = Links.safePath(body["path"] as? String) else { return (400, ["error": "bad path"]) }
             app.open(path)
             return (200, state(app))
+        case "settingsSection":
+            guard app.appModel.route == .settings, let section = body["section"] as? String,
+                  ["account", "appearance", "library", "notebook", "writing", "ai", "agents",
+                   "performance", "canvas", "advanced"].contains(section) else {
+                return (400, ["error": "open Settings and choose a section"])
+            }
+            app.appModel.settingsSection = section
+            return (200, state(app))
         case "notebookLayout":
             guard let window = app.window.window, let content = window.contentView else {
                 return (400, ["error": "no window"])
