@@ -64,6 +64,19 @@ at 120 Hz, transfers a shared PDF, checks the relay when a third client joins,
 disconnects, reconnects and signs out. This exercises the transport. Measuring
 Pencil-to-display latency still requires a physical iPad and Mac.
 
+## Sharing the Mac across worktrees
+
+The verifier and standalone native suites queue for one dedicated **padSync verification**
+iPad per macOS account. Each harness scenario installs a fresh app and gets its own Worker
+room. The suite shuts down the iPad after the last scenario and retains the device for the
+next run. A crash releases the file lock automatically. Leave the files under `~/.padsync`
+in place while other checks are running.
+
+Only set `SIMULATOR_ID` to a disposable test device. The harness can uninstall padSync there.
+The pool leaves the selected device running. Use `scripts/apple-build.sh` in place of
+`xcodebuild` in automation and `scripts/apple-build.sh swift-test` for Swift package tests.
+Both queue for the same build slot and use four jobs.
+
 ## Native to web sync
 
 `npm run check:native-web` (`native-web.mjs`, macOS with Xcode and an iPad simulator) checks the

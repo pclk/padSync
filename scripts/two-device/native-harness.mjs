@@ -90,7 +90,7 @@ export function buildApp(udid, derived = path.join(ios, "build/harness-dd")) {
   const log = path.join(derived, "build.log");
   mkdirSync(derived, { recursive: true });
   try {
-    execFileSync("sh", ["-c", `xcodebuild build -project PadSync.xcodeproj -scheme PadSync -configuration Debug -destination "platform=iOS Simulator,id=${udid}" CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= -derivedDataPath "${derived}" > "${log}" 2>&1`], { cwd: ios, stdio: "ignore" });
+    execFileSync("sh", ["-c", `exec "${repo}/scripts/apple-build.sh" build -project PadSync.xcodeproj -scheme PadSync -configuration Debug -destination "platform=iOS Simulator,id=${udid}" CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= -derivedDataPath "${derived}" > "${log}" 2>&1`], { cwd: ios, stdio: "ignore" });
   } catch {
     throw new Error(`xcodebuild failed; see ${log}`);
   }
@@ -109,7 +109,10 @@ export async function launchNative({ udid, app, base, session, fresh = true, arg
   try { simctl("boot", udid); } catch { /* already booted */ }
   simctl("bootstatus", udid, "-b");
   if (fresh) {
-    try { simctl("uninstall", udid, bundle); } catch { /* not installed */ }
+    // Never silently continue on top of a previous scenario's database.
+    try { simctl("uninstall", udid, bundle); } catch (error) {
+      if (simctl("listapps", udid).includes(`"${bundle}"`)) throw error;
+    }
     simctl("install", udid, app);
   }
   let port = await freePort();
@@ -229,6 +232,16 @@ export async function macEditSelection(page, sectionId, ids, edit) {
  * APP is given) and the Mac. `close()` stops them all and removes the room and profiles.
  */
 export async function harness({ nativeArgs = [] } = {}) {
+  const sim = await acquireSimulator();
+  try {
+    return await startHarness(sim, nativeArgs);
+  } catch (error) {
+    sim.release();
+    throw error;
+  }
+}
+
+async function startHarness(sim, nativeArgs) {
   const work = mkdtempSync(path.join(os.tmpdir(), "padsync-harness-"));
   const stateDir = path.join(work, "state");
   const session = sessionToken();
@@ -251,9 +264,7 @@ export async function harness({ nativeArgs = [] } = {}) {
   }
   async function assemble() {
   cleanup.push(() => ipadProxy.close(), () => macProxy.close());
-  const sim = acquireSimulator("harness");
   const { udid } = sim;
-  cleanup.push(async () => sim.release());
   console.log(`harness: room ${stateDir}, Worker :${worker.port}, iPad via :${ipadProxy.port}, Mac via :${macProxy.port}, simulator ${udid}`);
   const app = process.env.APP ?? buildApp(udid);
   const ipad = await launchNative({ udid, app, base: ipadBase, session, args: nativeArgs });
@@ -301,13 +312,16 @@ export async function harness({ nativeArgs = [] } = {}) {
       worker = await startWorker({ port: workerPort, stateDir });
     },
     async close() {
-      ipad.terminate();
-      await mac.ctx.close().catch(() => {});
-      await ipadProxy.close();
-      await macProxy.close();
-      await worker.stop();
-      sim.release();
-      if (!process.env.KEEP) rmSync(work, { recursive: true, force: true });
+      try {
+        ipad.terminate();
+        await mac.ctx.close().catch(() => {});
+        await ipadProxy.close();
+        await macProxy.close();
+        await worker.stop();
+        if (!process.env.KEEP) rmSync(work, { recursive: true, force: true });
+      } finally {
+        sim.release();
+      }
     },
   };
   return h;

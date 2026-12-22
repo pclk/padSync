@@ -21,14 +21,14 @@ const work = mkdtempSync(path.join(os.tmpdir(), "padsync-native-web-"));
 const coord = path.join(work, "coord");
 execFileSync("mkdir", ["-p", coord]);
 
-const sim = acquireSimulator("native-web");
-
 const file = path.join(work, "native.html");
 writeFileSync(file, `<!doctype html><html><head><title>Native check</title><meta name="padsync-doc" content="check/native"></head><body><section data-concept="N1" data-title="Native"><h2>Native</h2><p>The iPad writes beside this.</p></section></body></html>`);
 
-const browser = await mac();
+const sim = await acquireSimulator();
+let browser;
 let xcode = null;
 try {
+  browser = await mac();
   const notebook = await importFile(browser.page, file);
   await browser.page.goto(`${BASE}/notebook?id=${notebook}`, { waitUntil: "load" });
   const section = await until(async () => (await rows(browser.page, notebook, "section"))[0]?.id, 20_000);
@@ -46,7 +46,7 @@ try {
   const log = path.join(work, "xcodebuild.log");
   console.log(`xcodebuild log: ${log}`);
   const derived = path.join(ios, "build");
-  xcode = spawn("sh", ["-c", `xcodebuild test -project PadSync.xcodeproj -scheme PadSync -derivedDataPath "${derived}" -destination "platform=iOS Simulator,id=${sim.udid}" CODE_SIGNING_ALLOWED=NO -only-testing:PadSyncTests/NativeWebSyncTests > "${log}" 2>&1`], { cwd: ios, env, stdio: "ignore" });
+  xcode = spawn("sh", ["-c", `exec "${repo}/scripts/apple-build.sh" test -parallel-testing-enabled NO -project PadSync.xcodeproj -scheme PadSync -derivedDataPath "${derived}" -destination "platform=iOS Simulator,id=${sim.udid}" CODE_SIGNING_ALLOWED=NO -only-testing:PadSyncTests/NativeWebSyncTests > "${log}" 2>&1`], { cwd: ios, env, stdio: "ignore" });
   const finished = new Promise((done) => xcode.on("exit", (code) => done(code)));
 
   // 1. The stroke: the same entity on the Mac, live.
@@ -68,8 +68,8 @@ try {
   check(code === 0, "the native test passed", `xcodebuild exit ${code}`);
 } finally {
   if (xcode && xcode.exitCode === null) xcode.kill("SIGTERM");
-  await browser.close();
   sim.release();
+  await browser?.close();
   rmSync(work, { recursive: true, force: true });
 }
 if (failures.length) {

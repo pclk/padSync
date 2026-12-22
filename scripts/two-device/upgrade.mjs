@@ -12,11 +12,12 @@
 // is also the "offline upgrade" case; the imported rows wait, dirty, for the first sync.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
-import { checker, launchNative, simulator, buildApp, wait, until } from "./native-harness.mjs";
+import { acquireSimulator } from "./sim-pool.mjs";
+import { checker, launchNative, buildApp, wait, until } from "./native-harness.mjs";
 
 const repo = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../..");
 const args = process.argv.slice(2);
@@ -25,7 +26,8 @@ const git = (...a) => execFileSync("git", a, { cwd: repo, encoding: "utf8" }).tr
 const simctl = (...a) => execFileSync("xcrun", ["simctl", ...a], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
 
 const from = git("rev-parse", flag("from", "fb61c509^"));
-const udid = flag("simulator") ?? simulator();
+const sim = await acquireSimulator(flag("simulator"));
+const { udid } = sim;
 const PDF_BYTES = 9 * 1024 * 1024 + 123; // three 4 MB chunks
 const { check, done } = checker();
 
@@ -43,7 +45,7 @@ function buildOld() {
   execFileSync("xcodegen", { cwd: path.join(tree, "ios"), stdio: "ignore" });
   const log = `${derived}.log`;
   try {
-    execFileSync("sh", ["-c", `xcodebuild build -project PadSync.xcodeproj -scheme PadSync -configuration Debug -destination "platform=iOS Simulator,id=${udid}" CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= -derivedDataPath "${derived}" > "${log}" 2>&1`], { cwd: path.join(tree, "ios"), stdio: "ignore" });
+    execFileSync("sh", ["-c", `exec "${repo}/scripts/apple-build.sh" build -project PadSync.xcodeproj -scheme PadSync -configuration Debug -destination "platform=iOS Simulator,id=${udid}" CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= -derivedDataPath "${derived}" > "${log}" 2>&1`], { cwd: path.join(tree, "ios"), stdio: "ignore" });
   } catch {
     throw new Error(`the old build failed; see ${log}`);
   }
@@ -109,9 +111,10 @@ const meta = (s, key) => {
 
 // ---------------------------------------------------------------------------------------------
 
-const seed = await seedServer();
-const base = `http://127.0.0.1:${seed.port}`;
+let seed;
 try {
+  seed = await seedServer();
+  const base = `http://127.0.0.1:${seed.port}`;
   console.log(`Upgrading from ${from.slice(0, 10)} (${git("log", "-1", "--format=%s", from).slice(0, 70)})`);
   const oldApp = buildOld();
   const newApp = buildApp(udid);
@@ -206,6 +209,7 @@ try {
   check(meta(s3, "legacyMigration")?.at === at1, "a second launch doesn't read the web storage again");
   s3.done();
 } finally {
-  seed.close();
+  sim.release();
+  seed?.close();
   done();
 }

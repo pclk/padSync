@@ -38,8 +38,8 @@ try {
   console.log("Running " + fixtures.length * rounds + " dialogue turns with muted playback…");
   const fd = openSync(log, "w");
   try {
-    execFileSync("xcodebuild", ["-scheme", "PadSyncMac", "-destination", "platform=macOS", "-derivedDataPath", "build",
-      "-only-testing:PadSyncMacTests/DialogueBenchmarkTests", "test"], {
+    execFileSync(path.join(root, "scripts/apple-build.sh"), ["-scheme", "PadSyncMac", "-destination", "platform=macOS", "-derivedDataPath", "build",
+      "-parallel-testing-enabled", "NO", "-only-testing:PadSyncMacTests/DialogueBenchmarkTests", "test"], {
       cwd: mac, stdio: ["ignore", fd, fd],
       env: { ...process.env, TEST_RUNNER_PADSYNC_DIALOGUE_BENCH: temp,
         TEST_RUNNER_PADSYNC_TEST_BASE_URL: "http://localhost:" + worker.port,

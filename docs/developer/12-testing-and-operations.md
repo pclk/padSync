@@ -38,7 +38,8 @@ node .claude/skills/verify/scripts/verify.mjs --run
 The verifier lists checks for changes since the merge base with `origin/main`,
 including local edits and new files. Use quick mode while iterating and the
 full run before committing and shipping. `--only` restricts the plan to named
-checks and `--include` adds checks. Scenarios marked `worker` also require a
+checks and `--include` adds checks. Repeat `--skip` for each unwanted check or
+supply a comma-separated list. Scenarios marked `worker` also require a
 site build and a private Worker. See `.claude/skills/verify/verify-rules.json`.
 
 | Change | What to run and look for |
@@ -48,13 +49,13 @@ site build and a private Worker. See `.claude/skills/verify/verify-rules.json`.
 | Web ink | `npm run test:pencil` compares recordings and synthetic input to stored [[baselines|baseline]]. |
 | Shared TypeScript and Swift logic | Run `npm run check:golden`, `npm run check:ported` and the Swift tests below. Inspect differences before updating fixtures or the port manifest. |
 | Printed page layout | `npm run check:ios-renderer` compares the checked-in bundle used by the Mac to the source. Regenerate with `npm run build:ios-renderer` and check placement on both devices. |
-| iPad or iPhone | `--run --only ios-unit` generates the project and normally uses an isolated iPad simulator, preferring a 13-inch iPad Pro. To pin an installed simulator, set both `SIMULATOR_ID` and `PADSYNC_IOS_SIMULATOR` to its UDID. |
+| iPad or iPhone | `--run --only ios-unit` generates the project and normally uses an isolated iPad simulator, preferring a 13-inch iPad Pro. Set `SIMULATOR_ID` only to select another disposable test device. |
 | Mac | Use `--run --only mac-unit` for Xcode tests and `--run --only mac-app` for the running app. |
 | Cross-device behaviour | Run `npm run check:devices` against a local Worker, plus the relevant native harness for Swift code. Compare what the other device sees after a real edit. |
 
 ```bash
-swift test --package-path ios/Packages/PadModel
-swift test --package-path ios/Packages/PadData
+scripts/apple-build.sh swift-test --package-path ios/Packages/PadModel
+scripts/apple-build.sh swift-test --package-path ios/Packages/PadData
 ```
 
 For a deliberate change to shared behaviour, review the Swift counterpart,
@@ -125,6 +126,11 @@ configuration and failure diagnostics.
 `npm run check:native-harness` pairs the iPad simulator's iOS app (SQLite,
 PencilKit, sync engine and socket) with signed-in Chromium on Mac in a
 dedicated local Worker room.
+
+On the same Mac account, worktrees queue for a single test iPad and a single
+Apple build at a time. Within a run the harness reinstalls the app for each
+scenario and keeps the simulator warm. The runner shuts down its iPad at the end
+and reuses the same device on the next run.
 
 - Each `fault-proxy.mjs` logs requests and socket frames. Independently
   disconnect a client, drop its socket or fail the next matching request.

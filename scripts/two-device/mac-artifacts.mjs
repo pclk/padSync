@@ -25,7 +25,7 @@ function appPath() {
   const app = path.join(root, "mac/build/Build/Products/Debug/padSync.app");
   if (!existsSync(app) || process.env.REBUILD_MAC) {
     execFileSync("xcodegen", [], { cwd: path.join(root, "mac"), stdio: "ignore" });
-    execFileSync("xcodebuild", ["-project", "PadSyncMac.xcodeproj", "-scheme", "PadSyncMac", "-configuration", "Debug", "-derivedDataPath", "build", "-destination", "platform=macOS", "build"], { cwd: path.join(root, "mac"), stdio: "ignore" });
+    execFileSync(path.join(root, "scripts/apple-build.sh"), ["-project", "PadSyncMac.xcodeproj", "-scheme", "PadSyncMac", "-configuration", "Debug", "-derivedDataPath", "build", "-destination", "platform=macOS", "build"], { cwd: path.join(root, "mac"), stdio: "ignore" });
   }
   return app;
 }

@@ -19,6 +19,15 @@ up local test secrets as described in `scripts/two-device/README.md`.
 
 Other options: `--base <ref>` (the default is the merge-base with origin/main, plus uncommitted and untracked files), `--files a,b`, `--include <id>`, `--skip <id>`, `--keep-going`, `--headed` (show the browsers).
 
+List options accept repeated flags and comma lists. For example, `--skip ios-unit --skip native-harness`
+and `--skip ios-unit,native-harness` are equivalent.
+
+On macOS, let queued checks finish. All updated worktrees under one account share one simulator
+and one Apple build slot. The verifier runs up to two local checks at once, then the native
+scenarios in sequence, then up to two browser checks at once. Each Mac user can run one
+verifier-managed Vitest batch and one browser batch at a time. `PADSYNC_VERIFY_SERIAL=1`
+reduces both pools to one. Use `scripts/apple-build.sh` for scripted Xcode builds.
+
 ## How it chooses
 
 `.claude/skills/verify/verify-rules.json` maps paths and added diff text to checks. For example: `src/lib/sync*` → the two-device `check`, `live` and `resume` checks plus `native-web`; `src/ink/**` → `test:pencil` and `ink.mjs`; `ios/**` → the iOS unit tests and the native harness; store or migration code → `check:native-recovery` and `check:upgrade`; `src/lib/mac-app.ts`, any added `pageAwake(` or `mac/**` → `check:mac-app`. When a rule is wrong or missing, **fix the rules file**, not just this run. GitHub Actions only deploys. Run the selected checks locally before pushing.

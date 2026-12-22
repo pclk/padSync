@@ -93,7 +93,7 @@ function appPath() {
 
   console.log("Building the Mac app (Debug)…");
   execFileSync("xcodegen", [], { cwd: path.join(root, "mac"), stdio: "inherit" });
-  execFileSync("xcodebuild", ["-project", "PadSyncMac.xcodeproj", "-scheme", "PadSyncMac", "-quiet", "-configuration", "Debug", "-derivedDataPath", "build", "-destination", "platform=macOS", "build"], { cwd: path.join(root, "mac"), stdio: "inherit" });
+  execFileSync(path.join(root, "scripts/apple-build.sh"), ["-project", "PadSyncMac.xcodeproj", "-scheme", "PadSyncMac", "-quiet", "-configuration", "Debug", "-derivedDataPath", "build", "-destination", "platform=macOS", "build"], { cwd: path.join(root, "mac"), stdio: "inherit" });
   return app;
 }
 

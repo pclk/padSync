@@ -15,6 +15,8 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
+import { hostLock } from "../../../../scripts/host-lock.mjs";
+import { acquireSimulator, simulatorEnv } from "../../../../scripts/two-device/sim-pool.mjs";
 import { emit, git, parseArgs, REPO, run, until } from "../../_lib/padsync.mjs";
 
 export const RULES = JSON.parse(readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), "../verify-rules.json"), "utf8"));
@@ -134,7 +136,7 @@ export async function startWorker(extraEnv = {}) {
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
-  const a = parseArgs();
+  const a = parseArgs(process.argv.slice(2), ["files", "only", "include", "skip"]);
   const list = (k) => String(a[k] ?? "").split(",").map((s) => s.trim()).filter(Boolean);
   let base = a.base;
   if (!base) {
@@ -178,8 +180,6 @@ if (import.meta.url === `file://${process.argv[1]}`) {
 
   const results = new Array(plan.length);
   const indexByCheck = new Map(plan.map((p, i) => [p.check, i]));
-  const workers = [];
-  let browser = null;
   let failed = false;
   const keepGoing = !!a["keep-going"];
 
@@ -191,13 +191,9 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     }
     if (!a["json-only"]) console.error(`→ ${p.check}`);
     const env = { ...(a.headed ? { HEADED: "1" } : {}), ...extraEnv };
-    let sim = null;
+    const vitest = ["unit", "unit-related", "pencil", "golden"].includes(p.check);
+    const unlock = vitest && process.platform === "darwin" ? await hostLock("vitest") : null;
     try {
-      if (p.check === "ios-unit" && !process.env.SIMULATOR_ID) {
-        const { acquireSimulator } = await import("../../../../scripts/two-device/sim-pool.mjs");
-        sim = acquireSimulator("ios-unit");
-        env.PADSYNC_IOS_SIMULATOR = sim.udid;
-      }
       if (p.check === "mac-app" && !process.env.MAC_APP && results.some((r) => r?.check === "mac-unit" && r.ok === true)) {
         env.MAC_APP = path.join(REPO, "mac/build/Build/Products/Debug/padSync.app");
       }
@@ -209,7 +205,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       if (!ok && !p.flaky) failed = true;
       return ok;
     } finally {
-      sim?.release();
+      unlock?.();
     }
   };
 
@@ -224,87 +220,88 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     await Promise.all(tasks);
   };
 
+  const limit = process.env.PADSYNC_VERIFY_SERIAL === "1" ? 1 : 2;
+  const local = plan.filter((p) => !RULES.checks[p.check].worker && !RULES.checks[p.check].simulator);
+  const native = plan.filter((p) => RULES.checks[p.check].simulator);
+  const web = plan.filter((p) => RULES.checks[p.check].worker && !RULES.checks[p.check].simulator);
+  const canRun = () => !failed || keepGoing;
+  const fail = (p, error) => {
+    results[indexByCheck.get(p.check)] = { check: p.check, ok: false, detail: String(error) };
+    failed = true;
+  };
+
+  // Finish the local pool (including the web build) before starting more processes.
+  await runPool(local, limit, (p) => runCheck(p));
+  const built = !indexByCheck.has("build") || results[indexByCheck.get("build")]?.ok === true;
+
+  // Wait before allocating a Worker, browser or Xcode process. All native checks,
+  // including native-web and the upgrade pair, run serially on this one iPad.
+  let sim;
   try {
-    // Phase 1: run non-worker checks in parallel (build starts first so worker checks can overlap!).
-    const nonWorker = plan.filter((p) => !RULES.checks[p.check].worker);
-    const workerChecks = plan.filter((p) => RULES.checks[p.check].worker);
-    const buildItem = nonWorker.find((p) => p.check === "build");
-    const otherNonWorker = nonWorker.filter((p) => p.check !== "build");
-
-    // Avoid overlapping simulator boots and the Mac scroll benchmark on busy hosts.
-    // This affects scheduling only. Run the same commands with the same thresholds.
-    if (process.env.PADSYNC_VERIFY_SERIAL === "1") {
-      for (const p of otherNonWorker.splice(0)) await runCheck(p);
-    }
-    // Start non-worker checks concurrently (bounded to 4 to avoid thrashing CPU/Xcode).
-    const nonWorkerDone = runPool(otherNonWorker, 4, (p) => runCheck(p));
-
-    // If we have a build, run it right away; once build passes, worker checks can overlap with slow unit/xcode checks.
-    let buildOk = true;
-    if (buildItem) buildOk = await runCheck(buildItem);
-
-    if (workerChecks.length && buildOk && (!failed || keepGoing)) {
-      // Build the Worker bundle once, start a shared Playwright browser server, then give each
-      // concurrent worker slot its own isolated room so parallel dev:* checks never collide.
-      const firstWorker = await startWorker();
-      if (firstWorker.error) {
-        for (const p of workerChecks) results[indexByCheck.get(p.check)] = { check: p.check, ok: false, detail: firstWorker.error };
-        failed = true;
-      } else {
-        workers.push(firstWorker);
-        let browserErr = null;
-        try {
-          const { browserServer } = await import("../../../../scripts/two-device/devices.mjs");
-          browser = await browserServer({ headed: !!a.headed || !!process.env.HEADED });
-        } catch (error) {
-          browserErr = error.message;
+    for (const p of native) {
+      if (!canRun() || (RULES.checks[p.check].worker && !built)) continue;
+      let room;
+      try {
+        sim ??= await acquireSimulator();
+        if (RULES.checks[p.check].worker) {
+          room = await startWorker();
+          if (room.error) throw new Error(room.error);
         }
-        if (browserErr) {
-          for (const p of workerChecks) results[indexByCheck.get(p.check)] = { check: p.check, ok: false, detail: browserErr };
-          failed = true;
-        } else {
-          const ws = browser.wsEndpoint();
-          const macAppChecks = workerChecks.filter((p) => p.check === "mac-app");
-          const devChecks = workerChecks.filter((p) => p.check !== "mac-app");
-          const poolSize = Math.min(process.env.PADSYNC_VERIFY_SERIAL === "1" ? 1 : 3, devChecks.length);
-          // Spawn extra isolated rooms for parallel slots (worker bundle is already built).
-          const extraWorkers = await Promise.all(
-            Array.from({ length: Math.max(0, poolSize - 1) }, () => startWorker({ PADSYNC_WORKER_BUILT: "1" })),
-          );
-          const roomPool = [firstWorker, ...extraWorkers.filter((w) => !w.error)];
-          workers.push(...extraWorkers.filter((w) => !w.error));
-          let nextDev = 0;
-          await Promise.all(roomPool.map(async (w) => {
-            while (nextDev < devChecks.length) {
-              const p = devChecks[nextDev++];
-              await runCheck(p, { BASE: w.base, PADSYNC_BROWSER_WS: ws });
-            }
-          }));
-          // Wait for mac-unit before mac-app so mac-app can reuse its Debug build.
-          if (macAppChecks.length) {
-            await nonWorkerDone;
-            // Native startup measures lazy WebKit loading before the first course arrives.
-            // Course fixtures from a preceding device check would start it during sync.
-            const room = devChecks.length ? await startWorker({ PADSYNC_WORKER_BUILT: "1" }) : firstWorker;
-            if (room.error) {
-              for (const p of macAppChecks) results[indexByCheck.get(p.check)] = { check: p.check, ok: false, detail: room.error };
-              failed = true;
-            } else {
-              if (room !== firstWorker) workers.push(room);
-              for (const p of macAppChecks) await runCheck(p, { BASE: room.base, PADSYNC_BROWSER_WS: ws });
-            }
-          }
-        }
-      }
-    } else if (workerChecks.length) {
-      for (const p of workerChecks) {
-        results[indexByCheck.get(p.check)] = { check: p.check, ok: "skipped", detail: "an earlier check failed" };
+        await runCheck(p, { ...simulatorEnv(sim), ...(room ? { BASE: room.base } : {}) });
+      } catch (error) {
+        fail(p, error);
+      } finally {
+        await room?.stop?.();
       }
     }
-
-    await nonWorkerDone;
   } finally {
-    await Promise.all([browser?.close(), ...workers.map((w) => w.stop())]);
+    sim?.release();
+  }
+
+  if (web.length && built && canRun()) {
+    const unlock = process.platform === "darwin" ? await hostLock("browser-checks") : null;
+    let browser;
+    const rooms = [];
+    let bundleBuilt = false;
+    const openRoom = async () => {
+      const room = await startWorker(bundleBuilt ? { PADSYNC_WORKER_BUILT: "1" } : {});
+      if (room.error) throw new Error(room.error);
+      rooms.push(room);
+      bundleBuilt = true;
+      return room;
+    };
+    try {
+      const first = await openRoom();
+      const { browserServer } = await import("../../../../scripts/two-device/devices.mjs");
+      browser = await browserServer({ headed: !!a.headed || !!process.env.HEADED });
+      const checkIn = (p, room) => runCheck(p, { BASE: room.base, PADSYNC_BROWSER_WS: browser.wsEndpoint() });
+      const dev = web.filter((p) => p.check !== "mac-app");
+      const mac = web.find((p) => p.check === "mac-app");
+      if (dev.length > 1 && limit > 1) {
+        // If the extra room fails, continue with the healthy first room.
+        await openRoom().catch((error) => console.error(error.message));
+      }
+      let next = 0;
+      await Promise.all(rooms.map(async (room) => {
+        while (next < dev.length) await checkIn(dev[next++], room);
+      }));
+      if (mac && canRun()) {
+        // The Mac startup benchmark needs a fresh room with no course fixtures.
+        if (dev.length) await Promise.all(rooms.splice(0).map((r) => r.stop()));
+        await checkIn(mac, dev.length ? await openRoom() : first);
+      }
+    } catch (error) {
+      for (const p of web) if (!results[indexByCheck.get(p.check)]) fail(p, error);
+    } finally {
+      try {
+        await Promise.all([browser?.close(), ...rooms.map((r) => r.stop())]);
+      } finally {
+        unlock?.();
+      }
+    }
+  }
+  for (const [idx, p] of plan.entries()) {
+    results[idx] ??= { check: p.check, ok: "skipped", detail: "an earlier check failed" };
   }
   const finalResults = results.filter(Boolean);
   emit({

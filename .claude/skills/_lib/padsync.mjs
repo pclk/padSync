@@ -113,15 +113,14 @@ export async function until(check, ms, every = 1000) {
 // Arguments and output.
 
 /** `--a b --flag --list x,y pos` → { a: "b", flag: true, list: "x,y", _: ["pos"] } */
-export function parseArgs(argv = process.argv.slice(2)) {
+export function parseArgs(argv = process.argv.slice(2), lists = []) {
   const out = { _: [] };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a.startsWith("--")) {
       const [k, inline] = a.slice(2).split(/=(.*)/s);
-      if (inline !== undefined) out[k] = inline;
-      else if (argv[i + 1] !== undefined && !argv[i + 1].startsWith("--")) out[k] = argv[++i];
-      else out[k] = true;
+      const value = inline ?? (argv[i + 1] !== undefined && !argv[i + 1].startsWith("--") ? argv[++i] : true);
+      out[k] = lists.includes(k) && Object.hasOwn(out, k) ? `${out[k]},${value}` : value;
     } else out._.push(a);
   }
   return out;

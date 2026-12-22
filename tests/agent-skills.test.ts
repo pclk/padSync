@@ -168,7 +168,7 @@ describe("verify", () => {
       mkdirSync(join(root, "scripts/two-device"), { recursive: true });
       writeFileSync(join(root, "scripts/two-device/serve.mjs"), 'console.error("fixture error"); process.exit(23);');
       const result = spawnSync(process.execPath, [verify, "--run", "--files", "README.md", "--only", "dev:check", "--skip", "build"], {
-        cwd: root, env: { ...process.env, PADSYNC_REPO: root }, encoding: "utf8", timeout: 5000,
+        cwd: root, env: { ...process.env, HOME: root, PADSYNC_REPO: root }, encoding: "utf8", timeout: 5000,
       });
       expect(result.status).toBe(1);
       expect(result.stdout).toContain("Worker exited during startup (23)");

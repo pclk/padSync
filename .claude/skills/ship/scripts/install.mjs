@@ -123,7 +123,7 @@ export async function installTo(want, { configuration = "Debug", build = true, l
     steps.push(await xcodegenIfStale(ios));
     const renewed = await setAsideExpiringProfiles();
     if (renewed) steps.push(renewed);
-    const r = await run("xcodebuild", [
+    const r = await run(path.join(REPO, "scripts/apple-build.sh"), [
       "-project", "PadSync.xcodeproj", "-scheme", "PadSync", "-configuration", configuration,
       "-destination", `id=${dev.udid}`, "-derivedDataPath", derived, "-allowProvisioningUpdates", "build",
     ], { cwd: ios, timeout: 30 * 60_000 });

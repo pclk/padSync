@@ -233,7 +233,7 @@ async function shipMac() {
   const macDir = path.join(REPO, "mac");
   const gen = await run("xcodegen", [], { cwd: macDir, timeout: 120_000 });
   if (gen.code !== 0) { record("mac", false, Date.now() - t0, `xcodegen: ${cap(gen.stderr, 300)}`); return; }
-  const b = await run("xcodebuild", ["-project", "PadSyncMac.xcodeproj", "-scheme", "PadSyncMac", "-configuration", "Release", "-derivedDataPath", "build", "-destination", "platform=macOS", "build"], { cwd: macDir, timeout: 30 * 60_000 });
+  const b = await run(path.join(REPO, "scripts/apple-build.sh"), ["-project", "PadSyncMac.xcodeproj", "-scheme", "PadSyncMac", "-configuration", "Release", "-derivedDataPath", "build", "-destination", "platform=macOS", "build"], { cwd: macDir, timeout: 30 * 60_000 });
   if (b.code !== 0) {
     const errs = [...new Set(`${b.stdout}\n${b.stderr}`.split("\n").filter((l) => /\berror: /.test(l)).map((l) => l.trim()))].slice(0, 6);
     record("mac", false, Date.now() - t0, `build failed: ${errs.join(" | ") || "see log"}`);

@@ -9,6 +9,7 @@ import { defineConfig } from "vitest/config";
 export default defineConfig({
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
   test: {
+    maxWorkers: 2,
     environment: "node",
     include: ["tests/golden/*.golden.ts"],
     testTimeout: 60_000,
