@@ -28,6 +28,7 @@ targets:
     type: application
     platform: iOS
     sources:
+      - path: ../src/notebook/Notebook.xcassets
       - path: Shared
       - path: PadSync
         excludes:

@@ -55,6 +55,10 @@ final class MacNotebookModel {
     var showChatPanel = UserDefaults.standard.object(forKey: "padsync.mac.showChat") as? Bool ?? true
     var pausedForScroll = false
     var activeSectionId: String?
+    var activePage: SectionBundle? {
+        guard let id = activeSectionId, let index = sectionIndex[id] else { return nil }
+        return sections[index]
+    }
     struct Jump: Equatable {
         let token = UUID()
         let section: String
@@ -150,6 +154,7 @@ final class MacNotebookModel {
                     }
                     guard let self else { break }
                     self.title = nbTitle
+                    let oldIndex = self.activeSectionId.flatMap { self.sectionIndex[$0] }
                     self.sectionIndex = Dictionary(uniqueKeysWithValues: bundles.enumerated().map { ($1.id, $0) })
                     self.sections = bundles
                     if let selected = self.editor.selection {
@@ -163,7 +168,13 @@ final class MacNotebookModel {
                     }
                     self.sectionsRevision &+= 1
                     self.loaded = true
-                    if self.activeSectionId == nil { self.activeSectionId = bundles.first?.id }
+                    if self.activeSectionId == nil {
+                        self.activeSectionId = bundles.first?.id
+                    } else if let oldIndex, let id = self.activeSectionId, self.sectionIndex[id] == nil {
+                        // The page was removed. An unknown live iPad page, by contrast, may still be syncing.
+                        if bundles.isEmpty { self.activeSectionId = nil }
+                        else { self.requestJump(bundles[min(oldIndex, bundles.count - 1)].id, offset: 0) }
+                    }
                     self.warmAssets(for: bundles)
                 }
             } catch {}

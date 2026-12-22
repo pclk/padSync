@@ -358,12 +358,34 @@ final class MacThumbnails {
                                            images: children.filter { $0.kind == .image })
     }
 
+    private nonisolated static let outlineRenders = RenderLimiter(width: 2)
+
+    /// Render only visible outline rows, from local files. Each render opens its own
+    /// document so scrolling the outline never contends with the canvas for a PDF.
+    nonisolated static func outline(_ page: MacNotebookModel.SectionBundle) async -> CGImage? {
+        await outlineRenders.run {
+            guard !Task.isCancelled else { return nil }
+            var pdf: CGPDFDocument?
+            var printed: CGPDFDocument?
+            if let ref = page.pdfRef {
+                guard PDFFiles.hasLocalFile(ref.documentId) else { return nil }
+                pdf = CGPDFDocument(PDFFiles.localURL(ref.documentId) as CFURL)
+            } else if let rev = page.layoutRevision {
+                guard let artifact = LayoutArtifacts.cached(rev) else { return nil }
+                printed = CGPDFDocument(artifact.pdf as CFURL)
+            }
+            return draw(page, kind: .card, pdf: pdf, printed: printed, fullPage: true,
+                        pageLimit: CGSize(width: 128, height: 160))
+        }
+    }
+
     /// Draws the preview: a 16:10 window on the top of the page, or a 2:3 cover.
-    nonisolated static func draw(_ page: MacNotebookModel.SectionBundle, kind: Kind, pdf: CGPDFDocument?, printed: CGPDFDocument?, fullPage: Bool = false) -> CGImage? {
+    nonisolated static func draw(_ page: MacNotebookModel.SectionBundle, kind: Kind, pdf: CGPDFDocument?, printed: CGPDFDocument?, fullPage: Bool = false,
+                                 pageLimit: CGSize = CGSize(width: 1400, height: 5600)) -> CGImage? {
         let pageW = max(1, CGFloat(page.width))
         let pageH = max(1, CGFloat(page.height))
         // Full pages never enter the thumbnail cache. Bound long continuous sheets in both dimensions.
-        let scale = min(1400 / pageW, 5600 / pageH)
+        let scale = min(pageLimit.width / pageW, pageLimit.height / pageH)
         let pxW: CGFloat = fullPage ? max(1, (pageW * scale).rounded()) : (kind == .card ? cardPixelWidth : 420)
         let pxH: CGFloat = fullPage ? max(1, (pageH * scale).rounded()) : (kind == .card ? (pxW * 10 / 16).rounded() : (pxW * 1.5).rounded())
         let bitmapInfo = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.noneSkipFirst.rawValue

@@ -1,13 +1,13 @@
 import { useLayoutEffect, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import type { Selection } from "@/ink/controller";
 import { LASSO_ACTIONS, visibleLassoActions, type LassoAction, type LassoSettings } from "@/lib/lasso-settings";
-import { TOOLBAR_H } from "@/lib/notebook-viewport";
 import type { ChatPrompt } from "@/lib/prompts";
 import { Icon } from "./Icons";
 import { RadialFan, fanAt, promptItems, useFanPress, type FanItem, type FanState } from "./RadialFan";
 import { PEN_COLORS, PEN_COLOR_NAMES } from "./Toolbar";
 
 interface Props {
+  topInset: number;
   selection: Selection;
   /** The section the selection is in, on screen (scaled by the zoom). */
   sectionEl: (id: string) => HTMLElement | undefined;
@@ -36,7 +36,7 @@ const GAP = 14;
  * towards an item and let go, or tap to fan them out and tap one. Colour opens a second fan.
  */
 export function LassoCircle(p: Props) {
-  const { selection, sectionEl, zoom, settings } = p;
+  const { selection, sectionEl, zoom, settings, topInset } = p;
   const d = settings.size;
   const visible = visibleLassoActions(settings);
   const ask = visible.includes("ask");
@@ -62,7 +62,7 @@ export function LassoCircle(p: Props) {
       const bottom = r.top + box.maxY * zoom;
       const x = Math.min(window.innerWidth - width / 2 - 8, Math.max(width / 2 + 8, r.left + ((box.minX + box.maxX) / 2) * zoom));
       const above = top - GAP - d / 2;
-      setAt({ x, y: above - d / 2 >= TOOLBAR_H + 8 ? above : Math.min(window.innerHeight - d / 2 - 8, bottom + GAP + d / 2) });
+      setAt({ x, y: above - d / 2 >= topInset + 8 ? above : Math.max(topInset + d / 2 + 8, Math.min(window.innerHeight - d / 2 - 8, bottom + GAP + d / 2)) });
     };
     const later = () => {
       if (!frame) frame = requestAnimationFrame(place);
@@ -75,7 +75,7 @@ export function LassoCircle(p: Props) {
       window.removeEventListener("scroll", later);
       window.removeEventListener("resize", later);
     };
-  }, [selection, sectionEl, zoom, d, width]);
+  }, [selection, sectionEl, zoom, d, width, topInset]);
 
   // Each fan opens around the segment that was pressed.
   const askAt = (): [number, number] | null => (at ? [at.x - width / 2 + askW / 2, at.y] : null);
@@ -89,7 +89,7 @@ export function LassoCircle(p: Props) {
     const c = editAt();
     if (a === "recolor" && c) {
       const items = PEN_COLORS.map((col) => ({ key: col, label: PEN_COLOR_NAMES[col] ?? col, icon: "sparkles" as const, color: col }));
-      return setColors(fanAt(items, c, true));
+      return setColors(fanAt(items, c, true, topInset));
     }
     p.onAction(a);
   };
@@ -102,24 +102,24 @@ export function LassoCircle(p: Props) {
   const editPress = useFanPress({
     open: () => {
       const c = editAt();
-      return c && edits.length ? fanAt(editItems(), c) : null;
+      return c && edits.length ? fanAt(editItems(), c, false, topInset) : null;
     },
     onPick: (item) => pickEdit(item.key as LassoAction),
     onTap: () => {
       const c = editAt();
-      editPress.setFan(editPress.fan || !c || !edits.length ? null : fanAt(editItems(), c, true));
+      editPress.setFan(editPress.fan || !c || !edits.length ? null : fanAt(editItems(), c, true, topInset));
     },
   });
   const askPress = useFanPress({
     open: () => {
       const c = askAt();
-      return c && p.prompts.length ? fanAt(promptItems(p.prompts), c) : null;
+      return c && p.prompts.length ? fanAt(promptItems(p.prompts), c, false, topInset) : null;
     },
     onPick: (item) => pickPrompt(item.key),
     onTap: () => {
       const c = askAt();
       if (!p.prompts.length) return noPrompts();
-      askPress.setFan(askPress.fan || !c ? null : fanAt(promptItems(p.prompts), c, true));
+      askPress.setFan(askPress.fan || !c ? null : fanAt(promptItems(p.prompts), c, true, topInset));
     },
   });
   // A press on one segment closes whatever the other opened, so one fan shows at a time.
@@ -138,7 +138,7 @@ export function LassoCircle(p: Props) {
   const toggle = (press: typeof askPress, items: () => FanItem[], c: [number, number] | null) => (e: ReactMouseEvent) => {
     if (e.detail !== 0 || !c) return;
     if (press === askPress && !p.prompts.length) return noPrompts();
-    press.setFan(press.fan ? null : fanAt(items(), c, true));
+    press.setFan(press.fan ? null : fanAt(items(), c, true, topInset));
   };
   return (
     <>

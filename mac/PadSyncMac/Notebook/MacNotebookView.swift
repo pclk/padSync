@@ -25,6 +25,7 @@ struct MacNotebookView: View {
     @State private var width: CGFloat = 1000
     @AppStorage("padsync.notebook.chatWidth") private var chatWidth = 460.0
     @FocusState private var finding: Bool
+    @FocusState private var picking: Bool
     private var compact: Bool { width < (model.showChatPanel ? 1200 : 820) }
 
     private var iPadHere: Bool {
@@ -47,6 +48,9 @@ struct MacNotebookView: View {
     var body: some View {
         VStack(spacing: 0) {
             toolbar
+            if let msg = model.statusMessage {
+                Text(msg).font(Pad.sm).foregroundStyle(Pad.textBody).padding(.vertical, 5)
+            }
             NotebookPageStatus(model: model)
             if model.lecture != nil || model.contextOptions.restoredBox != nil {
                 MacSessionBar(model: model)
@@ -70,6 +74,9 @@ struct MacNotebookView: View {
             } else if scrollTarget == nil, let remote = model.remoteFollowTarget {
                 jumpTo(sectionId: remote.sectionId, offsetY: remote.offsetY, stamp: remote.at)
             }
+        }
+        .onChange(of: model.sectionsRevision) {
+            if let place = previousPlace, !model.sections.contains(where: { $0.id == place.id }) { previousPlace = nil }
         }
         .onChange(of: model.editor.isEditing) { _, active in
             if active {
@@ -179,105 +186,186 @@ struct MacNotebookView: View {
         }
     }
 
-    /// Three essentials and a ⋯ menu (P-21): Follow, Contents and the chat; zoom is ⌘+/⌘− with a
-    /// small readout; copy, export and the editor are in ⋯. The current page is always shown (P-48).
+    // A manual page jump keeps a way back to the exact line, even if pages are reordered.
+    @State private var pagePicker = false
+    @State private var previousPlace: (id: String, offset: Double)?
+
+    private func visit(_ id: String, offset: Double = 0, stepping: Bool = false) {
+        if (!stepping || previousPlace == nil), let column = model.column,
+           let here = column.sectionId(at: column.visibleRect.minY + MacNotebookCanvas.jumpInset),
+           let top = column.yOffset(for: here, innerOffsetY: 0) {
+            previousPlace = (here, Double(column.visibleRect.minY - top + MacNotebookCanvas.jumpInset))
+        }
+        floatingContents = false
+        pagePicker = false
+        outlineFilter = ""
+        pauseFollow()
+        // An explicit jump should hold its place until Resume, even after scrolling stops.
+        model.pausedForScroll = false
+        model.requestJump(id, offset: offset)
+    }
+
     private var toolbar: some View {
-        let pageIndex = model.sections.firstIndex { $0.id == model.activeSectionId }
-        return PadTopBar {
-            // The sidebar hides in a notebook (P-23): leave room for the window's buttons.
-            Color.clear.frame(width: 64, height: 1)
-            Button(action: onBackToLibrary) { Image(systemName: "chevron.left") }
-                .buttonStyle(.padIcon)
-                .help("Back").accessibilityLabel("Back")
-            Button { if compact { floatingContents.toggle() } else { showOutline.toggle() } } label: { Image(systemName: "sidebar.left") }
-                .buttonStyle(.padIcon(size: 32, active: compact ? floatingContents : showOutline))
-                .popover(isPresented: $floatingContents) { outline.frame(width: 320, height: 430) }
-                .help("Show or hide contents").accessibilityLabel("Contents")
-            Text(model.title).font(Pad.font(Pad.title, .semibold)).foregroundStyle(Pad.text).lineLimit(1)
-            if let pageIndex, model.sections.count > 1 {
-                Text("Page \(pageIndex + 1) of \(model.sections.count)").font(Pad.numbers(12, .regular)).foregroundStyle(Pad.textFaint).lineLimit(1)
-            }
-            if let msg = model.statusMessage {
-                PadChip(text: msg)
-            }
-            Spacer(minLength: 12)
-            if abs(model.zoom - 1) > 0.01 {
-                Button("\(Int((model.zoom * 100).rounded()))%") { model.fitsWidth = false; model.zoom = 1 }
-                    .buttonStyle(.plain).font(Pad.numbers(12, .regular)).foregroundStyle(Pad.textFaint)
-                    .help("Actual size (⌘0)")
-            }
-            if copyButton {
-                Button { Task { await model.copySectionPNGToClipboard(sectionId: model.activeSectionId) } } label: {
-                    Image(systemName: "doc.on.doc")
-                }.buttonStyle(.pad(.ghost, small: true)).help("Copy Page as Image")
-            }
-            Menu {
-                Button("Paste onto Page") { model.editor.paste() }
-                Button("Add Text Box…") { model.editor.addText() }
-                Button("Insert Image…") { model.editor.choosePicture() }
-            } label: {
-                Image(systemName: "plus.circle").frame(width: 30, height: 30).contentShape(Rectangle())
-            }
-            .menuStyle(.button).buttonStyle(PadIconButtonStyle(size: 30)).menuIndicator(.hidden).fixedSize()
-            .disabled(model.sections.isEmpty || !model.editor.available)
-            .help("Add text or an image. Click a page and press ⌘V to paste there.")
-            .accessibilityLabel("Insert on page")
-            NotebookConnectionButton(connection: store.notebookConnection, sync: store.sync)
-            Button {
-                if model.followIPad { model.followIPad = false } else { resumeFollow() }
-            } label: {
-                if width < 820 {
-                    Label("Follow iPad", systemImage: "ipad.landscape").labelStyle(.iconOnly)
-                } else {
-                    Label("Follow iPad", systemImage: "ipad.landscape").fixedSize()
+        PadTopBar {
+            Color.clear.frame(width: 60, height: 1) // Window controls
+            HStack(spacing: 3) {
+                Button(action: onBackToLibrary) { Image(systemName: "chevron.backward") }
+                    .buttonStyle(.padIcon).help("Back").accessibilityLabel("Back")
+                Button {
+                    if compact { floatingContents.toggle() } else { showOutline.toggle() }
+                } label: {
+                    NotebookGlyph("Pages")
                 }
+                .buttonStyle(.padIcon(size: 32, active: compact ? floatingContents : showOutline))
+                .popover(isPresented: $floatingContents) { outline.frame(width: 320, height: 480) }
+                .help("Show or hide contents").accessibilityLabel("Contents")
+                .accessibilityValue((compact ? floatingContents : showOutline) ? "Shown" : "Hidden")
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(model.title).font(Pad.font(14, .semibold)).foregroundStyle(Pad.text)
+                    if let page = model.activePage {
+                        Text(page.title).font(Pad.font(11)).foregroundStyle(Pad.textMuted)
+                    }
+                }.lineLimit(1).padding(.leading, 6).help(model.title)
+            }.frame(maxWidth: .infinity, alignment: .leading)
+            if let page = model.activePage {
+                pageControls(page.index)
             }
-                .buttonStyle(.pad(.ghost, small: true, pressed: model.followIPad && iPadHere))
+            HStack(spacing: 4) {
+                zoomMenu
+                if copyButton {
+                    Button { Task { await model.copySectionPNGToClipboard(sectionId: model.activeSectionId) } } label: {
+                        Image(systemName: "doc.on.doc")
+                    }.buttonStyle(.padIcon).help("Copy Page as Image")
+                }
+                insertMenu
+                Divider().frame(height: 20).padding(.horizontal, 4)
+                NotebookConnectionButton(connection: store.notebookConnection, sync: store.sync)
+                Button {
+                    if model.followIPad {
+                        model.followIPad = false
+                    } else { resumeFollow() }
+                } label: {
+                    HStack(spacing: 6) {
+                        NotebookGlyph("Follow")
+                        if width >= 980 { Text(model.followIPad ? (iPadHere ? "Following" : "Waiting for iPad") : "Follow iPad") }
+                    }
+                }
+                .buttonStyle(.pad(.ghost, small: true, pressed: model.followIPad))
                 .disabled(model.editor.isEditing)
+                .accessibilityLabel("Follow iPad")
+                .accessibilityValue(model.followIPad ? (iPadHere ? "Following" : "Waiting for iPad") : "Off")
                 .help(model.followIPad ? "Stop following the iPad" : "Scroll along with the iPad")
-            Button { model.showChatPanel.toggle() } label: { Label("Chat", systemImage: "bubble.left") }
-                .buttonStyle(.pad(.ghost, small: true, pressed: model.showChatPanel)).help("Show or hide the chat")
-            Menu {
-                Button("Copy Page as Image") { Task { await model.copySectionPNGToClipboard(sectionId: model.activeSectionId) } }
-                Button("Export as PDF…") { Task { await model.exportVectorPDFWithSavePanel() } }
-                Divider()
-                Button("Zoom In") { model.fitsWidth = false; model.zoom = min(4.0, model.zoom + 0.1) }
-                Button("Zoom Out") { model.fitsWidth = false; model.zoom = max(0.25, model.zoom - 0.1) }
-                Button("Actual Size") { model.fitsWidth = false; model.zoom = 1 }
-                Button("Fit Width") { model.fitsWidth = true; model.zoom = fitZoom(paneWidth) }
-                Divider()
-                Button("Write on This Mac…", action: onOpenWebEditor)
-            } label: {
-                Image(systemName: "ellipsis").font(Pad.font(14, .semibold)).foregroundStyle(Pad.textMuted).frame(width: 30, height: 30).contentShape(Rectangle())
-            }
-            .menuStyle(.button).buttonStyle(PadIconButtonStyle(size: 30)).menuIndicator(.hidden).fixedSize()
-            .help("More")
+                Button { model.showChatPanel.toggle() } label: {
+                    HStack(spacing: 6) {
+                        NotebookGlyph("Chat")
+                        if width >= 820 { Text("Chat") }
+                    }
+                }
+                .buttonStyle(.pad(.ghost, small: true, pressed: model.showChatPanel))
+                .accessibilityLabel("Chat").accessibilityValue(model.showChatPanel ? "Shown" : "Hidden")
+                .help("Show or hide the chat")
+                moreMenu
+            }.fixedSize()
         }
     }
 
-    /// The outline beside the page (P-48): a check on the page you're on (L-225), "Page n" for
-    /// untitled pages (L-224), and a filter once there are many (L-223).
-    private var outline: some View {
-        let q = outlineFilter.trimmingCharacters(in: .whitespaces).localizedLowercase
-        let rows = model.sections.filter { q.isEmpty || $0.title.localizedLowercase.contains(q) || "\($0.index + 1)" == q }
-        return VStack(alignment: .leading, spacing: 6) {
-            Text("Contents").font(Pad.baseMedium).foregroundStyle(Pad.text)
-                .padding(.horizontal, 16).padding(.top, 16).padding(.bottom, 6)
-            PadField(placeholder: "Filter pages", text: $outlineFilter, icon: "magnifyingglass").padding(.horizontal, 8).padding(.top, 8).focused($finding)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 1) {
-                    ForEach(rows) { sec in
-                        ContentsRow(index: sec.index, title: sec.title, here: model.activeSectionId == sec.id) {
-                            floatingContents = false
-                            model.requestJump(sec.id, offset: 0)
-                            pauseFollow()
-                        }
-                    }
+    private func pageControls(_ index: Int) -> some View {
+        HStack(spacing: 3) {
+            Button {
+                if let place = previousPlace { visit(place.id, offset: place.offset) }
+            } label: { NotebookGlyph("Return", size: 16) }
+            .buttonStyle(.padIcon(size: 28)).help("Return to last position").accessibilityLabel("Return to last position")
+            .disabled(previousPlace == nil)
+            if width >= 830 {
+                stepButton(index - 1, forward: false)
+            }
+            Button {
+                pagePicker = true
+            } label: {
+                HStack(spacing: 5) {
+                    Text("\(index + 1)").foregroundStyle(Pad.text)
+                    Text("/").foregroundStyle(Pad.textFaint)
+                    Text("\(model.sections.count)").foregroundStyle(Pad.textMuted)
+                    Image(systemName: "chevron.down").font(Pad.font(9, .semibold)).foregroundStyle(Pad.textMuted)
                 }
-                .padding(6)
+                .font(Pad.numbers(12, .medium))
+                .padding(.horizontal, 7).frame(height: 28).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).help("Find a page by number or title")
+            .popover(isPresented: $pagePicker) {
+                NotebookOutline(model: model, remoteID: iPadHere ? store.latestRemoteView?.sectionId : nil,
+                                query: $outlineFilter, finding: $picking) { visit($0) }
+                    .frame(width: 320, height: 430).onAppear { picking = true }
+            }
+            .accessibilityLabel("Page \(index + 1) of \(model.sections.count). Find a page")
+            if width >= 830 {
+                stepButton(index + 1, forward: true)
             }
         }
-        .background(Pad.rail)
+        .padding(2).fixedSize()
+        .background(Pad.chrome, in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Pad.cardBorder))
+    }
+
+    private func stepButton(_ index: Int, forward: Bool) -> some View {
+        let title = forward ? "Next page" : "Previous page"
+        return Button {
+            if model.sections.indices.contains(index) { visit(model.sections[index].id, stepping: true) }
+        } label: {
+            Image(systemName: forward ? "chevron.right" : "chevron.left").font(Pad.font(10, .semibold))
+        }
+        .buttonStyle(.padIcon(size: 28)).disabled(!model.sections.indices.contains(index))
+        .help(title).accessibilityLabel(title)
+    }
+
+    private var zoomMenu: some View {
+        Menu {
+            Button("Fit Width") { model.fitsWidth = true; model.zoom = fitZoom(paneWidth) }
+            Button("Actual Size") { model.fitsWidth = false; model.zoom = 1 }
+            Divider()
+            Button("Zoom In") { model.fitsWidth = false; model.zoom = min(4, model.zoom + 0.1) }
+            Button("Zoom Out") { model.fitsWidth = false; model.zoom = max(0.25, model.zoom - 0.1) }
+        } label: {
+            HStack(spacing: 4) {
+                Text("\(Int((model.zoom * 100).rounded()))%").font(Pad.numbers(12, .medium))
+                Image(systemName: "chevron.down").font(Pad.font(9))
+            }.foregroundStyle(Pad.textMuted).frame(height: 30).contentShape(Rectangle())
+        }
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+        .help("Zoom and fit width").accessibilityLabel("Zoom")
+        .accessibilityValue("\(Int((model.zoom * 100).rounded()))%")
+    }
+
+    private var insertMenu: some View {
+        Menu {
+            Button("Paste onto Page") { model.editor.paste() }
+            Button("Add Text Box…") { model.editor.addText() }
+            Button("Insert Image…") { model.editor.choosePicture() }
+        } label: {
+            Image(systemName: "plus").frame(width: 30, height: 30).contentShape(Rectangle())
+        }
+        .menuStyle(.button).buttonStyle(PadIconButtonStyle(size: 30)).menuIndicator(.hidden)
+        .disabled(model.sections.isEmpty || !model.editor.available)
+        .help("Add text or an image. Click a page and press ⌘V to paste there.")
+        .accessibilityLabel("Insert on page")
+    }
+
+    private var moreMenu: some View {
+        Menu {
+            Button("Copy Page as Image") { Task { await model.copySectionPNGToClipboard(sectionId: model.activeSectionId) } }
+            Button("Export as PDF…") { Task { await model.exportVectorPDFWithSavePanel() } }
+            Divider()
+            Button("Write on This Mac…", action: onOpenWebEditor)
+        } label: {
+            Image(systemName: "ellipsis").frame(width: 30, height: 30).contentShape(Rectangle())
+        }
+        .menuStyle(.button).buttonStyle(PadIconButtonStyle(size: 30)).menuIndicator(.hidden)
+        .help("More").accessibilityLabel("More")
+    }
+
+    private var outline: some View {
+        NotebookOutline(model: model, remoteID: iPadHere ? store.latestRemoteView?.sectionId : nil,
+                        query: $outlineFilter, finding: $finding) { visit($0) }
     }
 
     @State private var paneWidth: CGFloat = 0
@@ -314,7 +402,11 @@ struct MacNotebookView: View {
             }
         return ZStack {
             if model.loaded && model.sections.isEmpty {
-                PadEmpty(icon: "doc", title: "No pages yet", message: "Pages written on the iPad appear here as they sync.") { EmptyView() }.frame(maxWidth: 420)
+                VStack(spacing: 14) {
+                    Image("NotebookStudy").accessibilityHidden(true)
+                    Text("Pages from your iPad will appear here as they sync.").font(Pad.baseMedium)
+                    Button("Write on This Mac…", action: onOpenWebEditor).buttonStyle(.padSecondary)
+                }
             } else {
                 MacNotebookCanvas(
                     sections: model.sections,
@@ -381,30 +473,6 @@ private struct NotebookPageStatus: View {
         }
     }
 
-}
-
-private struct ContentsRow: View {
-    let index: Int
-    let title: String
-    let here: Bool
-    let action: () -> Void
-    @State private var hovering = false
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 6) {
-                Image(systemName: "checkmark").font(Pad.font(10, .semibold)).foregroundStyle(Pad.text).opacity(here ? 1 : 0).frame(width: 12)
-                Text(title).font(Pad.sm).foregroundStyle(here ? Pad.text : Pad.textBody).fontWeight(here ? .medium : .regular).lineLimit(1)
-                Spacer()
-                Text("\(index + 1)").font(Pad.numbers(11, .regular)).foregroundStyle(Pad.textFaint)
-            }
-            .padding(.horizontal, 8)
-            .frame(height: 28)
-            .background(here ? Pad.slate100 : hovering ? Pad.slate50 : .clear, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .onHover { hovering = $0 }
-    }
 }
 
 /// Hosts the shared `WebController.web` cleanly inside SwiftUI for scoped web routes (Chat, Sources, Settings, Doc).

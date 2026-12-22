@@ -19,7 +19,7 @@ export const FeedbackContext = createContext(true);
 const clock = (ms: number) => { const s = Math.ceil(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
 const gradingKey = (id: string) => `padsync.exam.grading.${id}`;
 
-export function ExamBar({ notebookId, exam }: { notebookId: string; exam: ExamMeta }) {
+export function ExamBar({ notebookId, exam, topInset, leftInset, rightInset }: { notebookId: string; exam: ExamMeta; topInset: number; leftInset: number; rightInset: number }) {
   const [now, setNow] = useState(() => Date.now());
   const [materials, setMaterials] = useState(false);
   const [status, setStatus] = useState("");
@@ -81,7 +81,8 @@ export function ExamBar({ notebookId, exam }: { notebookId: string; exam: ExamMe
 
   const left = remainingExamMs(exam, now);
   return (
-    <div className="sticky top-0 z-40 mx-auto mb-3 flex max-w-3xl flex-wrap items-center gap-2 rounded-2xl border border-slate-200 bg-white/95 px-3 py-2 text-sm shadow-card backdrop-blur" data-exam-bar={exam.submittedAt ? "submitted" : active ? "active" : "ready"}>
+    <div style={{ top: topInset, left: leftInset, marginLeft: leftInset, width: `calc(100vw - ${leftInset + rightInset}px)` }} className="sticky z-30 mb-3">
+    <div className="mx-auto flex max-w-3xl flex-wrap items-center gap-2 rounded-2xl border border-slate-200 bg-white/95 px-3 py-2 text-sm shadow-card backdrop-blur" data-exam-bar={exam.submittedAt ? "submitted" : active ? "active" : "ready"}>
       <span className="font-medium">{exam.mode === "timed-mock" ? "Timed paper" : "Practice exam"}</span>
       {exam.mode === "timed-mock" && !exam.startedAt && (
         <button type="button" className="btn btn-primary btn-sm" onClick={() => void exams().then((m) => m.startTimedExam(notebookId))} data-start-exam>Start ({exam.durationMinutes} min)</button>
@@ -117,6 +118,7 @@ export function ExamBar({ notebookId, exam }: { notebookId: string; exam: ExamMe
           {(exam.grades ?? []).map((g) => <MethodMarkBreakdown key={g.sectionId} grade={g} />)}
         </div>
       )}
+    </div>
     </div>
   );
 }

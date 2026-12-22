@@ -34,9 +34,9 @@ export interface FanState {
 
 export const promptItems = (prompts: ChatPrompt[]): FanItem[] => prompts.map((p) => ({ key: p.id, label: p.label, icon: p.icon }));
 
-export function fanAt(items: FanItem[], center: [number, number], sticky = false): FanState {
+export function fanAt(items: FanItem[], center: [number, number], sticky = false, topInset = TOOLBAR_H): FanState {
   const viewport: [number, number] = [window.innerWidth, window.innerHeight];
-  const { angles, radius } = fanLayout(items.length, center, viewport, TOOLBAR_H);
+  const { angles, radius } = fanLayout(items.length, center, viewport, topInset);
   return { items, angles, radius, center, viewport, hot: -1, sticky };
 }
 

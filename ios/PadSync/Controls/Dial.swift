@@ -614,9 +614,10 @@ final class DialButton: UIButton {
         if let width = item.color == nil ? item.dot : 28 {
             // A ring marks the one in use, so the colour itself stays true.
             setImage(nil, for: .normal)
-            mark.bounds = CGRect(x: 0, y: 0, width: width, height: width)
+            let thickness = item.color == nil ? width * 0.65 : width
+            mark.bounds = CGRect(x: 0, y: 0, width: 28, height: thickness)
             mark.center = CGPoint(x: bounds.midX, y: bounds.midY)
-            mark.layer.cornerRadius = width / 2
+            mark.layer.cornerRadius = thickness / 2
             mark.backgroundColor = item.color.flatMap { UIColor(hex: $0) } ?? UIColor(hex: "#334155")
             mark.layer.borderWidth = item.color == nil ? 0 : 1
             mark.layer.borderColor = UIColor.black.withAlphaComponent(0.1).cgColor
@@ -627,7 +628,13 @@ final class DialButton: UIButton {
             return
         }
         mark.isHidden = true
-        setImage(UIImage(systemName: item.symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 19, weight: .medium)), for: .normal)
+        let glyph: UIImage? = switch item.action {
+        case .tool(let kind) where item.symbol == kind.symbol: UIImage(named: "Notebook" + kind.label)
+        case .contents: UIImage(named: "NotebookPages")
+        case .ask: UIImage(named: "NotebookChat")
+        default: nil
+        }
+        setImage(glyph ?? UIImage(systemName: item.symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 19, weight: .medium)), for: .normal)
         backgroundColor = look == .hot ? accent : look == .chosen ? UIColor(hex: "#e8ebff") : .clear
         let tint = look == .hot ? .white : look == .chosen || item.action == .ask ? chosen : UIColor(hex: "#475569")!
         tintColor = tint.withAlphaComponent(item.enabled ? 1 : 0.35)

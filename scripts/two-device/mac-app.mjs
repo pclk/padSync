@@ -11,7 +11,7 @@
 // MAC_APP points at a built padSync.app; without it the Debug build in mac/build is updated incrementally
 // (xcodegen and Xcode). The app's window appears on this Mac while the check runs.
 import { execFileSync, spawn } from "node:child_process";
-import { rmSync, mkdtempSync, writeFileSync } from "node:fs";
+import { rmSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createServer } from "node:net";
@@ -191,6 +191,7 @@ async function nativeShell(notebook, bridge) {
   // Open Notebook (with native Chat panel), Settings, and Course Sources — WebKit must remain unloaded!
   await act("open", { path: `/notebook?id=${notebook}` });
   // Opening Contents and Chat together used to pin a 1,052 pt minimum across every later screen.
+  if (process.env.SHOTS) mkdirSync(process.env.SHOTS, { recursive: true });
   const initialLayout = await act("notebookLayout");
   try {
     for (const [width, panes] of [[1280, 3], [760, 2]]) {
@@ -199,6 +200,7 @@ async function nativeShell(notebook, bridge) {
         layout = await act("notebookLayout");
         return layout.width === width && layout.panes === panes && layout.left === 0 && layout.right === width;
       }, 5000);
+      if (process.env.SHOTS) await act("snapshot", { path: path.resolve(process.env.SHOTS, `native-notebook-${width}.png`) });
       check(!!fits, `Native notebook fits ${panes} panes at ${width} pt`, JSON.stringify(layout));
     }
   } finally {

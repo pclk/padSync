@@ -28,6 +28,8 @@ import { useContainScroll } from "./contain-scroll";
 import { ChatPanel } from "./chat/ChatPanel";
 import type { ContextTarget } from "./chat/ContextPicker";
 import { LecturePanel, usePageLinks } from "./lecture/LecturePanel";
+import { DESKTOP_BAR_H } from "@/lib/notebook-viewport";
+import { NotebookGlyph } from "./NotebookGlyph";
 import { Icon, type IconName } from "./Icons";
 import { MaterialPanel } from "./MaterialPanel";
 import { ReadingBar } from "./ReadingBar";
@@ -233,7 +235,7 @@ export function SidePanel(p: Props) {
       <FollowCard follow={p.follow} setFollow={p.setFollow} ipad={p.ipad} ipadHere={!!ipadHere} sections={p.sections} />
 
       {current && (
-        <SectionCard title={current.data.title ?? `Section ${idx + 1}`} eyebrow={`Section ${idx + 1} of ${p.sections.length}`}>
+        <SectionCard title={current.data.title ?? `Page ${idx + 1}`} eyebrow={`Page ${idx + 1} of ${p.sections.length}`}>
           <div className="flex gap-1.5 px-3 pb-3" role="group" aria-label="Arrange section">
             <ArrangeButton icon="arrowUp" label="Move up" short="Up" disabled={idx <= 0} onClick={() => swapSectionOrder(current, p.sections[idx - 1])} />
             <ArrangeButton icon="arrowDown" label="Move down" short="Down" disabled={idx >= p.sections.length - 1} onClick={() => swapSectionOrder(current, p.sections[idx + 1])} />
@@ -350,10 +352,9 @@ export function SidePanel(p: Props) {
   return (
     <aside
       ref={aside}
-      style={{ width: p.width ?? 360, display: p.shown !== false ? undefined : "none" }}
-      className="side-panel fixed bottom-0 right-0 top-0 z-30 flex flex-col overflow-hidden border-l border-slate-200 bg-white text-sm transition-[width] duration-150 motion-reduce:transition-none"
+      style={{ top: p.desktop ? DESKTOP_BAR_H : undefined, width: p.width ?? 360, display: p.shown !== false ? undefined : "none" }}
+      className="side-panel fixed bottom-0 right-0 top-0 z-30 flex max-w-full max-[872px]:top-[72px] flex-col overflow-hidden border-l border-slate-200 bg-white text-sm transition-[width] duration-150 motion-reduce:transition-none"
     >
-      {p.desktop && <FollowHeader {...p} />}
       <div
         className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-slate-100 px-3 py-2"
         role="tablist"
@@ -367,6 +368,7 @@ export function SidePanel(p: Props) {
             className="shrink-0 rounded-lg px-3 py-2 text-sm font-medium capitalize text-slate-600 transition-colors hover:bg-slate-50 hover:text-slate-900 aria-selected:bg-brand-50 aria-selected:text-brand-700 pointer-coarse:min-h-11"
             onClick={() => setTab(t)}
           >
+            {t === "chat" || t === "contents" ? <NotebookGlyph name={t === "chat" ? "chat" : "pages"} className="mr-1.5 align-text-bottom text-base" /> : null}
             {t}
           </button>
         ))}
@@ -398,7 +400,7 @@ export function SidePanel(p: Props) {
           <nav aria-label="Outline" className="space-y-2">
             <div className="flex items-center gap-2 pr-1">
               <GroupLabel>Outline</GroupLabel>
-              <span className="ml-auto text-xs tabular-nums text-slate-400">{p.sections.length} {p.sections.length === 1 ? "section" : "sections"}</span>
+              <span className="ml-auto text-xs tabular-nums text-slate-400">{p.sections.length} {p.sections.length === 1 ? "page" : "pages"}</span>
               {p.desktop && (
                 <div ref={actionsRef} className="relative">
                   <button data-popover-trigger className="icon-btn size-8" aria-label="Section actions" aria-expanded={actionsOpen} onClick={() => setActionsOpen(!actionsOpen)}>
@@ -493,7 +495,7 @@ function ArrangeButton({ icon, label, short, onClick, disabled, danger }: { icon
   );
 }
 
-function pageTitle(section: SectionEntity, index: number, packMap?: Map<string, PackPage>) {
+export function pageTitle(section: SectionEntity, index: number, packMap?: Map<string, PackPage>) {
   if (section.data.chapter) return placeOf(section.data, index);
   return packMap?.get(section.id)?.title || section.data.title || (section.data.pdf ? placeOf(section.data, index) : null);
 }
@@ -517,22 +519,35 @@ function NotebookConnection() {
   );
 }
 
-function FollowHeader({ follow, setFollow, ipad, notebookId, otherNotebook, sections, packMap }: Props) {
+export function FollowHeader({ follow, setFollow, ipad, notebookId, otherNotebook, sections, packMap }:
+  Pick<Props, "follow" | "setFollow" | "ipad" | "notebookId" | "otherNotebook" | "sections" | "packMap">) {
+  const { ref, open, setOpen } = usePopover();
   const section = sections.findIndex((s) => s.id === ipad?.data.sectionId);
   const elsewhere = ipad && ipad.notebookId !== notebookId;
-  const location = section >= 0 ? pageTitle(sections[section], section, packMap) || `Section ${section + 1}` : "This notebook";
+  const location = section >= 0 ? pageTitle(sections[section], section, packMap) || `Page ${section + 1}` : "This notebook";
   const status = elsewhere ? `iPad is on ${otherNotebook?.data.title || "another notebook"}`
     : !follow ? "Paused" : ipad ? `Following iPad · ${location}` : "Waiting for iPad";
+  const action = follow ? "Pause following" : "Resume following";
+  const caption = !follow ? action : !ipad ? "Waiting for iPad" : elsewhere ? "Following iPad" : "Following";
   return (
-    <header className="flex shrink-0 items-center gap-2 border-b border-slate-200 bg-slate-50 px-4 py-2 text-xs">
-      <Icon name="tablet" className="shrink-0 text-base text-brand-700" />
-      <span className="min-w-0 flex-1 truncate font-medium text-slate-700" title={status}>{status}</span>
-      <NotebookConnection />
-      {elsewhere && otherNotebook && <Link className="font-semibold text-brand-700" to={`/notebook?id=${encodeURIComponent(otherNotebook.id)}`}>Open it</Link>}
-      <button className="shrink-0 font-medium text-brand-700" onClick={() => setFollow(!follow)}>
-        {follow ? "Pause" : "Resume following"}
+    <div ref={ref} className="relative shrink-0 text-xs">
+      <button data-popover-trigger className="icon-btn text-lg md:hidden" aria-label="iPad and connection" title={status}
+        aria-expanded={open} onClick={() => setOpen(!open)}>
+        <NotebookGlyph name="follow" className={follow ? "text-brand-700" : "text-slate-500"} />
       </button>
-    </header>
+      <div className={`items-center gap-2 max-md:absolute max-md:top-full max-md:right-0 max-md:mt-2 max-md:w-56 max-md:flex-wrap max-md:rounded-xl max-md:border max-md:border-slate-200 max-md:bg-white max-md:p-3 max-md:shadow-lift ${open ? "flex" : "hidden md:flex"}`}>
+        <span className="w-full break-words md:hidden">{status}</span>
+        <NotebookConnection />
+        {elsewhere && otherNotebook && <Link className="truncate font-semibold text-brand-700" title={status} to={`/notebook?id=${encodeURIComponent(otherNotebook.id)}`}>Open iPad notebook</Link>}
+        <button className="btn btn-ghost shrink-0 gap-1.5 px-2 aria-pressed:bg-brand-50 aria-pressed:text-brand-700"
+          aria-label={follow ? `${caption} · ${action}` : action} title={`${status} · ${action}`}
+          aria-pressed={follow} onClick={() => { setFollow(!follow); setOpen(false); }}>
+          <NotebookGlyph name="follow" className="text-lg" />
+          <span className="md:hidden">{action}</span>
+          <span className="max-lg:hidden">{caption}</span>
+        </button>
+      </div>
+    </div>
   );
 }
 

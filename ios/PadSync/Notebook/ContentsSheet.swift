@@ -15,6 +15,9 @@ struct ContentsSheet: View {
     let notebookId: String
     let title: String
     var startTab = Tab.contents
+    let pageIDs: [String]
+    let readOnly: Bool
+    let onReturn: (() -> Void)?
     /// The contents from the section data alone, shown at once; `load` refines them from the PDFs.
     let initial: [NotebookContents.Entry]
     let load: () async -> [NotebookContents.Entry]
@@ -46,18 +49,25 @@ struct ContentsSheet: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                Picker("Show", selection: $tab) {
-                    Text("Contents").tag(Tab.contents)
-                    Text("Notebooks").tag(Tab.notebooks)
+                if !readOnly {
+                    Picker("Show", selection: $tab) {
+                        Text("Contents").tag(Tab.contents)
+                        Text("Notebooks").tag(Tab.notebooks)
+                    }
+                    .segmentedUnlessLarge(typeSize)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 8)
+                    .onChange(of: tab) { _, _ in search = "" }
                 }
-                .segmentedUnlessLarge(typeSize)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 8)
-                .onChange(of: tab) { _, _ in search = "" }
                 HStack(spacing: 8) {
                     Image(systemName: "magnifyingglass").foregroundStyle(Color.quiet).accessibilityHidden(true)
-                    TextField(tab == .contents ? "Find a heading" : "Find a recent notebook", text: $search)
+                    TextField(tab == .contents ? "Page number or heading" : "Find a recent notebook", text: $search)
                         .autocorrectionDisabled()
+                        .submitLabel(.go)
+                        .onSubmit {
+                            guard tab == .contents, !query.isEmpty else { return }
+                            if let target = pageTarget ?? shown.first(where: { matches($0.title) })?.sectionId { onJump(target) }
+                        }
                     if !search.isEmpty {
                         Button("Clear search", systemImage: "xmark.circle.fill") { search = "" }
                             .labelStyle(.iconOnly).frame(width: 44, height: 44)
@@ -76,7 +86,7 @@ struct ContentsSheet: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Done", action: onDone) }
             }
-            .safeAreaInset(edge: .bottom) { links }
+            .safeAreaInset(edge: .bottom) { if !readOnly { links } }
         }
         .tint(Color.brand)
         .task {
@@ -87,19 +97,35 @@ struct ContentsSheet: View {
             if refined != entries { entries = refined }
             loading = false
         }
-        .task { recent = await recents() }
+        .task { if !readOnly { recent = await recents() } }
+    }
+
+    private var pageTarget: String? {
+        guard let n = Int(query), n > 0, n <= pageIDs.count else { return nil }
+        return pageIDs[n - 1]
     }
 
     private var contents: some View {
         ScrollViewReader { proxy in
             List {
+                if let onReturn, query.isEmpty {
+                    Button(action: onReturn) {
+                        Label("Return to last position", image: "NotebookReturn").frame(minHeight: 44)
+                    }
+                }
+                if let target = pageTarget {
+                    Button { onJump(target) } label: {
+                        Label("Go to page \(query)", systemImage: "arrow.turn.down.right")
+                            .frame(minHeight: 44)
+                    }
+                }
                 if hasQuestions {
                     Toggle("Questions only", isOn: $questionsOnly)
                         .onChange(of: questionsOnly) { _, on in UserDefaults.standard.set(on, forKey: questionsKey) }
                 }
                 let here = currentId(shown)
                 let results = shown.filter { matches($0.title) }
-                if !loading && results.isEmpty {
+                if !loading && results.isEmpty && pageTarget == nil {
                     Text(query.isEmpty ? "No headings yet" : "No matching headings").foregroundStyle(Color.quiet)
                 }
                 ForEach(results) { e in
@@ -147,10 +173,10 @@ struct ContentsSheet: View {
             if here {
                 Text("Here")
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Color.brand)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
-                    .background(Color.brand, in: Capsule())
+                    .background(Color.brand.opacity(0.1), in: Capsule())
             }
         }
         .padding(.leading, CGFloat(e.depth) * 18)

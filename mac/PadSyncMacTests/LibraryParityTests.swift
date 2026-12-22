@@ -137,7 +137,7 @@ final class LibraryParityTests: XCTestCase {
         UserDefaults.standard.removeObject(forKey: MacLibraryModel.openedKey)
     }
 
-    func testPaperPatternsAndPreviewDrawing() throws {
+    func testPaperPatternsAndPreviewDrawing() async throws {
         XCTAssertEqual(MacPaper.patternLabels.count, MacPaper.templates.count)
         for id in MacPaper.templates where id != "plain" {
             XCTAssertNotNil(MacPaper.pattern(id).tile, id)
@@ -153,6 +153,10 @@ final class LibraryParityTests: XCTestCase {
         let cover = try XCTUnwrap(MacThumbnails.draw(page, kind: .cover, pdf: nil, printed: nil))
         XCTAssertEqual(cover.height, 630)
         let preview = try XCTUnwrap(MacThumbnails.draw(page, kind: .card, pdf: nil, printed: nil, fullPage: true))
+        let rendered = await MacThumbnails.outline(page)
+        let row = try XCTUnwrap(rendered)
+        XCTAssertEqual(row.width, 128)
+        XCTAssertEqual(Double(row.height), 128 * page.height / page.width, accuracy: 1)
         XCTAssertEqual(preview.width, 1400)
         XCTAssertEqual(Double(preview.height), 1400 * page.height / page.width, accuracy: 1)
     }

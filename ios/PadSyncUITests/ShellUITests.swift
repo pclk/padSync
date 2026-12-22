@@ -108,19 +108,26 @@ final class ShellUITests: XCTestCase {
         let sketches = card(app, "Sketches")
         XCTAssertTrue(sketches.waitForExistence(timeout: 5))
         sketches.tap()
-        let tools = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Tools'")).firstMatch
-        XCTAssertTrue(tools.waitForExistence(timeout: 10))
-        tools.tap()
-        app.buttons["More"].firstMatch.tap()
-        app.buttons["Contents"].firstMatch.tap()
-        let search = app.textFields["Find a heading"]
+        let contents = app.buttons["notebook.contents"]
+        XCTAssertTrue(contents.waitForExistence(timeout: 10))
+        contents.tap()
+        let search = app.textFields["Page number or heading"]
         XCTAssertTrue(search.waitForExistence(timeout: 5))
         search.tap()
         search.typeText("zzz")
         XCTAssertTrue(app.staticTexts["No matching headings"].waitForExistence(timeout: 5))
         app.buttons["Clear search"].tap()
         XCTAssertTrue(app.buttons["Page 1"].firstMatch.waitForExistence(timeout: 5))
-        app.buttons["Done"].firstMatch.tap()
+        search.tap()
+        search.typeText("1")
+        app.buttons["Go to page 1"].tap()
+        XCTAssertTrue(app.buttons["Return to last position"].firstMatch.waitForExistence(timeout: 5))
+        app.buttons["Return to last position"].firstMatch.tap()
+        app.buttons["Hide notebook controls"].tap()
+        let folded = app.buttons["Show notebook controls"]
+        XCTAssertTrue(folded.waitForExistence(timeout: 5))
+        folded.tap()
+        XCTAssertTrue(contents.isHittable)
         closeEditor(app)
         XCTAssertTrue(list.waitForExistence(timeout: 5))
         XCTAssertTrue(list.isSelected)
