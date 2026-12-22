@@ -207,6 +207,27 @@ final class LibraryScrollPerformanceTests: XCTestCase {
         try await benchmarkScroll(blank: true)
     }
 
+    func testPreviewImageSurvivesGalleryCacheReset() async throws {
+        let (app, urls) = try await makePopulatedApp(courses: 0, folders: 0, notebooks: 1, blank: false)
+        defer { for url in urls { try? FileManager.default.removeItem(at: url) } }
+        let notebook = try XCTUnwrap(app.library.snapshot.notebooks.first)
+        let stamp = app.library.snapshot.thumbStamps[notebook.id] ?? notebook.createdAt
+        app.thumbs.prefetch(notebook.id, stamp: stamp)
+        for _ in 0..<200 {
+            if app.thumbs.cachedLayerContents(notebook.id, stamp: stamp) != nil { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let image = try XCTUnwrap(app.thumbs.box(notebook.id, stamp: stamp).cgImage)
+        app.thumbs.reset()
+        XCTAssertNil(app.thumbs.cachedLayerContents(notebook.id, stamp: stamp))
+        // The top-left pixel in the fixture is off-white. A SwiftUI preview can
+        // still read its backing pixels after the gallery releases the surface.
+        let bytes = try XCTUnwrap(image.dataProvider?.data)
+        let pixel = try XCTUnwrap(CFDataGetBytePtr(bytes))
+        XCTAssertTrue((0..<3).allSatisfy { pixel[$0] > 240 })
+        XCTAssertEqual(pixel[3], 255)
+    }
+
     private func benchmarkScroll(blank: Bool) async throws {
         let (app, thumbURLs) = try await makePopulatedApp(blank: blank)
         defer {
@@ -255,7 +276,7 @@ final class LibraryScrollPerformanceTests: XCTestCase {
             let snapshot = app.library.snapshot
             let deadline = ContinuousClock.now + .seconds(2)
             while snapshot.notebooks.contains(where: { nb in
-                app.thumbs.cachedCGImage(nb.id, stamp: snapshot.thumbStamps[nb.id] ?? nb.createdAt) == nil
+                app.thumbs.cachedLayerContents(nb.id, stamp: snapshot.thumbStamps[nb.id] ?? nb.createdAt) == nil
             }) {
                 guard ContinuousClock.now < deadline else {
                     return XCTFail("Cold scroll did not populate all page previews")

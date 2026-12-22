@@ -1636,11 +1636,11 @@ private final class NotebookCardLayer: CALayer {
                 thumbLayer.contents = LibraryCover.galleryBackground(style: cover)
                 coverTitle.string = item.title.isEmpty ? "Untitled notebook" : item.title
                 coverTitle.foregroundColor = LibraryCover.inkColor(cover).cgColor
-            } else if let hit = thumbs.cachedCGImage(item.id, stamp: item.stamp, kind: .card) {
+            } else if let hit = thumbs.cachedLayerContents(item.id, stamp: item.stamp, kind: .card) {
                 thumbLayer.contents = hit
             } else {
                 thumbLayer.contents = nil
-                thumbs.requestCGImage(item.id, stamp: item.stamp, kind: .card) { [weak self] img in
+                thumbs.requestLayerContents(item.id, stamp: item.stamp, kind: .card) { [weak self] img in
                     guard let self, self.requestGeneration == gen else { return }
                     CATransaction.begin()
                     CATransaction.setDisableActions(true)
@@ -2576,11 +2576,11 @@ private final class ListRowNSView: NSView, NSDraggingSource {
                     let art = LibraryCover(title: data.name, subtitle: "padSync", style: style).frame(width: 68, height: 92)
                     iconTile.layer?.contents = ImageRenderer(content: art).cgImage
                 }
-            } else if let hit = thumbs.cachedCGImage(data.id, stamp: stamp, kind: .card) {
+            } else if let hit = thumbs.cachedLayerContents(data.id, stamp: stamp, kind: .card) {
                 iconTile.layer?.contents = hit
             } else {
                 iconTile.layer?.contents = nil
-                thumbs.requestCGImage(data.id, stamp: stamp, kind: .card) { [weak self] img in
+                thumbs.requestLayerContents(data.id, stamp: stamp, kind: .card) { [weak self] img in
                     guard let self, self.previewGen == gen else { return }
                     CATransaction.begin()
                     CATransaction.setDisableActions(true)

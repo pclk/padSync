@@ -1,8 +1,10 @@
 import AppKit
 import CoreGraphics
+import CoreVideo
 import Foundation
 import GRDB
 import ImageIO
+import IOSurface
 import Observation
 import PadData
 import PadModel
@@ -11,7 +13,7 @@ import UniformTypeIdentifiers
 
 /// Library card previews (NotebookThumb.tsx, src/lib/thumbnail.ts): the top of each notebook's first
 /// page — its paper or PDF page, printed page, pictures, text and ink — drawn natively with Quartz
-/// off the main thread, pre-decoded into GPU-ready BGRX `CGImage`s, and kept per edit stamp in a
+/// off the main thread, pre-decoded into shared BGRA buffers, and kept per edit stamp in a
 /// thread-safe bounded RAM `NSCache` and in `~/Library/Caches`, so scrolling and returning to the
 /// library never stall the main thread or redo work. Nothing here is stored or synced.
 @MainActor
@@ -35,9 +37,11 @@ final class MacThumbnails {
 
     private final class CacheEntry: NSObject, @unchecked Sendable {
         let image: CGImage
+        let surface: IOSurface?
         let stamp: Int64
         let complete: Bool
-        init(image: CGImage, stamp: Int64, complete: Bool) {
+        init(image: CGImage, stamp: Int64, complete: Bool, surface: IOSurface? = nil) {
+            self.surface = surface
             self.image = image
             self.stamp = stamp
             self.complete = complete
@@ -57,14 +61,14 @@ final class MacThumbnails {
         private var inFlightDisk: Set<String> = []
         private let decodeQueue = DispatchQueue(label: "padSync.thumbs.decode", qos: .userInitiated, attributes: .concurrent)
 
-        func cached(_ key: String, stamp: Int64) -> CGImage? {
+        func cached(_ key: String, stamp: Int64) -> CacheEntry? {
             guard let entry = ramCache.object(forKey: key as NSString), entry.stamp == stamp else { return nil }
-            return entry.image
+            return entry
         }
 
-        func store(_ image: CGImage, key: String, stamp: Int64, complete: Bool) {
-            let cost = image.bytesPerRow * image.height
-            ramCache.setObject(CacheEntry(image: image, stamp: stamp, complete: complete), forKey: key as NSString, cost: cost)
+        func store(_ entry: CacheEntry, key: String) {
+            let cost = entry.image.bytesPerRow * entry.image.height
+            ramCache.setObject(entry, forKey: key as NSString, cost: cost)
         }
 
         func remove(_ key: String) {
@@ -90,8 +94,8 @@ final class MacThumbnails {
             decodeQueue.async { [weak self] in
                 guard let self else { return }
                 let url = MacThumbnails.cacheURL(notebookId, stamp: stamp, kind: kind)
-                if let img = MacThumbnails.decodeCachedJPEG(at: url) {
-                    self.store(img, key: key, stamp: stamp, complete: true)
+                if let img = MacThumbnails.decodeCachedJPEG(at: url, stamp: stamp) {
+                    self.store(img, key: key)
                 }
                 self.lock.lock()
                 self.inFlightDisk.remove(token)
@@ -103,12 +107,12 @@ final class MacThumbnails {
         func loadDisk(key: String, notebookId: String, stamp: Int64, kind: Kind, onResult: @escaping @Sendable (CGImage?) -> Void) {
             decodeQueue.async { [weak self] in
                 let url = MacThumbnails.cacheURL(notebookId, stamp: stamp, kind: kind)
-                let img = MacThumbnails.decodeCachedJPEG(at: url)
+                let img = MacThumbnails.decodeCachedJPEG(at: url, stamp: stamp)
                 if let img {
-                    self?.store(img, key: key, stamp: stamp, complete: true)
+                    self?.store(img, key: key)
                 }
                 DispatchQueue.main.async {
-                    onResult(img)
+                    onResult(img?.image)
                 }
             }
         }
@@ -126,9 +130,17 @@ final class MacThumbnails {
         self.store = store
     }
 
-    /// O(1) synchronous RAM cache lookup for recycled AppKit cards (zero allocation, zero Task).
-    func cachedCGImage(_ notebookId: String, stamp: Int64, kind: Kind = .card) -> CGImage? {
-        disk.cached("\(kind.rawValue):\(notebookId)", stamp: stamp)
+    /// Core Animation can display the same surface every time a cached page scrolls into view.
+    func cachedLayerContents(_ notebookId: String, stamp: Int64, kind: Kind = .card) -> AnyObject? {
+        guard let entry = disk.cached("\(kind.rawValue):\(notebookId)", stamp: stamp) else { return nil }
+        if let surface = entry.surface { return surface }
+        return entry.image
+    }
+
+    func requestLayerContents(_ notebookId: String, stamp: Int64, kind: Kind = .card, onReady: @escaping @MainActor (AnyObject) -> Void) {
+        requestCGImage(notebookId, stamp: stamp, kind: kind) { [weak self] image in
+            onReady(self?.cachedLayerContents(notebookId, stamp: stamp, kind: kind) ?? image)
+        }
     }
 
     /// Requests a pre-decoded `CGImage` for a card. Returns immediately if cached in RAM;
@@ -140,7 +152,7 @@ final class MacThumbnails {
         onReady: @escaping @MainActor (CGImage) -> Void
     ) {
         let key = "\(kind.rawValue):\(notebookId)"
-        if let hit = disk.cached(key, stamp: stamp) {
+        if let hit = disk.cached(key, stamp: stamp)?.image {
             onReady(hit)
             return
         }
@@ -174,7 +186,7 @@ final class MacThumbnails {
         let key = "\(kind.rawValue):\(notebookId)"
         let box = boxes[key] ?? Box()
         boxes[key] = box
-        if let hit = disk.cached(key, stamp: stamp) {
+        if let hit = disk.cached(key, stamp: stamp)?.image {
             if box.stamp != stamp || box.cgImage !== hit {
                 box.cgImage = hit
                 box.stamp = stamp
@@ -227,7 +239,7 @@ final class MacThumbnails {
             }
             guard let self else { return }
             if let rendered {
-                self.disk.store(rendered.image, key: key, stamp: stamp, complete: rendered.complete)
+                self.disk.store(CacheEntry(image: rendered.image, stamp: stamp, complete: rendered.complete), key: key)
                 self.finish(key: key, stamp: stamp, image: rendered.image, complete: rendered.complete, notebookId: notebookId, kind: kind, attempt: attempt)
             } else {
                 self.inFlight.removeValue(forKey: key)
@@ -272,22 +284,44 @@ final class MacThumbnails {
         return cacheFolder.appendingPathComponent("\(kind.rawValue)-\(safe)-\(stamp).jpg")
     }
 
-    /// Decodes a cached JPEG into a native little-endian BGRX `CGImage` off the main thread so
-    /// CoreAnimation/Metal uploads an already-decompressed bitmap with zero main-thread decode.
-    nonisolated static func decodeCachedJPEG(at url: URL) -> CGImage? {
+    /// Decode once on the background queue. The scroll view can give the immutable
+    /// surface directly to Core Animation. SwiftUI uses a CGImage over the same pixels.
+    nonisolated private static func decodeCachedJPEG(at url: URL, stamp: Int64) -> CacheEntry? {
         guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),
               let raw = CGImageSourceCreateImageAtIndex(src, 0, [kCGImageSourceShouldCache: false] as CFDictionary) else {
             return nil
         }
         let w = raw.width, h = raw.height
-        guard w > 0, h > 0, let space = CGColorSpace(name: CGColorSpace.sRGB) else { return raw }
-        let bitmapInfo = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.noneSkipFirst.rawValue
-        guard let ctx = CGContext(
-            data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
-            space: space, bitmapInfo: bitmapInfo
-        ) else { return raw }
+        let info = CGBitmapInfo(rawValue: CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue)
+        guard let surface = IOSurface(properties: [.width: w, .height: h, .bytesPerElement: 4, .pixelFormat: kCVPixelFormatType_32BGRA]),
+              let space = CGColorSpace(name: CGColorSpace.sRGB),
+              surface.lock(options: [], seed: nil) == KERN_SUCCESS else {
+            return CacheEntry(image: raw, stamp: stamp, complete: true)
+        }
+        defer { surface.unlock(options: [], seed: nil) }
+        let stride = surface.bytesPerRow
+        guard let ctx = CGContext(data: surface.baseAddress, width: w, height: h, bitsPerComponent: 8,
+                                  bytesPerRow: stride, space: space, bitmapInfo: info.rawValue) else {
+            return CacheEntry(image: raw, stamp: stamp, complete: true)
+        }
         ctx.draw(raw, in: CGRect(x: 0, y: 0, width: w, height: h))
-        return ctx.makeImage() ?? raw
+        ctx.flush()
+        // A SwiftUI image may outlive its cache entry. Keep its backing memory alive
+        // until the last image referencing the provider is released.
+        let retained = Unmanaged.passRetained(surface)
+        guard let provider = CGDataProvider(dataInfo: retained.toOpaque(), data: surface.baseAddress,
+                                            size: stride * h, releaseData: { ref, _, _ in
+            if let ref { Unmanaged<IOSurface>.fromOpaque(ref).release() }
+        }) else {
+            retained.release()
+            return CacheEntry(image: raw, stamp: stamp, complete: true)
+        }
+        guard let image = CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32,
+                                  bytesPerRow: stride, space: space, bitmapInfo: info, provider: provider,
+                                  decode: nil, shouldInterpolate: true, intent: .defaultIntent) else {
+            return CacheEntry(image: raw, stamp: stamp, complete: true)
+        }
+        return CacheEntry(image: image, stamp: stamp, complete: true, surface: surface)
     }
 
     nonisolated static func renderFresh(notebookId: String, stamp: Int64, kind: Kind, database: AppDatabase, store: MacStore, section: Int? = nil) async -> Rendered? {
