@@ -107,13 +107,13 @@ struct LibraryBrowserRow<Leading: View, Trailing: View>: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(title).font(.system(size: 14, weight: .medium)).foregroundStyle(Pad.text)
                 if !subtitle.isEmpty {
-                    Text(subtitle).font(.system(size: 12)).foregroundStyle(active ? LibraryStyle.link : Pad.slate500)
+                    Text(subtitle).font(.system(size: 12)).foregroundStyle(active ? Pad.brand700 : Pad.slate500)
                 }
             }.frame(maxWidth: .infinity, alignment: .leading)
-            trailing().font(.system(size: 11)).foregroundStyle(active ? LibraryStyle.link : Pad.slate500)
+            trailing().font(.system(size: 11)).foregroundStyle(active ? Pad.brand700 : Pad.slate500)
         }
         .lineLimit(1).padding(.horizontal, 10).frame(height: subtitle.isEmpty ? 43 : 67)
-        .background(active ? LibraryStyle.selection : hovered ? LibraryStyle.soft : .clear, in: RoundedRectangle(cornerRadius: 12))
+        .background(active ? Pad.current : hovered ? Pad.slate100 : .clear, in: RoundedRectangle(cornerRadius: 12))
         .contentShape(Rectangle()).onHover { hovered = $0 }
     }
 }

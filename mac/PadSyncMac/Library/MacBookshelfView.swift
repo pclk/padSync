@@ -120,7 +120,7 @@ struct MacBookshelfView: View {
                         ForEach(group) { bookTile($0).frame(maxWidth: 187) }
                     }
                     .padding(.vertical, 25)
-                    .background(LibraryStyle.soft, in: RoundedRectangle(cornerRadius: 18))
+                    .background(Pad.slate100, in: RoundedRectangle(cornerRadius: 18))
                 }
             }
         }
@@ -177,7 +177,7 @@ struct MacBookshelfView: View {
                     }
                     Button("Back to Books") { detailID = nil }.buttonStyle(.link)
                 }.frame(maxWidth: .infinity).padding(38)
-            }.background(LibraryStyle.soft, in: RoundedRectangle(cornerRadius: 20))
+            }.background(Pad.slate100, in: RoundedRectangle(cornerRadius: 20))
         }.padding(.leading, 20).padding(.trailing, 12).padding(.bottom, 12)
     }
 

@@ -76,7 +76,7 @@ struct MacLibraryView: View {
             case .library: libraryBody
             }
         }
-        .background(LibraryStyle.background)
+        .background(Pad.chrome)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .onChange(of: current) { _, _ in
             recentOnly = false
@@ -291,7 +291,7 @@ struct MacLibraryView: View {
                         .foregroundStyle(Pad.slate500)
                     Spacer()
                     Button { view = "preview" } label: { Label("Show preview", systemImage: "sidebar.right") }
-                        .buttonStyle(.plain).foregroundStyle(LibraryStyle.link)
+                        .buttonStyle(.plain).foregroundStyle(Pad.brand700)
                 }.font(Pad.sm).padding(.horizontal, 32).padding(.vertical, 12)
             }
         }
@@ -388,7 +388,7 @@ struct MacLibraryView: View {
             if selectMode { clearSelection() } else { selectMode = true }
             gridFocused = true
         } label: { Label(selectMode ? "Done" : "Select", systemImage: "checkmark.circle") }
-        .buttonStyle(.plain).foregroundStyle(LibraryStyle.link)
+        .buttonStyle(.plain).foregroundStyle(Pad.brand700)
     }
 
     private func sectionTitle(order: [String]) -> some View {
@@ -399,7 +399,7 @@ struct MacLibraryView: View {
             if let code = folder?.courseCode {
                 Label(code, systemImage: "graduationcap").font(.system(size: 13, weight: .medium))
                     .foregroundStyle(LibraryStyle.tint(code)).padding(.horizontal, 9).padding(.vertical, 4)
-                    .background(LibraryStyle.soft, in: Capsule())
+                    .background(Pad.slate100, in: Capsule())
             }
             Spacer()
             if !recentOnly { sortMenu }
@@ -1033,7 +1033,7 @@ private extension MacLibraryView {
                 }
             }.frame(width: 127, height: 174).shadow(color: Pad.shadowStrong, radius: 9, y: 7)
             VStack(alignment: .leading, spacing: 7) {
-                Text("New notebook").font(Pad.smMedium).foregroundStyle(LibraryStyle.link)
+                Text("New notebook").font(Pad.smMedium).foregroundStyle(Pad.brand700)
                 Text(book.title).modifier(LibraryHeading()).lineLimit(2)
                 Text("\(subject(book)) · \(plural(model.snapshot.pages[book.id] ?? 0, "section"))").foregroundStyle(Pad.textMuted)
                 Button { app.openNotebook(book.id) } label: { Label("Open notebook", systemImage: "arrow.up.right") }
@@ -1042,7 +1042,7 @@ private extension MacLibraryView {
             Button { createdID = nil } label: { Image(systemName: "xmark") }
                 .buttonStyle(.padIcon(size: 28)).help("Back to folder")
         }
-        .padding(24).background(LibraryStyle.soft, in: RoundedRectangle(cornerRadius: 18))
+        .padding(24).background(Pad.slate100, in: RoundedRectangle(cornerRadius: 18))
         .contextMenu { itemMenu([book.id]) }.onDrag { LibraryDrag.provider([book.id]) }
     }
 
@@ -1145,7 +1145,7 @@ private extension MacLibraryView {
             }
             .padding(.horizontal, width < 820 ? 14 : 25).padding(.top, 23)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(LibraryStyle.soft, in: RoundedRectangle(cornerRadius: 21))
+            .background(Pad.slate100, in: RoundedRectangle(cornerRadius: 21))
             .contextMenu { Button("New notebook") { dialog = .newNotebook(under: current) } }
         }
         .padding(.leading, 20).padding(.trailing, 12).padding(.bottom, 12)

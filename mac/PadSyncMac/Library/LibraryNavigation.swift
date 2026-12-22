@@ -10,7 +10,7 @@ struct LibraryModePicker: View {
             ForEach(items, id: \.0) { value, name, symbol in
                 Button { mode = value } label: {
                     HStack(spacing: 7) {
-                        Image(systemName: symbol).foregroundStyle(mode == value ? LibraryStyle.link : Pad.slate500)
+                        Image(systemName: symbol).foregroundStyle(mode == value ? Pad.brand700 : Pad.slate500)
                         if !compact { Text(name) }
                     }
                     .font(.system(size: 13, weight: value == mode ? .semibold : .regular))
@@ -25,7 +25,7 @@ struct LibraryModePicker: View {
                 .accessibilityAddTraits(value == mode ? .isSelected : [])
             }
         }
-        .padding(3).background(LibraryStyle.soft, in: Capsule()).fixedSize()
+        .padding(3).background(Pad.slate100, in: Capsule()).fixedSize()
     }
 }
 
@@ -47,7 +47,7 @@ struct LibrarySearch: View {
         }
         .foregroundStyle(Pad.slate500)
         .padding(.horizontal, 13).frame(height: 36)
-        .background(LibraryStyle.soft, in: Capsule())
+        .background(Pad.slate100, in: Capsule())
         .overlay { Capsule().strokeBorder(focused ? Pad.brand500 : Pad.cardBorder, lineWidth: focused ? 2 : 1) }
     }
 }

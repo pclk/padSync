@@ -57,7 +57,7 @@ struct LibraryTrash: View {
                         ContentUnavailableView(query.isEmpty ? "Nothing deleted" : "No matches", systemImage: "trash")
                     }
                 }.frame(maxWidth: .infinity, maxHeight: .infinity).padding(26)
-                    .background(LibraryStyle.soft, in: RoundedRectangle(cornerRadius: 20))
+                    .background(Pad.slate100, in: RoundedRectangle(cornerRadius: 20))
                     .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(Pad.border))
             }.padding(.horizontal, 16).padding(.bottom, 16)
                 .onChange(of: query) { _, _ in expanded = false }

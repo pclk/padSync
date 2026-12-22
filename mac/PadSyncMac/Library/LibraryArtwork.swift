@@ -2,16 +2,11 @@ import AppKit
 import SwiftUI
 
 enum LibraryStyle {
-    static let background = Pad.dyn(0xFEFEFF, 0x17191F)
-    static let soft = Pad.dyn(0xF1F3F9, 0x22252F)
-    static let selection = Pad.dyn(0xE7EDFF, 0x303C68)
-    static let link = Pad.dyn(0x3756DC, 0xA5B6FF)
-    static let blue = Pad.dyn(0x405DEC, 0x586BFA)
     static let palette: [UInt32] = [0x515792, 0x165850, 0xD8AC5F, 0xAC4D2D, 0x20598D, 0x72394B, 0x6F7760, 0x40465B]
     static func color(_ n: Int) -> Color { Color(nsColor: NSColor(hex: palette[n])) }
     static func tint(_ code: String) -> Color {
         switch LibraryPersonalization.courseStyle(code) {
-        case 0: return link
+        case 0: return Pad.brand700
         case 1: return Pad.dyn(0xB4501B, 0xFFB17C)
         case 2: return Pad.dyn(0x117767, 0x64D8B8)
         case 3: return Pad.dyn(0x1475AC, 0x86D0FF)
@@ -165,7 +160,7 @@ struct LibraryPill: ButtonStyle {
             .font(.system(size: 13, weight: .medium))
             .foregroundStyle(primary ? Color.white : Pad.text)
             .padding(.horizontal, 15).frame(height: 36)
-            .background(primary ? LibraryStyle.blue : Pad.surface, in: Capsule())
+            .background(primary ? Pad.accent : Pad.surface, in: Capsule())
             .overlay { Capsule().strokeBorder(Pad.cardBorder) }
             .shadow(color: Pad.shadow, radius: 2, y: 1)
             .opacity(!isEnabled ? 0.42 : configuration.isPressed ? 0.72 : 1)
