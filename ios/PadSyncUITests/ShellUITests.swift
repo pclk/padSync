@@ -10,13 +10,14 @@ final class ShellUITests: XCTestCase {
         return app
     }
 
-    /// Closes the editor as a user does: the tool circle's panel (iPad) or the reader bar (iPhone),
-    /// then its Library button.
+    /// Closes the editor as a user does: More in the tool circle's dial (iPad) or the reader bar
+    /// (iPhone), then its Library button.
     private func closeEditor(_ app: XCUIApplication) {
         if isPad {
             let circle = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Tools'")).firstMatch
             XCTAssertTrue(circle.waitForExistence(timeout: 10), "the tool circle")
             circle.tap()
+            app.buttons["More"].firstMatch.tap()
         }
         let back = app.buttons.matching(NSPredicate(format: "label == 'Library' OR label == 'Back to the library'")).allElementsBoundByIndex.first { $0.isHittable }
         XCTAssertNotNil(back, "the editor's Library button")
@@ -110,6 +111,7 @@ final class ShellUITests: XCTestCase {
         let tools = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Tools'")).firstMatch
         XCTAssertTrue(tools.waitForExistence(timeout: 10))
         tools.tap()
+        app.buttons["More"].firstMatch.tap()
         app.buttons["Contents"].firstMatch.tap()
         let search = app.textFields["Find a heading"]
         XCTAssertTrue(search.waitForExistence(timeout: 5))
@@ -287,6 +289,7 @@ final class NotebookOpenTimingUITests: XCTestCase {
             }
             times.append(Date().timeIntervalSince(start))
             circle.tap()
+            app.buttons["More"].firstMatch.tap()
             let back = app.buttons.matching(NSPredicate(format: "label == 'Library' OR label == 'Back to Library'")).allElementsBoundByIndex.first { $0.isHittable }
             XCTAssertNotNil(back)
             back?.tap()

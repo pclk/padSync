@@ -14,7 +14,7 @@ struct DeviceSettingsScreen: View {
                 NavigationLink("Lasso") { LassoSettingsView(store: store) }
                 NavigationLink("Prompts") { PromptSettingsView(store: store) }
             } footer: {
-                Text("Saved for this iPad and backed up to your account. The toolbar circles are arranged from the tool circle in a notebook.")
+                Text("Saved for this iPad and backed up to your account. To move the tool circle, tap it in a notebook, then More, then Move.")
             }
         }
         .navigationTitle("Writing")
@@ -178,7 +178,7 @@ struct PromptSettingsView: View {
     var body: some View {
         let prompts = store.settings.prompts
         Form {
-            Toggle("Show prompt button in notebooks", isOn: Binding(
+            Toggle("Show Ask AI in the tool circle", isOn: Binding(
                 get: { store.settings.rail.showsPrompts },
                 set: { shown in
                     var rail = store.settings.rail
@@ -213,7 +213,7 @@ struct PromptSettingsView: View {
                     }
                 }
             } footer: {
-                Text("The prompt circle in a notebook, at most \(ChatPrompt.maxPrompts). Each sends its text (and what it’s set to include) to the chat on your Mac.")
+                Text("Under Ask AI in the tool circle, at most \(ChatPrompt.maxPrompts). Each sends its text (and what it’s set to include) to the chat on your Mac.")
             }
             Section {
                 Button("Restore the starter prompts", role: .destructive) { save(ChatPrompt.defaults) }

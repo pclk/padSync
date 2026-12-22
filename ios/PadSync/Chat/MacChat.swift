@@ -30,7 +30,7 @@ enum MacChat {
         return t.count > max ? String(t.prefix(max - 1)).trimmingCharacters(in: .whitespaces) + "…" : t
     }
 
-    /// The note when the dialogue circle turns dialogue on.
+    /// The note when the tool circle's Dialogue turns dialogue on.
     static func dialogueOn(macOpen: Bool) -> String {
         macOpen ? "Dialogue on: talk to the Mac" : "Dialogue on, but no Mac has this notebook’s chat open to listen"
     }

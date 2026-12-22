@@ -1,8 +1,8 @@
 import PencilKit
 import SwiftUI
 
-/// The native notebook editor, full screen: the section column with the web's floating tool and
-/// prompt circles over it (no bar; the tool circle's panel has the way back to the library).
+/// The native notebook editor, full screen: the section column with one floating tool circle
+/// over it (no bar; the circle's More has the way back to the library).
 /// On the iPhone it is a reader instead (`readOnly`). Waits for the notebook if it hasn't synced
 /// to this device yet.
 struct NotebookScreen: View {

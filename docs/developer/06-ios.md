@@ -155,16 +155,24 @@ synced device settings (`padsync.rail`, `prompts`, `gestures`, `lasso`, `tool`):
 
 - Tap **Local** or **Server** in the corner to see how ink and scrolling reach the Mac.
   In **Settings → Sync** you can also change the connection or hide the button.
-- **The tool circle and the prompt circle**, docked or placed wherever you dragged them. Hold or drag
-  to fan out, flick to pick. A tap on the tool circle opens colours, sizes, undo and redo, the page
-  menu and the way back to the library.
+- **The tool circle**: one circle, at the middle of the left edge unless you dock or drag it
+  elsewhere, that grows into a dial (`Dial.swift`). The first ring picks *what*: a tool, Ask AI,
+  Dialogue or More. The second ring picks *which*: that tool's colours and sizes, a prompt, or one of
+  More's actions (Contents, Library, Page, Move, Redo, Undo).
+  - Tap it and the dial stays open to be tapped. Hold or drag and it follows your finger, so a tool
+    and its colour are one stroke. Both show the same layout.
+  - A quick flick picks from the first ring only, however far it goes. The second ring opens to the
+    finger after 0.15 s on an item, so a flick to Ask AI opens the prompts and never sends one.
+  - A coloured ring around the circle shows what dialogue mode is doing. While the AI speaks, the
+    circle is a stop button.
+  - The iPad's browser version keeps its separate circles (chapter 5).
 - **Finger gestures**: two-, three- and four-finger taps, double taps, and press-and-hold with a
   filling ring. Holding can start a lasso, with the magnifying lens.
 - **The lasso circle**: Ask AI (fans out the prompts), and under ⋯ delete, duplicate, colour, bigger,
   smaller. Drag the dashed box to move ink. Each edit is one undo step.
 - **Apple Pencil**: double tap and squeeze follow Settings → Apple Pencil (previous tool, eraser, or
-  the tool fan where the Pencil hovers). Hover previews the nib. The last tool, colour and width are
-  remembered across launches.
+  the tools: a fan where the Pencil hovers, or the dial when it doesn't). Hover previews the nib. The
+  last tool, colour and width are remembered across launches.
 - **Pages**: a page menu adds a blank page after the current one, moves pages, and deletes one with
   confirmation. A two-finger tap undoes deletion. The section's ink stays in the store.
 - **Any window size**: portrait, landscape, Split View and Stage Manager. When the width changes, the
