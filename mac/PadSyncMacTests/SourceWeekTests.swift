@@ -3,6 +3,20 @@ import XCTest
 @testable import padSync
 
 final class SourceWeekTests: XCTestCase {
+    /// The sidebar's count and the course banner: files that need you, and why.
+    func testPendingFilesCountNewChangedAndFailed() {
+        func files(_ states: [String]) -> [MacSourcesModel.SourceItem] {
+            states.enumerated().map { i, state in
+                let row = Entity(id: "\(i)", kind: .source, notebookId: "course", parentId: "", data: .object([:]), hlc: "", deleted: false, dirty: false)
+                return .init(id: row.id, courseId: "course", name: row.id, path: row.id, state: state, sourceClass: "readable", sizeBytes: 1, raw: row)
+            }
+        }
+        let pending = MacSourcesModel.pendingFiles(files(["failed", "new", "processed", "new", "deleted"]))
+        XCTAssertEqual(pending.count, 3)
+        XCTAssertEqual(pending.reasons, ["2 new", "1 failed"])
+        XCTAssertEqual(MacSourcesModel.pendingFiles(files(["processed", "deleted"])).count, 0)
+    }
+
     func testReprocessingSelectionIsExplicitAndVersionBound() {
         func item(_ id: String, _ state: String, _ fingerprint: String, sourceClass: String = "readable") -> MacSourcesModel.SourceItem {
             let row = Entity(id: id, kind: .source, notebookId: "course", parentId: "",

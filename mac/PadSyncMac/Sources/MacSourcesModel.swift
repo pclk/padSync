@@ -249,6 +249,13 @@ final class MacSourcesModel {
         return (courses, grouped, materials)
     }
 
+    /// Files waiting for you: how many, and why ("2 new", "1 failed"). The sidebar and the course
+    /// banner share it (`pendingFiles` in src/lib/sources.ts).
+    nonisolated static func pendingFiles(_ files: [SourceItem]) -> (count: Int, reasons: [String]) {
+        let states = ["new", "changed", "failed"].map { state in (state, files.filter { $0.state == state }.count) }.filter { $0.1 > 0 }
+        return (states.reduce(0) { $0 + $1.1 }, states.map { "\($0.1) \($0.0)" })
+    }
+
     /// The running job on a course, for its card, sidebar row and banner.
     func runningJob(courseId: String) -> ActiveJob? {
         jobs.first { $0.courseId == courseId }

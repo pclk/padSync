@@ -193,6 +193,14 @@ export async function courseSources(courseId: string, includeDeleted = false): P
   return rows.filter((r) => includeDeleted || !r.deleted).sort((a, b) => a.data.path.localeCompare(b.data.path));
 }
 
+/** Files waiting for you: how many, and why ("2 new", "1 failed"). The sidebar and the course banner share it. */
+export function pendingFiles(sources: readonly SourceEntity[]): { count: number; reasons: string[] } {
+  const states = (["new", "changed", "failed"] as const)
+    .map((state) => ({ state, n: sources.filter((s) => s.data.state === state).length }))
+    .filter(({ n }) => n);
+  return { count: states.reduce((sum, { n }) => sum + n, 0), reasons: states.map(({ state, n }) => `${n} ${state}`) };
+}
+
 /** The notebooks in a course: in its folder or any folder inside it. Books on the shelf never are. */
 export async function courseNotebooks(courseId: string): Promise<NotebookEntity[]> {
   const all = (await db.entities.where("kind").anyOf("notebook", "folder").toArray()).filter((e) => !e.deleted) as (NotebookEntity | FolderEntity)[];

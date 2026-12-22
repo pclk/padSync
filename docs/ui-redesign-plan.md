@@ -887,7 +887,9 @@ checks and its gate. Tick a step only with its evidence recorded beneath it.
       tool sidebar shows only the tool in use. Expanding it, or the keys, reach the rest. Touch and
       pen keep every tool one tap away.
     - **H-100:** `/sources` without a course shows the Library's sidebar beside its empty state; a
-      folder there opens in the Library.
+      folder there opens in the Library. Superseded on 2026-12-22: the sidebar has no Sources row on
+      either platform, so this address opens the Library. A course's row counts its files that need
+      attention, and on the Mac right-click opens its Sources.
     - **The native Mac notebook** fits the page to its pane, refitting as the chat or outline opens,
       until you zoom yourself. "Fit Width" in the ⋯ menu goes back to fitting.
     - The new shots are in `docs/ui-redesign-shots/` (the Mac-size web library, notebook and

@@ -54,7 +54,6 @@ struct MacSidebar: View {
                 .accessibilityValue("\(counts.due) due, \(counts.fresh) new, \(app.store.pendingCardsCount) to approve")
                 row("Chats", icon: "bubble.left.and.bubble.right", here: app.route == .chats) { app.route = .chats }
                 row("Books", icon: "book", here: app.route == .books) { app.route = .books }
-                row("Sources", icon: "doc.on.doc", here: showingSources) { app.openSources() }
                 if let id = model.ipadNotebookId, let nb = model.snapshot.notebookMap[id] {
                     // With a session left on it, this row resumes it (its page), so the home
                     // strip needn't show the notebook again (H-095).
@@ -141,11 +140,6 @@ struct MacSidebar: View {
         }
     }
 
-    private var showingSources: Bool {
-        if case .sources = app.route { return true }
-        return false
-    }
-
     private func groupTitle(_ title: String) -> some View {
         Text(title).font(.system(size: 12, weight: .semibold)).foregroundStyle(Pad.slate500)
     }
@@ -218,28 +212,37 @@ struct MacSidebar: View {
         .padding(.vertical, 10)
     }
 
-    /// A folder's row, with its subfolders unfolded when the open folder is inside it.
+    /// A folder's row, with its subfolders unfolded when the open folder is inside it. A course also
+    /// counts its new, changed and failed files (its spinner replaces that while a job runs), and
+    /// right-click opens its Sources.
     private func folderRows(_ f: LibraryFolder, depth: Int) -> AnyView {
         let path = app.currentFolderId.isEmpty ? [] : model.breadcrumb(for: app.currentFolderId)
         let onPath = path.contains { $0.id == f.id }
         let here = (app.route == .library) && app.currentFolderId == f.id
         let course = f.courseCode != nil
+        let busy = app.sources.runningJob(courseId: f.id) != nil
+        let pending = course && !busy ? MacSourcesModel.pendingFiles(app.sources.sourcesByCourse[f.id] ?? []) : (count: 0, reasons: [])
+        let files = pending.reasons.isEmpty ? "" : "Files: " + pending.reasons.joined(separator: " · ")
         return AnyView(VStack(spacing: 2) {
-            row(f.courseCode ?? f.name, icon: course ? "graduationcap" : "folder", here: here,
-                busy: app.sources.runningJob(courseId: f.id) != nil, drop: f.id, depth: depth, code: f.courseCode, open: onPath) {
+            row(f.courseCode ?? f.name, icon: course ? "graduationcap" : "folder", here: here, count: pending.count, tint: Pad.amber600,
+                busy: busy, drop: f.id, depth: depth, code: f.courseCode, open: onPath) {
                 app.currentFolderId = f.id
                 app.route = .library
             }
-            .help(f.name)
+            .help(files.isEmpty ? f.name : "\(f.name)\n\(files)")
+            .accessibilityValue(files)
+            .contextMenu {
+                if course { Button("Open Sources") { app.openSources(courseId: f.id) } }
+            }
             if onPath && depth < path.count {
                 ForEach(model.folders(in: f.id)) { folderRows($0, depth: depth + 1) }
             }
         })
     }
 
-    private func row(_ title: String, icon: String?, here: Bool, count: Int = 0, hint: String? = nil,
+    private func row(_ title: String, icon: String?, here: Bool, count: Int = 0, tint: Color = Pad.accent, hint: String? = nil,
                      busy: Bool = false, drop: String? = nil, depth: Int = 0, code: String? = nil, open: Bool = false, action: @escaping () -> Void) -> some View {
-        SidebarRow(title: title, icon: icon, here: here, count: count, hint: hint, busy: busy,
+        SidebarRow(title: title, icon: icon, here: here, count: count, tint: tint, hint: hint, busy: busy,
                    isDrop: drop != nil && dropTarget == drop, leading: CGFloat(min(depth, 6)) * 14, code: code, open: open, action: action)
             .modifier(FolderDrop(folder: drop, onItems: drop.map { to in { ids in moveTo(ids, to) } },
                                  onFiles: drop.map { to in { urls in importFiles(urls, to) } }, dropTarget: $dropTarget))
@@ -278,6 +281,7 @@ private struct SidebarRow: View {
     let icon: String?
     let here: Bool
     let count: Int
+    let tint: Color
     let hint: String?
     let busy: Bool
     let isDrop: Bool
@@ -302,7 +306,7 @@ private struct SidebarRow: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 if busy { ActivityLabel(text: "").help("Working on the Mac") }
-                PadCount(value: count, tint: Pad.accent)
+                PadCount(value: count, tint: tint)
                 if code != nil { Image(systemName: open ? "chevron.down" : "chevron.right").font(.caption).foregroundStyle(Pad.slate500) }
             }
             .font(Pad.font(Pad.body, here ? .semibold : .regular))

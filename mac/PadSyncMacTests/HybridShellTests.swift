@@ -3,6 +3,7 @@ import GRDB
 import PadData
 import PDFKit
 import PadModel
+import SwiftUI
 import XCTest
 @testable import padSync
 
@@ -30,6 +31,43 @@ final class HybridShellTests: XCTestCase {
         XCTAssertEqual(AppDelegate.initialShellMode(arguments: ["padSync", "-webShell"]), .web)
         XCTAssertEqual(AppDelegate.initialShellMode(arguments: ["padSync", "-testControlPort", "47811"]), .web)
         XCTAssertEqual(AppDelegate.initialShellMode(arguments: ["padSync", "-testControlPort", "47811", "-nativeShell"]), .native)
+    }
+
+    /// The sidebar has no Sources row: a course's row opens its Sources from its right-click menu.
+    func testSidebarCourseMenuOpensItsSources() async throws {
+        let db = try AppDatabase.inMemory()
+        func folder(_ id: String, _ data: [String: JSONValue]) -> Entity {
+            Entity(id: id, kind: .folder, notebookId: "", parentId: "", data: .object(data), hlc: "", deleted: false, dirty: false)
+        }
+        try db.save([folder("course", ["name": .string("CS1231S Discrete"), "course": .object(["code": .string("CS1231S")])]),
+                     folder("plain", ["name": .string("Admin")])])
+        let app = MacAppModel(store: MacStore(database: db, transport: StubTransport()), webController: WebController())
+        for _ in 0..<200 where app.library.snapshot.folders.count < 2 { try await Task.sleep(for: .milliseconds(10)) }
+
+        let size = NSSize(width: 254, height: 700)
+        let host = NSHostingView(rootView: MacSidebar(app: app, onSignIn: {}, onNewCourse: {}, onNewFolder: {}).frame(width: size.width, height: size.height))
+        let window = NSWindow(contentRect: NSRect(origin: NSPoint(x: -10_000, y: -10_000), size: size), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        window.orderFrontRegardless()
+        defer { window.close() }
+        host.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(200))
+
+        // Right-click down the middle of the sidebar: only the course's row answers with a menu.
+        var menus: [(y: CGFloat, menu: NSMenu)] = []
+        for y in stride(from: CGFloat(4), to: size.height, by: 8) {
+            let at = NSPoint(x: 120, y: y)
+            let event = try XCTUnwrap(NSEvent.mouseEvent(with: .rightMouseDown, location: at, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                         windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+            if let menu = host.menu(for: event), !menu.items.isEmpty { menus.append((y, menu)) }
+        }
+        XCTAssertFalse(menus.isEmpty)
+        XCTAssertTrue(menus.allSatisfy { $0.menu.items.map(\.title) == ["Open Sources"] }, "\(menus.map { $0.menu.items.map(\.title) })")
+        XCTAssertLessThan((menus.last?.y ?? 0) - (menus.first?.y ?? 0), 44, "one row")
+        try XCTUnwrap(menus.first).menu.performActionForItem(at: 0)
+        XCTAssertEqual(app.route, .sources(courseId: "course"))
+        XCTAssertEqual(app.sources.selectedCourseId, "course")
     }
 
     func testMacRoutesPreserveDeckAndReturnThroughTemporaryTools() throws {

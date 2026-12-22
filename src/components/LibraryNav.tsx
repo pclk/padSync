@@ -3,10 +3,11 @@ import { Link } from "react-router";
 import { useSyncExternalStore, type DragEvent, type ReactNode } from "react";
 import { isGuest } from "@/lib/guest";
 import { folderOf, sortFolders } from "@/lib/library";
-import { courseSources } from "@/lib/sources";
+import { courseSources, pendingFiles } from "@/lib/sources";
 import { LABELS as JOB_LABELS, useCourseJobs } from "@/lib/course-jobs";
 import type { FolderEntity, NotebookEntity, SourceEntity } from "@/lib/types";
 import { Icon, Logo } from "./Icons";
+import { CountBadge } from "./Quiet";
 import { SyncBadge } from "./SyncBadge";
 import { CardsLink } from "./cards/CardsLink";
 
@@ -31,12 +32,11 @@ const rowClass = (here: boolean, drop: boolean) =>
     : here ? "bg-slate-100 font-medium text-slate-900"
     : "text-slate-700 hover:bg-slate-50"}`;
 
-export function LibrarySidebar({ folders, path, shelf, sources = false, recent = [], busyCourses, ipad, resume, sync, dropHandlers, dropTarget, onOpen, onOpenNotebook, onNewCourse, onNewFolder }: {
+export function LibrarySidebar({ folders, path, shelf, recent = [], busyCourses, ipad, resume, sync, dropHandlers, dropTarget, onOpen, onOpenNotebook, onNewCourse, onNewFolder }: {
   folders: FolderEntity[];
   /** The open folder's path from the top level; empty at the top level. */
   path: FolderEntity[];
   recent?: NotebookEntity[];
-  sources?: boolean;
   shelf: boolean;
   /** Courses with a job running on the Mac. */
   busyCourses: ReadonlySet<string>;
@@ -71,7 +71,9 @@ export function LibrarySidebar({ folders, path, shelf, sources = false, recent =
           title={f.data.name} className={rowClass(f.id === current, dropTarget === f.id)} style={depth ? { paddingLeft: 10 + depth * 14 } : undefined}>
           <Icon name={course ? "school" : "folder"} className="shrink-0 text-slate-500" />
           <span className="min-w-0 flex-1 truncate">{f.data.name}</span>
-          {busyCourses.has(f.id) && <><Icon name="refresh" className="shrink-0 animate-spin text-brand-600 motion-reduce:animate-none" /><span className="sr-only">Working on the Mac</span></>}
+          {busyCourses.has(f.id)
+            ? <><Icon name="refresh" className="shrink-0 animate-spin text-brand-600 motion-reduce:animate-none" /><span className="sr-only">Working on the Mac</span></>
+            : course && <CourseFilesBadge courseId={f.id} />}
         </button>
         {!!children.length && <ul>{children.map((c) => row(c, depth + 1))}</ul>}
       </li>
@@ -88,7 +90,7 @@ export function LibrarySidebar({ folders, path, shelf, sources = false, recent =
 
       <ul className="space-y-0.5">
         <li>
-          <button type="button" onClick={() => onOpen("")} data-drop="" {...dropHandlers} aria-current={!current && !sources ? "page" : undefined} className={rowClass(!current && !sources, dropTarget === "")}>
+          <button type="button" onClick={() => onOpen("")} data-drop="" {...dropHandlers} aria-current={!current ? "page" : undefined} className={rowClass(!current, dropTarget === "")}>
             <Icon name="library" className="shrink-0 text-slate-500" />
             <span className="flex-1">Library</span>
           </button>
@@ -99,11 +101,6 @@ export function LibrarySidebar({ folders, path, shelf, sources = false, recent =
             <Icon name="book" className="shrink-0 text-slate-500" />
             <span className="flex-1">Books</span>
           </button>
-        </li>
-        <li>
-          <Link to="/sources" aria-current={sources ? "page" : undefined} className={rowClass(sources, false)}>
-            <Icon name="file" className="shrink-0 text-slate-500" />Sources
-          </Link>
         </li>
         {ipad && (
           <li className="group flex items-center" {...(resume ? { "data-resume-session": "" } : {})}>
@@ -160,14 +157,24 @@ export function LibrarySidebar({ folders, path, shelf, sources = false, recent =
   );
 }
 
+/** A course's files on the Mac, without the ones gone from its folder; undefined while they load. */
+function useCourseFiles(courseId: string): SourceEntity[] | undefined {
+  const sources = useLiveQuery(() => courseSources(courseId), [courseId]);
+  return Array.isArray(sources) ? (sources as SourceEntity[]).filter((s) => s.data.state !== "deleted") : undefined;
+}
+
+/** How many of a course's files are new, changed or failed. A running job's spinner replaces it. */
+function CourseFilesBadge({ courseId }: { courseId: string }) {
+  const { count, reasons } = pendingFiles(useCourseFiles(courseId) ?? []);
+  return count ? <span title={`Files: ${reasons.join(" · ")}`}><CountBadge value={count} tone="warn" /></span> : null;
+}
+
 /** The course the open folder belongs to: its sources on the Mac, what's new there, and what's running. */
 export function CourseBanner({ course, inside }: { course: FolderEntity; inside: boolean }) {
   const code = course.data.course?.code ?? "";
-  const sources = useLiveQuery(() => courseSources(course.id), [course.id]);
   const jobs = useCourseJobs(course.id);
-  const list = Array.isArray(sources) ? (sources as SourceEntity[]).filter((s) => s.data.state !== "deleted") : undefined;
-  const count = (state: SourceEntity["data"]["state"]) => list?.filter((s) => s.data.state === state).length ?? 0;
-  const pending = [count("new") && `${count("new")} new`, count("changed") && `${count("changed")} changed`, count("failed") && `${count("failed")} failed`].filter(Boolean);
+  const list = useCourseFiles(course.id);
+  const pending = pendingFiles(list ?? []).reasons;
   const job = jobs[0];
   const status = job
     ? `${JOB_LABELS[job.kind].running}${jobs.length > 1 ? ` +${jobs.length - 1}` : ""}${job.status === "away" ? " · waiting for the Mac" : "…"}`

@@ -76,8 +76,7 @@ struct CourseBanner: View {
     var body: some View {
         let code = course.courseCode ?? ""
         let live = sources?.filter { $0.state != "deleted" }
-        let count = { (state: String) in live?.filter { $0.state == state }.count ?? 0 }
-        let pending = [count("new") > 0 ? "\(count("new")) new" : nil, count("changed") > 0 ? "\(count("changed")) changed" : nil, count("failed") > 0 ? "\(count("failed")) failed" : nil].compactMap { $0 }
+        let pending = MacSourcesModel.pendingFiles(live ?? []).reasons
         let status: String = if let job {
             job.runningLabel + (job.status == "away" ? " · waiting for the Mac" : "…")
         } else if let live {

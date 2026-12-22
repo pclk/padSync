@@ -49,14 +49,15 @@ settings, selected inputs and model choices together.
 
 ![The course code connects a synced library folder to a directory on the Mac. The course folder stores topics and weeks while the Mac holds originals.](figures/course-roots.svg)
 
-**Mac.** In **Sources → New course**, use **Import files** to copy originals
-to the default folder. Replace existing files in Finder. **Scan folder**,
-choose a preset, model and effort, then propose and approve syllabus topics.
+**Mac.** Choose **New course…** from the + beside **Collections**, then open
+the course's Sources. Use **Import files** to copy originals to the default
+folder. Replace existing files in Finder. **Scan folder**, choose a preset, model
+and effort, then propose and approve syllabus topics.
 Tick pending files to adjust the estimate and select **Update pages**. The board
 lists weekly notebooks and files needing attention. Repeat the scan and update
 for new lectures.
 
-**Browser.** In a library folder, choose **Sources → Make it a course**.
+**Browser.** In a library folder, choose **Make it a course**.
 The course code names its Mac directory.
 
 ```
@@ -885,7 +886,7 @@ annotations page by page and holds uncertain matches in the placement tray.
 
 ## Live workspace
 
-On the Mac, open **Sources** and select the course. The SwiftUI workspace keeps model output
+On the Mac, open the course's **Sources**. The SwiftUI workspace keeps model output
 above a resizable original and page preview. **Auto** follows citations. **Compare**
 shows the published version alongside the new one. **Run log** lists calls in sequence.
 **Direct** changes instructions and the current call and token limits. Use **Create page** for a
@@ -901,7 +902,7 @@ The native screens send data requests through the background course job service
 local WebKit reader draws the same sanitized notebook column with bundled styles and
 math fonts. Activities open in their own ephemeral reader without app handlers.
 
-In the browser, open the course in **Sources**. **Pages** shows the notebook list.
+In the browser, open the course's **Sources**. **Pages** shows the notebook list.
 Choose **Follow generation** to see
 the latest draft or select an Overview or Reference to stay on it. The top pane shows the
 model activity exposed by the provider. Below, the original file sits beside the rendered

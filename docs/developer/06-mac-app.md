@@ -182,6 +182,10 @@ device's work. See `mac/PadSyncMacTests/NotebookEditingTests.swift`.
   with the site deployment.
 - **Navigate** with ⌘K to find notebooks, conversations and commands. ⌃⌘S toggles the sidebar.
   ⌘[ and ⌘] step through history, including folder and deck selections.
+- **Sources** open from a course: click the file count on its card, use the line at the top of its
+  page in the Library, or right-click it in the sidebar and choose **Open Sources**. ⌘K → **Sources** returns to the last
+  course. The amber number beside a course counts its new, changed and failed files
+  (`MacSourcesModel.pendingFiles`). A spinner replaces it while a job runs.
 - **Import** with ⌘I. PDF imports go to the server, so the iPad can open them while this Mac is
   off. In **Import options**, preview a batch or turn that off to keep the originals on this Mac.
   An import made offline is saved here and sent once the Mac reconnects. `MacPDFUploads.swift`

@@ -38,7 +38,7 @@ without a session.
 | `/` | `Library.tsx` | Folders, notebooks, the books shelf, courses, importing, search, *Continue*, *Recently deleted*. |
 | `/notebook?id=…` | `NotebookEditor.tsx` | Writing, the toolbar, and on the Mac the side panel. |
 | `/cards?notebook=…` | `cards/CardsView.tsx` | Reviewing, approving and browsing flashcards, with the cards chat beside them. |
-| `/sources?course=…` | `sources/SourcesView.tsx` | Course files, processing and the orphan tray. |
+| `/sources?course=…` | `sources/SourcesView.tsx` | Course files, processing and the orphan tray. Without a course it opens the library. |
 | `/review?job=…&notebook=…` | `ReviewView.tsx` | Inspect returned files and accept or reject proposed changes. |
 | `/mac-tools` | `MacReaderTools.tsx` | Compatibility route for earlier Mac clients. |
 | `/settings` | `SettingsView.tsx` | Device and account settings, AI models, device tokens, diagnostics. |
@@ -85,7 +85,9 @@ the home screen:
 - **Continue** offers recent notebooks.
 - **Thumbnails** (`src/lib/thumbnail.ts`) are drawn from local rows when a card scrolls into view,
   never stored.
-- **Courses** are folders with a course code. The library marks a course whose Mac job is running.
+- **Courses** are folders with a course code. Open a course's Sources from its card or from the line
+  at the top of its page. In the sidebar, a course shows how many of its files are new, changed or
+  failed (`pendingFiles` in `src/lib/sources.ts`), or a spinner while its Mac job runs.
 - **Books** live on their own shelf (`Bookshelf.tsx`), apart from notebooks.
 
 `lastEditedTimes` reads live notebooks and looks up the newest child stamp per
