@@ -195,7 +195,7 @@ struct MacNotebookView: View {
                 .help("Show or hide contents").accessibilityLabel("Contents")
             Text(model.title).font(Pad.font(Pad.title, .semibold)).foregroundStyle(Pad.text).lineLimit(1)
             if let pageIndex, model.sections.count > 1 {
-                Text("Page \(pageIndex + 1) of \(model.sections.count)").font(Pad.numbers(12, .regular)).foregroundStyle(Pad.textFaint)
+                Text("Page \(pageIndex + 1) of \(model.sections.count)").font(Pad.numbers(12, .regular)).foregroundStyle(Pad.textFaint).lineLimit(1)
             }
             if let msg = model.statusMessage {
                 PadChip(text: msg)
@@ -222,9 +222,16 @@ struct MacNotebookView: View {
             .disabled(model.sections.isEmpty || !model.editor.available)
             .help("Add text or an image. Click a page and press ⌘V to paste there.")
             .accessibilityLabel("Insert on page")
+            NotebookConnectionButton(connection: store.notebookConnection, sync: store.sync)
             Button {
                 if model.followIPad { model.followIPad = false } else { resumeFollow() }
-            } label: { Label("Follow iPad", systemImage: "ipad.landscape").fixedSize() }
+            } label: {
+                if width < 820 {
+                    Label("Follow iPad", systemImage: "ipad.landscape").labelStyle(.iconOnly)
+                } else {
+                    Label("Follow iPad", systemImage: "ipad.landscape").fixedSize()
+                }
+            }
                 .buttonStyle(.pad(.ghost, small: true, pressed: model.followIPad && iPadHere))
                 .disabled(model.editor.isEditing)
                 .help(model.followIPad ? "Stop following the iPad" : "Scroll along with the iPad")

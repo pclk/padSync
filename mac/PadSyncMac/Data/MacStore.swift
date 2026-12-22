@@ -68,13 +68,7 @@ final class MacStore {
     let socket: SyncSocket
     let transport: SyncTransport
 
-    private(set) var nearbyConnected = false
-    var nearbyEnabled = UserDefaults.standard.object(forKey: "padsync.mac.nearby") as? Bool ?? true {
-        didSet {
-            UserDefaults.standard.set(nearbyEnabled, forKey: "padsync.mac.nearby")
-            socket.nearby?.enabled = nearbyEnabled
-        }
-    }
+    let notebookConnection: NotebookConnection
     @ObservationIgnored private var ended: [String: Date] = [:]
     private(set) var socketStatus: SyncSocket.Status = .suspended
     private(set) var pendingCardsCount: Int = 0
@@ -112,6 +106,7 @@ final class MacStore {
             makeConnection: { URLSessionRoomConnection() },
             makeRequest: { await Server.syncSocketRequest() }
         )
+        notebookConnection = NotebookConnection(link: self.socket.nearby, key: "padsync.mac.nearby")
         wireSocket()
         observePendingCards()
     }
@@ -167,8 +162,6 @@ final class MacStore {
     // MARK: - Socket wiring
 
     private func wireSocket() {
-        socket.nearby?.enabled = nearbyEnabled
-        socket.nearby?.onStatus = { [weak self] connected in self?.nearbyConnected = connected }
         socket.nearby?.onPreview = { [weak self] msg in
             switch msg["t"] as? String {
             case "ink": self?.handleInkFrame(msg)

@@ -53,6 +53,9 @@ export function SyncTimingSettings() {
   const forecast = useMemo(() => forecastUsage(config), [config]);
 
   return <SettingsSection id="performance" description="How quickly ink, scrolling and chat replies reach your other devices. Faster sends more requests; the forecast below shows what that costs.">
+    <SettingRow title="Notebook connection" hint="The web editor uses the server. For a local connection, choose Automatic in the Mac app under Settings → Performance and on iPad under Settings → Sync. Saved edits and chat always use the server.">
+      <StatusPill tone="off">Server only</StatusPill>
+    </SettingRow>
     <div>
       <div role="radiogroup" aria-label="Performance preset" className="grid gap-2 sm:grid-cols-3">
         {presets.map(name => {
