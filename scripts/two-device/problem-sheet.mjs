@@ -5,7 +5,7 @@
 import { mkdtempSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { BASE, devices, rows, until } from "./devices.mjs";
+import { BASE, devices, rows, until, wait } from "./devices.mjs";
 
 const failures = [];
 const check = (ok, what, detail = "") => { console.log(`${ok ? "✓" : "✗"} ${what}${detail ? ` (${detail})` : ""}`); if (!ok) failures.push(what); };
@@ -31,6 +31,10 @@ try {
   // The Library loads first: wait for either before choosing (an empty one has no Import button).
   const importButton = mac.page.getByRole("button", { name: "Import", exact: true });
   await until(async () => (await sheetButton.isVisible().catch(() => false)) || (await importButton.isVisible().catch(() => false)), 20_000);
+  // Until the first sync lands, a library with notebooks looks empty for a moment, and its inline
+  // panel goes away mid-click on a busy machine (as in importFile).
+  await until(async () => (await importButton.isVisible().catch(() => false)) || (await mac.page.locator('[data-sync-view="synced"], [data-sync-view="local-only"]').count()) > 0, 20_000);
+  if (!(await importButton.isVisible().catch(() => false))) await wait(200);
   if (!(await sheetButton.isVisible().catch(() => false))) await importButton.click();
   await sheetButton.click();
   await mac.page.setInputFiles('input[aria-label="Question sheet PDF"]', sheet);
