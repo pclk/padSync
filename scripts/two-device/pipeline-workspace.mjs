@@ -276,15 +276,18 @@ try {
       processed: { fingerprint: "lab", at: t, units: 0 } }),
     seed(course + "-pending", "source", { ...pdf, name: "Next.pdf", path: "Next.pdf", state: "new", fingerprint: "next" }),
   ] });
+  await mac.page.evaluate(id => localStorage.setItem("padsync.pipeline.sourcePlan." + id,
+    JSON.stringify({mode:"only", week:1, files:{}, lectures:false})), course);
   await mac.page.goto(BASE + "/sources?course=" + course);
   const lab = mac.page.getByTestId("source-row").filter({ hasText: "Lab.pdf" });
   await lab.getByText("No matches", { exact: true }).waitFor();
   await lab.getByText("Lab.pdf", { exact: true }).click();
-  await mac.page.getByTitle("Select only this file to reprocess").click();
   const posting = mac.page.waitForRequest(req => req.url().endsWith("/api/jobs") && req.method() === "POST");
-  await mac.page.getByRole("button", { name: "Reprocess 1 ticked" }).click();
+  await mac.page.getByTitle("Reprocess this file").click();
   const reread = JSON.parse((await posting).postDataJSON().files.find(f => f.path === "pipeline.json").text);
   assert.deepEqual(reread.only, [file]);
+  assert.equal(reread.weekScope, undefined);
+  assert.equal(reread.planning.requireAll, true);
   assert.equal(reread.sources.find(s => s.id === file).state, "processed");
   const retry = (await claimPipeline(course)).value;
   await api("/api/bridge/jobs/" + retry.id, {

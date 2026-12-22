@@ -10,7 +10,7 @@ import { postToMac, cardsNotice, cardsWaiting, notifyMac, setMacBadge } from "@/
 export function MacApp() {
   useEffect(() => {
     const host = window as Window & { padsyncMaterials?: typeof macMaterials };
-    host.padsyncMaterials = macMaterials;
+    host.padsyncMaterials = Object.assign(macMaterials, { processFiles: true });
     return () => { delete host.padsyncMaterials; };
   }, []);
   const jobs = useCourseJobs();

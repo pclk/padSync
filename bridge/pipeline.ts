@@ -245,6 +245,8 @@ export interface Unit {
   kind: UnitKind;
   /** Primary first: where the unit is placed. The rest are cross-links. */
   concepts: string[];
+  /** File week for evidence attached to a topic with no syllabus week. */
+  sourceWeek?: number;
   /** 1-based page the quote starts on. */
   page?: number;
   quote: string;
@@ -908,7 +910,7 @@ export function breakdownInputHash(concepts: Pick<Concept, "id" | "label" | "par
   const tree = [...concepts].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)).map(({ id, label, parent, week }) => ({ id, label, parent, week }));
   return createHash("sha256").update(JSON.stringify({ v: BREAKDOWN_VERSION, sourceClass, concepts: tree, prompt: breakdownPrompt.toString(), maths: 2,
     // Keep the existing hash for standard reads. A different scope must never reuse a partial read.
-    ...(reading.teaching && reading.teaching!=="faithful" ? {library:2, teaching:reading.teaching} : {}),
+    ...(reading.teaching && reading.teaching!=="faithful" ? {library:3, teaching:reading.teaching} : {}),
     ...(reading.smallParts ? { smallParts: true } : {}), ...(reading.fullBooks ? { fullBooks: true } : {}) })).digest("hex");
 }
 
@@ -1260,19 +1262,27 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
   const teaching = req.teaching === "learning" || req.teaching === "balanced" ? req.teaching : undefined;
   const inScope = (week:number) => !scope || scope.includes(week);
   const topics = req.concepts.filter(c=>inScope(conceptWeek(c.id, byId)));
-  if (!topics.length) throw new Error("There are no approved topics for the selected weeks.");
+  const unplaced = teaching ? req.concepts.filter(c=>!conceptWeek(c.id, byId)) : [];
+  const undatedIds = new Set(unplaced.map(c=>c.id));
+  if (!topics.length && !unplaced.length) throw new Error("There are no approved topics for the selected weeks.");
+  // A week on a file limits which *dated* topics are eligible. An older
+  // syllabus can also have approved, undated topics. Try those in this
+  // file's week, but only place them if the file actually supplies evidence.
   const sourceTopics = (s:PipelineSource) => {
     const assigned=req.sourceWeeks?.[s.id];
-    return teaching && assigned && s.class!=="admin" ? topics.filter(c=>conceptWeek(c.id,byId)===assigned) : topics;
+    if (!teaching || !assigned || s.class==="admin") return topics;
+    return [...topics.filter(c=>conceptWeek(c.id,byId)===assigned),
+      ...unplaced.map(c=>({...c,week:assigned}))];
   };
   const weeksTouched = new Set<number>();
   const touched = new Set<string>();
   const touch = (units: Unit[]) => {
     for (const u of units) {
       for (const c of u.concepts) {
-        if (!inScope(conceptWeek(c, byId))) continue;
+        const week = conceptWeek(c, byId) || u.sourceWeek || 0;
+        if (!inScope(week)) continue;
         touched.add(c);
-        weeksTouched.add(conceptWeek(c, byId));
+        weeksTouched.add(week);
       }
     }
   };
@@ -1329,6 +1339,9 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
       const b = done.get(sid);
       if (!b) continue;
       for (const u of b.units) {
+        // An undated topic may have evidence from several weeks. A limited
+        // update must never import its original images from another week.
+        if (u.sourceWeek && !inScope(u.sourceWeek) && undatedIds.has(u.concepts[0])) continue;
         // Previously processed ranges of this PDF remain on disk. Only the
         // range explicitly admitted to this update can become new evidence.
         if (teaching && u.visual && req.pageRanges?.[sid] &&
@@ -1372,7 +1385,8 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     // Apply before prefetch, file hashing, OCR, mathematical readings and retries.
     const todo = req.sources.filter((s) => (!scope || (req.sourceWeeks && scope.includes(req.sourceWeeks[s.id]))) && (want ? want.has(s.id) : s.state === "new" || s.state === "changed" || s.state === "failed") && s.state !== "deleted");
     const planning = req.planning;
-    const coverageTopics = topics.map(c => ({id:c.id, parent:c.parent, label:c.label, week:conceptWeek(c.id, byId)}));
+    const coverageTopics = (scope && unplaced.length ? [...topics,...unplaced] : topics)
+      .map(c => ({id:c.id, parent:c.parent, label:c.label, week:conceptWeek(c.id, byId)}));
     const summarize = async () => evidenceSummary(coverageTopics, (await indexEvidence(false)).unitById.values());
     if (req.step === "plan" && !planning) throw new Error("Choose Assisted or Autonomous processing first.");
     if (planning) {
@@ -1455,7 +1469,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
             return;
           }
           const conceptIds = new Set(topics.map(c=>c.id));
-          const tree = JSON.stringify(topics.map(({ id, label, parent }) => ({ id, label, parent, week: conceptWeek(id, byId) })));
+          const tree = JSON.stringify(topics.map(({ id, label, parent, week }) => ({ id, label, parent, week: week ?? conceptWeek(id, byId) })));
           const video = s.class === "video";
           if (video) status(`transcribing`);
           const text = await (video ? videos(() => textOf(s, file)) : textOf(s, file));
@@ -1574,6 +1588,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
           // An exact excerpt with a unique syllabus match can go straight to
           // the writer. Never use degraded text as a quotation.
           const direct = new Map<number,Unit[]>();
+          const unreadable = new Set<number>();
           // In study mode the writer sees the admitted originals. Never turn
           // damaged OCR or a model's interpretation into a quote or answer key.
           if (teaching && (pdf || still) && s.class !== "admin") {
@@ -1582,17 +1597,25 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
             const visual = eligible.filter(n => still || pair || !pages[n-1].trim() || scanned.has(n) || figures?.[n-1] ||
               needsPageImage(pages[n-1]) || s.class==="problem" || protectedSource(s.path));
             if (visual.length && !pdfPages) return hold("Choose an image-capable writer to read the original pages.");
-            const routed = await visualTopics(topics.map(c=>({...c,week:conceptWeek(c.id,byId)})),
-              pages,visual,matches,s.name,read);
-            if (routed.size!==visual.length)
-              return hold("Assign the file or its page ranges to a week. Uncertain pages: "+
-                visual.filter(n=>!routed.has(n)).slice(0,12).join(", ")+".");
-            if (visual.length) {
-              status("indexing "+visual.length+" original pages locally");
+            const routed = await visualTopics(topics.map(c=>({...c,week:c.week ?? conceptWeek(c.id,byId)})),
+              pages,visual,matches,s.name,read,{
+                lecture: !!ordinary && !book,
+                hasUndated: !!req.sourceWeeks?.[s.id] && unplaced.length>0,
+              });
+            // Unmatched readable slides still get the checked passage reader.
+            // Never quote unreliable OCR, or discard the entire deck over it.
+            for (const n of visual) {
+              if (!routed.has(n) && (scanned.has(n) || !pages[n-1].trim() || needsPageImage(pages[n-1]) || !ordinary))
+                unreadable.add(n);
+            }
+            if (unreadable.size) result.warnings.push(s.name+": no topic match for original pages "+[...unreadable].join(", ")+".");
+            const originalsToRead = visual.filter(n=>routed.has(n));
+            if (originalsToRead.length) {
+              status("indexing "+originalsToRead.length+" original pages locally");
               await mkdir(join(work,"figures"),{recursive:true});
-              for (let i=0;i<visual.length;i+=8) {
+              for (let i=0;i<originalsToRead.length;i+=8) {
                 aborted();
-                const batch = visual.slice(i,i+8);
+                const batch = originalsToRead.slice(i,i+8);
                 const images = await pdfPages!(file,batch,1320);
                 for (const n of batch) {
                   const bytes = images["page-"+n+".jpg"];
@@ -1728,7 +1751,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
           const pictureOnly = still && !pages[0]?.trim();
           if (pictureOnly && !pdfPages) throw new Error("No readable text. Choose an image-capable model to index this picture.");
           const clips = teaching && video && times && !protectedSource(s.path) ? lectureClips(pages,times,topics,unitId) : [];
-          const included = clips.length ? [] : eligible.filter(n => !direct.has(n) && !reusablePages.has(n) && !registered.has(n)).map(n => n - 1);
+          const included = clips.length ? [] : eligible.filter(n => !direct.has(n) && !unreadable.has(n) && !reusablePages.has(n) && !registered.has(n)).map(n => n - 1);
           const fresh = new Set(included);
           const freshPages = pages.map((v,i) => fresh.has(i) ? v : "");
           const freshFigures = figures?.map((v,i) => fresh.has(i) ? v : 0);
@@ -1811,6 +1834,8 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
             throw new Error("No material matched the approved topics. Check the selected weeks and pages, or use “Look for new concepts”, approve missing topics and retry this file.");
           }
           for (const unit of units) {
+            const week = req.sourceWeeks?.[s.id];
+            if (week && Number.isSafeInteger(week) && week>0 && unit.concepts.some(id=>undatedIds.has(id))) unit.sourceWeek=week;
             if (unit.page && transcribed.has(unit.page)) unit.md = true;
             const original = originals.get(unit.page ?? 0);
             if (original && unit.kind !== "figure") {
@@ -1977,7 +2002,10 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
           progress();
           const b = done.get(s.id);
           if (b && deps.snapshot && completed < total) {
-            for (const u of b.units) for (const id of u.concepts) changed.add(conceptWeek(id, byId));
+            for (const u of b.units) for (const id of u.concepts) {
+              const week = conceptWeek(id, byId);
+              if (week || !u.sourceWeek) changed.add(week);
+            }
             publishing = publishing.then(refreshDrafts).catch(e => {
               if (!deps.signal?.aborted) deps.progress("Could not refresh provisional pages: " + (e as Error).message);
             });
@@ -2041,6 +2069,17 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     for (const w of req.weeksToRender ?? []) if (Number.isInteger(w) && inScope(w)) weeksTouched.add(w);
   }
 
+  // Rebuild the same placement from saved evidence on later page-only runs.
+  // Earliest occurrence wins for repeated topics. Never edit the syllabus or
+  // infer a week for a child just because its parent has matching material.
+  if (unplaced.length) {
+    const firstWeek = new Map<string,number>();
+    for (const b of done.values()) for (const u of b.units) {
+      if (u.sourceWeek && inScope(u.sourceWeek)) for (const id of u.concepts)
+        firstWeek.set(id,Math.min(firstWeek.get(id) ?? Infinity,u.sourceWeek));
+    }
+    if (firstWeek.size) for (const c of unplaced) byId.set(c.id,{...c,week:firstWeek.get(c.id) ?? 0});
+  }
   let reviewBytes=0;
   if(deps.ink && !req.studio){
     await recoverInk();

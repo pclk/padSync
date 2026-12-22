@@ -180,6 +180,36 @@ describe("course jobs", () => {
     expect(posted).toEqual([]);
   });
 
+  it("retries the unchanged lecture files directly without including a pending book or changing the schedule", async () => {
+    const folder = await makeCourse("LinAlg");
+    const courseId = folder.id;
+    const keys = courseKeys(courseId);
+    const course = { code: "LinAlg", concepts: [{ id: "C1", label: "MATLAB", week: 1 }] };
+    const files = ["Week 1", "MATLAB", "Book"].map((id,i) => newEntity<"source",SourceData>("source",courseId,"",{
+      name:id+".pdf", path:id+".pdf", class:"readable", origin:"folder", fingerprint:id, size:100,
+      modifiedAt:1, addedAt:1, seenAt:1, state:i<2?"processed":"new",
+    },id));
+    await putEntities([{...folder,data:{...folder.data,course}},...files]);
+    const plan = {mode:"only",week:1,lectures:false,files:{Book:{fingerprint:"Book",role:"hold"}}};
+    writeValue(keys.sourcePlan,plan);
+    writeValue(keys.readingReport,{proposal:{files:files.map(({id,data})=>({id,path:data.path,fingerprint:id,use:"read"}))}});
+    writeValue(keys.pipelineLast,files.slice(0,2).map(({data})=>data.name+" · Assign the file or its page ranges to a week. Uncertain pages: 2.").join("\n"));
+    const review = await macMaterials({courseId, action:"review"}) as {retry:{id:string;fingerprint:string}[];last:string};
+    expect(review.last).not.toContain("Assign the file");
+    expect(review.retry.map(f=>f.id)).toEqual(["Week 1","MATLAB"]);
+    const run = (files:Record<string,string>) => macMaterials({courseId,action:"processFiles",files});
+    await expect(run({MATLAB:"replacement"})).rejects.toThrow("changed");
+    await expect(run({Book:"Book"})).rejects.toThrow("On hold");
+    await expect(run({})).rejects.toThrow();
+    expect(posted).toHaveLength(0);
+    await run(Object.fromEntries(review.retry.map(f=>[f.id,f.fingerprint])));
+    expect(posted[0].pipeline).toMatchObject({step:"process",planning:{requireAll:true},sourceWeeks:{"Week 1":1,MATLAB:0}});
+    expect(posted[0].pipeline?.weekScope).toBeUndefined();
+    expect([...(posted[0].pipeline!.only as string[])].sort()).toEqual(["MATLAB","Week 1"]);
+    expect(stored(keys.sourcePlan)).toEqual(plan);
+    await cancelCourseJob(inFlight()[0].id);
+  });
+
   it("reprocesses the exact Mac selection even when it has the same size as the pending set", async () => {
     const folder = await makeCourse("LinAlg");
     const courseId = folder.id;

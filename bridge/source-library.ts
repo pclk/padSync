@@ -80,6 +80,7 @@ export function mapPassages(pages: string[], topics: Topic[], perTopic?: number)
 export async function visualTopics(
   topics: (Topic & { week: number; parent?: string })[], pages: string[], selected: number[],
   matches: Map<number,string[]>, name: string, agent: AgentTask,
+  options: { lecture?: boolean; hasUndated?: boolean } = {},
 ) {
   const result = new Map<number,string[]>();
   const weeks = new Map(topics.map(t=>[t.id,t.week]));
@@ -92,7 +93,7 @@ export async function visualTopics(
   for (const n of selected) {
     const exact = matches.get(n);
     if (exact?.length && new Set(exact.map(id=>weeks.get(id))).size===1) result.set(n,exact);
-    else if (oneWeek && candidates.length<=7) result.set(n,candidates);
+    else if (oneWeek && !options.hasUndated && candidates.length<=7) result.set(n,candidates);
     else unresolved.push(n);
   }
   for (let i=0;i<unresolved.length;i+=64) {
@@ -110,6 +111,33 @@ export async function visualTopics(
       const ids = row.topics.filter((id):id is string=>weeks.has(id));
       if(ids.length && ids.length===row.topics.length && new Set(ids.map(id=>weeks.get(id))).size===1)
         result.set(row.page,[...new Set(ids)].slice(0,7));
+    }
+  }
+  // A continuation slide can be mostly artwork. Keep its original under
+  // the enclosing section, without claiming it covers a particular subtopic.
+  // Don't bridge gaps in selected ranges, different sections or other weeks.
+  if (options.lecture && result.size && result.size < selected.length) {
+    const parents = new Map(topics.map(t=>[t.id,t.parent]));
+    const section = (id:string) => {
+      const seen = new Set<string>();
+      for (let p=parents.get(id); p && weeks.get(p)===weeks.get(id) && !seen.has(p); p=parents.get(p)) {
+        seen.add(p);
+        id=p;
+      }
+      return id;
+    };
+    const sections = new Set([...result.values()].flatMap(ids=>ids.map(section)));
+    const singleSection = oneWeek && sections.size === 1 && result.size * 2 >= selected.length;
+    for (let i=0; i<selected.length;) {
+      if (result.has(selected[i])) { i++; continue; }
+      const first = selected[i++];
+      while (i<selected.length && selected[i]===selected[i-1]+1 && !result.has(selected[i])) i++;
+      const last = selected[i-1];
+      const anchors = [result.get(first-1),result.get(last+1)].flatMap(ids=>ids ?? []);
+      const roots = new Set(anchors.map(section));
+      if (roots.size===1 && (singleSection || (result.has(first-1) && result.has(last+1)))) {
+        for (let n=first;n<=last;n++) result.set(n,[section(anchors[0])]);
+      }
     }
   }
   return result;

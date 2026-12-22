@@ -67,6 +67,10 @@ struct MaterialsReview: Decodable {
     let pending: [String]
     let proposal: Proposal?
     let refresh: Bool
+    struct RetryFile: Decodable {
+        let id, fingerprint, path: String
+    }
+    let retry: [RetryFile]?
     let notes, last, scan: String?
 }
 
@@ -80,6 +84,9 @@ extension WebController {
             if (!refreshed || !web.isLoading), let url = web.url, Server.isServer(url),
                (try? await web.evaluateJavaScript("typeof window.padsyncMaterials === 'function'") as? Bool) == true {
                 let result = try await web.callAsyncJavaScript("""
+                    // Check before dispatch so a submission is never replayed.
+                    if ((request.action === "processFiles" || request.action === "review") &&
+                        !window.padsyncMaterials.processFiles) return {outdated: "yes"};
                     const duration = request.action === "inspect" || request.op === "revise" || ["tool:pdf", "tool:workbook"].includes(request.op) ? 300000 : 20000;
                     const timeout = new Promise((_, reject) => setTimeout(() =>
                       reject(new Error("No response. Reload to check the job before trying again.")), duration));
@@ -91,11 +98,11 @@ extension WebController {
                 if let json = result?["json"] { return json }
                 // The old offline page only accepts pending IDs. Native Sources can't see
                 // its web update banner. Replay only this read, never a submission.
-                if request["action"] as? String == "review",
-                   let rereads = request["reprocess"] as? [String: String], !rereads.isEmpty,
-                   result?["error"] == "The file list changed. Reload to review it." {
+                let rereads = request["reprocess"] as? [String: String]
+                if result?["outdated"] != nil || (request["action"] as? String == "review" &&
+                   rereads?.isEmpty == false && result?["error"] == "The file list changed. Reload to review it.") {
                     guard !refreshed else {
-                        throw MaterialsError(message: "Reprocessing needs an updated course service. Connect to the internet and retry.")
+                        throw MaterialsError(message: "Processing needs an updated course service. Connect to the internet and retry.")
                     }
                     refreshed = true
                     try await updateCourseService()
@@ -175,14 +182,19 @@ struct MacMaterialsView: View {
     private var selectionSummary: String {
         let count = (model.sourcesByCourse[course] ?? []).filter { $0.state != "deleted" }.count
         if let review, matches(review), let inspection = review.inspection {
-            return "\(inspection.count) to read · \(inspection.label)"
+            let count = selection.batch(inspection.rows, browsing: browsingWeek).count
+            if count == 0 { return "No files selected for this update" }
+            if directBatch { return "\(count) selected for this update" }
+            return "\(count) to read · \(inspection.label)"
         }
         return "\(picked.count) selected for update out of \(count) course files"
     }
 
     private var picked: [String] { (model.sourcesByCourse[course] ?? []).filter(selection.includes).map(\.id) }
     private var hasFiles: Bool { !pending.isEmpty || !selection.reprocess.isEmpty }
-    private var rereading: Bool { !picked.isEmpty && picked.count == selection.reprocess.count }
+    private var directBatch: Bool {
+        browsingWeek != nil || !selection.requested.isEmpty || !selection.reprocess.isEmpty
+    }
     private var busy: Bool { submitting || refreshing }
     private var scopeMismatch: Bool {
         guard let browsingWeek else { return false }
@@ -213,16 +225,46 @@ struct MacMaterialsView: View {
                     Image(systemName: "arrow.clockwise")
                 }.buttonStyle(.padIcon).help("Reload models and course details").disabled(busy)
             }
-            if let inspection = review?.inspection, job == nil {
-                if let browsingWeek, inspection.mode != "only" || inspection.week != browsingWeek {
-                    Button("Set update scope to Week \(browsingWeek)") {
-                        planEdit(["mode": "only", "week": browsingWeek])
-                    }.buttonStyle(.padSecondary).disabled(busy)
-                    Text("The scope also applies to scheduled updates.").font(Pad.xs).foregroundStyle(Pad.textMuted)
-                } else if browsingWeek == nil && inspection.mode != "all" {
-                    Button("Set update scope to all weeks") { planEdit(["mode": "all"]) }
-                        .buttonStyle(.link).disabled(busy).help("Also applies to scheduled updates")
+            if let data = review, let retry = data.retry, !retry.isEmpty, job == nil, !needsScan,
+               !data.refresh, data.proposal == nil, data.orchestration?.pending == nil {
+                VStack(alignment: .leading, spacing: 5) {
+                    Button(data.orchestration?.config.mode == "assisted" ? "Plan retry…" : retry.count == 1 ? "Retry file" : "Retry \(retry.count) files") {
+                        let files = Dictionary(retry.map { ($0.id, $0.fingerprint) }, uniquingKeysWith: { a, _ in a })
+                        send("processFiles", ["files": files])
+                    }.buttonStyle(.padPrimary).disabled(busy)
+                    ForEach(retry, id: \.id) { file in
+                        Text(file.path).lineLimit(1).truncationMode(.middle).font(Pad.xs).foregroundStyle(Pad.textMuted)
+                    }
                 }
+            }
+            HStack {
+                Button(needsScan || !hasFiles ? "Scan folder" : "Rescan") { send("scan") }
+                    .buttonStyle(.pad(needsScan || !hasFiles ? .primary : .secondary, small: true))
+                    .disabled(job != nil || busy || review == nil)
+                if let data = review, job == nil, !needsScan, !data.refresh, data.proposal == nil,
+                   data.topics > 0, hasFiles, matches(data), let inspection = data.inspection,
+                   !selection.batch(inspection.rows, browsing: browsingWeek).isEmpty {
+                    let rows = selection.batch(inspection.rows, browsing: browsingWeek)
+                    let rereading = rows.allSatisfy { selection.reprocess[$0.id] == $0.fingerprint }
+                    Button {
+                        if directBatch {
+                            let files = Dictionary(rows.map { ($0.id, $0.fingerprint) }, uniquingKeysWith: { a, _ in a })
+                            send("processFiles", ["files": files])
+                        } else {
+                            send("process", ["preset": data.selected, "pending": data.pending, "picked": picked, "reprocess": selection.reprocess])
+                        }
+                    } label: {
+                        Label(data.orchestration?.config.mode == "assisted" ? "Plan update" : rereading ? "Reprocess" : "Process files", systemImage: "sparkles")
+                            .frame(maxWidth: .infinity)
+                    }.buttonStyle(.padPrimary)
+                        .disabled(busy || picked.isEmpty || error != nil || data.orchestration?.pending != nil)
+                    #if DEBUG
+                    .onAppear { model.updatePagesCourse = course }
+                    .onDisappear { if model.updatePagesCourse == course { model.updatePagesCourse = nil } }
+                    #endif
+                }
+            }
+            if let inspection = review?.inspection, job == nil {
                 DisclosureGroup("Source scope and inspections") {
                     MacScopePicker(data: inspection, change: planEdit)
                     HStack {
@@ -268,26 +310,6 @@ struct MacMaterialsView: View {
                                 }
                             }
                         }
-                }
-            }
-            HStack {
-                Button(needsScan || !hasFiles ? "Scan folder" : "Rescan") { send("scan") }
-                    .buttonStyle(.pad(needsScan || !hasFiles ? .primary : .secondary, small: true))
-                    .disabled(job != nil || busy || review == nil)
-                if let data = review, job == nil, !needsScan, !data.refresh, data.proposal == nil,
-                   data.topics > 0, hasFiles, matches(data) {
-                    Button {
-                        send("process", ["preset": data.selected, "pending": data.pending, "picked": picked, "reprocess": selection.reprocess])
-                    } label: {
-                        Label(data.orchestration?.config.mode == "assisted" ? "Plan update" : rereading ? "Reprocess" : "Update pages", systemImage: "sparkles")
-                            .frame(maxWidth: .infinity)
-                    }.buttonStyle(.padPrimary)
-                        .disabled(busy || picked.isEmpty || error != nil || scopeMismatch ||
-                            data.inspection?.count == 0 || data.orchestration?.pending != nil)
-                    #if DEBUG
-                    .onAppear { model.updatePagesCourse = course }
-                    .onDisappear { if model.updatePagesCourse == course { model.updatePagesCourse = nil } }
-                    #endif
                 }
             }
             if needsScan && !pending.isEmpty {
@@ -472,7 +494,7 @@ struct MacMaterialsView: View {
                 if action == "configure" || action == "sourcePlan" || action == "workflow" {
                     review = try JSONDecoder().decode(MaterialsReview.self, from: Data(json.utf8))
                 } else {
-                    if action == "process" || action == "approveReading" { selection = MacSourceSelection() }
+                    if action == "process" || action == "processFiles" || action == "approveReading" { selection = MacSourceSelection() }
                     revision += 1
                 }
             } catch { self.error = error.localizedDescription }

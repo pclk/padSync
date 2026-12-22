@@ -146,6 +146,7 @@ export function sourceSelection(
   course: CourseData,
   picked?: string[],
   excludeBooks = false,
+  direct = false,
 ) {
   const weeks = courseWeeks(course);
   const scope = scopeWeeks(plan, weeks);
@@ -259,15 +260,18 @@ export function sourceSelection(
                 (pdf && match.page ? ` · p. ${match.page}` : "")
               : match.reason
           : undefined;
+      // Direct file actions take precedence over the scheduled week filter.
+      // Never expand a multi-week page selection or override a file hold.
+      const explicit = direct && want?.has(s.id) && !segments;
       if (choice.role)
         reason =
           choice.role === "reference" ? "Reference only" : choice.role === "replace" ? "Waiting for replacement" : "On hold";
       else if (want && !want.has(s.id)) reason = "Not selected";
       else if (outsideGroup) reason = "Outside selected lecture group · L" + lectureGroup(d.path);
-      else if (!scope && !week && match && choice.week == null && !plan.quality?.allowUncertain) reason = "Check uncertain week match";
-      else if (scope && !week) reason = "Assign a week";
-      else if (scope && (plan.mode === "only" ? week !== plan.week : week > plan.week)) reason = "Outside selected weeks";
-      else if (scope && !scope.includes(week)) reason = "Awaiting Week " + week + " topics";
+      else if (!explicit && !scope && !week && match && choice.week == null && !plan.quality?.allowUncertain) reason = "Check uncertain week match";
+      else if (!explicit && scope && !week) reason = "Assign a week";
+      else if (!explicit && scope && (plan.mode === "only" ? week !== plan.week : week > plan.week)) reason = "Outside selected weeks";
+      else if (!explicit && scope && !scope.includes(week)) reason = "Awaiting Week " + week + " topics";
       else if (excludeBooks && bookPdf(d.path) && !pages) reason = "Books excluded by preset";
       return {
         id: s.id,
@@ -313,12 +317,13 @@ export function sourceSelection(
   }
   const included = rows.filter((row) => !row.reason);
   const ids = new Set(included.map((r) => r.id));
+  const outsideScope = direct && scope && included.some(row=>!scope.includes(row.week));
   return {
     rows,
     groups: [...groups].sort((a, b) => a - b),
     candidates: rows.filter((row) => row.canAssign),
-    scope,
-    label: scopeLabel(plan),
+    scope: outsideScope ? undefined : scope,
+    label: outsideScope ? "Selected files" : scopeLabel(plan),
     files: base.filter((s) => ids.has(s.id)),
     sourceWeeks: Object.fromEntries(included.map((r) => [r.id, r.week])),
     pageRanges: Object.fromEntries(included.flatMap((r) => (r.pages ? [[r.id, r.pages]] : []))) as Record<string, string>,

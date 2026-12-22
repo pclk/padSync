@@ -1,5 +1,5 @@
 import { defaultWorkflow, roleDefaults, roles, type Workflow, type Use } from "../../bridge/course-workflow";
-import { approveReadingPlan, pendingReviews, activeCourseJobs, cancelCourseJob, courseKeys, read, startPipeline, startScan, type RunRecord, writeValue } from "./course-jobs";
+import { approveReadingPlan, pendingReviews, activeCourseJobs, cancelCourseJob, courseKeys, processFilesNow, read, startPipeline, startScan, type ReadingReport, type RunRecord, writeValue } from "./course-jobs";
 import { changeControls, pipelineCommand, readWorkspace } from "./pipeline-workspace";
 import { handwritingSettings, learningSettings, inLectureGroup, qualityControls, courseWeeks, defaultPlan, editPlan, estimateFiles, pickerWeeks, scopeWeeks, selectedTopics, sourceSelection, type PlanEdit } from "./source-plan";
 import { DEFAULT_PROCESSING, processingFor, PRESETS, type Preset } from "./course-processing";
@@ -18,7 +18,7 @@ interface Request {
   fingerprint?:string;
   decision?: import("../../bridge/handwriting").InkDecision;
   stamp?:string;
-  action: "nativeTool" | "renderInk" | "ink" | "decideInk" | "workflow" | "approveReading" | "dismissReading" | "assign" | "sourcePlan" | "inspect" | "workspace" | "command" | "configure" | "review" | "scan" | "concepts" | "approve" | "dismiss" | "process" | "cancel" | "pages";
+  action: "nativeTool" | "renderInk" | "ink" | "decideInk" | "workflow" | "approveReading" | "dismissReading" | "assign" | "sourcePlan" | "inspect" | "workspace" | "command" | "configure" | "review" | "scan" | "concepts" | "approve" | "dismiss" | "processFiles" | "process" | "cancel" | "pages";
   op?: string;
   jobId?: string;
   keep?: string[];
@@ -27,6 +27,7 @@ interface Request {
   pending?: string[];
   picked?: string[];
   reprocess?: Record<string, string>;
+  files?: Record<string, string>;
   change?: ProcessingChange;
   refreshCatalog?: boolean;
 }
@@ -93,6 +94,7 @@ export async function macMaterials(request: Request) {
     }
     const saved = read<{ jobId: string; result: PipelineResult } | null>(keys.proposal, null);
     const proposal = saved?.result.proposal;
+    if (action === "processFiles") return await processFilesNow(folder, request.files ?? {});
     if (action === "scan") return await startScan(courseId, course.code);
     if (action === "approve" || action === "dismiss" || (action === "concepts" && request.note)) {
       if (!proposal || !saved || saved.jobId !== jobId) throw new Error("The proposal changed. Reload to review it.");
@@ -186,15 +188,24 @@ export async function macMaterials(request: Request) {
       writeValue(keys.processing, prefs);
     }
     const estimate = sourceSelection(all,plan,course,request.picked);
+    const report = read<ReadingReport|null>(keys.readingReport,null);
+    const last = read<string|null>(keys.pipelineLast,null);
+    // Older bridges saved this incorrect instruction as plain text. Recover
+    // only the matching, unchanged whole files from the actual reading plan.
+    const legacy = " · Assign the file or its page ranges to a week. Uncertain pages:";
+    const lines = last?.split("\n") ?? [];
+    const retry = report?.proposal.files.filter(f=>f.use==="read" && !f.pages && all.some(s=>
+      s.id===f.id && s.data.state!=="deleted" && s.data.path===f.path && s.data.fingerprint===f.fingerprint &&
+      lines.some(line=>line.startsWith(s.data.name + legacy)))).map(f=>({id:f.id, fingerprint:f.fingerprint, path:f.path}));
     const {rows,files,label,candidates} = sourceSelection(all,plan,course,request.picked,processingFor(prefs).excludeBookPdfs);
     return {
       ...processingReview(catalog, prefs, estimateFiles(estimate), selectedTopics(concepts,estimate.scope), runs, plan.teaching==="faithful"),
       orchestration: {config:read(keys.workflow,defaultWorkflow), models:liveModels(catalog),
-        defaults:roles.map(id => ({id,...roleDefaults[id]})), pending:read(keys.readingPlan,null), report:read(keys.readingReport,null)},
+        defaults:roles.map(id => ({id,...roleDefaults[id]})), pending:read(keys.readingPlan,null), report},
       inspection:{rows, label, ...learningSettings(plan), requireAll: !!plan.requireAll, ...handwritingSettings(plan), inkRetries:plan.inkRetries, inkBudget:plan.inkBudget, quality:qualityControls(plan), choices:plan.quality ?? {}, groups:estimate.groups, lectureGroup:plan.lectureGroup ?? 0, autoAssign:!!plan.autoAssign, candidates:candidates.length, ready:!!available.length, count:files.length, available:pickerWeeks(course,all,plan), mode:plan.mode, week:plan.week, lectures:plan.lectures},
       topics: concepts.length, weeks, pending: pending.map(s => s.id),
       proposal: proposal && { id: saved?.jobId, concepts: proposal.concepts, added: proposal.added },
-      refresh, notes: read(keys.notes, null), last: read(keys.pipelineLast, null), scan: read(keys.scanLast, null),
+      refresh, notes: read(keys.notes, null), retry, last: lines.map(line=>line.includes(legacy) ? line.split(legacy)[0]+" · Some slides had no topic match." : line).join("\n") || null, scan: read(keys.scanLast, null),
     };
   } finally {
     if (edit) submitting.delete(courseId);

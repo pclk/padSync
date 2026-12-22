@@ -7,6 +7,7 @@ import { runPipeline, type PipelineSource, type AgentTask } from "../bridge/pipe
 import {
   indexText,
   mapPassages,
+  visualTopics,
   lectureClips,
   protectedSource,
   protectedText,
@@ -118,6 +119,47 @@ it("uses local filing for unambiguous pages in the assigned week, validates ever
       },
     },
   );
+});
+
+it("keeps Week 1 lecture originals with an undated topic even when the router abstains", async () => {
+  await mkdir(join(root, "T1"));
+  await writeFile(join(root, "T1", source.path), "file");
+  const concepts = [{ id: "C1", label: "Binary search" }, second,
+    ...Array.from({length: 8}, (_, i) => ({ id: "C" + (i+3), label: "Other topic " + i, week: 1 }))];
+  const request = {version: 3, course: "T1", step: "process", weeks: [{n:1},{n:2}],
+    concepts, teaching: "balanced", commentary: false, sources: [source], sourceWeeks: {a: 1}, weekScope: [1]};
+  const agent = vi.fn<AgentTask>(async task => {
+    expect(task.phase).toBe("assign");
+    expect(JSON.stringify(task.files)).not.toContain(second.label);
+    return {matches:[{page:2,topics:["C2"]}]};
+  });
+  const deps = {root, progress, agent, extract: async () => ({
+    pages:[quote,"Continuation",quote,"Diagram"], figures:[1,1,1,1], ocr:[2,4],
+  }), pdfPages: async (_:string, ns:number[]) => Object.fromEntries(ns.map(n=>["page-"+n+".jpg", Buffer.from("image")]))};
+  const result = await runPipeline(request,deps);
+  expect(result.failed).toEqual([]);
+  expect(result.skipped).toEqual([]);
+  expect(result.processed).toMatchObject([{units:4}]);
+  expect(result.pages.map(p=>p.week)).toEqual([1,1]);
+  expect(result.pages[0].html).toContain("Binary search");
+  expect(result.pages[0].html).not.toContain("Insertion sort");
+  expect(concepts[0]).not.toHaveProperty("week");
+  const again = await runPipeline({...request,step:"pages",sources:[{...source,state:"processed",processed:source.fingerprint}],
+    sourceWeeks:undefined,weeksToRender:[1]},deps);
+  expect(again.pages[0].html).toContain("Binary search");
+  expect(agent).toHaveBeenCalledTimes(1);
+});
+
+it("does not fill a gap across different sections, weeks or unselected pages", async () => {
+  const matches = new Map([[1,["C1"]],[3,["C2"]]]);
+  const result = await visualTopics([topic,second], ["","","","",""],[1,2,3,5],matches,"Slides",async()=>({matches:[]}),{lecture:true});
+  expect([...result]).toEqual([...matches]);
+});
+
+it("does not place an undated topic solely because the syllabus is short", async () => {
+  const result = await visualTopics([topic], ["Unknown"], [1], new Map(), "Slides",
+    async()=>({matches:[]}), {lecture:true,hasUndated:true});
+  expect(result.size).toBe(0);
 });
 
 it("leaves mixed headings and weak matches for the assignment model", async () => {
