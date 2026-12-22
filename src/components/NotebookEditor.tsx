@@ -28,13 +28,14 @@ import { readPosition, writePosition } from "@/lib/position";
 import { registerDebugProbe } from "@/lib/sync-debug";
 import { renderFlag } from "@/lib/render-flags";
 import { initialNear, mountedSections, WINDOW_MARGIN_PX } from "@/lib/section-window";
-import { RAIL_INSET, SIDEBAR_W, TOOLBAR_H, columnLayout, fitZoom, gutterFor, overlayInsets, pinchPlacement, toolbarVariant, verticalPadding, type PinchPlacement, type PinchStart } from "@/lib/notebook-viewport";
+import { RAIL_INSET, SIDEBAR_W, columnLayout, fitZoom, gutterFor, overlayInsets, pinchPlacement, toolbarVariant, verticalPadding, type PinchPlacement, type PinchStart } from "@/lib/notebook-viewport";
 import { PAGE_WIDTH, type NotebookData, type NotebookEntity, type PresenceData, type PresenceEntity, type SectionEntity } from "@/lib/types";
 import { SectionView } from "./SectionView";
 import { SectionSlot } from "./SectionSlot";
 import { PlacementTray } from "./PlacementTray";
 import { EDIT_TEXTBOX_EVENT } from "./EvidenceFlags";
-import { SidePanel } from "./SidePanel";
+import { NotebookNavigation, type PageNavigation } from "./NotebookNavigation";
+import { SidePanel, FollowHeader, pageTitle } from "./SidePanel";
 import { Toolbar } from "./Toolbar";
 import { GestureRecognizer, actionLabel, type GestureAction, type GestureAt, type GestureKind, type TouchPoint } from "@/lib/touch-gestures";
 import { createLassoLens } from "./lasso-lens";
@@ -319,6 +320,8 @@ function Editor({ notebookId, navigate, undoMove }: {
     () => overlayInsets({ kind, sidebarOpen, panelWidth: panelShown ? panelWidth : 0, railDock: rail.dock, railFloating: floating, railInset }),
     [kind, sidebarOpen, panelShown, panelWidth, rail.dock, floating, railInset],
   );
+  const topInset = insets.top;
+  const controlsBottom = isIpad ? 72 : topInset;
   const column = columnLayout(viewport.w, PAGE_WIDTH * zoom, insets, gutter);
   const vpad = verticalPadding(insets, gutter);
   // What a pinch needs to work out the scroll limits at its new zoom.
@@ -464,12 +467,12 @@ function Editor({ notebookId, navigate, undoMove }: {
     [notebookId],
   );
 
-  const resetZoom = () => {
-    const z = isIpad ? 1 : fitZoom(viewport.w, insets, gutter, PAGE_WIDTH);
+  const resetZoom = (value?: number) => {
+    const z = value ?? (isIpad ? 1 : fitZoom(viewport.w, insets, gutter, PAGE_WIDTH));
     const start = measureZoom([0, 0]);
     if (!start) return;
     // Keeps the page's left edge and the line just under the header where they are.
-    const at: [number, number] = [start.left, TOOLBAR_H + 10];
+    const at: [number, number] = [start.left, topInset + 10];
     commitZoom(pinchPlacement({ ...start, anchor: at }, z / start.zoom, at), start.zoom);
   };
 
@@ -546,7 +549,7 @@ function Editor({ notebookId, navigate, undoMove }: {
           note("No prompts: add some in toolbar settings → Prompts");
           return null;
         }
-        const f = fanAt(promptItems(prompts), at, sticky);
+        const f = fanAt(promptItems(prompts), at, sticky, topInset);
         setPromptFan(f);
         return f;
       },
@@ -1030,17 +1033,17 @@ function Editor({ notebookId, navigate, undoMove }: {
     const flush = () => void flushStudySession();
     window.addEventListener("pagehide", flush);
     return () => window.removeEventListener("pagehide", flush);
-  }, [controller, notebookId, isIpad]);
+  }, [controller, notebookId, kind]);
   const savePosition = useCallback(() => {
     if (saveTimer.current) clearTimeout(saveTimer.current);
     saveTimer.current = null;
     const sid = currentRef.current;
     const el = sid ? els.current.get(sid) : undefined;
     if (!restored.current || !sid || !el) return;
-    const offsetY = Math.round((TOOLBAR_H - el.getBoundingClientRect().top) / controller.zoom);
+    const offsetY = Math.round((topInset - el.getBoundingClientRect().top) / controller.zoom);
     writePosition(notebookId, { sectionId: sid, offsetY });
     publishSession.current(sid, offsetY);
-  }, [controller, notebookId]);
+  }, [controller, notebookId, topInset]);
   // A new selection is part of the session another device may resume.
   useEffect(() => {
     if (selection) savePosition();
@@ -1058,22 +1061,22 @@ function Editor({ notebookId, navigate, undoMove }: {
   const readPresence = useCallback((): PresenceData => {
     const sid = currentRef.current;
     const el = sid ? els.current.get(sid) : undefined;
-    const offsetY = el ? (TOOLBAR_H - el.getBoundingClientRect().top) / controller.zoom : 0;
+    const offsetY = el ? (topInset - el.getBoundingClientRect().top) / controller.zoom : 0;
     const vh = window.innerHeight;
     const visible: { id: string; rect: DOMRect }[] = [];
     let entered = false;
     for (const [id, e] of els.current) {
       const rect = e.getBoundingClientRect();
-      if (rect.bottom >= TOOLBAR_H && rect.top <= vh) {
+      if (rect.bottom >= topInset && rect.top <= vh) {
         visible.push({ id, rect });
         entered = true;
       } else if (entered && rect.top > vh) {
         break;
       }
     }
-    const view = viewFromRects(visible, { top: TOOLBAR_H, bottom: vh, left: 0, right: window.innerWidth });
+    const view = viewFromRects(visible, { top: topInset, bottom: vh, left: 0, right: window.innerWidth });
     return { device: deviceId(), deviceKind: kind, sectionId: sid, offsetY: Math.round(offsetY), ...(view ? { view } : {}), at: Date.now() };
-  }, [controller, kind]);
+  }, [controller, kind, topInset]);
   const liveView = useMemo(() => new LiveViewSender(notebookId), [notebookId]);
   useEffect(() => () => liveView.stop(), [liveView]);
 
@@ -1085,20 +1088,31 @@ function Editor({ notebookId, navigate, undoMove }: {
     void db.entities.get(id).then((prev) => putEntities([{ id, kind: "presence", notebookId, parentId: "", data, hlc: prev?.hlc ?? "", deleted: 0, dirty: 1 }]));
   }, [readPresence, notebookId]);
 
+  // Several short pages may fit on screen. Keep an explicit destination selected until
+  // the reader scrolls, even when the last page could not reach the top.
+  const jumpScroll = useRef<number | null>(null);
+  const focusPage = useCallback((sid: string) => {
+    if (sid === currentRef.current) return;
+    currentRef.current = sid;
+    setCurrentId(sid);
+    void logEvent(notebookId, sid, "focus", {});
+  }, [notebookId]);
+
   useEffect(() => {
     let frame = 0;
     const onScroll = () => {
       if (frame) return;
       frame = requestAnimationFrame(() => {
         frame = 0;
-        const probe = TOOLBAR_H + (window.innerHeight - TOOLBAR_H) * 0.3;
+        const probe = topInset + (window.innerHeight - topInset) * 0.3;
         let found: string | null = null;
         // Fast path (~95% of scroll frames): still inside the current section -> 1 DOM read.
         const curSid = currentRef.current;
         const curEl = curSid ? els.current.get(curSid) : undefined;
         if (curEl) {
           const cr = curEl.getBoundingClientRect();
-          if (cr.top <= probe && cr.bottom >= probe) found = curSid;
+          if (jumpScroll.current !== window.scrollY) jumpScroll.current = null;
+          if (jumpScroll.current !== null || (cr.top <= probe && cr.bottom >= probe)) found = curSid;
         }
         if (!found) {
           for (const [sid, el] of els.current) {
@@ -1108,11 +1122,7 @@ function Editor({ notebookId, navigate, undoMove }: {
             if (r.top > probe) break;
           }
         }
-        if (found && found !== currentRef.current) {
-          currentRef.current = found;
-          setCurrentId(found);
-          void logEvent(notebookId, found, "focus", {});
-        }
+        if (found) focusPage(found);
         if (restored.current) {
           if (saveTimer.current) clearTimeout(saveTimer.current);
           saveTimer.current = setTimeout(savePosition, 300);
@@ -1141,7 +1151,7 @@ function Editor({ notebookId, navigate, undoMove }: {
       if (presenceTimer.current) clearTimeout(presenceTimer.current);
     };
     // the column changing (pages folded or opened) moves pages without a scroll event: look again
-  }, [notebookId, publishPresence, readPresence, liveView, savePosition, sections?.length, items, isIpad]);
+  }, [focusPage, publishPresence, readPresence, liveView, savePosition, sections?.length, items, isIpad, topInset]);
 
   const presences = useLiveQuery(() => db.entities.where("kind").equals("presence").toArray(), []) as PresenceEntity[] | undefined;
   // Dialogue mode (src/lib/dialogue.ts): on or off for the notebook, and what the listening device is doing.
@@ -1194,7 +1204,7 @@ function Editor({ notebookId, navigate, undoMove }: {
     if (isIpad) return;
     let timer: ReturnType<typeof setTimeout>;
     const mark = (event?: Event) => {
-      if (event?.target instanceof Element && event.target.closest(".side-panel, [role=status]")) return;
+      if (event?.target instanceof Element && event.target.closest(".side-panel, .notebook-actions, [role=status]")) return;
       lastInput.current = performance.now();
       clearTimeout(timer);
       timer = setTimeout(() => setIdleAt(performance.now()), followIdleMs());
@@ -1245,11 +1255,11 @@ function Editor({ notebookId, navigate, undoMove }: {
     if (controller.isDrawing()) return;
     const el = els.current.get(data.sectionId);
     if (!el) return;
-    const delta = el.getBoundingClientRect().top + data.offsetY * controller.zoom - TOOLBAR_H;
+    const delta = el.getBoundingClientRect().top + data.offsetY * controller.zoom - topInset;
     if (Math.abs(delta) < 4) return;
     stopRestore.current?.();
     window.scrollBy({ top: delta, behavior });
-  }, [controller]);
+  }, [controller, topInset]);
   useEffect(() => {
     // Turning Follow on is a request to go there now, not input to wait out.
     if (follow && !followWasOn.current) {
@@ -1289,7 +1299,7 @@ function Editor({ notebookId, navigate, undoMove }: {
       intervalMs: () => syncConfigNow().followMs,
       toY: (s) => {
         const el = els.current.get(s.sectionId);
-        return el ? el.getBoundingClientRect().top + window.scrollY + s.offsetY * controller.zoom - TOOLBAR_H : null;
+        return el ? el.getBoundingClientRect().top + window.scrollY + s.offsetY * controller.zoom - topInset : null;
       },
       scrollTo: (y) => {
         if (Math.abs(y - window.scrollY) < 1) return;
@@ -1316,15 +1326,15 @@ function Editor({ notebookId, navigate, undoMove }: {
       smoother.stop();
       if (timer) clearTimeout(timer);
     };
-  }, [isIpad, notebookId, controller]);
+  }, [isIpad, notebookId, controller, topInset]);
 
   // The Mac refits its zoom when the side panel or tool sidebar changes the visible strip, keeping
   // the line at the top of the screen in place.
   const fit = isIpad ? 1 : fitZoom(viewport.w, insets, gutter, PAGE_WIDTH);
   useLayoutEffect(() => {
     if (isIpad) return;
-    const entry = [...els.current].find(([, el]) => el.getBoundingClientRect().bottom > TOOLBAR_H);
-    const offset = entry ? (TOOLBAR_H - entry[1].getBoundingClientRect().top) / controller.zoom : 0;
+    const entry = [...els.current].find(([, el]) => el.getBoundingClientRect().bottom > topInset);
+    const offset = entry ? (topInset - entry[1].getBoundingClientRect().top) / controller.zoom : 0;
     // Once the panel or sidebar has slid into place (or straight away if nothing animates). The
     // zoom and the scroll that keeps the top line in place land in one frame, as in commitZoom.
     const finish = () => {
@@ -1332,16 +1342,16 @@ function Editor({ notebookId, navigate, undoMove }: {
       window.removeEventListener("transitionend", end);
       flushSync(() => setZoom(fit));
       // Remote ink can switch the panel mode, and so the zoom, just as a follow scroll starts.
-      const target = performance.now() - lastInput.current >= followIdleMs() ? followTarget.current : null;
+      const target = followRef.current && performance.now() - lastInput.current >= followIdleMs() ? followTarget.current : null;
       const followEl = target && els.current.get(target.sectionId);
-      if (target && followEl) window.scrollBy(0, followEl.getBoundingClientRect().top + target.offsetY * fit - TOOLBAR_H);
-      else if (entry) window.scrollBy(0, entry[1].getBoundingClientRect().top + offset * fit - TOOLBAR_H);
+      if (target && followEl) window.scrollBy(0, followEl.getBoundingClientRect().top + target.offsetY * fit - topInset);
+      else if (entry) window.scrollBy(0, entry[1].getBoundingClientRect().top + offset * fit - topInset);
     };
     const end = (event: TransitionEvent) => { if (event.propertyName === "width") finish(); };
     window.addEventListener("transitionend", end);
     const timer = setTimeout(finish, controller.zoom === fit ? 0 : 300);
     return () => { clearTimeout(timer); window.removeEventListener("transitionend", end); };
-  }, [fit, isIpad, controller]);
+  }, [fit, isIpad, controller, topInset]);
 
   useLayoutEffect(() => {
     const el = wrapRef.current;
@@ -1358,7 +1368,7 @@ function Editor({ notebookId, navigate, undoMove }: {
       restored.current = true;
       return;
     }
-    const align = () => window.scrollBy(0, target.getBoundingClientRect().top + savedPosition.offsetY * controller.zoom - TOOLBAR_H);
+    const align = () => window.scrollBy(0, target.getBoundingClientRect().top + savedPosition.offsetY * controller.zoom - topInset);
     // Sections above grow as their text and ink measure in, and the Mac refits its zoom; keep the
     // place pinned until the reader moves the page or things settle.
     const ro = new ResizeObserver(align);
@@ -1381,7 +1391,7 @@ function Editor({ notebookId, navigate, undoMove }: {
       inputs.forEach((t) => window.removeEventListener(t, stop, { capture: true }));
     }
     return cleanup;
-  }, [loaded, savedPosition, controller]);
+  }, [loaded, savedPosition, controller, topInset]);
 
   // --- questions only ------------------------------------------------------------------------
   // which PDF page each section shows, as a string so ink and other section writes don't re-read the page maps
@@ -1412,14 +1422,21 @@ function Editor({ notebookId, navigate, undoMove }: {
     const el = els.current.get(a.sid) ?? (items ? runEls.current.get(runOf(items, a.sid) ?? "") : undefined);
     if (el) window.scrollBy(0, el.getBoundingClientRect().top - a.top);
   }, [items]);
-  const pendingJump = useRef<string | null>(null);
-  useEffect(() => {
-    const sid = pendingJump.current;
-    const el = sid ? els.current.get(sid) : undefined;
-    if (!el) return;
-    pendingJump.current = null;
-    window.scrollBy({ top: el.getBoundingClientRect().top - TOOLBAR_H - 12 });
-  }, [items]);
+  type Place = { sid: string; offset?: number };
+  const [previousPlace, setPreviousPlace] = useState<Place | null>(null);
+  const pendingJump = useRef<Place | null>(null);
+  const revealPage = useCallback(({ sid, offset }: Place) => {
+    const el = els.current.get(sid);
+    if (!el) return false;
+    const inset = offset === undefined ? -12 : offset * controller.zoom;
+    window.scrollBy({ top: el.getBoundingClientRect().top - topInset + inset, behavior: "instant" });
+    jumpScroll.current = window.scrollY;
+    focusPage(sid);
+    return true;
+  }, [controller, topInset, focusPage]);
+  useLayoutEffect(() => {
+    if (pendingJump.current && revealPage(pendingJump.current)) pendingJump.current = null;
+  }, [items, revealPage]);
   const setQuestionsOnly = (on: boolean) => {
     keepPlace();
     setExpanded(new Set());
@@ -1439,13 +1456,18 @@ function Editor({ notebookId, navigate, undoMove }: {
     else sectionEls.current.delete(sid);
   }, []);
 
-  const jump = (sid: string) => {
-    const el = els.current.get(sid);
-    if (el) window.scrollBy({ top: el.getBoundingClientRect().top - TOOLBAR_H - 12, behavior: "smooth" });
-    else {
+  const jump = (sid: string, offset?: number) => {
+    stopRestore.current?.();
+    if (!isIpad && follow && ipadNow) setFollow(false);
+    const from = currentRef.current;
+    const el = from && els.current.get(from);
+    if (el) setPreviousPlace({ sid: from, offset: (topInset - el.getBoundingClientRect().top) / controller.zoom });
+    const place = { sid, offset };
+    pendingJump.current = null;
+    if (!revealPage(place)) {
       const key = items && runOf(items, sid);
       if (key) {
-        pendingJump.current = sid;
+        pendingJump.current = place;
         setExpanded(new Set(expanded).add(key));
       }
     }
@@ -1472,6 +1494,11 @@ function Editor({ notebookId, navigate, undoMove }: {
   const panelCurrent = ipadHere ?? current;
   const showPanel = panelShown;
   const order = sections.map((s) => s.id);
+  const nav: PageNavigation = {
+    title: notebook.data.title, sections, current: current ? sections.indexOf(current) : 0, jump,
+    label: i => pageTitle(sections[i], i, packMap) || `Page ${i + 1}`,
+    returnToPlace: previousPlace && order.includes(previousPlace.sid) ? () => jump(previousPlace.sid, previousPlace.offset) : undefined,
+  };
   // A page never measured yet is guessed at the median of those that were (a course's pages are
   // much alike), not its minimum: a guess too short makes the column grow under a follow.
   const typicalHeight = median(slotHeights.values());
@@ -1483,7 +1510,7 @@ function Editor({ notebookId, navigate, undoMove }: {
   return (
     <div className="editor min-h-screen bg-canvas" style={{ paddingTop: vpad.top, minWidth: column.contentWidth }} data-variant={variant}>
       {unsavedInk > 0 && (
-        <div role="alert" data-unsaved-ink={unsavedInk} className="fixed left-1/2 top-4 z-50 flex -translate-x-1/2 items-center gap-3 rounded-full bg-red-600 py-2 pl-4 pr-2 text-sm font-medium text-white shadow-lift">
+        <div role="alert" data-unsaved-ink={unsavedInk} style={{ top: controlsBottom + 12 }} className="fixed left-1/2 z-50 flex -translate-x-1/2 items-center gap-3 rounded-full bg-red-600 py-2 pl-4 pr-2 text-sm font-medium text-white shadow-lift">
           <span>Couldn&apos;t save {unsavedInk === 1 ? "1 stroke" : `${unsavedInk} strokes`}: this browser&apos;s storage is full or unavailable</span>
           <button type="button" className="rounded-full bg-white px-3 py-1 text-red-700" onClick={() => void controller.retryFailedWrites()}>Retry save</button>
         </div>
@@ -1493,7 +1520,14 @@ function Editor({ notebookId, navigate, undoMove }: {
           <button className="font-semibold" onClick={() => { setFollow(false); undoMove.undo(); }}>Stay on {undoMove.title}</button>
         </div>
       )}
+      {!isIpad && <NotebookNavigation
+        nav={nav} zoom={zoom} onZoom={resetZoom}
+        panelOpen={showPanel} onTogglePanel={togglePanel}
+        follow={<FollowHeader follow={follow} setFollow={setFollow} ipad={ipadNow} notebookId={notebookId}
+          otherNotebook={otherNotebook?.id === otherId ? otherNotebook : null} sections={sections} packMap={packMap} />}
+      />}
       <Toolbar
+        pages={nav}
         notebookId={notebookId}
         layout={isIpad ? undefined : layout}
         title={notebook.data.title}
@@ -1504,7 +1538,7 @@ function Editor({ notebookId, navigate, undoMove }: {
         onUndo={undo}
         onRedo={redo}
         zoom={zoom}
-        onZoomReset={resetZoom}
+        onZoomReset={() => resetZoom()}
         panelOpen={showPanel}
         onTogglePanel={togglePanel}
         questionsOnly={questionsOnly}
@@ -1526,7 +1560,7 @@ function Editor({ notebookId, navigate, undoMove }: {
       {!isIpad && <div style={{ marginLeft: column.left, width: PAGE_WIDTH * zoom }}><PlacementTray notebookId={notebookId} sections={sections} /></div>}
       {/* Not one transform over the whole notebook: on the iPad a scaled layer that tall (300k px for
           150 sections) loses tiles, which show as black blocks, and runs Safari out of memory. */}
-      {notebook.data.exam && <ExamBar notebookId={notebookId} exam={notebook.data.exam} />}
+      {notebook.data.exam && <ExamBar topInset={controlsBottom} leftInset={insets.left} rightInset={insets.right} notebookId={notebookId} exam={notebook.data.exam} />}
       <FeedbackContext.Provider value={canRevealFeedback(notebook.data.exam)}>
       <LayerContext.Provider value={layerState}>
       <div ref={pinchRef} style={{ marginLeft: column.left, marginBottom: `max(${vpad.bottomShare * 100}vh, ${vpad.bottomMin}px)`, width: PAGE_WIDTH * zoom, ...(perSection ? {} : { height: pageH * zoom }) }}>
@@ -1548,7 +1582,7 @@ function Editor({ notebookId, navigate, undoMove }: {
             estimate={Math.max(it.section.data.minHeight, typicalHeight)}
             heights={slotHeights}
             register={registerSlot}
-            topInset={TOOLBAR_H}
+            topInset={topInset}
           >
           <SectionView
             section={it.section}
@@ -1572,7 +1606,7 @@ function Editor({ notebookId, navigate, undoMove }: {
           </SectionSlot>
         ))}
         <button
-          className="mx-auto flex items-center gap-2 rounded-2xl border-2 border-dashed border-slate-300 px-8 py-4 text-base font-medium text-slate-500 transition-colors hover:border-brand-300 hover:bg-white hover:text-brand-700"
+          className="mx-auto flex items-center gap-2 rounded-xl bg-white px-5 py-3 text-sm font-medium text-slate-700 shadow-card transition-colors hover:text-brand-700"
           onClick={async () => { await insertSectionAfter(notebookId, sections[sections.length - 1] ?? null, sections); emitActivity({ notebookId, source: "local", kinds: ["section"], at: Date.now() }); }}
         >
           <Icon name="plus" /> Blank page
@@ -1582,9 +1616,9 @@ function Editor({ notebookId, navigate, undoMove }: {
       </LayerContext.Provider>
       </FeedbackContext.Provider>
 
-      <canvas ref={liveRef} className="pointer-events-none fixed left-0 top-0 z-30" />
+      <canvas ref={liveRef} className="pointer-events-none fixed left-0 top-0 z-[29]" />
       {pasting && (
-        <div data-paste-bar className="fixed left-1/2 top-4 z-50 flex -translate-x-1/2 items-center gap-3 rounded-full bg-brand-600 py-2 pl-4 pr-2 text-sm font-medium text-white shadow-lift" role="status">
+        <div data-paste-bar style={{ top: controlsBottom + 12 }} className="fixed left-1/2 z-50 flex -translate-x-1/2 items-center gap-3 rounded-full bg-brand-600 py-2 pl-4 pr-2 text-sm font-medium text-white shadow-lift" role="status">
           {pasting !== "ink" && <img src={pasting.src} alt="" className="h-7 max-w-12 rounded object-contain" />}
           {pasting === "ink" ? "Click where to paste" : "Click where to paste the image"}
           <button className="rounded-full px-2 py-1 hover:bg-white/15" aria-label="Cancel pasting" onClick={() => setPasting(null)}>
@@ -1595,6 +1629,7 @@ function Editor({ notebookId, navigate, undoMove }: {
       <HoldRing store={holdRing} holdMs={tuning.holdMs} label={gestures.fingerHold === "lassoHold" ? "Hold to lasso" : `Hold: ${actionLabel(gestures.fingerHold)}`} />
       {lasso.circle && selection && !dragging && !cropping && (
         <LassoCircle
+          topInset={topInset}
           selection={selection}
           sectionEl={sectionEl}
           zoom={zoom}
@@ -1631,7 +1666,6 @@ function Editor({ notebookId, navigate, undoMove }: {
           shown={showPanel}
           openPanel={openPanel}
           desktop={!isIpad}
-          otherNotebook={otherNotebook?.id === otherId ? otherNotebook : null}
           notebookId={notebookId}
           mode={!isIpad && layout.mode === "chat" ? "chat" : "drawing"}
           width={panelWidth}

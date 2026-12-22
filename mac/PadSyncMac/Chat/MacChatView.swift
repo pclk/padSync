@@ -45,7 +45,7 @@ struct MacChatView: View {
                             .foregroundStyle(Pad.amber700)
                     }
                     Label("With next message · \(contextPages)", systemImage: "doc.text")
-                        .foregroundStyle(Pad.accent)
+                        .foregroundStyle(Pad.brand700)
                     Spacer(minLength: 0)
                 }
                 .font(Pad.font(11, .medium)).lineLimit(1)
@@ -200,8 +200,13 @@ struct MacChatView: View {
     private var emptyConversation: some View {
         ScrollView {
             VStack(spacing: 12) {
-                Image(systemName: "bubble.left").font(.system(size: 22)).foregroundStyle(Pad.brand700)
-                    .frame(width: 44, height: 44).background(Pad.brand50, in: RoundedRectangle(cornerRadius: 14))
+                if notebook != nil {
+                    Image("NotebookStudy").resizable().scaledToFit().frame(width: 138)
+                        .accessibilityHidden(true).padding(.bottom, 4)
+                } else {
+                    Image(systemName: "bubble.left").font(.system(size: 22)).foregroundStyle(Pad.brand700)
+                        .frame(width: 44, height: 44).background(Pad.brand50, in: RoundedRectangle(cornerRadius: 14))
+                }
                 Text(emptyPrompt)
                     .font(Pad.font(Pad.title, .semibold)).foregroundStyle(Pad.text)
                     .multilineTextAlignment(.center)
@@ -514,7 +519,13 @@ struct MacChatView: View {
     private var suggestionButtons: some View {
         ForEach(suggestions, id: \.self) { suggestion in
             Button { model.draft = suggestion; Task { await model.send() } } label: {
-                Text(suggestion).fixedSize()
+                HStack(spacing: 6) {
+                    if notebook != nil {
+                        NotebookGlyph(suggestion == suggestions.first ? "Explain" : "Check", size: 16)
+                            .foregroundStyle(Pad.brand700)
+                    }
+                    Text(suggestion).fixedSize()
+                }
             }
             .buttonStyle(.pad(.secondary, small: true))
         }

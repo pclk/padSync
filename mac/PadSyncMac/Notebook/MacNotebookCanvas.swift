@@ -41,6 +41,8 @@ struct MacNotebookCanvas: NSViewRepresentable {
         case screen(remote: Bool)
     }
 
+    static let jumpInset: CGFloat = 24
+
     struct ScrollTarget: Equatable {
         let sectionId: String
         let offsetY: Double
@@ -148,11 +150,11 @@ struct MacNotebookCanvas: NSViewRepresentable {
         coordinator.lastScrollToken = target.token
         if let stamp = target.stamp {
             if following {
-                coordinator.follow(scroll, y: y - 24, stamp: stamp, viewport: column.documentViewport(screen), direct: target.direct)
+                coordinator.follow(scroll, y: y - Self.jumpInset, stamp: stamp, viewport: column.documentViewport(screen), direct: target.direct)
             }
         } else {
             coordinator.stopPlayback()
-            coordinator.move(scroll, y: y - 24)
+            coordinator.move(scroll, y: y - Self.jumpInset)
         }
     }
 

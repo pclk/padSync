@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { panelWidth } from "@/lib/layout-mode";
 import {
+  DESKTOP_BAR_H,
   MAX_ZOOM,
   MIN_NOTEBOOK_VIEW,
   MIN_ZOOM,
@@ -66,7 +67,7 @@ describe("toolbar per device", () => {
   });
 
   it("insets the Mac by the sidebar, expanded or collapsed, and the panel", () => {
-    expect(overlayInsets({ kind: "desktop", sidebarOpen: true, panelWidth: 500 })).toEqual({ top: TOOLBAR_H, right: 500, bottom: 0, left: SIDEBAR_W.expanded });
+    expect(overlayInsets({ kind: "desktop", sidebarOpen: true, panelWidth: 500 })).toEqual({ top: DESKTOP_BAR_H, right: 500, bottom: 0, left: SIDEBAR_W.expanded });
     expect(overlayInsets({ kind: "desktop", sidebarOpen: false, panelWidth: 0 }).left).toBe(SIDEBAR_W.collapsed);
   });
 });
@@ -166,7 +167,7 @@ describe("pan bounds", () => {
     for (const c of cases()) {
       const { insets, gutter } = setup(c);
       const v = verticalPadding(insets, gutter);
-      expect(v.top).toBe(TOOLBAR_H + gutter);
+      expect(v.top).toBe((c.kind === "ipad" ? TOOLBAR_H : DESKTOP_BAR_H) + gutter);
       // The last page's bottom edge can scroll up to mid-screen, well clear of anything at the bottom.
       const bottom = Math.max(c.vh * v.bottomShare, v.bottomMin);
       expect(bottom).toBeGreaterThanOrEqual(insets.bottom + gutter);
@@ -303,16 +304,30 @@ describe("toolbar markup per device", () => {
     }
   });
 
-  it("has no top bar: the Mac's sidebar holds the way back, title, zoom, layout controls", async () => {
+  it("prioritises an exact page number and keeps same-named headings reachable", async () => {
+    const { matchingPages } = await import("@/components/NotebookNavigation");
+    const pages = ["Part 3", "Maps", "Page 3", "Maps"];
+    expect(matchingPages(pages, " 3 ")).toEqual([2, 0]);
+    expect(matchingPages(pages, "MAP")).toEqual([1, 3]);
+    expect(matchingPages(pages, "")).toEqual([0, 1, 2, 3]);
+    expect(matchingPages(pages, "10")).toEqual([]);
+  });
+
+  it("keeps navigation, title and zoom available with either desktop tool layout", async () => {
+    const { NotebookNavigation } = await import("@/components/NotebookNavigation");
+    const nav = { title: "MA1301 Pack 4", sections: [{ id: "one" }, { id: "two" }] as import("@/lib/types").SectionEntity[],
+      current: 1, label: () => "Limits", jump() {}, returnToPlace() {} };
+    const header = renderToStaticMarkup(createElement(NotebookNavigation, {
+      nav, zoom: 0.25, onZoom() {}, panelOpen: true, onTogglePanel() {}, follow: null,
+    }));
+    for (const text of ["Library", "MA1301 Pack 4", "Limits", "25%", "Page 2 of 2", "Return to last position", "Toggle side panel"]) expect(header).toContain(text);
+    expect(header).toMatch(/aria-label="Next page" disabled/);
+    expect(header).not.toMatch(/aria-label="Previous page" disabled/);
     const layout = { mode: "half" as const, setMode() {} };
-    const open = await render({ variant: "sidebar", sidebarOpen: true, title: "MA1301 Pack 4", layout, onToggleQuestions() {} });
-    expect(open).not.toContain("<header");
-    expect(open).not.toContain("AI &amp; PDFs");
-    for (const text of [">Library</span>", ">MA1301 Pack 4</div>", ">25%<", ">Half", ">Drawing", ">Chat", ">Questions only</span>"]) expect(open).toContain(text);
+    const open = await render({ variant: "sidebar", sidebarOpen: true, layout, onToggleQuestions() {} });
+    for (const text of [">Half", ">Drawing", ">Chat", ">Questions only</span>"]) expect(open).toContain(text);
     const closed = await render({ variant: "sidebar", sidebarOpen: false, layout });
-    for (const label of ["Library", "Layout: half"]) expect(closed).toContain(`aria-label="${label}"`);
-    expect(closed).not.toContain('title="Toggle side panel"');
-    expect(open).not.toContain('title="Toggle side panel"');
+    expect(closed).toContain('aria-label="Layout: half"');
     // The iPad's rail gets a floating pill instead.
     const ipad = await render({});
     expect(ipad).not.toContain("<header");

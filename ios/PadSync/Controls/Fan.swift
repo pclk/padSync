@@ -146,7 +146,10 @@ final class RadialFanView: UIView {
                 swatch.isUserInteractionEnabled = false
                 b.addSubview(swatch)
             } else {
-                b.setImage(UIImage(systemName: item.symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 20, weight: .medium)), for: .normal)
+                let glyph = ToolKind(rawValue: item.key).flatMap { kind in
+                    kind.symbol == item.symbol ? UIImage(named: "Notebook" + kind.label) : nil
+                }
+                b.setImage(glyph ?? UIImage(systemName: item.symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 20, weight: .medium)), for: .normal)
             }
             b.accessibilityLabel = item.label
             b.addAction(UIAction { [weak self] _ in self?.tapped(i) }, for: .touchUpInside)

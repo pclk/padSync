@@ -1,6 +1,9 @@
 import { useCallback, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { Link } from "react-router";
 import type { ToolKind, ToolState } from "@/ink/controller";
+import { PagePicker, type PageNavigation } from "./NotebookNavigation";
+import { NotebookGlyph } from "./NotebookGlyph";
+import { usePopover } from "./chat/Popover";
 import { SyncBadge } from "./SyncBadge";
 import { Icon, type IconName } from "./Icons";
 import { useLassoIcon } from "@/lib/settings";
@@ -11,7 +14,7 @@ import { dockStrip, tapZonePadding } from "./rail-dock";
 import { ToolCircle } from "./ToolCircle";
 import { RadialFan, fanAt, promptItems, useFanPress } from "./RadialFan";
 import type { ChatPrompt } from "@/lib/prompts";
-import { SIDEBAR_W, TOOLBAR_H, type ToolbarVariant } from "@/lib/notebook-viewport";
+import { DESKTOP_BAR_H, SIDEBAR_W, TOOLBAR_H, type ToolbarVariant } from "@/lib/notebook-viewport";
 import { DialogueGlyph, PHASE_LABEL, dialogueAction, type DialogueButtonState } from "./DialogueControl";
 import { CIRCLE_KEYS, DEFAULT_RAIL, visibleItems, type RailItem, type RailLayout } from "@/lib/rail-layout";
 import { LAYOUT_MODES, type LayoutMode } from "@/lib/layout-mode";
@@ -25,9 +28,6 @@ const HL_SIZES = [14, 22, 32];
 const ERASER_SIZES = [12, 24, 48];
 const COLOR_SLOTS = Math.max(PEN_COLORS.length, HL_COLORS.length);
 const LAYOUT_LABEL: Record<LayoutMode, string> = { drawing: "Drawing", half: "Half", chat: "Chat" };
-// The collapsed sidebar's button is 40px wide.
-const LAYOUT_SHORT: Record<LayoutMode, string> = { drawing: "Draw", half: "Half", chat: "Chat" };
-
 const TOOLS: { kind: ToolKind; label: string; icon: IconName; key: string }[] = [
   { kind: "pen", label: "Pen", icon: "pen", key: "P" },
   { kind: "highlighter", label: "Highlighter", icon: "highlighter", key: "H" },
@@ -37,6 +37,7 @@ const TOOLS: { kind: ToolKind; label: string; icon: IconName; key: string }[] = 
 ];
 
 interface Props {
+  pages?: PageNavigation;
   layout?: { mode: LayoutMode; setMode: (mode: LayoutMode) => void };
   notebookId?: string;
   title: string;
@@ -121,10 +122,9 @@ export function Toolbar(p: Props) {
   };
   const tools: ToolControls = { tool, colors, color, sizes, size, showColors, showSizes, penMenuOpen, pick, setColor, setSize };
 
-  // No top bar, so the page runs full height: on the Mac the docked sidebar carries navigation,
-  // zoom, sync and the view toggles above and below the tools; the iPad's floating rail gets a
-  // small pill in the corner with the way back, sync and the panel.
   const nav: NavControls = {
+    rightInset: p.rightInset,
+    pages: p.pages,
     title: p.title,
     zoom: p.zoom,
     onZoomReset: p.onZoomReset,
@@ -341,9 +341,10 @@ function ToolRail({ tool, colors, color, sizes, size, showColors, showSizes, pen
               onClick={() => setSize(s)}
               tabIndex={showSizes ? 0 : -1}
               className={`flex h-10 w-11 items-center justify-center rounded-lg ${size === s ? "bg-slate-100 ring-1 ring-slate-300" : "hover:bg-slate-50"}`}
+              aria-pressed={size === s}
               aria-label={`Size ${i + 1}`}
             >
-              <span className="rounded-full bg-slate-700" style={{ width: 4 + i * 5, height: 4 + i * 5 }} />
+              <span className="rounded-full bg-slate-700" style={{ width: 23, height: 2 + i * 3 }} />
             </button>
           ))}
         </div>
@@ -384,7 +385,7 @@ function ToolRail({ tool, colors, color, sizes, size, showColors, showSizes, pen
               onClick={(e) => pick(t.kind, e.currentTarget)}
               className={`flex h-11 w-11 items-center justify-center rounded-xl text-lg transition-colors ${tool.kind === t.kind ? "bg-brand-600 text-on-accent shadow-sm" : "text-slate-500 hover:bg-slate-100 hover:text-slate-900"}`}
             >
-              <Icon name={t.kind === "lasso" ? lassoIcon : t.icon} />
+              {t.kind === "lasso" && lassoIcon !== "lasso" ? <Icon name={lassoIcon} /> : <NotebookGlyph name={t.kind} />}
             </button>
           );
         })}
@@ -491,33 +492,19 @@ function ToolSidebar({ tool, colors, color, sizes, size, showColors, showSizes, 
   const lassoIcon = useLassoIcon();
   return (
     <aside
-      className="tool-sidebar fixed bottom-0 left-0 top-0 z-40 flex flex-col gap-2 overflow-y-auto overflow-x-hidden border-r border-slate-200/80 bg-[var(--rail)] p-1.5 in-[body:has([data-guest-banner])]:pb-14 backdrop-blur-md transition-[width] duration-150 motion-reduce:transition-none"
-      style={{ width: open ? SIDEBAR_W.expanded : SIDEBAR_W.collapsed }}
+      className="tool-sidebar fixed bottom-0 left-0 z-30 flex flex-col gap-3 overflow-y-auto overflow-x-hidden bg-[var(--chrome-bg)] p-1.5 in-[body:has([data-guest-banner])]:pb-14 backdrop-blur-md transition-[width] duration-150 motion-reduce:transition-none"
+      style={{ top: DESKTOP_BAR_H, width: open ? SIDEBAR_W.expanded : SIDEBAR_W.collapsed }}
       data-state={open ? "expanded" : "collapsed"}
       aria-label="Drawing tools"
     >
       <div className={`flex items-center ${open ? "justify-between" : "flex-col gap-1"}`}>
-        <Link to="/" className={`icon-btn h-9 shrink-0 text-lg ${open ? "w-auto gap-1 px-2 text-sm font-medium" : "w-9"}`} aria-label="Library" title="Library">
-          <Icon name="back" className="text-lg" />{open && <span>Library</span>}
-        </Link>
-        {notebookId && (
-          <Link to={`/cards?notebook=${encodeURIComponent(notebookId)}`} className={`icon-btn h-9 shrink-0 text-lg ${open ? "w-auto gap-1 px-2 text-sm font-medium" : "w-9"}`} aria-label="Cards" title="This notebook's cards">
-            <Icon name="cards" className="text-lg" />{open && <span>Cards</span>}
-          </Link>
-        )}
+        {open && <span className="pl-2 text-sm font-semibold text-slate-800">Tools</span>}
         <button className="icon-btn h-9 w-9 text-lg" onClick={onToggle} aria-expanded={open} aria-label={open ? "Collapse tools" : "Expand tools"} title={open ? "Collapse sidebar (\\)" : "Expand sidebar (\\)"}>
           <Icon name="sidebar" />
         </button>
       </div>
-      {open && <div className="truncate px-2 text-sm font-semibold text-slate-900" title={nav.title}>{nav.title}</div>}
-      <div className={`flex items-center gap-1 ${open ? "justify-between px-1" : "flex-col"}`}>
-        <button className={`btn btn-ghost btn-sm tabular-nums text-slate-500 ${open ? "" : "px-0 text-xs"}`} onClick={nav.onZoomReset} title="Reset zoom">
-          {Math.round(nav.zoom * 100)}%
-        </button>
-        <SyncBadge align="start" side />
-      </div>
+      <div className="flex flex-col gap-1">
 
-      <div className="flex flex-col gap-0.5">
         {TOOLS.filter((t) => !compact || t.kind === tool.kind).map((t) => (
           <button
             key={t.kind}
@@ -528,7 +515,7 @@ function ToolSidebar({ tool, colors, color, sizes, size, showColors, showSizes, 
             onClick={(e) => pick(t.kind, e.currentTarget)}
             className={`flex h-10 shrink-0 items-center gap-2.5 rounded-xl text-sm transition-colors ${open ? "px-2.5" : "w-10 justify-center self-center"} ${tool.kind === t.kind ? "bg-brand-600 text-on-accent shadow-sm" : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"}`}
           >
-            <Icon name={t.kind === "lasso" ? lassoIcon : t.icon} className="shrink-0 text-lg" />
+            {t.kind === "lasso" && lassoIcon !== "lasso" ? <Icon name={lassoIcon} className="shrink-0 text-lg" /> : <NotebookGlyph name={t.kind} className="text-xl" />}
             {open && <><span className="flex-1 truncate text-left font-medium">{t.label}</span><kbd className="text-xs opacity-60">{t.key}</kbd></>}
           </button>
         ))}
@@ -554,9 +541,10 @@ function ToolSidebar({ tool, colors, color, sizes, size, showColors, showSizes, 
               key={i}
               onClick={() => setSize(s)}
               className={`flex h-9 w-9 items-center justify-center rounded-lg ${size === s ? "bg-slate-100 ring-1 ring-slate-300" : "hover:bg-slate-50"}`}
+              aria-pressed={size === s}
               aria-label={`Size ${i + 1}`}
             >
-              <span className="rounded-full bg-slate-700" style={{ width: 4 + i * 5, height: 4 + i * 5 }} />
+              <span className="rounded-full bg-slate-700" style={{ width: 23, height: 2 + i * 3 }} />
             </button>
           ))}
         </div>
@@ -574,7 +562,13 @@ function ToolSidebar({ tool, colors, color, sizes, size, showColors, showSizes, 
         </button>
       </div>}
 
-      {!compact && <div className={`mt-auto flex flex-col gap-1 border-t border-slate-100 pt-2 ${open ? "" : "items-center"}`}>
+      <div className={`mt-auto flex flex-col gap-1 border-t border-slate-200 pt-2 ${open ? "" : "items-center"}`}>
+        {notebookId && (
+          <Link to={`/cards?notebook=${encodeURIComponent(notebookId)}`} className={`icon-btn h-9 shrink-0 text-lg ${open ? "w-auto gap-1 px-2 text-sm font-medium" : "w-9"}`} aria-label="Cards" title="This notebook's cards">
+            <Icon name="cards" className="text-lg" />{open && <span>Cards</span>}
+          </Link>
+        )}
+
         {nav.layout && (open ? (
           <div role="group" aria-label="Layout" className="segmented w-full [&>button]:flex-1">
             {LAYOUT_MODES.map((mode) => <button key={mode} aria-pressed={nav.layout!.mode === mode} onClick={() => nav.layout!.setMode(mode)}>{LAYOUT_LABEL[mode]}</button>)}
@@ -586,21 +580,23 @@ function ToolSidebar({ tool, colors, color, sizes, size, showColors, showSizes, 
             title={`Layout: ${nav.layout.mode} (click to change)`}
             aria-label={`Layout: ${nav.layout.mode}`}
           >
-            {LAYOUT_SHORT[nav.layout.mode]}
+            <Icon name={nav.layout.mode === "drawing" ? "file" : nav.layout.mode === "half" ? "panel" : "message"} className="text-lg" />
           </button>
         ))}
-        {nav.layers?.(!open)}
+        {!compact && nav.layers?.(!open)}
         {nav.onToggleQuestions && (
           <button className={`btn btn-ghost ${open ? "justify-start px-2.5" : "h-10 w-10 px-0"}`} aria-pressed={nav.questionsOnly} onClick={nav.onToggleQuestions} title="Show only question pages; the rest fold into bars">
             <Icon name="list" className="text-lg" />{open && <span>Questions only</span>}
           </button>
         )}
-      </div>}
+      </div>
     </aside>
   );
 }
 
 interface NavControls {
+  rightInset?: number;
+  pages?: PageNavigation;
   title: string;
   zoom: number;
   onZoomReset: () => void;
@@ -613,23 +609,32 @@ interface NavControls {
   layers?: (compact: boolean) => ReactNode;
 }
 
-/** The iPad web app's way back, sync and side panel: a small pill floating in the top corner. */
+/** Leave room for the page and the open chat even in Split View. */
 function FloatingNav(nav: NavControls) {
+  const { ref, open, setOpen } = usePopover();
   return (
-    <nav aria-label="Notebook" className="fixed left-1/2 top-3 z-40 flex -translate-x-1/2 items-center gap-1 rounded-full border border-slate-200/80 bg-white/90 p-1 shadow-lift backdrop-blur-md">
+    <nav aria-label="Notebook" style={{ right: `clamp(0px, 100vw - 32rem, ${nav.rightInset ?? 0}px)` }}
+      className="fixed top-3 left-0 z-40 mx-auto flex w-fit items-center gap-1 rounded-full border border-slate-200/80 bg-white p-1 shadow-lift">
       <Link to="/" className="icon-btn h-10 w-10 text-lg" aria-label="Library" title="Library">
         <Icon name="back" />
       </Link>
-      <button className="btn btn-ghost btn-sm tabular-nums text-slate-500" onClick={nav.onZoomReset} title="Reset zoom">
-        {Math.round(nav.zoom * 100)}%
-      </button>
-      <SyncBadge align="start" />
-      {nav.layers?.(true)}
-      {nav.onToggleQuestions && (
-        <button className="icon-btn h-10 w-10 text-lg" aria-pressed={nav.questionsOnly} onClick={nav.onToggleQuestions} title="Show only question pages; the rest fold into bars" aria-label="Questions only">
-          <Icon name="list" />
-        </button>
-      )}
+      {nav.pages && <PagePicker nav={nav.pages} touch />}
+      <div ref={ref}>
+        <button data-popover-trigger aria-label="More notebook controls" aria-expanded={open} onClick={() => setOpen(!open)}
+          className="icon-btn size-10 min-[512px]:hidden"><Icon name="more" /></button>
+        <div className={`items-center gap-1 max-[512px]:fixed max-[512px]:top-20 max-[512px]:right-3 max-[512px]:rounded-xl max-[512px]:border max-[512px]:border-slate-200 max-[512px]:bg-white max-[512px]:p-1 max-[512px]:shadow-lift ${open ? "flex" : "hidden min-[512px]:flex"}`}>
+          <button className="btn btn-ghost btn-sm tabular-nums text-slate-500" onClick={nav.onZoomReset} title="Reset zoom">
+            {Math.round(nav.zoom * 100)}%
+          </button>
+          <SyncBadge align="start" />
+          {nav.layers?.(true)}
+          {nav.onToggleQuestions && (
+            <button className="icon-btn h-10 w-10 text-lg" aria-pressed={nav.questionsOnly} onClick={nav.onToggleQuestions} title="Show only question pages; the rest fold into bars" aria-label="Questions only">
+              <Icon name="list" />
+            </button>
+          )}
+        </div>
+      </div>
       <button className="icon-btn h-10 w-10 text-lg" aria-pressed={nav.panelOpen} onClick={nav.onTogglePanel} title="Toggle side panel" aria-label="Toggle side panel">
         <Icon name="panel" />
       </button>

@@ -1,8 +1,7 @@
 import PencilKit
 import SwiftUI
 
-/// The native notebook editor, full screen: the section column with one floating tool circle
-/// over it (no bar; the circle's More has the way back to the library).
+/// The full-screen editor has a floating tool circle and a collapsible page locator.
 /// On the iPhone it is a reader instead (`readOnly`). Waits for the notebook if it hasn't synced
 /// to this device yet.
 struct NotebookScreen: View {
@@ -38,7 +37,7 @@ struct NotebookScreen: View {
 
     var body: some View {
         ZStack {
-            Color(red: 0xf1 / 255, green: 0xf5 / 255, blue: 0xf9 / 255).ignoresSafeArea()
+            Color(uiColor: .systemGroupedBackground).ignoresSafeArea()
             if meta?.deleted == true {
                 VStack(spacing: 16) {
                     Image(systemName: "trash").font(.largeTitle).foregroundStyle(.secondary)
@@ -57,7 +56,7 @@ struct NotebookScreen: View {
                             ExamBarView(notebookId: notebookId, exam: exam, database: database, sync: sync) { id, t in
                                 if let onOpenAt { onOpenAt(id, t) } else { onOpenNotebook(id) }
                             }
-                            .padding(.top, 8)
+                            .padding(.top, readOnly ? 68 : 8)
                         }
                     }
                     .overlay {

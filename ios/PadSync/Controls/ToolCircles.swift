@@ -41,7 +41,8 @@ final class ControlsOverlay: UIView {
     /// Dialogue mode's state (src/lib/dialogue.ts), which the circle wears as a ring: on, and the phase.
     private var dialogue: (on: Bool, phase: String) = (false, "off")
     private let toolIcon = UIImageView()
-    private let colorDot = UIView()
+    weak var locator: ReaderBar?
+    private let inkSample = CAShapeLayer()
     private var fanViews: [ObjectIdentifier: RadialFanView] = [:]
     let holdRing = HoldRingView()
     let note = NoteView()
@@ -84,9 +85,9 @@ final class ControlsOverlay: UIView {
         addSubview(v)
         toolIcon.contentMode = .center
         toolCircle.addSubview(toolIcon)
-        colorDot.layer.borderColor = UIColor.white.cgColor
-        colorDot.layer.borderWidth = 2
-        toolCircle.addSubview(colorDot)
+        inkSample.fillColor = nil
+        inkSample.lineCap = .round
+        toolCircle.layer.addSublayer(inkSample)
 
         toolCircle.press = dialPress
         dialPress.open = { [weak self] in
@@ -152,6 +153,7 @@ final class ControlsOverlay: UIView {
         // A dial laid out for another window size is in the wrong place: it closes.
         if let d = dialPress.dial, d.viewport != bounds.size { dialPress.close() }
         placeCircle()
+        locator?.place(in: bounds.inset(by: safeAreaInsets), avoiding: toolCircle.frame)
         let s = arrangeBar.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
         arrangeBar.frame = CGRect(x: (bounds.width - s.width) / 2, y: safeAreaInsets.top + 16, width: s.width, height: s.height)
     }
@@ -189,18 +191,27 @@ final class ControlsOverlay: UIView {
         let tool = actions.tool()
         let d = rail.diameter(.tools)
         let symbol = speaking ? "stop.fill" : tool.kind == .lasso ? LassoShape.symbol : tool.kind.symbol
-        toolIcon.image = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: (d * 0.4).rounded(), weight: .medium))
+        let sample = rail.showsColors && !tool.colors.isEmpty && !speaking
+        let size = (d * 0.45).rounded()
+        let glyph = speaking || symbol != tool.kind.symbol ? nil : UIImage(named: "Notebook" + tool.kind.label)
+        toolIcon.image = glyph ?? UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: d * 0.38, weight: .medium))
         toolIcon.tintColor = UIColor(hex: speaking ? "#4f46e5" : "#1e293b")
-        toolIcon.frame = toolCircle.bounds
+        toolIcon.contentMode = .scaleAspectFit
+        toolIcon.frame = CGRect(x: (d - size) / 2, y: (d - size) / 2 - (sample ? d * 0.08 : 0), width: size, height: size)
+        inkSample.isHidden = !sample
+        if sample {
+            let curve = UIBezierPath()
+            curve.move(to: CGPoint(x: d * 0.29, y: d * 0.77))
+            curve.addCurve(to: CGPoint(x: d * 0.71, y: d * 0.73),
+                           controlPoint1: CGPoint(x: d * 0.46, y: d * 0.61),
+                           controlPoint2: CGPoint(x: d * 0.5, y: d * 0.88))
+            inkSample.path = curve.cgPath
+            inkSample.strokeColor = UIColor(hex: tool.color)?.cgColor
+            inkSample.lineWidth = tool.kind == .highlighter ? d * CGFloat(tool.size) / 230 : CGFloat(tool.size)
+        }
         let talking = dialogue.on ? "Dialogue \(dialogue.phase). " : ""
         toolCircle.accessibilityLabel = speaking ? "Interrupt the AI" : "Tools: \(tool.kind.label). \(talking)Tap to open"
         toolCircle.accessibilityHint = "Hold and drag to pick a tool, a colour or a prompt in one move"
-        let showDot = rail.showsColors && !tool.colors.isEmpty && !speaking
-        colorDot.isHidden = !showDot
-        colorDot.backgroundColor = UIColor(hex: tool.color)
-        let dot = d / 5
-        colorDot.frame = CGRect(x: d - d / 10 - dot, y: d - d / 10 - dot, width: dot, height: dot)
-        colorDot.layer.cornerRadius = dot / 2
         let ring: (String, CGFloat) = switch arranging ? "arranging" : dialogue.on ? dialogue.phase : "off" {
         case "arranging": ("#4f46e5", 2)
         case "listening": ("#6366f1", 2)
@@ -462,7 +473,19 @@ final class ControlsOverlay: UIView {
 
     /// Dims the circle to half while the Pencil is down; back at once on lift (L-419). Only its
     /// opacity changes: its position, size and gestures stay exactly as they are.
+    private var showLocator: Task<Void, Never>?
+
     func setWriting(_ writing: Bool) {
+        showLocator?.cancel()
+        if writing {
+            locator?.alpha = 0
+        } else {
+            showLocator = Task { [weak self] in
+                do { try await Task.sleep(for: .milliseconds(600)) } catch { return }
+                guard let self, !arranging else { return }
+                UIView.animate(withDuration: UIAccessibility.isReduceMotionEnabled ? 0 : 0.15) { self.locator?.alpha = 1 }
+            }
+        }
         let alpha: CGFloat = writing && !arranging ? 0.5 : 1
         UIView.animate(withDuration: writing ? 0.16 : 0.08, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
             self.toolCircle.alpha = alpha
@@ -473,6 +496,7 @@ final class ControlsOverlay: UIView {
 
     private func setArranging(_ on: Bool) {
         arranging = on
+        locator?.alpha = on ? 0 : 1
         arrangeBar.isHidden = !on
         toolCircle.onMoveDrag = on ? { [weak self] delta, state in
             guard let self else { return }

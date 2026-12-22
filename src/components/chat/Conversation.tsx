@@ -5,6 +5,8 @@ import { hasNewOutput, queuedAfterPrevious } from "@/lib/chat-ui";
 import { turnCost, type Price } from "@/lib/chat-cost";
 import { READING_PROMPTS } from "@/lib/reading";
 import { Message } from "./Message";
+import study from "@/notebook/Notebook.xcassets/NotebookStudy.imageset/Study.svg";
+import { NotebookGlyph } from "../NotebookGlyph";
 import { Icon } from "../Icons";
 import type { Outgoing } from "./useChat";
 
@@ -73,15 +75,17 @@ function ConversationView(p: {
         {!p.turns.length && !p.loading && !p.outgoing ? (
           <div className="flex min-h-full flex-col items-center justify-center px-6 py-10 text-center">
             {/* One line and at most two quiet suggestions (P-17, P-25). */}
-            <div className="mb-4 grid size-12 place-items-center rounded-2xl bg-brand-50 text-2xl text-brand-700"><Icon name="message" /></div>
+            {p.intro ? <div className="mb-4 grid size-12 place-items-center rounded-2xl bg-brand-50 text-2xl text-brand-700"><Icon name="message" /></div>
+              : <img src={study} alt="" width="138" height="94" className="mb-4" />}
             <h2 className="text-lg font-semibold tracking-tight text-slate-900">{p.readingCompanion ? "What caught your attention?" : p.intro?.text ?? "Ask about this page."}</h2>
             <div className="mt-4 flex max-w-md flex-wrap justify-center gap-2">
-              {suggestions.slice(0, 2).map(({ label, text }) => (
+              {suggestions.slice(0, 2).map(({ label, text }, index) => (
                 <button
                   key={label}
                   className="btn btn-secondary whitespace-normal pointer-coarse:min-h-11"
                   onClick={() => p.suggest(text)}
                 >
+                  {!p.intro && !p.readingCompanion && <NotebookGlyph name={index ? "check" : "explain"} className="text-base text-brand-700" />}
                   {label}
                 </button>
               ))}

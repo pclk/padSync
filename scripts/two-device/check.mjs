@@ -83,6 +83,47 @@ try {
   await wait(4_000);
   check((await tabs()).includes("lecture"), "Lecture tab stays when the iPad moves on", String(await tabs()));
 
+  // Browse while chat remains open. The outline and Back must not switch the chat tab.
+  const button = name => mac.page.getByRole("button", { name, exact: true });
+  await mac.page.getByRole("tab", { name: /chat/i }).click();
+  await mac.page.getByRole("button", { name: /Pause following/ }).click();
+  const original = await mac.page.evaluate(() => scrollY);
+  await mac.page.screenshot({ path: path.join(shots, "notebook.png") });
+  await mac.page.getByRole("button", { name: /^Page [0-9]+ of [0-9]+$/ }).click();
+  const pageSearch = mac.page.getByRole("searchbox", { name: "Page number or title" });
+  await pageSearch.fill("9");
+  await pageSearch.press("Enter");
+  check(!!await until(async () => await sectionOnScreen(mac.page) === 8, 3000), "jump by page number without leaving chat");
+  await button("Return to last position").click();
+  check(!!await until(async () => Math.abs(await mac.page.evaluate(() => scrollY) - original) < 3, 3000), "Return restores the same line");
+  check(await mac.page.getByRole("tab", { name: /chat/i }).getAttribute("aria-selected") === "true", "chat remains selected after page navigation");
+  // The header still fits a narrow window, and short pages keep the selected
+  // number when several of them fit above the usual scroll tracking point.
+  for (const width of [390, 768, 1024]) {
+    await mac.page.setViewportSize({ width, height: 1200 });
+    const fits = await mac.page.evaluate(() => {
+      const header = document.querySelector('header[aria-label="Notebook"]');
+      const picker = header.querySelector('[aria-haspopup="dialog"]').parentElement.getBoundingClientRect();
+      const actions = header.querySelector(".notebook-actions").getBoundingClientRect();
+      return picker.right <= actions.left && actions.right <= innerWidth;
+    });
+    check(fits, `Page picker and notebook actions fit at ${width}px`);
+  }
+  await wait(500);
+  await mac.page.getByTitle("Zoom and fit width").click();
+  const smaller = button("Zoom out");
+  for (let i = 0; i < 10 && await smaller.isEnabled(); i++) await smaller.click();
+  await mac.page.keyboard.press("Escape");
+  await mac.page.getByRole("button", { name: /^Page [0-9]+ of [0-9]+$/ }).click();
+  await pageSearch.fill("7");
+  await pageSearch.press("Enter");
+  await button("Previous page").click();
+  await button("Previous page").click();
+  await wait(200);
+  check(await button("Page 5 of 12").isVisible(), "stepping back twice works at minimum zoom");
+  await mac.page.setViewportSize({ width: 1512, height: 945 });
+  await button("Resume following").click();
+
   // 4. The reading companion switch turns off and stays off past the reading dwell (8 s).
   const bookId = await importFile(mac.page, book());
   await ipad.page.goto(`${BASE}/notebook?id=${bookId}`, { waitUntil: "load" });

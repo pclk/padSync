@@ -7,7 +7,8 @@ export const MIN_ZOOM = 0.25;
 export const MAX_ZOOM = 3;
 export const clampZoom = (z: number) => Number.isFinite(z) ? Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z)) : 1;
 
-/** The notebook has no top bar (its controls live in the tool sidebar or rail), so nothing covers the top. */
+/** The iPad controls float. Desktop reserves a row above the canvas and chat. */
+export const DESKTOP_BAR_H = 52;
 export const TOOLBAR_H = 0;
 /** The iPad's floating tool rail: 12 px from the edge + 44 px buttons + padding and border, and a little air. */
 export const RAIL_INSET = 76;
@@ -37,7 +38,7 @@ export interface OverlayState {
 /** The parts of the window covered by fixed controls: header, tool rail or sidebar, side panel. */
 export function overlayInsets(o: OverlayState): Insets {
   const panel = Math.max(0, o.panelWidth);
-  if (toolbarVariant(o.kind) === "sidebar") return { top: TOOLBAR_H, right: panel, bottom: 0, left: o.sidebarOpen ? SIDEBAR_W.expanded : SIDEBAR_W.collapsed };
+  if (toolbarVariant(o.kind) === "sidebar") return { top: DESKTOP_BAR_H, right: panel, bottom: 0, left: o.sidebarOpen ? SIDEBAR_W.expanded : SIDEBAR_W.collapsed };
   if (o.railFloating) return { top: TOOLBAR_H, right: panel, bottom: 0, left: 0 };
   const dock = o.railDock ?? "left";
   const inset = o.railInset ?? RAIL_INSET;
