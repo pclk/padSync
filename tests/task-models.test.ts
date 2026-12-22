@@ -48,6 +48,13 @@ describe("synced job models", () => {
     expect((await api.call("PUT", "/api/prefs", { key: "ai.pipeline", value })).status).toBe(200);
     expect((await api.call("PUT", "/api/prefs", { key: "ai.studyRecord", value: null })).status).toBe(200);
     expect((await api.call("GET", "/api/prefs")).body.prefs["ai.pipeline"]).toEqual(value);
+    const tasks = { roles: { writer: { model: "codex:work:sol", effort: "high" } }, escalate: true,
+      fallbacks: [{ model: "claude:claude:opus" }] };
+    const save = (value: unknown) => api.call("PUT", "/api/prefs", { key: "ai.pipeline", value });
+    expect((await save({ ...value, tasks })).status).toBe(200);
+    expect((await save({ ...value, tasks: { ...tasks, roles: { other: {} } } })).status).toBe(400);
+    expect((await save({ ...value, tasks: { ...tasks, roles: { reader: { model: "bad" } } } })).status).toBe(400);
+    expect((await api.call("GET", "/api/prefs")).body.prefs["ai.pipeline"]).toEqual({ ...value, tasks });
     expect((await api.call("PUT", "/api/prefs", { key: "ai.pipeline", value: { agent: "gpt", options: {} } })).status).toBe(400);
   });
 });

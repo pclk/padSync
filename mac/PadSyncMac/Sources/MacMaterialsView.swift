@@ -45,16 +45,17 @@ struct MaterialsReview: Decodable {
             let mathsTokens: Maths
         }
         let id, label, model, effort: String
-        let account, modelId, cost, suggestion: String?
+        let account, modelId, cost: String?
         let efforts: [String]
         let commentary, fullBooks, smallParts, plainFirst: Bool
         let holdScans: Bool?
         let excludeBookPdfs: Bool?
         let maxMathsPages: Int?
         let mathsLimits: [Int]?
-        let custom, followsPipeline, recommended: Bool
+        let custom: Bool
         let estimate: Estimate
     }
+    let courseModels: CourseModelReview
     let orchestration: MacWorkflowData?
     let inspection: SourceInspectionData?
     let accounts: [Account]
@@ -86,7 +87,7 @@ extension WebController {
                 let result = try await web.callAsyncJavaScript("""
                     // Check before dispatch so a submission is never replayed.
                     if ((request.action === "processFiles" || request.action === "review") &&
-                        !window.padsyncMaterials.processFiles) return {outdated: "yes"};
+                        !window.padsyncMaterials.courseModels) return {outdated: "yes"};
                     const duration = request.action === "inspect" || request.op === "revise" || ["tool:pdf", "tool:workbook"].includes(request.op) ? 300000 : 20000;
                     const timeout = new Promise((_, reject) => setTimeout(() =>
                       reject(new Error("No response. Reload to check the job before trying again.")), duration));
@@ -237,6 +238,18 @@ struct MacMaterialsView: View {
                     }
                 }
             }
+            if let review, let flow = review.orchestration {
+                CourseModelMenu(route: review.courseModels, flow: flow, code: model.selectedCourse?.courseCode ?? "",
+                                busy: busy) { edit in
+                    guard !busy else { throw CocoaError(.userCancelled) }
+                    submitting = true
+                    defer { submitting = false }
+                    let id = course
+                    let json = try await web.materials(["action": "models", "courseId": id, "modelEdit": edit, "picked": picked])
+                    guard id == model.selectedCourseId else { return }
+                    self.review = try JSONDecoder().decode(MaterialsReview.self, from: Data(json.utf8))
+                }.id(course)
+            }
             HStack {
                 Button(needsScan || !hasFiles ? "Scan folder" : "Rescan") { send("scan") }
                     .buttonStyle(.pad(needsScan || !hasFiles ? .primary : .secondary, small: true))
@@ -291,7 +304,7 @@ struct MacMaterialsView: View {
             }
             if let flow = review?.orchestration, job == nil {
                 DisclosureGroup("Strategy · " + flow.config.modeLabel) {
-                    Button("Strategy & model roles…") { planning = true }.buttonStyle(.link)
+                    Button("Edit strategy…") { planning = true }.buttonStyle(.link)
 
                 }.disabled(busy).sheet(isPresented: $planning) {
                     MacCourseWorkflow(data: flow, config: flow.config) { value in
@@ -383,7 +396,7 @@ struct MacMaterialsView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(job == nil ? "Processing & estimate" : "Settings for future runs").font(Pad.smMedium)
                     if let preset = data.presets.first(where: { $0.id == data.selected }) {
-                        Text("\(preset.label) · \(preset.model)").font(Pad.xs).foregroundStyle(.secondary).lineLimit(2)
+                        Text(preset.label).font(Pad.xs).foregroundStyle(.secondary).lineLimit(2)
                         if let excluded = preset.estimate.excludedBooks, excluded > 0 {
                             Text("Leaving out \(excluded) book PDF\(excluded == 1 ? "" : "s")").font(Pad.xs)
                         }

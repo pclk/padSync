@@ -1,3 +1,4 @@
+import { CourseModelPicker } from "./sources/CourseModelPicker";
 import { useEffect, useState } from "react";
 import * as api from "@/lib/chat-api";
 import type { CatalogAccount, DisabledModels } from "@/lib/chat-types";
@@ -104,7 +105,7 @@ export function ModelSettings() {
               <span className="block text-sm font-medium text-slate-800">{TASKS[t].label}</span>
               <span className="block text-xs text-slate-500">{TASKS[t].hint}</span>
             </span>
-            <TaskModelPicker task={t} showLabel />
+            {t === "pipeline" ? <CourseModelPicker /> : <TaskModelPicker task={t} showLabel />}
           </div>
         ))}
       </div>

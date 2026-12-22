@@ -28,7 +28,7 @@ export const roleDefaults = {
 } as const;
 export type Role = keyof typeof roleDefaults;
 export const roles = Object.keys(roleDefaults) as Role[];
-export type RoleSetting = { model?: string; effort?: string; fallback?: string; fallbackEffort?: string };
+export type RoleSetting = { model?: string; effort?: string; fallback?: string; fallbackEffort?: string; backups?: { model?: string; effort?: string }[] };
 export type RoleSettings = Partial<Record<Role, RoleSetting>>;
 export const roleFor = (phase?: RunPhase): Role => {
   switch (phase) {

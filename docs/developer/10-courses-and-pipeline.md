@@ -39,7 +39,7 @@ The native app and browser profiles on the same Mac can save different settings.
 | Processing preset | Moderate | Controls commentary, chunk size and textbook coverage. |
 | Reference writing | Balanced | Uses scoped originals and targeted checks. Learning-first encourages additional examples. Source-faithful adds dedicated transcription and full claim review. |
 | Handwritten answers | Complete working with Balanced verification | Controls recovery of supplied working in Source-faithful mode. This is independent of Balanced reference writing. |
-| Model roles | Role defaults in automated workflows | Routes planning, reading, maths, writing and verification. The model actually used depends on the enabled logins, fallbacks and live overrides. |
+| Course model | Pipeline default, initially Automatic | Sets models for planning, reading, maths, writing and verification. A course can keep its own settings. |
 
 See `src/lib/source-plan.ts`, `src/lib/course-processing.ts` and
 `bridge/course-workflow.ts` for the defaults. To reproduce a run, record its scope,
@@ -51,8 +51,7 @@ settings, selected inputs and model choices together.
 
 **Mac.** Choose **New course…** from the + beside **Collections**, then open
 the course's Sources. Use **Import files** to copy originals to the default
-folder. Replace existing files in Finder. **Scan folder**, choose a preset, model
-and effort, then propose and approve syllabus topics.
+folder. Replace existing files in Finder. **Scan folder**, check the course model, then propose and approve syllabus topics.
 Tick pending files to adjust the estimate and select **Update pages**. The board
 lists weekly notebooks and files needing attention. Repeat the scan and update
 for new lectures.
@@ -117,8 +116,8 @@ for dates and the concept tree; problem files for problems and solutions.
 
 The course files and the live pipeline share one screen. Select a file on the left to pin
 it beside the study page. The checkboxes control which files to process independently of
-the open preview. On the Mac, use **Processing & estimate** in the sidebar to change
-the preset, login and model. In the browser, use **Study pages** for setup and processing.
+the open preview. Choose **Course model** beside the processing controls. On Mac, **Processing & estimate**
+sets reading depth. In the browser, use **Study pages** for setup and processing.
 The panel also has the inspector, run controls, plan, chat and orphan tray.
 
 The native Mac reads available originals from disk. Its SwiftUI views use PDFKit,
@@ -323,11 +322,23 @@ or the browser’s **Controls** to resume.
 
 ![Manual uses selected inputs, Assisted waits for approval of the proposed plan and Autonomous runs the plan immediately.](figures/plan-approval.svg)
 
-**Strategy & model roles** lives in Mac Sources or browser **Study pages**.
-The initiating device retains settings, selections, approvals and reports per
-course. **Manual** uses the preset with optional separate models. **Assisted**
-requires approval before reading. **Autonomous** (default) runs immediately.
-Assisted and Autonomous share these defaults.
+**Edit strategy** controls source planning. **Manual** reads your selection.
+**Assisted** requires approval before reading. **Autonomous** (default) runs
+immediately. All three use the same course model settings.
+
+Choose one model for all tasks or **Automatic** for the assignments below.
+**Customize by task** lets you change the course default without losing exceptions.
+For example, choose a model for **Transcribe maths** and leave the other tasks
+on the course default. Remove an exception to follow that default again.
+**Advanced** shows effort, login usage, fallbacks and retries.
+
+Enable **Save as pipeline default** and save changes to reuse the whole setup
+across signed-in clients. It applies to this course and others following the
+pipeline default. A course override stays local to the Mac app or browser profile.
+Choose **Use pipeline default** to rejoin. The Worker stores the shared setup
+in `ai.pipeline`. The client resolves it in `src/lib/course-models.ts` and
+records the result with the job, including scheduled runs. Existing runs and
+their follow-ups keep their original choices.
 
 | Task | Model | Effort |
 | --- | --- | --- |
@@ -339,8 +350,7 @@ Assisted and Autonomous share these defaults.
 
 Each role specifies model, login, effort and optional fallback. The bridge
 checks availability per call and pauses if no choice works. Live routing
-overrides saved roles for that job. Active roles disable preset model routing
-and extra delegation. The preset still sets depth and commentary. Optional
+overrides saved roles for that job. The processing preset sets depth and commentary independently. Optional
 escalation lets the orchestrator retry once if all extracted units fail
 validation or break a tie between maths readings.
 
@@ -440,19 +450,16 @@ A login that cannot renew can be changed in recovery without repeating completed
 
 ![Saver skips the commentary pass. Moderate reads syllabus sections. High-performance reads the entire book in smaller chunks. All three check quotations.](figures/preset-choices.svg)
 
-All presets verify quotations. When the bridge offers **Use recommendation**,
-check the account before applying these model and effort suggestions.
+All presets verify quotations. Changing a preset keeps the same course models.
 
-| Preset | Processing | Recommendation |
-| --- | --- | --- |
-| Saver | Retain cited passages. Skip commentary and personal study notes. | GPT-6.2 Sol, low |
-| Moderate (default) | Read syllabus sections of long books. Draft explanations and summaries in the workspace, then check claims against sources. | Opus 5.5, medium |
-| High-performance | Read entire textbooks in 30,000-character calls instead of 60,000. Wait for checked writing before display. Dense books can require many more calls. | GPT-6.3 Astra, high |
+| Preset | Processing |
+| --- | --- |
+| Saver | Retain cited passages. Skip commentary and personal study notes. |
+| Moderate (default) | Read syllabus sections of long books. Draft explanations and summaries, then check claims against sources. |
+| High-performance | Read entire textbooks in smaller chunks. Wait for checked writing before display. Dense books can require many more calls. |
 
 Weeks without ink can optionally publish plain source notebooks first.
-Mac and browser save customisations separately per course. Presets inherit
-the pipeline model unless given a model, account and effort. Follow-ups inherit
-the original job's choices. Changing presets starts no work.
+Mac and browser save customisations separately per course. Changing presets starts no work.
 
 ### Reading a file again
 
@@ -477,9 +484,9 @@ Try **Reprocess** with the current topics. If the file introduces a new
 subject, choose **Look for new concepts**, approve the missing topics and
 reprocess the file.
 
-**Fallback models** saves an ordered list of logins, models and effort levels for each
-course and preset on this device. New page updates keep the selection they started with.
-Estimates use the primary model. On a usage limit the bridge retries the interrupted call
+**Course fallbacks** lists the logins, models and effort levels to try in order.
+A task's own fallback comes first. The Mac shows an API price estimate when one
+model handles all tasks. On a usage limit the bridge retries the interrupted call
 with the next enabled choice. Image calls skip Antigravity. With no eligible choice left,
 even if the list is empty, the job waits for the earliest known reset or retries after
 five minutes for an unknown reset. You can cancel while it waits. Completed model calls
@@ -917,8 +924,7 @@ The **Plan** tab shows the call sequence. Its defaults apply to future jobs star
 Mac or browser profile. For multiple weeks, AI planning adds a call to order the available weeks and choose
 teaching strategies in light of study evidence. It skips the plain first pass. A bad plan
 falls back to deadline order. The planner may request an additional interactive activity for a week. Each activity
-adds a writing call and a review call. Overview and Reference keep their citation checks. A separate
-reviewer prefers the first enabled fallback for checks, subject to availability. The call
+adds a writing call and a review call. Overview and Reference keep their citation checks. Use the **Check claims** exception to choose a separate reviewer. The call
 limit counts top-level model invocations per job, including fallback attempts. Reaching
 it waits for an increase in **Controls**. Zero removes the limit. A follow-up job has its
 own allowance.

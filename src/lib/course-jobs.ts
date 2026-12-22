@@ -4,6 +4,8 @@ import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { defaultPlan, handwritingSettings, learningSettings, inLectureGroup, selectedTopics, sourceSelection, syllabusKey } from "./source-plan";
 import { DEFAULT_PROCESSING, processingFor, type Processing } from "./course-processing";
 import { describeEstimate, estimateRun } from "./pipeline-estimate";
+import { effectiveModels, modelChoiceFor, refreshPipelineModels, savePipelineModels, singleModel, taskSettings, validateModels,
+  type CourseModelOption, type CourseSelection, type ModelEdit } from "./course-models";
 import { taskModel } from "./task-models";
 import { db } from "./db";
 import { progressLines, runFraction, type PipelineProgress } from "./pipeline-progress";
@@ -133,6 +135,7 @@ export const courseKeys = (courseId: string) => ({
   schedule: `padsync.pipeline.daily.${courseId}`,
   policy: `padsync.pipeline.policy.${courseId}`,
   manual: `padsync.pipeline.manual.${courseId}`,
+  models: `padsync.pipeline.models.${courseId}`,
   workflow: `padsync.pipeline.workflow.${courseId}`,
   readingPlan: `padsync.pipeline.readingPlan.${courseId}`,
   readingReport: `padsync.pipeline.readingReport.${courseId}`,
@@ -313,7 +316,38 @@ export function courseProcessing(courseId: string) {
   return processingFor(read(courseKeys(courseId).processing, DEFAULT_PROCESSING));
 }
 
-function roleOptions(workflow: Workflow) {
+export function courseModels(courseId: string) {
+  const keys = courseKeys(courseId);
+  return effectiveModels(read<CourseSelection>(keys.models, null), read(keys.workflow, defaultWorkflow), courseProcessing(courseId));
+}
+
+// Keep the formerly active choices when changing an old course's preset or planning mode.
+export function preserveCourseModels(courseId: string) {
+  const key = courseKeys(courseId).models;
+  if (read<CourseSelection>(key, null) !== null) return;
+  const { config, inherited } = courseModels(courseId);
+  writeValue(key, inherited ? "pipeline" : config);
+}
+
+export async function editCourseModels(courseId: string, edit: ModelEdit, models: CourseModelOption[]) {
+  const { selection, saveDefault } = edit;
+  if (selection !== "pipeline") {
+    validateModels(selection, models);
+    if (saveDefault) await savePipelineModels(selection);
+  }
+  writeValue(courseKeys(courseId).models, saveDefault ? "pipeline" : selection);
+}
+
+async function processingSnapshot(courseId: string): Promise<Processing> {
+  if (courseModels(courseId).inherited) await refreshPipelineModels();
+  const { config } = courseModels(courseId);
+  return { ...courseProcessing(courseId), models: config, model: singleModel(config),
+    fallbacks: config.fallbacks.flatMap(f => modelChoiceFor(f) ?? []) };
+}
+
+function roleOptions(workflow: Workflow, processing: Processing) {
+  if (processing.models) return { roles: taskSettings(processing.models), escalate: processing.models.escalate };
+  // A running job from before the course picker already has its own route.
   return workflow.useRoles || workflow.mode !== "manual" ? { roles: workflow.roles, escalate: workflow.escalate } : {};
 }
 
@@ -338,9 +372,8 @@ async function queueAssignments(folder: FolderEntity, picked?: string[], afterSc
   const sources = await courseSources(folder.id);
   const plan = read(keys.sourcePlan, defaultPlan);
   if (afterScan && !plan.autoAssign) return;
-  const selected = courseProcessing(folder.id);
-  const processing = { ...selected, model: selected.model ?? taskModel("pipeline") };
-  const { candidates } = sourceSelection(sources, plan, course, picked, selected.excludeBookPdfs);
+  const processing = await processingSnapshot(folder.id);
+  const { candidates } = sourceSelection(sources, plan, course, picked, processing.excludeBookPdfs);
   const pending = candidates.filter(row => !afterScan || !row.attempted);
   if (!pending.length) return;
   const ids = new Set(pending.map(row => row.id));
@@ -348,8 +381,8 @@ async function queueAssignments(folder: FolderEntity, picked?: string[], afterSc
   const { maxCalls, maxTokens, mechanicalModel } = read(keys.policy, defaultPolicy);
   const workflow = read(keys.workflow, defaultWorkflow);
   const id = await requestPipeline(folder, "assign", {
-    ...learningSettings(plan), ...roleOptions(workflow), segment: workflow.mode !== "manual" || undefined,
-    pageRanges, holdScans: selected.holdScans, fallbacks: selected.fallbacks,
+    ...learningSettings(plan), ...roleOptions(workflow, processing), segment: workflow.mode !== "manual" || undefined,
+    pageRanges, holdScans: processing.holdScans, fallbacks: processing.fallbacks,
     policy: { ...defaultPolicy, maxCalls, maxTokens, mechanicalModel },
   }, {}, processing.model, sources.filter(s => ids.has(s.id)));
   add({ id, courseId: folder.id, code: course.code, kind: "assign", at: Date.now(), count: pending.length,
@@ -378,8 +411,7 @@ async function processScheduled(job: CourseJob, folder: FolderEntity) {
   const workflow = read(keys.workflow, defaultWorkflow);
   const report = read<ReadingReport | null>(keys.readingReport, null);
   if (workflow.mode !== "manual" && report?.deferredContext) {
-    const selected = courseProcessing(job.courseId);
-    const processing = { ...selected, commentary: selected.commentary, model: selected.model ?? taskModel("pipeline") };
+    const processing = await processingSnapshot(job.courseId);
     const settings = readingSettings(folder, selection.scope, processing);
     const context = readingContext(settings, workflow, selection.files.map(s =>
       [s.id, s.data.fingerprint, selection.sourceWeeks[s.id], selection.pageRanges[s.id]]));
@@ -414,9 +446,10 @@ export async function startPipeline(folder: FolderEntity, step: PipelineStep, ex
   if (step === "plan") throw new Error("Choose Assisted mode and start a page update.");
   if (opts.approved && (!adaptive || workflow.mode !== "assisted")) throw new Error("The reading mode changed. Plan again.");
   if (planning && read(keys.readingPlan, null)) throw new Error("Approve or dismiss the pending source plan first.");
-  extra = { ...extra, ...roleOptions(workflow) };
-  const selected = opts.processing ?? courseProcessing(folder.id);
-  const processing = { ...selected, commentary: extra.commentary ?? selected.commentary, model: selected.model ?? taskModel("pipeline") };
+  const selected = opts.processing ?? await processingSnapshot(folder.id);
+  extra = { ...extra, ...roleOptions(workflow, selected) };
+  const processing = { ...selected, commentary: extra.commentary ?? selected.commentary,
+    model: selected.models ? selected.model : selected.model ?? taskModel("pipeline") };
   if (step !== "concepts") {
     extra = { ...extra, commentary: processing.commentary, fallbacks: processing.fallbacks ?? [] };
     if (step === "process") {

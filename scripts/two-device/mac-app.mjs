@@ -280,6 +280,13 @@ async function nativeShell(notebook, bridge) {
   const removed = await fallback({ action: "remove", index: 0 });
   check(removed.fallbacks?.join(",") === "opus", "native course controls remove a fallback", JSON.stringify(removed));
 
+  await act("materialsReview", { courseId, saveDefault: true, courseModels: {
+    base: { model: "claude:claude:opus" }, roles: { writer: { model: "claude:claude:sonnet" } }, fallbacks: [], escalate: true,
+  } });
+  const defaults = await act("materialsReview", { courseId });
+  check(defaults.inherited && defaults.modelSummary === "Opus + 1",
+    "The native model editor saves the pipeline default and its writing exception", JSON.stringify(defaults));
+
   for (const [panel, tab] of [["workspace", "Pipeline"], ["materials", "Review"], ["orphans", "Topics"], ["study", "Study"]]) {
     await act("open", { path: "/sources?course=" + courseId + "&panel=" + panel });
     const ready = await until(async () => {
@@ -292,6 +299,7 @@ async function nativeShell(notebook, bridge) {
   const jobId = await inApp("return await window.padsyncMaterials({action:'pages',courseId:" + JSON.stringify(courseId) + "})");
   const { job: pipeline } = await api("POST", "/api/bridge/claim", { agents: ["claude", "codex", "antigravity"], features: ["pipeline"], notebookId: courseId }, bridge);
   check(pipeline?.id === jobId, "SwiftUI workspace uses the shared course job");
+  check(pipeline.options?.model === "sonnet", "The native writing job uses the saved task exception", JSON.stringify(pipeline.options));
   await api("POST", "/api/bridge/jobs/" + jobId + "/workspace", {
     claimId: pipeline.claimId, key: "recovery", data: JSON.stringify({ primary: "Opus", reason: "Usage paused", task: "Read notes" }),
   }, bridge);

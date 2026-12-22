@@ -839,14 +839,6 @@ struct MacPipelineWorkspace: View {
                     Text("Automatic").tag(0)
                     ForEach(1...4, id: \.self) { n in Text(String(n)).tag(n) }
                 }
-                Picker("OCR & extraction model", selection: $mechanicalModel) {
-                    Text("Auto (Sonnet for Opus)").tag("auto")
-                    Text("Same as primary model").tag("primary")
-                    ForEach(data.rows("models"), id: \.rowID) { m in
-                        Text(m.str("label")).tag(m.rowID)
-                    }
-                }
-                Toggle("Prefer the first fallback model for citation review", isOn: $separate)
                 TextField("Model call limit (0 for unlimited)", value: $budget, format: .number)
                 TextField("Token limit per job (0 for unlimited)", value: $tokenBudget, format: .number)
                 Text("Pauses new calls when reported input and output reach the limit, including cached input. In-flight calls finish. Providers may omit usage.").foregroundStyle(.secondary)

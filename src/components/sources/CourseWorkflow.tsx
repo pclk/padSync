@@ -1,80 +1,13 @@
 import { useRef, useState } from "react";
 import {
-  defaultModel,
   defaultWorkflow,
-  roleDefaults,
-  roles,
-  type Role,
-  type RoleModel,
   type Use,
 } from "../../../bridge/course-workflow";
-import { approveReadingPlan, courseKeys, useCourseValue, type ReadingPlan, type ReadingReport } from "@/lib/course-jobs";
-import { filterEnabledAccounts } from "@/lib/chat-ui";
-import { useModelCatalog } from "@/lib/task-models";
+import { preserveCourseModels, approveReadingPlan, courseKeys, useCourseValue, type ReadingPlan, type ReadingReport } from "@/lib/course-jobs";
 import type { FolderEntity } from "@/lib/types";
 
 const input = "min-w-0 max-w-full rounded-lg border border-slate-200 bg-white p-2 text-sm";
 const modes = { manual: "Manual", assisted: "Assisted", auto: "Autonomous" };
-
-function RolePicker({
-  role,
-  models,
-  model,
-  effort,
-  backup,
-  set,
-}: {
-  role: Role;
-  models: RoleModel[];
-  model?: string;
-  effort?: string;
-  backup?: boolean;
-  set: (model: string, effort: string) => void;
-}) {
-  const def = roleDefaults[role];
-  const title = def.label + (backup ? " fallback" : "");
-  const standard = defaultModel(role, models);
-  const current = model ? models.find((m) => m.id === model) : backup ? undefined : standard;
-  const options = current?.effortOptions ?? [];
-  const selected = effort ?? (model || backup ? "" : def.effort);
-  return (
-    <div className="grid grid-cols-[1fr_7rem] gap-2">
-      <select
-        className={input}
-        aria-label={title + " model"}
-        value={model ?? ""}
-        onChange={(e) => set(e.target.value, e.target.value || backup ? "" : def.effort)}
-      >
-        <option value="">
-          {backup ? "No fallback" : "Default · " + def.name + (standard ? " · " + standard.label : " (unavailable)")}
-        </option>
-        {model && !current && <option value={model}>Unavailable · {model}</option>}
-        {models
-          .filter((m) => role !== "maths" || !m.id.startsWith("antigravity:"))
-          .map((m) => (
-            <option key={m.id} value={m.id}>
-              {m.label}
-            </option>
-          ))}
-      </select>
-      <select
-        className={input}
-        aria-label={title + " effort"}
-        value={selected}
-        disabled={!current || !options.length}
-        onChange={(e) => set(model ?? "", e.target.value)}
-      >
-        <option value="">Auto</option>
-        {selected && !options.includes(selected) && <option value={selected}>{selected}</option>}
-        {options.map((e) => (
-          <option key={e} value={e}>
-            {e}
-          </option>
-        ))}
-      </select>
-    </div>
-  );
-}
 
 function PlanDetails({ report }: { report: ReadingReport }) {
   const { proposal, coverage } = report;
@@ -170,14 +103,6 @@ export function CourseWorkflow({ course, onError }: { course: FolderEntity; onEr
   const [config, save] = useCourseValue(keys.workflow, defaultWorkflow);
   const [pending, clear] = useCourseValue<ReadingPlan | null>(keys.readingPlan, null);
   const [report] = useCourseValue<ReadingReport | null>(keys.readingReport, null);
-  const { accounts, disabled } = useModelCatalog();
-  const models = filterEnabledAccounts(accounts, disabled).flatMap((a) =>
-    a.models.map((m) => ({
-      id: [a.agent, a.id, m.id].join(":"),
-      label: m.label + " (" + a.label + ")",
-      effortOptions: m.efforts,
-    })),
-  );
   const dialog = useRef<HTMLDialogElement>(null);
   const adaptive = config.mode !== "manual";
   return (
@@ -185,15 +110,14 @@ export function CourseWorkflow({ course, onError }: { course: FolderEntity; onEr
       <div className="flex flex-wrap items-center justify-between gap-2">
         <strong>Source planning · {modes[config.mode]}</strong>
         <button className="btn btn-secondary btn-sm" onClick={() => dialog.current?.showModal()}>
-          Strategy &amp; model roles
+          Edit strategy
         </button>
       </div>
       {adaptive && (
         <p className="text-xs text-slate-600">
           {config.mode === "assisted"
             ? "Review each reading plan before processing."
-            : "Automatically select material and check coverage."}{" "}
-          Role settings apply to this course, including scheduled runs.
+            : "Automatically select material and check coverage."}
         </p>
       )}
       {pending && (
@@ -216,12 +140,12 @@ export function CourseWorkflow({ course, onError }: { course: FolderEntity; onEr
         </details>
       )}
       <dialog
-        aria-label="Strategy and model roles"
+        aria-label="Edit strategy"
         ref={dialog}
         className="m-auto w-[min(640px,95vw)] rounded-2xl p-0 shadow-xl backdrop:bg-slate-900/30"
       >
         <div className="flex items-center justify-between border-b border-slate-200 p-4">
-          <strong className="text-lg">Strategy &amp; model roles</strong>
+          <strong className="text-lg">Edit strategy</strong>
           <button className="btn btn-primary btn-sm" onClick={() => dialog.current?.close()}>
             Done
           </button>
@@ -232,7 +156,7 @@ export function CourseWorkflow({ course, onError }: { course: FolderEntity; onEr
             <select
               className={input}
               value={config.mode}
-              onChange={(e) => save({ ...config, mode: e.target.value as typeof config.mode })}
+              onChange={(e) => { preserveCourseModels(course.id); save({ ...config, mode: e.target.value as typeof config.mode }); }}
             >
               {Object.entries(modes).map(([k, v]) => (
                 <option key={k} value={k}>
@@ -245,7 +169,7 @@ export function CourseWorkflow({ course, onError }: { course: FolderEntity; onEr
             Manual reads your selection. Assisted proposes a plan for approval. Autonomous also approves it. Both planning
             modes check coverage and can split PDFs across weeks during AI week assignment. Changes save on this device.
           </p>
-          {adaptive ? (
+          {adaptive && (
             <>
               <label className="block">
                 Course priorities
@@ -296,67 +220,6 @@ export function CourseWorkflow({ course, onError }: { course: FolderEntity; onEr
                   ))}
                 </select>
               </label>
-            </>
-          ) : (
-            <label className="flex items-center gap-2">
-              <input
-                type="checkbox"
-                checked={config.useRoles}
-                onChange={(e) => save({ ...config, useRoles: e.target.checked })}
-              />
-              Use separate models in Manual mode
-            </label>
-          )}
-          {(adaptive || config.useRoles) && (
-            <>
-              <strong className="block border-t border-slate-200 pt-3">Models for this course</strong>
-              <p className="text-xs text-slate-600">
-                These choices override preset models, extraction and citation routing. A live recovery override takes
-                priority. Estimates still use preset pricing.
-              </p>
-              {roles.map((role) => {
-                const current = config.roles[role] ?? {};
-                const choose = (backup: boolean) => (model: string, effort: string) =>
-                  save({
-                    ...config,
-                    roles: {
-                      ...config.roles,
-                      [role]: { ...current, ...(backup ? { fallback: model, fallbackEffort: effort } : { model, effort }) },
-                    },
-                  });
-                return (
-                  <fieldset className="space-y-1" key={role}>
-                    <legend className="font-medium">{roleDefaults[role].label}</legend>
-                    <RolePicker
-                      role={role}
-                      models={models}
-                      model={current.model}
-                      effort={current.effort}
-                      set={choose(false)}
-                    />
-                    <RolePicker
-                      role={role}
-                      models={models}
-                      model={current.fallback}
-                      effort={current.fallbackEffort}
-                      backup
-                      set={choose(true)}
-                    />
-                  </fieldset>
-                );
-              })}
-              <label className="flex items-start gap-2">
-                <input
-                  type="checkbox"
-                  className="mt-1"
-                  checked={config.escalate}
-                  onChange={(e) => save({ ...config, escalate: e.target.checked })}
-                />
-                Use the orchestrator for disputed maths and one retry when all quotations fail validation.
-              </label>
-              <button className="btn btn-secondary btn-sm" onClick={() => save({ ...config, roles: {} })}>
-                Reset model roles
-              </button>
             </>
           )}
         </div>

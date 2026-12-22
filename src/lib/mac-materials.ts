@@ -1,5 +1,6 @@
+import { automaticModels, modelSetting, modelSummary, pipelineModels, refreshPipelineModels, taskLabels, type ModelEdit } from "./course-models";
 import { defaultWorkflow, roleDefaults, roles, type Workflow, type Use } from "../../bridge/course-workflow";
-import { approveReadingPlan, pendingReviews, activeCourseJobs, cancelCourseJob, courseKeys, processFilesNow, read, startPipeline, startScan, type ReadingReport, type RunRecord, writeValue } from "./course-jobs";
+import { courseModels, editCourseModels, preserveCourseModels, approveReadingPlan, pendingReviews, activeCourseJobs, cancelCourseJob, courseKeys, processFilesNow, read, startPipeline, startScan, type ReadingReport, type RunRecord, writeValue } from "./course-jobs";
 import { changeControls, pipelineCommand, readWorkspace } from "./pipeline-workspace";
 import { handwritingSettings, learningSettings, inLectureGroup, qualityControls, courseWeeks, defaultPlan, editPlan, estimateFiles, pickerWeeks, scopeWeeks, selectedTopics, sourceSelection, type PlanEdit } from "./source-plan";
 import { DEFAULT_PROCESSING, processingFor, PRESETS, type Preset } from "./course-processing";
@@ -12,13 +13,14 @@ import type { FolderEntity } from "./types";
 interface Request {
   courseId: string;
   workflow?: Workflow;
+  modelEdit?: ModelEdit;
   changes?: Record<string,Use>;
   edit?: PlanEdit;
   file?:string;
   fingerprint?:string;
   decision?: import("../../bridge/handwriting").InkDecision;
   stamp?:string;
-  action: "nativeTool" | "renderInk" | "ink" | "decideInk" | "workflow" | "approveReading" | "dismissReading" | "assign" | "sourcePlan" | "inspect" | "workspace" | "command" | "configure" | "review" | "scan" | "concepts" | "approve" | "dismiss" | "processFiles" | "process" | "cancel" | "pages";
+  action: "nativeTool" | "renderInk" | "ink" | "decideInk" | "models" | "workflow" | "approveReading" | "dismissReading" | "assign" | "sourcePlan" | "inspect" | "workspace" | "command" | "configure" | "review" | "scan" | "concepts" | "approve" | "dismiss" | "processFiles" | "process" | "cancel" | "pages";
   op?: string;
   jobId?: string;
   keep?: string[];
@@ -49,7 +51,7 @@ export async function macMaterials(request: Request) {
       if (job && job.id === jobId) await cancelCourseJob(job.id);
       return;
     }
-    if (edit && job && action !== "command" && action !== "configure") throw new Error("This course already has a job in progress.");
+    if (edit && job && action !== "command" && action !== "configure" && action !== "models") throw new Error("This course already has a job in progress.");
     // On first launch the native store can be ahead of the background job store.
     const lookup = async () => await db.entities.get(courseId) as FolderEntity | undefined;
     let folder = await lookup();
@@ -125,6 +127,7 @@ export async function macMaterials(request: Request) {
       const config = request.workflow;
       if (!config || !["manual","assisted","auto"].includes(config.mode) || ![0,1,2].includes(config.rounds))
         throw new Error("Choose a planning mode and up to two supplementary rounds.");
+      preserveCourseModels(courseId);
       writeValue(keys.workflow, config);
     }
     if(action==="renderInk"){
@@ -171,6 +174,7 @@ export async function macMaterials(request: Request) {
           rereads.some(s => request.reprocess?.[s.id] !== s.data.fingerprint))
         throw new Error("Files or topics are still syncing. Reload to review the latest list.");
       if (refresh || proposal || !preset || !Object.hasOwn(PRESETS, preset)) throw new Error("Review the pending changes first.");
+      preserveCourseModels(courseId);
       writeValue(keys.processing, { ...prefs, selected: preset });
       const useAll = !rereads.length && sources.length === pending.length && read(keys.workflow, defaultWorkflow).mode !== "manual";
       return await startPipeline(folder, "process", { only: useAll ? undefined : sources.map(s => s.id), reusePending: true });
@@ -181,10 +185,27 @@ export async function macMaterials(request: Request) {
       return (await import("./inspect-pdf")).checkPdf(course.code,row.path,row.fingerprint,row.choice.pages,row.admin);
     }
     const runs = read<RunRecord[]>(keys.runs, []);
-    const catalog = await processingCatalog(request.refreshCatalog);
+    const [catalog] = await Promise.all([processingCatalog(request.refreshCatalog),
+      request.refreshCatalog || action === "models" ? refreshPipelineModels() : undefined]);
+    const models = liveModels(catalog);
+    if (action === "models") {
+      if (!request.modelEdit) throw new Error("Choose a course model.");
+      await editCourseModels(courseId, request.modelEdit, models);
+    }
     if (action === "configure") {
       if (!preset || !Object.hasOwn(PRESETS, preset)) throw new Error("Unknown processing preset.");
-      prefs = configureProcessing(prefs, preset, request.change ?? {}, catalog);
+      const change = request.change ?? {};
+      if (prefs.selected !== preset || change.reset) preserveCourseModels(courseId);
+      prefs = configureProcessing(prefs, preset, change, catalog);
+      // Older installed Mac clients still submit a model change through the
+      // preset editor. Translate it once into an independent course selection.
+      if (change.pipeline) writeValue(keys.models, "pipeline");
+      else if (change.account || change.effort !== undefined || change.fallback) {
+        const legacy = processingFor(prefs);
+        writeValue(keys.models, { ...automaticModels,
+          base: legacy.model ? modelSetting(legacy.model) : {},
+          fallbacks: (legacy.fallbacks ?? []).map(modelSetting) });
+      }
       writeValue(keys.processing, prefs);
     }
     const estimate = sourceSelection(all,plan,course,request.picked);
@@ -198,10 +219,13 @@ export async function macMaterials(request: Request) {
       s.id===f.id && s.data.state!=="deleted" && s.data.path===f.path && s.data.fingerprint===f.fingerprint &&
       lines.some(line=>line.startsWith(s.data.name + legacy)))).map(f=>({id:f.id, fingerprint:f.fingerprint, path:f.path}));
     const {rows,files,label,candidates} = sourceSelection(all,plan,course,request.picked,processingFor(prefs).excludeBookPdfs);
+    const route = courseModels(courseId);
+    const pipeline = pipelineModels();
     return {
-      ...processingReview(catalog, prefs, estimateFiles(estimate), selectedTopics(concepts,estimate.scope), runs, plan.teaching==="faithful"),
-      orchestration: {config:read(keys.workflow,defaultWorkflow), models:liveModels(catalog),
-        defaults:roles.map(id => ({id,...roleDefaults[id]})), pending:read(keys.readingPlan,null), report},
+      courseModels: { ...route, summary: modelSummary(route.config, models), pipelineSummary: modelSummary(pipeline, models) },
+      ...processingReview(catalog, prefs, estimateFiles(estimate), selectedTopics(concepts,estimate.scope), runs, plan.teaching==="faithful", route.config),
+      orchestration: {config:read(keys.workflow,defaultWorkflow), models,
+        defaults:roles.map(id => ({id,...roleDefaults[id],label:taskLabels[id]})), pending:read(keys.readingPlan,null), report},
       inspection:{rows, label, ...learningSettings(plan), requireAll: !!plan.requireAll, ...handwritingSettings(plan), inkRetries:plan.inkRetries, inkBudget:plan.inkBudget, quality:qualityControls(plan), choices:plan.quality ?? {}, groups:estimate.groups, lectureGroup:plan.lectureGroup ?? 0, autoAssign:!!plan.autoAssign, candidates:candidates.length, ready:!!available.length, count:files.length, available:pickerWeeks(course,all,plan), mode:plan.mode, week:plan.week, lectures:plan.lectures},
       topics: concepts.length, weeks, pending: pending.map(s => s.id),
       proposal: proposal && { id: saved?.jobId, concepts: proposal.concepts, added: proposal.added },

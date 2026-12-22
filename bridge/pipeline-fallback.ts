@@ -90,6 +90,8 @@ export function liveRoute(
         };
         add(id, saved?.effort ?? (saved?.model ? undefined : def.effort));
         add(saved?.fallback, saved?.fallbackEffort, true);
+        // Task-specific fallback comes first, then the course's ordered list.
+        if (Array.isArray(saved?.backups)) for (const backup of saved.backups) add(backup?.model, backup?.effort, true);
         byRole[role] = list;
         if (!list.length) unavailable[role] = def.label + " model unavailable. Check the login or choose a live recovery model.";
       }

@@ -362,28 +362,39 @@ struct MacSettingsView: View {
         toolRow("Account usage", "Check the remaining quota for each login.", "#models")
     }
 
-    @ViewBuilder private func job(_ title: String, _ key: String) -> some View {
+    private func job(_ title: String, _ key: String) -> some View {
         let pref = model.prefs[key]
         let agent = pref?["agent"]?.string
         let options = pref?["options"]?.object ?? [:]
         let account = options["account"]?.string ?? agent
         let selected = model.catalog.first { $0.account == account && $0.model == options["model"]?.string }
-        let fallback = key == "chat.defaultModel" ? "Claude default" : "Use chat default"
-        let current = options["model"]?.string ?? agent?.capitalized ?? fallback
-        let choices = model.catalog.map { ($0.id, $0.label) }
-        row(title, detail: "Synced across devices") {
+        let fallback = key == "ai.pipeline" ? "Automatic" : key == "chat.defaultModel" ? "Claude default" : "Use chat default"
+        let tasks = pref?["tasks"]
+        let count = tasks?["roles"]?.object?.count ?? 0
+        let current = options["model"]?.string ?? (key == "ai.pipeline" ? fallback : agent?.capitalized ?? fallback)
+        func preference(_ agent: String, _ options: [String: JSONValue]) -> JSONValue {
+            var fields: [String: JSONValue] = ["agent": .string(agent), "options": .object(options)]
+            fields["tasks"] = tasks
+            return .object(fields)
+        }
+        let choices = model.catalog.filter {
+            key != "ai.pipeline" || $0.agent != "antigravity" || tasks?["roles"]?["maths"] != nil
+        }.map { ($0.id, $0.label) }
+        let missing = selected == nil && agent != nil && (key != "ai.pipeline" || options["model"]?.string != nil)
+        let exceptions = count == 1 ? "1 task exception" : "\(count) task exceptions"
+        return row(title, detail: key == "ai.pipeline" ? "Synced default · \(exceptions). Edit in Sources." : "Synced across devices") {
             VStack(alignment: .trailing, spacing: 8) {
-                PadSelect(selection: Binding(get: { selected?.id ?? (agent == nil ? "" : "missing") }, set: { id in
+                PadSelect(selection: Binding(get: { selected?.id ?? (missing ? "missing" : "") }, set: { id in
                     let choice = model.catalog.first { $0.id == id }
                     guard choice != nil || id.isEmpty else { return }
-                    let value: JSONValue = choice.map { .object(["agent": .string($0.agent), "options": .object($0.options)]) } ?? .null
+                    let value: JSONValue = choice.map { preference($0.agent, $0.options) } ?? (tasks == nil ? .null : preference("claude", [:]))
                     Task { await model.savePreference(key, value) }
-                }), options: [("", fallback)] + (selected == nil && agent != nil ? [("missing", current)] : []) + choices, width: 260)
+                }), options: [("", fallback)] + (missing ? [("missing", current)] : []) + choices, width: 260)
                 if let selected, !selected.efforts.isEmpty {
                     PadSelect(selection: Binding(get: { options["effort"]?.string ?? "" }, set: { effort in
                         var next = options
                         next["effort"] = effort.isEmpty ? nil : .string(effort)
-                        Task { await model.savePreference(key, .object(["agent": .string(selected.agent), "options": .object(next)])) }
+                        Task { await model.savePreference(key, preference(selected.agent, next)) }
                     }), options: [("", "Default effort")] + selected.efforts.map { ($0, $0.capitalized + " effort") }, width: 160)
                 }
             }

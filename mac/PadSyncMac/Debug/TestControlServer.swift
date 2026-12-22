@@ -227,6 +227,12 @@ final class TestControlServer {
                     request["preset"] = "saver"
                     request["change"] = change
                 }
+                if let fields = body["courseModels"] as? [String: Any] {
+                    let data = try JSONSerialization.data(withJSONObject: fields)
+                    let selection = try JSONDecoder().decode(CourseModelReview.Selection.self, from: data)
+                    request["action"] = "models"
+                    request["modelEdit"] = try selection.edit(saveDefault: body["saveDefault"] as? Bool ?? false)
+                }
                 if let edit = body["sourcePlan"] as? [String: Any] {
                     request["action"] = "sourcePlan"
                     request["edit"] = edit
@@ -237,6 +243,7 @@ final class TestControlServer {
                 let payload: [String: Any] = ["topics": review.topics, "pending": review.pending, "presets": review.presets.count,
                               "includedIds": review.inspection?.rows.filter(\.included).map(\.id) ?? [],
                               "included": review.inspection?.count ?? -1, "scope": review.inspection?.label ?? "",
+                              "modelSummary": review.courseModels.summary, "inherited": review.courseModels.inherited,
                               "fallbacks": selected?.fallbacks?.map(\.model) ?? [],
                               "account": selected?.account ?? "", "model": selected?.modelId ?? "",
                               "effort": selected?.effort ?? "", "tokens": selected?.estimate.sourceTokens ?? 0]

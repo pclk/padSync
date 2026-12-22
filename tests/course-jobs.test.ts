@@ -460,12 +460,70 @@ describe("course jobs", () => {
     expect(currentNotices()).toContainEqual(expect.objectContaining({ message: expect.stringContaining("1 skipped"), tone: "done" }));
     expect((await courseSources(courseId)).find(s => s.id === "a")?.data.state).toBe("new");
     await configure({ maxMathsPages: -1 });
-    await configure({ recommend: true });
-    expect(stored(courseKeys(courseId).processing).overrides.high.model.options.effort).toBe("high");
     await configure({ pipeline: true });
     expect(stored(courseKeys(courseId).processing).overrides.high).toEqual({ fullBooks: false, holdScans: true });
     await configure({ reset: true });
     expect(stored(courseKeys(courseId).processing).overrides).toEqual({});
+  });
+
+  it("saves model exceptions globally, keeps overrides local and pins the models for follow-ups", async () => {
+    const original = fetch;
+    let saved: unknown;
+    let offline = false;
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      if (url === "/api/chat/catalog") return Response.json({ accounts: [{
+        id: "work", agent: "codex", label: "Work", models: ["alpha", "beta"].map(id => ({ id, label: id, efforts: ["high"] })),
+      }] });
+      if (url === "/api/prefs") {
+        if (init?.method === "PUT") {
+          if (offline) return Response.json({ error: "Could not sync" }, { status: 500 });
+          const body = JSON.parse(String(init.body));
+          expect(body.key).toBe("ai.pipeline");
+          saved = body.value;
+        }
+        return Response.json({ prefs: { "ai.pipeline": saved } });
+      }
+      return original(url, init);
+    });
+    const a = await makeCourse("MA01");
+    const b = await makeCourse("MA02");
+    await putEntities([newEntity<"source", SourceData>("source", b.id, "", {
+      name: "Week 1", path: "Week 1.txt", class: "readable", origin: "folder", fingerprint: "lecture", size: 4000,
+      modifiedAt: 1, state: "new", addedAt: 1, seenAt: 1,
+    })]);
+    const change = (courseId: string, modelEdit: NonNullable<Parameters<typeof macMaterials>[0]["modelEdit"]>) =>
+      macMaterials({ action: "models", courseId, refreshCatalog: true, modelEdit });
+    const alpha = { model: "codex:work:alpha", effort: "high" };
+    const beta = { model: "codex:work:beta" };
+    const selection = { base: alpha, roles: { writer: beta }, escalate: false, fallbacks: [] };
+    await change(a.id, { selection, saveDefault: true });
+    expect(stored(courseKeys(a.id).models)).toBe("pipeline");
+    expect(saved).toMatchObject({ agent: "codex", options: { model: "alpha", account: "work", effort: "high" },
+      tasks: { roles: { writer: beta }, escalate: false } });
+    localStorage.removeItem("padsync.ai.pipeline");
+    const job = await startPipeline(b, "process");
+    expect(posted[0].pipeline).toMatchObject({ roles: { planner: alpha, reader: alpha, writer: beta, reviewer: alpha }, escalate: false });
+    expect(stored("padsync.courseJobs")[0].processing.model).toBeUndefined();
+    await change(b.id, { selection: { ...selection, roles: {} } });
+    await change(a.id, { selection: { ...selection, roles: {} }, saveDefault: true });
+    finish(job, { ...proposal([]), step:"process", proposal:undefined, deferredWeeks:[2] });
+    await pollCourseJobs();
+    expect(posted[1].options.model).toBe("beta");
+    await cancelCourseJob(inFlight()[0].id);
+    await change(a.id, { selection: { ...selection, base: beta, roles: {} }, saveDefault: true });
+    offline = true;
+    await expect(change(b.id, { selection, saveDefault: true })).rejects.toThrow("Could not sync");
+    expect(stored(courseKeys(b.id).models)).toMatchObject({ base: alpha, roles: {} });
+    const manual = { ...defaultWorkflow, mode: "manual" as const };
+    await macMaterials({ courseId: b.id, action:"workflow", workflow:manual });
+    await macMaterials({ courseId: b.id, action:"configure", preset:"saver" });
+    await startPipeline(b, "concepts");
+    expect(posted[2].options.model).toBe("alpha");
+    await cancelCourseJob(inFlight()[0].id);
+    await change(b.id, { selection: "pipeline" });
+    await startPipeline(b, "concepts");
+    expect(posted[3].options.model).toBe("beta");
+    await cancelCourseJob(inFlight()[0].id);
   });
 
   it("keeps course presets independent and pins a run’s model and writing choices across follow-ups", async () => {

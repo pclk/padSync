@@ -53,10 +53,23 @@ const modelChoice = z.object({
     account: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/).optional(),
   }).strict(),
 }).strict().nullable();
+const pipelineId = z.string().regex(/^(claude|codex|antigravity):[A-Za-z0-9][A-Za-z0-9_-]{0,39}:[A-Za-z0-9][A-Za-z0-9._:[\]-]{0,79}$/);
+const pipelineEffort = z.enum([...EFFORTS, ""]).optional();
+const taskChoice = z.object({
+  model: pipelineId.or(z.literal("")).optional(), effort: pipelineEffort,
+  fallback: pipelineId.or(z.literal("")).optional(), fallbackEffort: pipelineEffort,
+}).strict();
+const pipelineChoice = modelChoice.unwrap().extend({
+  tasks: z.object({
+    roles: z.partialRecord(z.enum(["planner", "reader", "maths", "writer", "reviewer"]), taskChoice),
+    fallbacks: z.array(z.object({ model: pipelineId, effort: pipelineEffort }).strict()).max(100),
+    escalate: z.boolean(),
+  }).strict().optional(),
+}).strict().nullable();
 const PREF_SCHEMAS = {
   "chat.defaultModel": modelChoice,
   // The model each AI job outside the chat runs on (src/lib/task-models.ts).
-  "ai.pipeline": modelChoice,
+  "ai.pipeline": pipelineChoice,
   "ai.studyRecord": modelChoice,
   "chat.disabledModels": z.record(z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/), z.array(z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:[\]-]{0,79}$/)).max(100)).nullable(),
   // Which models a lead may call on as sub-agents, and at what effort (bridge/subagent-policy.ts).

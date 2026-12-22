@@ -11,7 +11,7 @@ import { fallbackCatalog, readStored, writeStored, type ModelChoice } from "./ch
 // picker in its composer.
 
 export const TASKS = {
-  pipeline: { key: "ai.pipeline", label: "Course pipeline", hint: "Concept trees, reading sources and writing the weekly study pages" },
+  pipeline: { key: "ai.pipeline", label: "Course pipeline", hint: "Default for courses without their own model settings" },
   studyRecord: { key: "ai.studyRecord", label: "Study record", hint: "Reading your dialogues for questions, gaps and a summary per concept" },
 } as const;
 export type Task = keyof typeof TASKS;
@@ -21,7 +21,9 @@ const stored = (task: Task) => readStored<ModelChoice | null>(`padsync.${TASKS[t
 
 /** The model a job runs on now: its own choice, else the chat's default, else Claude's default. */
 export function taskModel(task: Task): ModelChoice {
-  return stored(task) ?? readStored<ModelChoice | null>("padsync.chat.defaultModel", null) ?? CLAUDE;
+  const saved = stored(task);
+  if (saved) return { agent: saved.agent, options: saved.options };
+  return readStored<ModelChoice | null>("padsync.chat.defaultModel", null) ?? CLAUDE;
 }
 
 /** A job's model choice (null: following the chat's default), kept in step with the server. */

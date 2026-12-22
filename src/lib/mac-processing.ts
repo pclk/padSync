@@ -1,10 +1,11 @@
+import { modelChoiceFor, singleModel, type CourseModels } from "./course-models";
 import { atLimit, blockedUntil, effectiveWindows, readingAge, resetsIn } from "./account-usage";
 import * as api from "./chat-api";
 import { BUILTIN_PRICES, formatUsd, priceFor } from "./chat-cost";
 import type { AccountUsage, CatalogAccount, DisabledModels } from "./chat-types";
-import { chooseModel, describeModel, EFFORTS, fallbackCatalog, filterEnabledAccounts, modelChoice, readStored, sameModel, writeStored } from "./chat-ui";
+import { chooseModel, describeModel, EFFORTS, fallbackCatalog, filterEnabledAccounts, modelChoice, readStored, writeStored } from "./chat-ui";
 import type { RunRecord } from "./course-jobs";
-import { editFallbacks, modelKey, type FallbackEdit, PDF_MATHS_LIMITS, PRESETS, processingFor, suggestedProcessingModel, type Preset, type ProcessingPreferences } from "./course-processing";
+import { editFallbacks, modelKey, type FallbackEdit, PDF_MATHS_LIMITS, PRESETS, processingFor, type Preset, type ProcessingPreferences } from "./course-processing";
 import { estimateRun } from "./pipeline-estimate";
 import { taskModel } from "./task-models";
 import type { CourseConcept, SourceEntity } from "./types";
@@ -26,7 +27,6 @@ async function loadCatalog() {
   ]);
   const prefs = preferences?.prefs;
   if (prefs) {
-    writeStored("padsync.ai.pipeline", prefs["ai.pipeline"] ?? null);
     if (prefs["chat.defaultModel"] !== undefined) writeStored("padsync.chat.defaultModel", prefs["chat.defaultModel"]);
     writeStored("padsync.chat.disabledModels", prefs["chat.disabledModels"] ?? {});
   }
@@ -56,11 +56,6 @@ export interface ProcessingChange {
   enabled?: boolean;
   reset?: boolean;
   pipeline?: boolean;
-  recommend?: boolean;
-}
-
-function recommendation(catalog: Catalog, preset: Preset, account?: CatalogAccount) {
-  if (!catalog.fallback) return suggestedProcessingModel(preset, catalog.accounts, catalog.disabled, account?.id);
 }
 
 export function configureProcessing(prefs: ProcessingPreferences, preset: Preset, change: ProcessingChange, catalog: Catalog) {
@@ -73,11 +68,7 @@ export function configureProcessing(prefs: ProcessingPreferences, preset: Preset
     if (change.fallback) {
       custom.fallbacks = editFallbacks(custom.fallbacks ?? [], choice, change.fallback, catalog.enabled);
     } else if (change.pipeline) delete custom.model;
-    else if (change.recommend) {
-      const suggestion = recommendation(catalog, preset, current.account);
-      if (!suggestion) throw new Error("This recommendation is no longer available.");
-      custom.model = modelChoice(suggestion);
-    } else if (change.account && change.model) {
+    else if (change.account && change.model) {
       const account = catalog.enabled.find(a => a.id === change.account);
       const model = account?.models.find(m => m.id === change.model);
       const other = change.customId && /^[A-Za-z0-9][A-Za-z0-9._:[\]-]{0,79}$/.test(change.model)
@@ -117,26 +108,25 @@ function quota(account: CatalogAccount, readings: AccountUsage[]) {
 export function liveModels(catalog: Catalog) {
   return catalog.enabled.flatMap(a => a.models.map(m => ({
     id: [a.agent, a.id, m.id].join(":"),
-    label: m.label + " (" + a.label + ")",
+    label: m.label + " (" + a.label + ")", name: m.label, account: a.label,
     effortOptions: m.efforts,
     quota: quota(a, catalog.readings),
   })));
 }
 
-export function processingReview(catalog: Catalog, prefs: ProcessingPreferences, sources: SourceEntity[], concepts: CourseConcept[], runs: RunRecord[], faithful=false) {
+export function processingReview(catalog: Catalog, prefs: ProcessingPreferences, sources: SourceEntity[], concepts: CourseConcept[], runs: RunRecord[], faithful: boolean, route: CourseModels) {
   const accounts = catalog.enabled.map(a => ({
     id: a.id, label: a.label, detail: a.detail, quota: quota(a, catalog.readings),
     models: a.models.map(m => ({ id: m.id, label: m.label })),
   }));
   const presets = (Object.keys(PRESETS) as Preset[]).map(id => {
     const config = processingFor(prefs, id);
-    const choice = config.model ?? taskModel("pipeline");
+    const primary = singleModel(route);
+    const choice = modelChoiceFor(route.base) ?? taskModel("pipeline");
     const { account, model, label, effort } = describeModel(catalog.accounts, choice);
-    const estimate = estimateRun(sources, concepts, { ...config, model: choice }, runs, !faithful);
-    const price = priceFor(catalog.prices, choice, account?.defaultModel);
+    const estimate = estimateRun(sources, concepts, { ...config, model: primary }, runs, !faithful);
+    const price = primary && priceFor(catalog.prices, primary, account?.defaultModel);
     const costs = price && estimate.inputTokens.map((input, i) => formatUsd(input * price.input + estimate.outputTokens[i] * price.output));
-    const suggestion = recommendation(catalog, id, account);
-    const recommended = suggestion && describeModel(catalog.accounts, suggestion);
     return {
       ...config,
       mathsLimits: faithful ? PDF_MATHS_LIMITS : [],
@@ -149,9 +139,9 @@ export function processingReview(catalog: Catalog, prefs: ProcessingPreferences,
       id, label: PRESETS[id].label, model: label, account: account?.id ?? choice.options.account,
       modelId: model?.id ?? choice.options.model, effort: effort ?? "", efforts: model?.efforts ?? EFFORTS[choice.agent],
       custom: !!prefs.overrides[id], followsPipeline: !config.model, estimate,
+      // Older Mac releases decode this as a required boolean.
+      recommended: false,
       cost: costs ? [...new Set(costs)].join("–") : undefined,
-      suggestion: recommended && [recommended.label, recommended.effort, recommended.account?.label].filter(Boolean).join(" · "),
-      recommended: !!suggestion && sameModel(choice, suggestion),
     };
   });
   const recent = runs.filter(r => r.tokenUsage).map(r => ({
