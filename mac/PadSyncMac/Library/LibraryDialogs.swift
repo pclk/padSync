@@ -74,7 +74,7 @@ private struct LibrarySheet<Content: View>: View {
                         Text(title).modifier(LibraryHeading()).lineLimit(1)
                         Spacer()
                         Button(action: onClose) { Image(systemName: "xmark") }
-                            .buttonStyle(.padIcon(size: 32)).background(LibraryStyle.soft, in: Circle()).help("Close")
+                            .buttonStyle(.padIcon(size: 32)).background(Pad.slate100, in: Circle()).help("Close")
                     }
                     content()
                 }
@@ -110,7 +110,7 @@ private struct LibraryDestinationPicker: View {
                 Image(systemName: "chevron.down").font(.caption)
             }
             .padding(.horizontal, 12).frame(height: 38)
-            .background(LibraryStyle.soft, in: RoundedRectangle(cornerRadius: 10))
+            .background(Pad.slate100, in: RoundedRectangle(cornerRadius: 10))
         }.menuStyle(.button).menuIndicator(.hidden).buttonStyle(.plain)
     }
 }
@@ -161,7 +161,7 @@ struct NewNotebookDialog: View {
                                 .overlay {
                                     if cover == i { Image(systemName: "checkmark").bold().foregroundStyle(.white) }
                                 }
-                                .overlay { if cover == i { Circle().stroke(LibraryStyle.blue, lineWidth: 2).padding(-4) } }
+                                .overlay { if cover == i { Circle().stroke(Pad.accent, lineWidth: 2).padding(-4) } }
                         }.buttonStyle(.plain).accessibilityLabel("Cover \(i + 1)")
                     }
                 }.padding(.horizontal, 5)
@@ -195,11 +195,11 @@ struct NewNotebookDialog: View {
                 PaperSwatch(template: choice.paper.template, color: choice.paper.color, weight: choice.paper.weight, scale: 0.32)
                     .frame(maxWidth: .infinity).frame(height: 92)
                     .clipShape(RoundedRectangle(cornerRadius: 9))
-                    .overlay { RoundedRectangle(cornerRadius: 9).strokeBorder(active ? LibraryStyle.blue : Pad.border, lineWidth: active ? 2 : 1) }
+                    .overlay { RoundedRectangle(cornerRadius: 9).strokeBorder(active ? Pad.accent : Pad.border, lineWidth: active ? 2 : 1) }
                     .overlay(alignment: .bottomTrailing) {
-                        if active { Image(systemName: "checkmark.circle.fill").foregroundStyle(.white, LibraryStyle.blue).padding(6) }
+                        if active { Image(systemName: "checkmark.circle.fill").foregroundStyle(.white, Pad.accent).padding(6) }
                     }
-                Text(choice.label).font(.system(size: 12)).foregroundStyle(active ? LibraryStyle.link : Pad.text)
+                Text(choice.label).font(.system(size: 12)).foregroundStyle(active ? Pad.brand700 : Pad.text)
                     .lineLimit(1).minimumScaleFactor(0.72)
             }
         }.buttonStyle(.plain).help(choice.label)
@@ -227,7 +227,7 @@ struct NewNotebookDialog: View {
                         .foregroundStyle(Pad.slate500).multilineTextAlignment(.center).padding(.horizontal, 18)
                 }
             }.frame(width: proxy.size.width, height: proxy.size.height)
-        }.background(LibraryStyle.soft, in: RoundedRectangle(cornerRadius: 16))
+        }.background(Pad.slate100, in: RoundedRectangle(cornerRadius: 16))
     }
 
     private func create() {
@@ -560,7 +560,7 @@ struct MoveDialog: View {
                 }
                 destinations
                     .frame(height: max(102, min(300, proxy.size.height - 350)))
-                    .background(LibraryStyle.background, in: RoundedRectangle(cornerRadius: 14))
+                    .background(Pad.chrome, in: RoundedRectangle(cornerRadius: 14))
                     .clipShape(RoundedRectangle(cornerRadius: 14))
                     .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(Pad.border) }
                     .padding(.top, 16)
@@ -620,7 +620,7 @@ struct MoveDialog: View {
                     Text(path.last?.name ?? "Library").font(.headline).lineLimit(2)
                     Text(source == target ? "Already here" : plural(model.inside(target), "item"))
                         .font(Pad.sm).foregroundStyle(Pad.slate500)
-                }.padding(12).frame(maxWidth: .infinity, maxHeight: .infinity).background(LibraryStyle.soft)
+                }.padding(12).frame(maxWidth: .infinity, maxHeight: .infinity).background(Pad.slate100)
             }
         }
     }
@@ -643,11 +643,11 @@ struct MoveDialog: View {
                 Image(systemName: id.isEmpty ? "books.vertical" : model.snapshot.folderMap[id]?.courseCode != nil ? "graduationcap" : "folder")
                 Text(name).lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 0)
-                if selected { Image(systemName: "checkmark.circle.fill").foregroundStyle(LibraryStyle.link) }
+                if selected { Image(systemName: "checkmark.circle.fill").foregroundStyle(Pad.brand700) }
                 else if !model.folders(in: id).isEmpty { Image(systemName: "chevron.right").font(.caption) }
             }
             .padding(.horizontal, 10).frame(height: 37)
-            .background(selected || ancestor ? LibraryStyle.selection : .clear, in: RoundedRectangle(cornerRadius: 10))
+            .background(selected || ancestor ? Pad.current : .clear, in: RoundedRectangle(cornerRadius: 10))
             .contentShape(Rectangle())
         }.buttonStyle(.plain)
     }

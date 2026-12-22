@@ -99,11 +99,11 @@ struct CourseBanner: View {
                     Image(systemName: "chevron.right").font(Pad.font(10, .semibold))
                 }
                 .font(Pad.smMedium)
-                .foregroundStyle(LibraryStyle.link)
+                .foregroundStyle(Pad.brand700)
             }
             .padding(.horizontal, 12)
             .frame(height: 44)
-            .background(hovering ? LibraryStyle.selection : LibraryStyle.soft, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .background(hovering ? Pad.current : Pad.slate100, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

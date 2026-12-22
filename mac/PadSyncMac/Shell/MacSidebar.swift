@@ -94,11 +94,7 @@ struct MacSidebar: View {
             footer
         }
         .frame(maxHeight: .infinity, alignment: .top)
-        .background {
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .fill(LinearGradient(colors: [Pad.dyn(0xE2EBFF, 0x2B3143), Pad.dyn(0xF3F5FC, 0x222631),
-                                              Pad.dyn(0xE8EDFB, 0x252B3C)], startPoint: .topLeading, endPoint: .bottomTrailing))
-        }
+        .background(Pad.rail, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         .overlay { RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Pad.cardBorder) }
         .padding(8)
     }
@@ -115,7 +111,7 @@ struct MacSidebar: View {
                     Circle().stroke(Pad.slate300.opacity(0.55), lineWidth: 3)
                     let total = max(1, app.today.activities.count)
                     Circle().trim(from: 0, to: CGFloat(total - app.today.left.count) / CGFloat(total))
-                        .stroke(LibraryStyle.blue, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                        .stroke(Pad.accent, style: StrokeStyle(lineWidth: 3, lineCap: .round))
                         .rotationEffect(.degrees(-90))
                     if due > 0 { Text(String(due)).font(.system(size: 12, weight: .semibold)) }
                     else { Image(systemName: next == nil ? "checkmark" : "sun.max") }
@@ -297,7 +293,7 @@ private struct SidebarRow: View {
                 if let icon {
                     Image(systemName: icon)
                         .font(.system(size: 15))
-                        .foregroundStyle(code.map(LibraryStyle.tint) ?? (here ? LibraryStyle.link : Pad.textMuted))
+                        .foregroundStyle(code.map(LibraryStyle.tint) ?? (here ? Pad.brand700 : Pad.textMuted))
                         .frame(width: 16)
                 }
                 VStack(alignment: .leading, spacing: 0) {
@@ -317,8 +313,7 @@ private struct SidebarRow: View {
             .padding(.vertical, hint == nil ? 0 : 3)
             .background {
                 RoundedRectangle(cornerRadius: 11, style: .continuous)
-                    .fill(isDrop ? Pad.brand100 : here ? Pad.dyn(0xFFFFFF, 0x39456A) : hovering ? Pad.surface : .clear)
-                    .shadow(color: here ? Pad.shadow : .clear, radius: 2, y: 1)
+                    .fill(isDrop ? Pad.brand100 : here ? Pad.current : hovering ? Pad.surface : .clear)
             }
             .overlay { if isDrop { RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Pad.brand500, lineWidth: 2) } }
             .contentShape(Rectangle())

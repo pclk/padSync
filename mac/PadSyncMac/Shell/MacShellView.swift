@@ -105,7 +105,7 @@ struct MacShellView: View {
             }
         }
         .onChange(of: app.cards.deckNotebookId) { app.persistRoute() }
-        .background(isLibraryGroup ? LibraryStyle.background : Pad.chrome)
+        .background(Pad.chrome)
         .overlay(alignment: .top) {
             if app.paletteOpen {
                 ZStack(alignment: .top) {
