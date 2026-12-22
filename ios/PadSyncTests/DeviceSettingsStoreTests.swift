@@ -64,7 +64,7 @@ struct DeviceSettingsStoreTests {
         defaults.set(JSONValue.object(server.stored).serialized(), forKey: DeviceSettingsStore.cacheKey)
         let store = DeviceSettingsStore(defaults: defaults, send: server.send)
         let restored = store.settings.rail
-        #expect(restored.showsPrompts && restored.circleOrder == [.tools, .prompts])
+        #expect(restored.showsPrompts && !restored.showsDialogue)
         #expect(restored.hidden == ["text", "dialogue"])
         #expect(restored.dock == .right && restored.free[.tools] == CGPoint(x: 0.8, y: 0.4))
         #expect(restored.size[.prompts] == 56)
@@ -76,7 +76,6 @@ struct DeviceSettingsStoreTests {
         rail.showsPrompts = false
         store.setRail(rail)
         let relaunched = DeviceSettingsStore(defaults: defaults, send: server.send)
-        #expect(relaunched.settings.rail.circleOrder == [.tools])
         await relaunched.refresh()
         #expect(!relaunched.settings.rail.showsPrompts)
         rail.showsPrompts = true

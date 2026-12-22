@@ -647,7 +647,7 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
         Self.current = self
         PencilOutcomeRecorder.shared.editorOpened(notebookId: context.notebookId, database: context.database)
         LatencyProbe.shared.zoom = { [weak self] in self?.scrollView.zoomScale ?? 1 }
-        // `-demo panel|editTools|toolFan|promptFan|lasso|contents|notebooks`: shows a control after launch, for checking it in
+        // `-demo panel|more|toolFan|askDrag|promptFan|lasso|contents|notebooks`: shows a control after launch, for checking it in
         // the simulator, which can't tap or draw.
         let args = ProcessInfo.processInfo.arguments
         if let i = args.firstIndex(of: "-demo"), i + 1 < args.count { demo(args[i + 1]) }
@@ -666,15 +666,23 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
             guard let self else { return }
             switch what {
             case "panel":
-                self.overlay.toolCircle.press?.onTap()
-            case "editTools":
-                self.overlay.toolCircle.press?.onTap()
-                self.overlay.subviews.compactMap { $0 as? CirclePanel }.first?.showToolsEditor()
-            case "toolFan":
-                self.overlay.toolCircle.press?.began(at: self.overlay.toolCircle.center)
-                self.overlay.toolCircle.press?.moved(to: CGPoint(x: self.overlay.toolCircle.center.x + 80, y: self.overlay.toolCircle.center.y + 10))
+                self.overlay.openDial()
+            case "more":
+                self.overlay.openDial(.more)
             case "promptFan":
-                self.overlay.promptCircle.press?.onTap()
+                self.overlay.openDial(.ask)
+            case "toolFan", "askDrag":
+                // A hold and drag, still down: through the pen to red, or Ask AI to a prompt.
+                let press = self.overlay.dialPress, c = self.overlay.toolCircle.center
+                guard let d = { press.began(at: c); press.moved(to: CGPoint(x: c.x + 12, y: c.y)); return press.dial }() else { return }
+                let i = d.items.firstIndex { what == "toolFan" ? $0.action == .tool(.pen) : $0.action == .ask } ?? 0
+                press.moved(to: DialGeometry.point(d.angles[i], center: c, radius: DialGeometry.innerRadius))
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                    guard let angles = press.dial?.optionAngles, angles.count > 2 else { return }
+                    let p = DialGeometry.point(angles[2], center: c, radius: DialGeometry.outerRadius)
+                    press.moved(to: p)
+                    press.moved(to: CGPoint(x: p.x + 1, y: p.y))
+                }
             case "lasso":
                 let r = self.view.bounds.insetBy(dx: 120, dy: 160)
                 let loop = (0..<64).map { i -> CGPoint in
@@ -1024,7 +1032,7 @@ extension NotebookViewController: UIPencilInteractionDelegate {
     }
 
     func pencilAction(_ action: UIPencilPreferredAction, at point: CGPoint?) {
-        // Turned off in the tool circle's panel.
+        // Turned off in Settings → Writing.
         guard PencilGestures.enabled else { return }
         #if DEBUG
         defer { PencilOutcomeRecorder.shared.pencilAction(String(describing: action.rawValue), toolAfter: context.tool.kind.rawValue) }
@@ -1037,8 +1045,8 @@ extension NotebookViewController: UIPencilInteractionDelegate {
         case .switchPrevious:
             setKind(previousKind)
         default:
-            // Palettes: the tool fan where the Pencil hovers, else around the tool circle.
-            let at = point ?? overlay.toolCircle.center
+            // Palettes: the tool fan where the Pencil hovers, else the tool circle's dial.
+            guard let at = point else { return overlay.openDial() }
             let current = context.tool.kind
             let items = settings.settings.rail.tools.map {
                 $0 == .lasso
@@ -1081,7 +1089,7 @@ extension NotebookViewController {
         setUpReplyPill()
         shareRefusal()
         overlay.onRailChange = { [weak self] in self?.settings.setRail($0) }
-        // The circles dim while the Pencil writes and come back the moment it lifts (L-419).
+        // The circle dims while the Pencil writes and comes back the moment it lifts (L-419).
         context.onWriting = { [weak overlay] writing in overlay?.setWriting(writing) }
         // The receiving side of a capture (P-46, H-024): the iPhone named where it went; this says it arrived.
         context.onCaptureLanded = { [weak self] sectionId, photo in
@@ -2505,7 +2513,6 @@ extension NotebookViewController {
 
     /// The Contents popover beside the tool circle. It only reads; a choice jumps or leaves.
     func showContents(tab: ContentsSheet.Tab = .contents) {
-        overlay.closePanel()
         overlay.closeFans()
         guard presentedViewController == nil else { return }
         let sections = sections, here = currentSection()?.id, db = context.database
@@ -2633,7 +2640,6 @@ extension NotebookViewController {
     /// The current pack page's material (plan 7.2a): answers, slides, lessons and reading, or the
     /// questions that use this page.
     func showMaterial() {
-        overlay.closePanel()
         overlay.closeFans()
         guard presentedViewController == nil, let current, let doc = current.data["pdf"]?["documentId"]?.string else { return }
         // Pack answers are in it: the exam policy decides (plan 7.4).
@@ -2653,7 +2659,6 @@ extension NotebookViewController {
 
     /// The paper sheet (plan 7.11): this page or every page, and what new pages get.
     func showPaper() {
-        overlay.closePanel()
         overlay.closeFans()
         guard presentedViewController == nil, !context.readOnly, let current else { return }
         let sheet = PaperSheet(paper: PaperChoice(section: current.data), pageCount: sections.count) { [weak self] paper, all, resize, asDefault in
@@ -2689,7 +2694,6 @@ extension NotebookViewController {
 
     /// The current page's history (FT-014): restore chosen items, with an undo step.
     func showPageHistory() {
-        overlay.closePanel()
         overlay.closeFans()
         guard presentedViewController == nil, let sectionId = current?.id else { return }
         let sheet = PageHistorySheet(
@@ -2760,7 +2764,7 @@ extension NotebookViewController {
         ])
         let paste = UIAction(title: "Paste copied ink", image: UIImage(systemName: "doc.on.clipboard"),
                              attributes: Self.clipboard == nil ? .disabled : []) { [weak self] _ in
-            self?.overlay.closePanel()
+            self?.overlay.closeFans()
             self?.setPasting(true)
         }
         let history = UIAction(title: "Page history…", image: UIImage(systemName: "clock.arrow.circlepath")) { [weak self] _ in self?.showPageHistory() }
@@ -2777,7 +2781,7 @@ extension NotebookViewController {
         }
         let pasteImage = UIAction(title: "Paste image", image: UIImage(systemName: "photo.badge.plus"),
                                   attributes: UIPasteboard.general.hasImages ? [] : .disabled) { [weak self] _ in
-            self?.overlay.closePanel()
+            self?.overlay.closeFans()
             self?.pasteImage()
         }
         return UIMenu(children: [page, UIMenu(options: .displayInline, children: [paste, pasteImage]), layers, UIMenu(options: .displayInline, children: [material, questions]), paper, history, delete])
@@ -2787,7 +2791,7 @@ extension NotebookViewController {
         let alert = UIAlertController(title: "Delete this page?", message: "Its ink is kept, and two-finger tap undoes it.", preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
         alert.addAction(UIAlertAction(title: "Delete page", style: .destructive) { [weak self] _ in
-            self?.overlay.closePanel()
+            self?.overlay.closeFans()
             if self?.deleteCurrentSection() != nil { self?.note("Page deleted", seconds: 1.5) }
         })
         present(alert, animated: true)

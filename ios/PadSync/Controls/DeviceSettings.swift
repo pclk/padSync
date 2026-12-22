@@ -52,6 +52,8 @@ struct ToolState: Equatable, Sendable {
     static let penColors = ["#111827", "#1d4ed8", "#dc2626", "#047857", "#7c3aed"]
     static let penColorNames = ["#111827": "Black", "#1d4ed8": "Blue", "#dc2626": "Red", "#047857": "Green", "#7c3aed": "Purple"]
     static let hlColors = ["#facc15", "#4ade80", "#f472b6", "#60a5fa"]
+    /// Both palettes' names, for the dial.
+    static let colorNames = penColorNames.merging(["#facc15": "Yellow", "#4ade80": "Green", "#f472b6": "Pink", "#60a5fa": "Blue"]) { pen, _ in pen }
     static let penSizes = [2.2, 3.4, 5.5]
     static let hlSizes = [14.0, 22, 32]
     static let eraserSizes = [12.0, 24, 48]
@@ -133,7 +135,7 @@ struct RailLayout: Equatable, Sendable {
     var hidden: [String] = []
     var dock = Dock.left
     var align = Align.center
-    /// Circle centres placed by hand, as fractions of the window's width and height.
+    /// Circle centres placed by hand (this app has only the tools' circle; the web app has all three), as fractions of the window's width and height.
     var free: [CircleKey: CGPoint] = [:]
     var size: [CircleKey: Double] = [.tools: 60, .prompts: 48, .dialogue: 40]
     /// The rest of the stored layout (its style), kept when writing back.
@@ -141,7 +143,7 @@ struct RailLayout: Equatable, Sendable {
 
     var visible: [String] { order.filter { !hidden.contains($0) } }
 
-    /// The tools in the wheel's order, shown or not (the panel's Edit tools list).
+    /// The tools in the dial's order, shown or not (Settings → Writing).
     var toolOrder: [ToolKind] { order.compactMap(ToolKind.init(rawValue:)) }
 
     /// `item` swapped with the tool before (-1) or after (1) it, as the web's toolbar settings do.
@@ -162,25 +164,17 @@ struct RailLayout: Equatable, Sendable {
         if !shown { next.hidden.append(item.rawValue) }
         return next
     }
-    /// The circle's fan: the tools it shows, in its order.
+    /// The dial's tools: the ones shown, in their order.
     var tools: [ToolKind] { visible.compactMap(ToolKind.init(rawValue:)) }
     var showsPrompts: Bool {
-        get { shows(.prompts) }
+        get { visible.contains(CircleKey.prompts.rawValue) }
         set {
             hidden.removeAll { $0 == CircleKey.prompts.rawValue }
             if !newValue { hidden.append(CircleKey.prompts.rawValue) }
         }
     }
-    /// The dialogue circle (src/lib/dialogue.ts): its item is shown.
+    /// Dialogue (src/lib/dialogue.ts): its item is shown.
     var showsDialogue: Bool { visible.contains("dialogue") }
-    func shows(_ key: CircleKey) -> Bool { key == .tools || visible.contains(key.rawValue) }
-    /// The circles in the order of their items (the tools' circle where its first tool is).
-    var circleOrder: [CircleKey] {
-        let rank: (CircleKey) -> Int = { key in
-            (key == .tools ? self.visible.firstIndex(where: { ToolKind(rawValue: $0) != nil }) : self.visible.firstIndex(of: key.rawValue)) ?? Int.max
-        }
-        return CircleKey.allCases.filter(shows).sorted { rank($0) < rank($1) }
-    }
     var showsColors: Bool { visible.contains("colors") }
     var showsSizes: Bool { visible.contains("sizes") }
 

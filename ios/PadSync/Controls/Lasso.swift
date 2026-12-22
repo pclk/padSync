@@ -277,7 +277,7 @@ final class LassoCircleView: UIView {
 /// coordinates of `space` (the overlay the fans are drawn in). The tap zone reaches 12 pt past it.
 @MainActor
 final class PressView: UIView {
-    var press: FanPress?
+    var press: (any Pressing)?
     weak var space: UIView?
     /// Move mode: a drag carries the view along instead of opening its fan.
     var onMoveDrag: ((CGPoint, UIGestureRecognizer.State) -> Void)?

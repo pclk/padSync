@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The Contents popover, from the tool circle's panel: where things are in this notebook (an
+/// The Contents popover, from the tool circle's More: where things are in this notebook (an
 /// annotation pack's questions, a book's chapters), the notebooks used last, and the ways to the
 /// library and the cards. Choosing nothing leaves the page exactly where it was.
 struct ContentsSheet: View {

@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Writing (plan 11.1a): the pen's and highlighter's colour and width with a sample, and where the
-/// tool circles sit. The same `device.ipad` keys the editor's tool panel writes, so a change here
+/// tool circle sits. The same `device.ipad` keys the editor's tool circle writes, so a change here
 /// shows in the next notebook opened and on the Mac's copy of these settings. Stroke styling is
 /// never changed on ink already written.
 struct WritingSettingsScreen: View {
@@ -36,7 +36,7 @@ struct WritingSettingsScreen: View {
                         .frame(maxWidth: 320)
                 }
             }
-            // Moved out of the tool circle's panel so it keeps to drawing (H-078).
+            // Kept out of the tool circle's dial so it keeps to drawing (H-078).
             Section("Pencil") {
                 Toggle("Double tap and squeeze", isOn: $pencilGestures)
                 // L-421: the short label.
@@ -64,12 +64,12 @@ struct WritingSettingsScreen: View {
                     }
                 }
             } header: {
-                Text("Tools in the wheel")
+                Text("Tools in the tool circle")
             } footer: {
                 Text("Applies when the next page is opened.")
             }
             Section {
-                Picker("Tool circles dock", selection: Binding(get: { store.settings.rail.dock }, set: { d in var r = store.settings.rail; r.dock = d; r.free = [:]; store.setRail(r) })) {
+                Picker("Dock", selection: Binding(get: { store.settings.rail.dock }, set: { d in var r = store.settings.rail; r.dock = d; r.free = [:]; store.setRail(r) })) {
                     Text("Left").tag(RailLayout.Dock.left)
                     Text("Right").tag(RailLayout.Dock.right)
                     Text("Bottom").tag(RailLayout.Dock.bottom)
@@ -80,9 +80,9 @@ struct WritingSettingsScreen: View {
                     Text("End").tag(RailLayout.Align.end)
                 }
             } header: {
-                Text("Tool circles")
+                Text("Tool circle")
             } footer: {
-                Text("Choosing a dock puts circles you dragged by hand back on it. Applies when the next page is opened.")
+                Text("Choosing a dock puts a circle you moved by hand back on it. Applies when the next page is opened.")
             }
         }
         .navigationTitle("Writing")

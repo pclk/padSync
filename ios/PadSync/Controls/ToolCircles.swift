@@ -10,7 +10,7 @@ struct ControlsActions {
     var canUndo: () -> Bool
     var canRedo: () -> Bool
     var prompts: () -> [ChatPrompt]
-    /// A prompt picked from the prompt circle or a gesture (not the lasso's Ask AI).
+    /// A prompt picked from the dial or a gesture (not the lasso's Ask AI).
     var sendPrompt: (ChatPrompt) -> Void
     var close: () -> Void
     /// The Contents popover: this notebook's contents, recent notebooks, the library and cards.
@@ -20,14 +20,14 @@ struct ControlsActions {
     /// How much a section prompt sends.
     var sectionSpan: () -> SectionSpan
     var setSectionSpan: (SectionSpan) -> Void
-    /// The wheel's lasso item: switches the held finger's lasso shape, keeping the Pencil's tool.
+    /// The dial's lasso item: switches the held finger's lasso shape, keeping the Pencil's tool.
     var switchLassoShape: () -> Void
-    /// The dialogue circle: turn dialogue mode on or off, or cut the AI off while it speaks.
+    /// The dial's Dialogue: turn dialogue mode on or off, or cut the AI off while it speaks.
     var pressDialogue: () -> Void
 }
 
-/// Everything that floats over the page: the tool and prompt circles (ToolCircle.tsx), their
-/// fans and panel, the hold ring, gesture notes, and the lasso's loop, lens and circle. Touches
+/// Everything that floats over the page: the one tool circle and the dial it grows into (Dial.swift),
+/// the gestures' fans, the hold ring, gesture notes, and the lasso's loop, lens and circle. Touches
 /// that miss a control fall through to the page.
 @MainActor
 final class ControlsOverlay: UIView {
@@ -36,18 +36,13 @@ final class ControlsOverlay: UIView {
     var onRailChange: (RailLayout) -> Void = { _ in }
 
     let toolCircle = PressView()
-    let promptCircle = PressView()
-    let dialogueCircle = PressView()
-    private let dialogueIcon = UIImageView()
-    private let dialoguePress = FanPress()
-    /// Dialogue mode's state for the circle (src/lib/dialogue.ts): on, and the phase.
+    let dialPress = DialPress()
+    private(set) var dialView: DialView?
+    /// Dialogue mode's state (src/lib/dialogue.ts), which the circle wears as a ring: on, and the phase.
     private var dialogue: (on: Bool, phase: String) = (false, "off")
     private let toolIcon = UIImageView()
     private let colorDot = UIView()
-    private let toolPress = FanPress()
-    private let promptPress = FanPress()
     private var fanViews: [ObjectIdentifier: RadialFanView] = [:]
-    private var panel: CirclePanel?
     let holdRing = HoldRingView()
     let note = NoteView()
     let loop = CAShapeLayer()
@@ -72,69 +67,41 @@ final class ControlsOverlay: UIView {
         loop.lineDashPattern = [6, 4]
         layer.addSublayer(loop)
 
-        for (v, d) in [(toolCircle, rail.diameter(.tools)), (promptCircle, rail.diameter(.prompts)), (dialogueCircle, rail.diameter(.dialogue))] {
-            v.bounds = CGRect(x: 0, y: 0, width: d, height: d)
-            v.layer.cornerRadius = d / 2
-            v.backgroundColor = UIColor.white.withAlphaComponent(0.92)
-            v.layer.borderWidth = 1
-            v.layer.borderColor = UIColor(hex: "#e2e8f0")!.cgColor
-            v.layer.shadowColor = UIColor.black.cgColor
-            v.layer.shadowOpacity = 0.16
-            v.layer.shadowRadius = 10
-            v.layer.shadowOffset = CGSize(width: 0, height: 4)
-            // A shadow with no path is drawn from the layer's alpha in an offscreen pass, every
-            // frame the page under it moves; with one it isn't (iPhone hitches, plan 13.2).
-            v.layer.shadowPath = UIBezierPath(ovalIn: v.bounds).cgPath
-            v.space = self
-            addSubview(v)
-        }
-        toolIcon.tintColor = UIColor(hex: "#1e293b")
+        let d = rail.diameter(.tools), v = toolCircle
+        v.bounds = CGRect(x: 0, y: 0, width: d, height: d)
+        v.layer.cornerRadius = d / 2
+        v.backgroundColor = UIColor.white.withAlphaComponent(0.92)
+        v.layer.shadowColor = UIColor.black.cgColor
+        v.layer.shadowOpacity = 0.16
+        v.layer.shadowRadius = 10
+        v.layer.shadowOffset = CGSize(width: 0, height: 4)
+        // A shadow with no path is drawn from the layer's alpha in an offscreen pass, every
+        // frame the page under it moves; with one it isn't (iPhone hitches, plan 13.2).
+        v.layer.shadowPath = UIBezierPath(ovalIn: v.bounds).cgPath
+        v.space = self
+        v.isAccessibilityElement = true
+        v.accessibilityTraits = .button
+        addSubview(v)
         toolIcon.contentMode = .center
         toolCircle.addSubview(toolIcon)
         colorDot.layer.borderColor = UIColor.white.cgColor
         colorDot.layer.borderWidth = 2
         toolCircle.addSubview(colorDot)
-        let promptIcon = UIImageView(image: UIImage(systemName: "bubble.left", withConfiguration: UIImage.SymbolConfiguration(pointSize: (rail.diameter(.prompts) * 0.4).rounded(), weight: .medium)))
-        promptIcon.tintColor = UIColor(hex: "#4338ca")
-        promptIcon.sizeToFit()
-        promptIcon.center = CGPoint(x: rail.diameter(.prompts) / 2, y: rail.diameter(.prompts) / 2)
-        promptCircle.addSubview(promptIcon)
-        promptCircle.isAccessibilityElement = true
-        promptCircle.accessibilityTraits = .button
-        promptCircle.accessibilityLabel = "Chat prompts: tap to choose, or hold and drag towards one"
-        dialogueIcon.image = UIImage(systemName: "waveform", withConfiguration: UIImage.SymbolConfiguration(pointSize: (rail.diameter(.dialogue) * 0.4).rounded(), weight: .medium))
-        dialogueIcon.sizeToFit()
-        dialogueIcon.center = CGPoint(x: rail.diameter(.dialogue) / 2, y: rail.diameter(.dialogue) / 2)
-        dialogueCircle.addSubview(dialogueIcon)
-        dialogueCircle.isAccessibilityElement = true
-        dialogueCircle.accessibilityTraits = .button
-        dialogueCircle.press = dialoguePress
-        dialoguePress.onTap = { [weak self] in self?.actions.pressDialogue() }
-        refreshDialogue()
 
-        toolCircle.press = toolPress
-        toolPress.open = { [weak self] in
+        toolCircle.press = dialPress
+        dialPress.open = { [weak self] in
             guard let self else { return nil }
-            return ToolCircleSwipe.colors ? self.colorFan() ?? self.toolFan(sticky: false) : self.toolFan(sticky: false)
+            return (ToolCircleSwipe.colors ? self.colorDial() : nil) ?? self.dial(shown: nil, sticky: false)
         }
-        toolPress.onPick = { [weak self] item in
-            if item.color != nil { self?.pickColor(item.key) } else { self?.pickTool(item.key) }
-        }
-        toolPress.onTap = { [weak self] in
+        dialPress.onTap = { [weak self] in
             guard let self else { return }
-            if !ToolCircleSwipe.colors { return self.togglePanel() }
-            self.toolPress.setFan(self.toolPress.fan == nil ? self.toolFan(sticky: true) : nil)
+            // While the AI speaks the circle is its stop button: that can't wait for a second tap.
+            if self.speaking { return self.actions.pressDialogue() }
+            self.openDial()
         }
-        toolPress.present = { [weak self] f in self?.show(f, for: self?.toolPress) }
-
-        promptCircle.press = promptPress
-        promptPress.open = { [weak self] in self?.promptFan(at: nil, sticky: false) }
-        promptPress.onPick = { [weak self] item in self?.pickPrompt(item.key) }
-        promptPress.onTap = { [weak self] in
-            guard let self else { return }
-            self.promptPress.setFan(self.promptPress.fan == nil ? self.promptFan(at: nil, sticky: true) : nil)
-        }
-        promptPress.present = { [weak self] f in self?.show(f, for: self?.promptPress) }
+        dialPress.onStay = { [weak self] in self?.openDial() }
+        dialPress.onPick = { [weak self] item, option in self?.picked(option ?? item, in: option == nil ? nil : item) }
+        dialPress.present = { [weak self] d in self?.show(d) }
 
         holdRing.isHidden = true
         addSubview(holdRing)
@@ -182,148 +149,272 @@ final class ControlsOverlay: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        promptCircle.isHidden = !rail.showsPrompts
-        dialogueCircle.isHidden = !rail.showsDialogue
-        placeCircles()
+        // A dial laid out for another window size is in the wrong place: it closes.
+        if let d = dialPress.dial, d.viewport != bounds.size { dialPress.close() }
+        placeCircle()
         let s = arrangeBar.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
         arrangeBar.frame = CGRect(x: (bounds.width - s.width) / 2, y: safeAreaInsets.top + 16, width: s.width, height: s.height)
-        if let panel { panel.place(near: toolCircle, in: self) }
     }
 
-    /// Docked circles share a strip along the dock edge, 12 pt apart; a moved one sits where it
-    /// was put (its centre as fractions of the window).
-    private func placeCircles() {
-        let inset = safeAreaInsets
-        var docked: [(PressView, CGFloat)] = []
-        for key in rail.circleOrder {
-            let v = circle(key)
-            if let at = rail.free[key] {
-                v.center = CGPoint(x: at.x * bounds.width, y: at.y * bounds.height)
-            } else {
-                docked.append((v, rail.diameter(key)))
-            }
-        }
-        guard !docked.isEmpty else { return }
-        let gap: CGFloat = 12, pad: CGFloat = 12
-        let length = docked.reduce(0) { $0 + $1.1 } + gap * CGFloat(docked.count - 1)
-        let thickness = docked.map(\.1).max() ?? 0
+    /// Docked at an edge, by default the middle of the left one, or where it was put (its centre as
+    /// fractions of the window).
+    private func placeCircle() {
+        // An open dial may have slid it along the edge.
+        guard dialPress.dial == nil else { return }
+        toolCircle.center = home
+    }
+
+    private var home: CGPoint {
+        if let at = rail.free[.tools] { return CGPoint(x: at.x * bounds.width, y: at.y * bounds.height) }
+        let inset = safeAreaInsets, pad: CGFloat = 12, r = rail.diameter(.tools) / 2
         if rail.dock == .bottom {
-            let y = bounds.height - inset.bottom - pad - thickness / 2
-            var x: CGFloat = switch rail.align {
-            case .start: inset.left + pad
-            case .center: (bounds.width - length) / 2
-            case .end: bounds.width - inset.right - pad - length
+            let x: CGFloat = switch rail.align {
+            case .start: inset.left + pad + r
+            case .center: bounds.width / 2
+            case .end: bounds.width - inset.right - pad - r
             }
-            for (v, d) in docked {
-                v.center = CGPoint(x: x + d / 2, y: y)
-                x += d + gap
-            }
-        } else {
-            let x = rail.dock == .left ? inset.left + pad + thickness / 2 : bounds.width - inset.right - pad - thickness / 2
-            var y: CGFloat = switch rail.align {
-            case .start: inset.top + pad + 8
-            case .center: (bounds.height - length) / 2
-            case .end: bounds.height - inset.bottom - pad - length
-            }
-            for (v, d) in docked {
-                v.center = CGPoint(x: x, y: y + d / 2)
-                y += d + gap
-            }
+            return CGPoint(x: x, y: bounds.height - inset.bottom - pad - r)
         }
+        let y: CGFloat = switch rail.align {
+        case .start: inset.top + pad + 8 + r
+        case .center: bounds.height / 2
+        case .end: bounds.height - inset.bottom - pad - r
+        }
+        return CGPoint(x: rail.dock == .left ? inset.left + pad + r : bounds.width - inset.right - pad - r, y: y)
     }
 
-    /// The tool circle's icon and colour dot follow the current tool.
+    /// The circle's face: the current tool and its colour, ringed by what dialogue mode is doing.
+    /// While the AI speaks it is a stop button.
     func refreshTool() {
         let tool = actions.tool()
         let d = rail.diameter(.tools)
-        toolIcon.image = UIImage(systemName: tool.kind == .lasso ? LassoShape.symbol : tool.kind.symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: (d * 0.4).rounded(), weight: .medium))
+        let symbol = speaking ? "stop.fill" : tool.kind == .lasso ? LassoShape.symbol : tool.kind.symbol
+        toolIcon.image = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: (d * 0.4).rounded(), weight: .medium))
+        toolIcon.tintColor = UIColor(hex: speaking ? "#4f46e5" : "#1e293b")
         toolIcon.frame = toolCircle.bounds
-        toolCircle.accessibilityLabel = ToolCircleSwipe.colors
-            ? "Tools: hold and drag towards a colour to change it, tap to choose a tool"
-            : "Tools: hold and drag to change tool, tap for colours and sizes"
-        let showDot = rail.showsColors && !tool.colors.isEmpty
+        let talking = dialogue.on ? "Dialogue \(dialogue.phase). " : ""
+        toolCircle.accessibilityLabel = speaking ? "Interrupt the AI" : "Tools: \(tool.kind.label). \(talking)Tap to open"
+        toolCircle.accessibilityHint = "Hold and drag to pick a tool, a colour or a prompt in one move"
+        let showDot = rail.showsColors && !tool.colors.isEmpty && !speaking
         colorDot.isHidden = !showDot
         colorDot.backgroundColor = UIColor(hex: tool.color)
         let dot = d / 5
         colorDot.frame = CGRect(x: d - d / 10 - dot, y: d - d / 10 - dot, width: dot, height: dot)
         colorDot.layer.cornerRadius = dot / 2
-        panel?.refresh()
+        let ring: (String, CGFloat) = switch arranging ? "arranging" : dialogue.on ? dialogue.phase : "off" {
+        case "arranging": ("#4f46e5", 2)
+        case "listening": ("#6366f1", 2)
+        case "hearing": ("#10b981", 4)
+        case "thinking": ("#f59e0b", 2)
+        case "speaking": ("#8b5cf6", 4)
+        default: ("#e2e8f0", 1)
+        }
+        toolCircle.layer.borderColor = UIColor(hex: ring.0)!.cgColor
+        toolCircle.layer.borderWidth = ring.1
+        refreshDial()
     }
+
+    // MARK: The dial
+
+    private var speaking: Bool { dialogue.on && dialogue.phase == "speaking" }
+
+    /// The first ring: the tools, then the AI, then the rest, each with its second ring.
+    func dialItems() -> [DialItem] {
+        let tool = actions.tool()
+        // The lasso item shows the finger lasso's shape and switches it; it's never the Pencil's tool.
+        var items = rail.tools.map { kind in
+            kind == .lasso
+                ? DialItem(action: .tool(kind), label: LassoShape.rectangle ? "Rectangle" : kind.label, symbol: LassoShape.symbol, options: [
+                    DialItem(action: .lassoRectangle(false), label: "Freehand", symbol: ToolKind.lasso.symbol, current: !LassoShape.rectangle, named: true),
+                    DialItem(action: .lassoRectangle(true), label: "Rectangle", symbol: "rectangle.dashed", current: LassoShape.rectangle, named: true),
+                ])
+                : DialItem(action: .tool(kind), label: kind.label, symbol: kind.symbol, current: kind == tool.kind, options: strokeOptions(kind, tool))
+        }
+        if rail.showsPrompts {
+            items.append(DialItem(action: .ask, label: "Ask AI", symbol: "bubble.left", startsGroup: true,
+                                  options: actions.prompts().map { DialItem(action: .prompt($0.id), label: $0.label, symbol: $0.symbol, named: true) },
+                                  header: "Sends: \(actions.sectionSpan().label)"))
+        }
+        if rail.showsDialogue {
+            items.append(DialItem(action: .dialogue, label: dialogue.on ? "End dialogue" : "Dialogue", symbol: "waveform", current: dialogue.on, startsGroup: !rail.showsPrompts))
+        }
+        items.append(DialItem(action: .more, label: "More", symbol: "ellipsis", startsGroup: true, options: [
+            DialItem(action: .contents, label: "Contents", symbol: "list.bullet", named: true),
+            DialItem(action: .library, label: "Library", symbol: "books.vertical", named: true),
+            DialItem(action: .page, label: "Page", symbol: "rectangle.stack", named: true),
+            DialItem(action: .move, label: "Move", symbol: "arrow.up.and.down.and.arrow.left.and.right", named: true),
+            DialItem(action: .redo, label: "Redo", symbol: "arrow.uturn.forward", enabled: actions.canRedo(), named: true),
+            // Last, so it's the nearest to More.
+            DialItem(action: .undo, label: "Undo", symbol: "arrow.uturn.backward", enabled: actions.canUndo(), named: true),
+        ], header: actions.syncStatus().isEmpty ? nil : actions.syncStatus()))
+        return items
+    }
+
+    /// A tool's own colours and sizes, with the ones it would write with marked.
+    private func strokeOptions(_ kind: ToolKind, _ tool: ToolState) -> [DialItem] {
+        var t = tool
+        t.kind = kind
+        let colors = rail.showsColors ? t.colors.map { c in
+            DialItem(action: .color(c), label: ToolState.colorNames[c] ?? c, color: c, current: c == t.color)
+        } : []
+        let names = ["Thin", "Medium", "Thick"]
+        let sizes = rail.showsSizes ? t.sizes.enumerated().map { i, s in
+            DialItem(action: .size(s), label: names.indices.contains(i) ? names[i] : "Size \(i + 1)", dot: CGFloat(5 + i * 5), current: s == t.size,
+                     startsGroup: i == 0 && !colors.isEmpty)
+        } : []
+        return colors + sizes
+    }
+
+    private func dial(shown action: DialAction?, sticky: Bool) -> DialState {
+        let items = dialItems()
+        let shown = action.flatMap { a in items.firstIndex { $0.action == a } } ?? -1
+        return DialState(items: items, home: home, viewport: bounds.size, shown: shown, sticky: sticky)
+    }
+
+    /// The current tool's colours alone on the first ring, for a circle set to swipe colours; nil
+    /// when it has none.
+    private func colorDial() -> DialState? {
+        let tool = actions.tool()
+        let colors = strokeOptions(tool.kind, tool).filter { $0.color != nil }
+        return colors.isEmpty ? nil : DialState(items: colors, home: home, viewport: bounds.size, sticky: false)
+    }
+
+    /// Opens the dial to be tapped, at `action`'s second ring (the current tool's when nil).
+    func openDial(_ action: DialAction? = nil) {
+        dialPress.setDial(dial(shown: action ?? .tool(actions.tool().kind), sticky: true))
+        UIAccessibility.post(notification: .layoutChanged, argument: dialView)
+    }
+
+    func closeDial() { dialPress.close() }
+
+    /// The open dial after its tool, history, prompts or dialogue changed.
+    private func refreshDial() {
+        guard let d = dialPress.dial, d.sticky else { return }
+        let shown = d.items.indices.contains(d.shown) ? d.items[d.shown].action : nil
+        let next = dial(shown: shown, sticky: true)
+        if next != d { dialPress.setDial(next) }
+    }
+
+    private func show(_ d: DialState?) {
+        guard let d else {
+            dialView?.shrink()
+            dialView = nil
+            slideCircle(to: home)
+            return
+        }
+        if let v = dialView, v.state.items.map(\.action) == d.items.map(\.action) { return v.update(d) }
+        for owner in stickyOwners { owner.close() }
+        let fresh = dialView == nil
+        dialView?.removeFromSuperview()
+        let v = DialView(state: d, frame: bounds)
+        v.pageMenu = actions.pageMenu
+        v.onPick = { [weak self] item, parent in self?.tapped(item, in: parent) }
+        v.onHeader = { [weak self] in
+            guard let self, let s = self.dialView?.state, s.items[s.shown].action == .ask else { return }
+            self.nextSectionSpan()
+            self.refreshDial()
+        }
+        insertSubview(v, belowSubview: toolCircle)
+        dialView = v
+        slideCircle(to: d.center)
+        if fresh { v.grow(from: rail.diameter(.tools)) }
+    }
+
+    /// Near a corner the dial opens further along the edge, and its circle goes with it.
+    private func slideCircle(to p: CGPoint) {
+        guard toolCircle.center != p else { return }
+        UIView.animate(withDuration: 0.18, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction, .curveEaseOut]) { self.toolCircle.center = p }
+    }
+
+    /// Something let go of in a hold and drag: it's done and the dial has closed, except where
+    /// there is more to choose.
+    private func picked(_ item: DialItem, in parent: DialItem?) {
+        switch item.action {
+        case .ask:
+            guard !item.options.isEmpty else { return noPrompts() }
+            openDial(.ask)
+        case .more:
+            openDial(.more)
+        case .page:
+            openDial(.more)
+            dialView?.openPageMenu()
+        case .tool(.lasso):
+            actions.switchLassoShape()
+        default:
+            perform(item.action, in: parent)
+        }
+    }
+
+    /// Something tapped in an open dial. It stays open for a colour after a tool or another undo,
+    /// and closes once there is nothing left to choose.
+    private func tapped(_ item: DialItem, in parent: DialItem?) {
+        switch item.action {
+        case .ask, .more, .tool(.lasso):
+            if item.action == .ask, item.options.isEmpty { return noPrompts() }
+            openDial(item.action)
+        case .tool, .color, .size, .lassoRectangle, .undo, .redo:
+            perform(item.action, in: parent)
+            if case .tool = item.action { openDial(item.action) } else { refreshDial() }
+        case .page:
+            break
+        default:
+            closeDial()
+            perform(item.action, in: parent)
+        }
+    }
+
+    private func perform(_ action: DialAction, in parent: DialItem?) {
+        var t = actions.tool()
+        // A colour or size reached through a tool picks the tool too.
+        if case .tool(let kind)? = parent?.action, kind != .lasso { t.kind = kind }
+        switch action {
+        case .tool(let kind):
+            t.kind = kind
+            actions.setTool(t)
+        case .color(let c):
+            t.setColor(c)
+            actions.setTool(t)
+        case .size(let s):
+            t.setSize(s)
+            actions.setTool(t)
+        case .lassoRectangle(let rectangle):
+            if LassoShape.rectangle != rectangle { actions.switchLassoShape() }
+        case .prompt(let id):
+            if let p = actions.prompts().first(where: { $0.id == id }) { actions.sendPrompt(p) }
+        case .dialogue: actions.pressDialogue()
+        case .undo: actions.undo()
+        case .redo: actions.redo()
+        case .contents: actions.contents()
+        case .library: actions.close()
+        case .move: setArranging(true)
+        case .ask, .more, .page: break
+        }
+        refreshTool()
+    }
+
+    private func noPrompts() { note.show("No prompts yet. Add them in Settings → Prompts on your Mac.", seconds: 2) }
 
     // MARK: Fans
 
-    private func toolFan(sticky: Bool) -> FanState? {
-        closePanel()
-        let current = actions.tool().kind
-        // The lasso item shows the finger lasso's shape and switches it; it's never the Pencil's tool.
-        var items = rail.tools.map { t in
-            t == .lasso
-                ? FanItem(key: t.rawValue, label: LassoShape.rectangle ? "Rectangle" : t.label, symbol: LassoShape.symbol)
-                : FanItem(key: t.rawValue, label: t.label, symbol: t.symbol, current: t == current)
-        }
-        // A tap opens this fan instead of the panel, so the panel is one more item.
-        if sticky && ToolCircleSwipe.colors {
-            items.append(FanItem(key: Self.panelKey, label: "More", symbol: "slider.horizontal.3"))
-        }
-        return FanState(items: items, center: toolCircle.center, viewport: bounds.size, sticky: sticky)
-    }
-
-    private static let panelKey = "panel"
-
-    /// The current tool's colours, or nil when it has none to show.
-    private func colorFan() -> FanState? {
-        closePanel()
-        let tool = actions.tool()
-        guard rail.showsColors, !tool.colors.isEmpty else { return nil }
-        let items = tool.colors.map { FanItem(key: $0, label: ToolState.penColorNames[$0] ?? $0, symbol: "circle.fill", current: $0 == tool.color, color: $0) }
-        return FanState(items: items, center: toolCircle.center, viewport: bounds.size)
-    }
-
-    /// The prompts around `at` (a gesture) or the prompt circle.
-    func promptFan(at point: CGPoint?, sticky: Bool) -> FanState? {
-        closePanel()
+    /// The prompts around `point`, for a gesture.
+    func promptFan(at point: CGPoint, sticky: Bool) -> FanState? {
         let prompts = actions.prompts()
         guard !prompts.isEmpty else {
-            note.show("No prompts yet. Add them in Settings → Prompts on your Mac.", seconds: 2)
+            noPrompts()
             return nil
         }
         let items = prompts.map { FanItem(key: $0.id, label: $0.label, symbol: $0.symbol) }
-        var fan = FanState(items: items, center: point ?? promptCircle.center, viewport: bounds.size, sticky: sticky)
-        // What a prompt sends, always in view; tap it to cycle (M-160).
+        var fan = FanState(items: items, center: point, viewport: bounds.size, sticky: sticky)
+        // What a prompt sends, always in view (M-160).
         fan.header = "Sends: \(actions.sectionSpan().label)"
         return fan
     }
 
-    /// The prompt fan's scope chip: the next of Section, + Above, + Below, Screen.
-    private func cycleSectionSpan() {
+    /// The scope chip: the next of Section, + Above, + Below, Screen.
+    private func nextSectionSpan() {
         let all = SectionSpan.allCases
         let i = all.firstIndex(of: actions.sectionSpan()) ?? 0
         actions.setSectionSpan(all[(i + 1) % all.count])
-        if let v = fanViews[ObjectIdentifier(promptPress)] {
-            var f = v.fan
-            f.header = "Sends: \(actions.sectionSpan().label)"
-            v.update(f)
-        }
-    }
-
-    private func pickColor(_ c: String) {
-        var t = actions.tool()
-        t.setColor(c)
-        actions.setTool(t)
-        refreshTool()
-    }
-
-    private func pickTool(_ key: String) {
-        if key == Self.panelKey { return togglePanel() }
-        guard let kind = ToolKind(rawValue: key) else { return }
-        if kind == .lasso { return actions.switchLassoShape() }
-        var t = actions.tool()
-        t.kind = kind
-        actions.setTool(t)
-    }
-
-    private func pickPrompt(_ id: String) {
-        if let p = actions.prompts().first(where: { $0.id == id }) { actions.sendPrompt(p) }
     }
 
     /// Shows, updates or removes the fan that belongs to `owner`.
@@ -339,7 +430,8 @@ final class ControlsOverlay: UIView {
         if let v = fanViews[key] {
             v.update(fan)
         } else {
-            // One fan at a time.
+            // One fan at a time, and never over an open dial.
+            closeDial()
             for other in stickyOwners where other !== owner { other.close() }
             for (k, v) in fanViews where k != key { v.removeFromSuperview(); fanViews[k] = nil }
             let v = RadialFanView(fan: fan, frame: bounds)
@@ -347,120 +439,70 @@ final class ControlsOverlay: UIView {
                 owner?.close()
                 owner?.onPick(item)
             }
-            if owner === promptPress { v.onHeader = { [weak self] in self?.cycleSectionSpan() } }
+            v.onHeader = { [weak self, weak v] in
+                guard let self, let v, v.fan.header != nil else { return }
+                self.nextSectionSpan()
+                var f = v.fan
+                f.header = "Sends: \(self.actions.sectionSpan().label)"
+                v.update(f)
+            }
             insertSubview(v, belowSubview: note)
             fanViews[key] = v
         }
     }
 
+    /// Closes whatever is open: the dial and any fan.
     func closeFans() {
+        closeDial()
         for owner in stickyOwners { owner.close() }
         stickyOwners.removeAll()
         for v in fanViews.values { v.removeFromSuperview() }
         fanViews.removeAll()
     }
 
-    // MARK: Panel
-
-    private func togglePanel() {
-        if panel != nil { return closePanel() }
-        closeFans()
-        let p = CirclePanel(actions: actions, rail: rail)
-        p.onRail = { [weak self] next in
-            guard let self else { return }
-            self.setRail(next)
-            self.onRailChange(next)
-            self.refreshTool()
-        }
-        p.onClose = { [weak self] in self?.closePanel() }
-        p.onArrange = { [weak self] in
-            self?.closePanel()
-            self?.setArranging(true)
-        }
-        p.onToolChange = { [weak self] in self?.refreshTool() }
-        addSubview(p)
-        p.place(near: toolCircle, in: self)
-        panel = p
-    }
-
-    func closePanel() {
-        panel?.removeFromSuperview()
-        panel = nil
-    }
-
-    /// Dims the circles to half while the Pencil is down; back at once on lift (L-419). Only their
-    /// opacity changes: positions, sizes and gestures stay exactly as they are.
+    /// Dims the circle to half while the Pencil is down; back at once on lift (L-419). Only its
+    /// opacity changes: its position, size and gestures stay exactly as they are.
     func setWriting(_ writing: Bool) {
         let alpha: CGFloat = writing && !arranging ? 0.5 : 1
         UIView.animate(withDuration: writing ? 0.16 : 0.08, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
-            for key in CircleKey.allCases { self.circle(key).alpha = alpha }
+            self.toolCircle.alpha = alpha
         }
     }
 
-    // MARK: Moving the circles
+    // MARK: Moving the circle
 
     private func setArranging(_ on: Bool) {
         arranging = on
         arrangeBar.isHidden = !on
-        for key in CircleKey.allCases {
-            let v = circle(key)
-            v.layer.borderColor = on ? UIColor(hex: "#4f46e5")!.cgColor : UIColor(hex: "#e2e8f0")!.cgColor
-            v.layer.borderWidth = on ? 2 : 1
-            v.onMoveDrag = on ? { [weak self, weak v] delta, state in
-                guard let self, let v else { return }
-                switch state {
-                case .changed, .began:
-                    v.transform = CGAffineTransform(translationX: delta.x, y: delta.y)
-                case .ended:
-                    v.transform = .identity
-                    let c = CGPoint(x: v.center.x + delta.x, y: v.center.y + delta.y)
-                    var next = self.rail
-                    next.free[key] = RailLayout.clampPlace(CGPoint(x: c.x / self.bounds.width, y: c.y / self.bounds.height))
-                    self.rail = next
-                    self.onRailChange(next)
-                    self.setNeedsLayout()
-                default:
-                    v.transform = .identity
-                }
-            } : nil
-        }
-        if on { note.show("Drag the circles where you want them", seconds: 2) } else { refreshDialogue() }
-    }
-
-    private func circle(_ key: CircleKey) -> PressView {
-        switch key {
-        case .tools: toolCircle
-        case .prompts: promptCircle
-        case .dialogue: dialogueCircle
-        }
+        toolCircle.onMoveDrag = on ? { [weak self] delta, state in
+            guard let self else { return }
+            let v = self.toolCircle
+            switch state {
+            case .changed, .began:
+                v.transform = CGAffineTransform(translationX: delta.x, y: delta.y)
+            case .ended:
+                v.transform = .identity
+                let c = CGPoint(x: v.center.x + delta.x, y: v.center.y + delta.y)
+                var next = self.rail
+                next.free[.tools] = RailLayout.clampPlace(CGPoint(x: c.x / self.bounds.width, y: c.y / self.bounds.height))
+                self.rail = next
+                self.onRailChange(next)
+                self.setNeedsLayout()
+            default:
+                v.transform = .identity
+            }
+        } : nil
+        refreshTool()
+        if on { note.show("Drag the circle where you want it", seconds: 2) }
     }
 
     // MARK: Dialogue (src/lib/dialogue.ts, DialogueControl.tsx)
 
-    /// Shows dialogue mode's state: filled while on, ringed by what it is doing.
+    /// Dialogue mode's state, for the circle's ring and the dial's item.
     func setDialogue(on: Bool, phase: String) {
         guard dialogue.on != on || dialogue.phase != phase else { return }
         dialogue = (on, phase)
-        refreshDialogue()
-    }
-
-    private func refreshDialogue() {
-        let (on, phase) = dialogue
-        let ring: (String, CGFloat)? = switch on ? phase : "off" {
-        case "listening": ("#6366f1", 2)
-        case "hearing": ("#10b981", 4)
-        case "thinking": ("#f59e0b", 2)
-        case "speaking": ("#8b5cf6", 4)
-        default: nil
-        }
-        dialogueCircle.backgroundColor = on ? UIColor(hex: "#4f46e5")! : UIColor.white.withAlphaComponent(0.92)
-        dialogueIcon.tintColor = on ? .white : UIColor(hex: "#475569")
-        if !arranging {
-            dialogueCircle.layer.borderColor = UIColor(hex: ring?.0 ?? "#e2e8f0")!.cgColor
-            dialogueCircle.layer.borderWidth = ring?.1 ?? 1
-        }
-        let what = !on ? "Start dialogue: talk to the AI about this page" : phase == "speaking" ? "Interrupt the AI" : "End dialogue"
-        dialogueCircle.accessibilityLabel = "\(what) (\(on ? phase : "off"))"
+        refreshTool()
     }
 
     // MARK: Touches
@@ -468,16 +510,15 @@ final class ControlsOverlay: UIView {
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
         let hit = super.hitTest(point, with: event)
         let control = hit === self ? nil : hit
-        // A press outside an open fan or the panel closes it; the press still goes on to the page.
-        if event?.type == .touches, !stickyOwners.isEmpty || panel != nil {
+        // A press outside an open fan or the dial closes it; the press still goes on to the page.
+        if event?.type == .touches, !stickyOwners.isEmpty || dialPress.dial?.sticky == true {
             let kept = control.map { c in
                 c is PressView || c.superview is PressView || c is RadialFanView || c.superview is RadialFanView
-                    || panel.map { c.isDescendant(of: $0) } == true
+                    || dialView.map { c.isDescendant(of: $0) } == true
             } ?? false
             if !kept {
                 DispatchQueue.main.async { [weak self] in
                     self?.closeFans()
-                    self?.closePanel()
                 }
             }
         }
@@ -501,306 +542,13 @@ enum PencilGestures {
     }
 }
 
-/// Whether dragging the tool circle picks a colour (and a tap opens the tools, the panel among
-/// them) rather than a tool (and a tap opens the panel). This iPad only.
+/// Whether dragging the tool circle picks among the current tool's colours rather than through the
+/// whole dial, which a tap still opens. This iPad only.
 enum ToolCircleSwipe {
     private static let key = "padsync.toolCircleSwipeColors"
 
     static var colors: Bool {
         get { UserDefaults.standard.bool(forKey: key) }
         set { UserDefaults.standard.set(newValue, forKey: key) }
-    }
-}
-
-/// The current tool's colours and sizes, from a tap on the tool circle (CirclePanel in
-/// ToolCircle.tsx), with undo, redo, the page menu, moving the circles, Contents and the way back to the
-/// library (there's no top bar).
-@MainActor
-final class CirclePanel: UIView {
-    private let actions: ControlsActions
-    private var rail: RailLayout
-    /// The wheel's tools changed (Edit tools).
-    var onRail: (RailLayout) -> Void = { _ in }
-    private let toolsEditor = UIStackView()
-    private let editToggle = UIButton(type: .system)
-    var onClose: () -> Void = {}
-    var onArrange: () -> Void = {}
-    var onToolChange: () -> Void = {}
-    private let stack = UIStackView()
-    private let title = UILabel()
-    private let swatches = UIStackView()
-    private let sizes = UIStackView()
-    private let undo = UIButton(type: .system)
-    private let redo = UIButton(type: .system)
-    private let status = UILabel()
-
-    init(actions: ControlsActions, rail: RailLayout) {
-        self.actions = actions
-        self.rail = rail
-        super.init(frame: .zero)
-        overrideUserInterfaceStyle = .light
-        backgroundColor = .white
-        tintColor = UIColor(padHex: 0x4755D4)
-        layer.cornerCurve = .continuous
-        layer.cornerRadius = 16
-        layer.borderWidth = 1
-        layer.borderColor = UIColor(hex: "#e2e8f0")!.cgColor
-        layer.shadowColor = UIColor.black.cgColor
-        layer.shadowOpacity = 0.18
-        layer.shadowRadius = 16
-        layer.shadowOffset = CGSize(width: 0, height: 6)
-
-        stack.axis = .vertical
-        stack.spacing = 8
-        stack.isLayoutMarginsRelativeArrangement = true
-        stack.layoutMargins = UIEdgeInsets(top: 10, left: 10, bottom: 8, right: 10)
-        addSubview(stack)
-
-        title.font = .systemFont(ofSize: 15, weight: .semibold)
-        title.textColor = UIColor(hex: "#0f172a")
-        let heading = UIStackView(arrangedSubviews: [title, status])
-        heading.alignment = .center
-        heading.spacing = 8
-        stack.addArrangedSubview(heading)
-        swatches.spacing = 0
-        swatches.distribution = .fillEqually
-        stack.addArrangedSubview(swatches)
-        sizes.spacing = 4
-        sizes.alignment = .center
-        sizes.distribution = .fillEqually
-        stack.addArrangedSubview(sizes)
-
-        let line = UIView()
-        line.backgroundColor = UIColor(hex: "#f1f5f9")
-        line.heightAnchor.constraint(equalToConstant: 1).isActive = true
-        stack.addArrangedSubview(line)
-
-        // Four actions, each with a short caption so none needs guessing (L-422).
-        let row = UIStackView()
-        row.spacing = 2
-        row.alignment = .center
-        row.distribution = .fillEqually
-        func captioned(_ b: UIButton, _ symbol: String, _ caption: String) {
-            var c = UIButton.Configuration.plain()
-            c.image = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 17))
-            c.imagePlacement = .top
-            c.imagePadding = 3
-            c.attributedTitle = AttributedString(caption, attributes: AttributeContainer([.font: UIFont.systemFont(ofSize: 11, weight: .medium)]))
-            c.contentInsets = NSDirectionalEdgeInsets(top: 4, leading: 2, bottom: 4, trailing: 2)
-            b.configuration = c
-            b.accessibilityLabel = caption
-            b.heightAnchor.constraint(greaterThanOrEqualToConstant: 48).isActive = true
-            row.addArrangedSubview(b)
-        }
-        for (b, symbol, label, action) in [(undo, "arrow.uturn.backward", "Undo", actions.undo), (redo, "arrow.uturn.forward", "Redo", actions.redo)] {
-            b.addAction(UIAction { [weak self] _ in
-                action()
-                self?.refresh()
-            }, for: .primaryActionTriggered)
-            captioned(b, symbol, label)
-        }
-        let page = UIButton(type: .system)
-        page.menu = actions.pageMenu()
-        page.showsMenuAsPrimaryAction = true
-        captioned(page, "rectangle.stack", "Page")
-        let move = UIButton(type: .system)
-        move.addAction(UIAction { [weak self] _ in self?.onArrange() }, for: .primaryActionTriggered)
-        captioned(move, "arrow.up.and.down.and.arrow.left.and.right", "Move")
-        stack.addArrangedSubview(row)
-
-        // Drawing essentials only (H-078): Pencil gestures, the wheel's tools and what prompts send
-        // are in Settings → Writing.
-        let navigation = UIStackView()
-        navigation.distribution = .fillEqually
-        navigation.alignment = .center
-        navigation.backgroundColor = UIColor(padHex: 0xF1F3FB)
-        navigation.layer.cornerRadius = 12
-        var back = UIButton.Configuration.plain()
-        back.title = "Library"
-        back.image = UIImage(systemName: "chevron.left")
-        back.imagePadding = 4
-        back.contentInsets = NSDirectionalEdgeInsets(top: 8, leading: 4, bottom: 8, trailing: 8)
-        let backButton = UIButton(configuration: back)
-        backButton.addAction(UIAction { _ in actions.close() }, for: .primaryActionTriggered)
-        navigation.addArrangedSubview(backButton)
-        var list = UIButton.Configuration.plain()
-        list.title = "Contents"
-        list.image = UIImage(systemName: "list.bullet")
-        list.imagePadding = 6
-        list.contentInsets = NSDirectionalEdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8)
-        let contentsButton = UIButton(configuration: list)
-        contentsButton.accessibilityHint = "This notebook's contents, your recent notebooks, the library and cards"
-        contentsButton.addAction(UIAction { _ in actions.contents() }, for: .primaryActionTriggered)
-        contentsButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
-        backButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
-        navigation.addArrangedSubview(contentsButton)
-        status.font = .systemFont(ofSize: 12, weight: .medium)
-        status.textColor = UIColor(hex: "#64748b")
-        status.textAlignment = .right
-        stack.insertArrangedSubview(navigation, at: 0)
-        refresh()
-    }
-
-    required init?(coder: NSCoder) { fatalError("not used") }
-
-    private func toggleToolsEditor() {
-        toolsEditor.isHidden.toggle()
-        editToggle.configuration?.image = UIImage(systemName: toolsEditor.isHidden ? "chevron.down" : "chevron.up",
-                                                  withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .semibold))
-        if !toolsEditor.isHidden { buildToolsEditor() }
-        // The panel's height changed: place it again.
-        superview?.setNeedsLayout()
-    }
-
-    /// One row per tool in the wheel's order: up, down, and shown (the web's Toolbar settings).
-    private func buildToolsEditor() {
-        toolsEditor.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        let tools = rail.toolOrder
-        for (i, tool) in tools.enumerated() {
-            let shown = !rail.hidden.contains(tool.rawValue)
-            let icon = UIImageView(image: UIImage(systemName: tool.symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .medium)))
-            icon.tintColor = UIColor(hex: shown ? "#334155" : "#94a3b8")
-            icon.contentMode = .center
-            icon.widthAnchor.constraint(equalToConstant: 28).isActive = true
-            let label = UILabel()
-            label.text = tool.label
-            label.font = .systemFont(ofSize: 13, weight: .medium)
-            label.textColor = UIColor(hex: shown ? "#334155" : "#94a3b8")
-            label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-            label.setContentHuggingPriority(.defaultLow, for: .horizontal)
-            let row = UIStackView(arrangedSubviews: [icon, label])
-            row.alignment = .center
-            row.spacing = 4
-            for (step, symbol, name) in [(-1, "chevron.up", "up"), (1, "chevron.down", "down")] {
-                let b = UIButton(type: .system)
-                b.setImage(UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold)), for: .normal)
-                b.isEnabled = tools.indices.contains(i + step)
-                b.accessibilityLabel = "Move \(tool.label) \(name)"
-                b.addAction(UIAction { [weak self] _ in self?.changeRail(self?.rail.movingTool(tool, by: step)) }, for: .primaryActionTriggered)
-                b.widthAnchor.constraint(equalToConstant: 36).isActive = true
-                b.heightAnchor.constraint(equalToConstant: 40).isActive = true
-                row.addArrangedSubview(b)
-            }
-            let toggle = UISwitch()
-            toggle.isOn = shown
-            toggle.isEnabled = tool != .pen
-            toggle.accessibilityLabel = tool == .pen ? "The pen always shows" : "Show \(tool.label)"
-            toggle.setContentCompressionResistancePriority(.required, for: .horizontal)
-            toggle.addAction(UIAction { [weak self, weak toggle] _ in
-                self?.changeRail(self?.rail.showingTool(tool, toggle?.isOn ?? shown))
-            }, for: .valueChanged)
-            row.addArrangedSubview(toggle)
-            row.isLayoutMarginsRelativeArrangement = true
-            row.layoutMargins = UIEdgeInsets(top: 0, left: 2, bottom: 0, right: 2)
-            toolsEditor.addArrangedSubview(row)
-        }
-    }
-
-    #if DEBUG
-    /// Opens Edit tools, for the simulator's `-demo editTools`.
-    func showToolsEditor() { if toolsEditor.isHidden { toggleToolsEditor() } }
-    #endif
-
-    private func changeRail(_ next: RailLayout?) {
-        guard let next, next != rail else { return }
-        rail = next
-        onRail(next)
-        buildToolsEditor()
-    }
-
-    private func centerDot(_ dot: UIView, diameter: CGFloat, in button: UIButton) {
-        button.addSubview(dot)
-        dot.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([
-            dot.centerXAnchor.constraint(equalTo: button.centerXAnchor),
-            dot.centerYAnchor.constraint(equalTo: button.centerYAnchor),
-            dot.widthAnchor.constraint(equalToConstant: diameter),
-            dot.heightAnchor.constraint(equalToConstant: diameter)
-        ])
-    }
-
-    func refresh() {
-        let tool = actions.tool()
-        title.text = tool.kind.label
-        swatches.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        sizes.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        let colors = rail.showsColors ? tool.colors : []
-        swatches.isHidden = colors.isEmpty
-        for c in colors {
-            let b = UIButton(type: .custom)
-            let dot = UIView()
-            dot.isUserInteractionEnabled = false
-            dot.backgroundColor = UIColor(hex: c)
-            dot.layer.cornerRadius = 13
-            dot.layer.borderWidth = 1
-            dot.layer.borderColor = UIColor.black.withAlphaComponent(0.12).cgColor
-            if tool.color == c {
-                let ring = UIView()
-                ring.isUserInteractionEnabled = false
-                ring.layer.cornerRadius = 18
-                ring.layer.borderWidth = 2
-                ring.layer.borderColor = tintColor.cgColor
-                centerDot(ring, diameter: 36, in: b)
-                b.accessibilityTraits.insert(.selected)
-            }
-            centerDot(dot, diameter: 26, in: b)
-            b.heightAnchor.constraint(equalToConstant: 44).isActive = true
-            b.accessibilityLabel = ToolState.penColorNames[c] ?? c
-            b.addAction(UIAction { [weak self] _ in
-                guard let self else { return }
-                var t = self.actions.tool()
-                t.setColor(c)
-                self.actions.setTool(t)
-                self.refresh()
-                self.onToolChange()
-            }, for: .primaryActionTriggered)
-            swatches.addArrangedSubview(b)
-        }
-        let list = rail.showsSizes ? tool.sizes : []
-        sizes.isHidden = list.isEmpty
-        for (i, s) in list.enumerated() {
-            let b = UIButton(type: .custom)
-            b.layer.cornerRadius = 10
-            b.backgroundColor = tool.size == s ? UIColor(padHex: 0xEDF0FF) : UIColor(padHex: 0xF8F9FC)
-            b.layer.borderWidth = tool.size == s ? 1 : 0
-            b.layer.borderColor = tintColor.cgColor
-            if tool.size == s { b.accessibilityTraits.insert(.selected) }
-            let dot = UIView()
-            dot.isUserInteractionEnabled = false
-            let w = CGFloat(4 + i * 5)
-            dot.backgroundColor = UIColor(hex: "#334155")
-            dot.layer.cornerRadius = w / 2
-            centerDot(dot, diameter: w, in: b)
-            b.heightAnchor.constraint(equalToConstant: 44).isActive = true
-            b.accessibilityLabel = "Size \(i + 1)"
-            b.addAction(UIAction { [weak self] _ in
-                guard let self else { return }
-                var t = self.actions.tool()
-                t.setSize(s)
-                self.actions.setTool(t)
-                self.refresh()
-                self.onToolChange()
-            }, for: .primaryActionTriggered)
-            sizes.addArrangedSubview(b)
-        }
-        undo.isEnabled = actions.canUndo()
-        redo.isEnabled = actions.canRedo()
-        status.text = actions.syncStatus()
-    }
-
-    /// Beside the circle, away from the nearer edge, kept on screen.
-    func place(near circle: UIView, in container: UIView) {
-        let width: CGFloat = 300
-        let size = stack.systemLayoutSizeFitting(CGSize(width: width, height: 0), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel)
-        let c = circle.center, r = circle.bounds.width / 2 + 16
-        var x = c.x < container.bounds.midX ? c.x + r : c.x - r - width
-        var y = c.y - size.height / 2
-        if c.y > container.bounds.height - 120 { x = c.x - width / 2; y = c.y - r - size.height }
-        let inset = container.safeAreaInsets
-        x = max(inset.left + 8, min(container.bounds.width - inset.right - width - 8, x))
-        y = max(inset.top + 8, min(container.bounds.height - inset.bottom - size.height - 8, y))
-        frame = CGRect(x: x, y: y, width: width, height: size.height)
-        stack.frame = bounds
-        layer.shadowPath = UIBezierPath(roundedRect: bounds, cornerRadius: layer.cornerRadius).cgPath
     }
 }

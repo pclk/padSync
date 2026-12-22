@@ -1,7 +1,7 @@
 import UIKit
 
-// The circle menus (tools, prompts, the lasso's actions): press and hold, the items fan out around
-// the press, and the direction the finger then moves picks one. A port of src/lib/tool-circle.ts
+// The fans (a gesture's prompts, the Pencil's tools, the lasso's actions): press and hold, the items
+// fan out around the press, and the direction the finger then moves picks one. A port of src/lib/tool-circle.ts
 // (geometry, in screen points and degrees: 0° right, 90° down) and src/components/RadialFan.tsx.
 
 enum FanGeometry {
@@ -238,7 +238,7 @@ class PaddedLabel: UILabel {
 /// then points at an item and letting go picks it; letting go without moving leaves the fan open
 /// to be tapped; letting go pointing back at the edge closes it. A quick tap calls `onTap`.
 @MainActor
-final class FanPress {
+final class FanPress: Pressing {
     /// Builds the fan to show, or nil (nothing to show).
     var open: () -> FanState? = { nil }
     var onPick: (FanItem) -> Void = { _ in }
