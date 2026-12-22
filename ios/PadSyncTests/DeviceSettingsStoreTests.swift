@@ -53,6 +53,38 @@ struct DeviceSettingsStoreTests {
         #expect(defaults.data(forKey: DeviceSettingsStore.cacheKey) != nil)
     }
 
+    @Test func oldHiddenPromptButtonComesBackButLaterChoicesStick() async throws {
+        let suite = "padsync-settings-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let server = Server()
+        let key = DeviceSettings.railKey
+        let old = #"{"hidden":["text","prompts","dialogue"],"style":"bar","dock":"right","free":{"tools":[0.8,0.4]},"size":{"prompts":56}}"#
+        server.stored[key] = DeviceSettingsStore.Entry(v: old, at: 1).json
+        defaults.set(JSONValue.object(server.stored).serialized(), forKey: DeviceSettingsStore.cacheKey)
+        let store = DeviceSettingsStore(defaults: defaults, send: server.send)
+        let restored = store.settings.rail
+        #expect(restored.showsPrompts && restored.circleOrder == [.tools, .prompts])
+        #expect(restored.hidden == ["text", "dialogue"])
+        #expect(restored.dock == .right && restored.free[.tools] == CGPoint(x: 0.8, y: 0.4))
+        #expect(restored.size[.prompts] == 56)
+        server.online = true
+        await store.refresh()
+        #expect(store.settings.rail == restored && store.pending.isEmpty && server.puts.isEmpty)
+
+        var rail = restored
+        rail.showsPrompts = false
+        store.setRail(rail)
+        let relaunched = DeviceSettingsStore(defaults: defaults, send: server.send)
+        #expect(relaunched.settings.rail.circleOrder == [.tools])
+        await relaunched.refresh()
+        #expect(!relaunched.settings.rail.showsPrompts)
+        rail.showsPrompts = true
+        relaunched.setRail(rail)
+        await relaunched.refresh()
+        #expect(relaunched.settings.rail == restored)
+    }
+
     @Test func retellReadsTheSectionLikeTheWeb() {
         #expect(ChatPrompt.reading.first { $0.id == "r-retell" }?.context == .section)
     }

@@ -14,9 +14,10 @@ const SECTIONS = 14;
 /** Shows the section on the Mac (its slot, then the mounted section) and draws a stroke on it. */
 async function macStrokeIn(sectionId, notebook) {
   const page = h.mac.page;
-  await page.evaluate((id) => document.querySelector(`[data-section-slot="${id}"]`)?.scrollIntoView({ block: "center" }), sectionId);
-  await until(() => page.locator(`[data-section-id="${sectionId}"]`).count(), 10_000);
-  await wait(300);
+  // A mounted section can still be far offscreen while following the iPad.
+  // Wait for the slot, then for the paper to settle before measuring the stroke.
+  await page.locator(`[data-section-slot="${sectionId}"]`).scrollIntoViewIfNeeded({ timeout: 10_000 });
+  await page.locator(`[data-section-id="${sectionId}"]`).scrollIntoViewIfNeeded({ timeout: 10_000 });
   const before = new Set((await readIndexedDb(page, notebook)).filter((r) => r.kind === "stroke").map((r) => r.id));
   await macDraw(page, sectionId, { y: 0.35 });
   const got = await until(async () => (await readIndexedDb(page, notebook)).find((r) => r.kind === "stroke" && !before.has(r.id)), 15_000);
