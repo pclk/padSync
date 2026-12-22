@@ -140,16 +140,26 @@ export async function macMaterials(request: Request) {
       if (!render.length) throw new Error("No approved topics in these weeks.");
       return await startPipeline(folder, "pages", { weeksToRender: render, weekScope:scope });
     }
-    const all = await courseSources(courseId);
+    let all = await courseSources(courseId);
+    const picked = request.picked && new Set(request.picked);
+    const selectedFiles = () => picked && all.filter(s => s.data.state !== "deleted" && picked.has(s.id));
+    let selected = selectedFiles();
+    if (action === "review" && picked && selected?.length !== picked.size) {
+      // A scan can reach the native file table before the job owner's IndexedDB.
+      // Catch up once without dropping a pick or falling back to all pending files.
+      await (await import("./sync")).syncOnce().catch(() => {});
+      all = await courseSources(courseId);
+      selected = selectedFiles();
+    }
+    if (picked && selected?.length !== picked.size)
+      throw new Error("The file list changed. A selected file is missing or still syncing. Retry or clear the selection.");
     if (action === "sourcePlan" && request.edit) {
       plan = editPlan(plan,request.edit,all);
       writeValue(keys.sourcePlan,plan);
     }
     const pending = all.filter(s => ["new", "changed", "failed"].includes(s.data.state));
     let prefs = read(keys.processing, DEFAULT_PROCESSING);
-    const picked = request.picked && new Set(request.picked);
-    const sources = picked ? all.filter(s => s.data.state !== "deleted" && picked.has(s.id)) : pending;
-    if (picked && sources.length !== picked.size) throw new Error("The file list changed. Reload to review it.");
+    const sources = selected ?? pending;
     if (action === "assign") return await startPipeline(folder, "assign", { only: request.picked });
     if (action === "process") {
       const ids = new Set(request.pending);

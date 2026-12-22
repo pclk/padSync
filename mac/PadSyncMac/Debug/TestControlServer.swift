@@ -211,6 +211,15 @@ final class TestControlServer {
             guard let course = body["courseId"] as? String else { return (400, ["error": "no course"]) }
             do {
                 var request: [String: Any] = ["courseId": course, "action": "review"]
+                if let id = body["reprocess"] as? String {
+                    let files = app.appModel.sources.sourcesByCourse[course] ?? []
+                    guard let file = files.first(where: { $0.id == id && $0.state == "processed" }) else {
+                        return (400, ["error": "no processed file"])
+                    }
+                    var selection = MacSourceSelection(excluded: Set(files.filter(\.needsProcessing).map(\.id)))
+                    selection.set(file, selected: true)
+                    request = selection.reviewRequest(course: course, files: files, refreshCatalog: false)
+                }
                 if let change = body["change"] as? [String: Any] {
                     request["action"] = "configure"
                     request["preset"] = "saver"
@@ -224,6 +233,7 @@ final class TestControlServer {
                 let review = try JSONDecoder().decode(MaterialsReview.self, from: Data(json.utf8))
                 let selected = review.presets.first { $0.id == review.selected }
                 let payload: [String: Any] = ["topics": review.topics, "pending": review.pending, "presets": review.presets.count,
+                              "includedIds": review.inspection?.rows.filter(\.included).map(\.id) ?? [],
                               "included": review.inspection?.count ?? -1, "scope": review.inspection?.label ?? "",
                               "fallbacks": selected?.fallbacks?.map(\.model) ?? [],
                               "account": selected?.account ?? "", "model": selected?.modelId ?? "",

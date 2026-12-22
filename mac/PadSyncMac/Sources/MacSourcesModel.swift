@@ -372,6 +372,13 @@ struct MacSourceSelection: Equatable {
         return item.state == "processed" && reprocess[item.id] == item.fingerprint
     }
 
+    func reviewRequest(course: String, files: [Item], refreshCatalog: Bool) -> [String: Any] {
+        var request: [String: Any] = ["action": "review", "courseId": course, "refreshCatalog": refreshCatalog]
+        if !excluded.isEmpty || !reprocess.isEmpty { request["picked"] = files.filter(includes).map(\.id) }
+        if !reprocess.isEmpty { request["reprocess"] = reprocess }
+        return request
+    }
+
     mutating func set(_ item: Item, selected: Bool) {
         if item.state == "processed" {
             reprocess[item.id] = selected ? item.fingerprint : nil

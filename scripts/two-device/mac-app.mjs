@@ -172,6 +172,7 @@ async function nativeShell(notebook, bridge) {
     row(courseId, "folder", { name: "CS1231", createdAt: now, course: { code: "CS1231", concepts: [{ id: "C1", label: "Logic", week: 1 }] } }, 1),
     row("admin-" + notebook, "source", { name: "Deadlines.md", path: "Admin/Deadlines.md", size: 10, state: "processed", class: "readable", origin: "folder", fingerprint: "b", modifiedAt: now, addedAt: now, seenAt: now }, 3),
     row("lecture-" + notebook, "source", { name: "Logic.pdf", path: "Logic.pdf", size: 100000, state: "new", class: "readable", origin: "folder", fingerprint: "a", modifiedAt: now, addedAt: now, seenAt: now }, 2),
+    row("lab-" + notebook, "source", { name: "MATLAB Week 1.pdf", path: "MATLAB Week 1.pdf", size: 5000, state: "processed", class: "readable", origin: "folder", fingerprint: "lab", processed: { at: now, fingerprint: "lab", units: 0 }, modifiedAt: now, addedAt: now, seenAt: now }, 4),
   ] });
   const inline = await until(async () => {
     const s = await state();
@@ -184,6 +185,32 @@ async function nativeShell(notebook, bridge) {
     return review.topics === 1 && review.presets === 3 && review.pending?.[0] === "lecture-" + notebook;
   }, 20000);
   check(ready && (await state()).shellMode === "native", "Update pages reads pending files and estimates without switching screens", JSON.stringify(review));
+
+  // An installed Mac can start the old offline page while a new worker waits.
+  // Recreate the old pending-only check and queue a real update in this test profile.
+  const reread = { courseId, reprocess: "lab-" + notebook };
+  const selected = await act("materialsReview", reread);
+  check(selected.includedIds?.join() === reread.reprocess, "Mac reviews just the processed file, excluding the new PDF", JSON.stringify(selected));
+  await inApp(`
+    const sw = navigator.serviceWorker;
+    await sw.ready;
+    const reg = await sw.register("/sw.js?mac-update", { updateViaCache: "none" });
+    const worker = reg.installing;
+    if (worker) await new Promise(resolve => worker.addEventListener("statechange", () => {
+      if (["installed", "redundant"].includes(worker.state)) resolve();
+    }));
+    if (!reg.waiting) throw Error("Expected an update waiting behind the open page");
+    const current = window.padsyncMaterials;
+    window.padsyncMaterials = async request => {
+      if (request.action === "review" && request.picked?.includes(${JSON.stringify(reread.reprocess)}))
+        throw Error("The file list changed. Reload to review it.");
+      return current(request);
+    };
+    return true;`);
+  const recovered = await act("materialsReview", reread);
+  check(recovered.includedIds?.join() === reread.reprocess && recovered.pending?.join() === "lecture-" + notebook &&
+    await inApp('return navigator.serviceWorker.controller?.scriptURL.endsWith("?mac-update")'),
+    "A stale Mac course page activates the waiting update and retries the same selection", JSON.stringify(recovered));
 
   await act("materialsReview", { courseId, change: { account: "codex", model: "gpt-6.3-astra", customId: true } });
   await act("materialsReview", { courseId, change: { effort: "high" } });
