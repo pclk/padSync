@@ -351,6 +351,8 @@ struct PadSegmented<Value: Hashable>: View {
                 }
                 .buttonStyle(.plain)
                 .help(item.help)
+                .accessibilityLabel(item.label ?? item.help)
+                .accessibilityAddTraits(on ? .isSelected : [])
             }
         }
         .padding(3)

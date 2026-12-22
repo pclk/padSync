@@ -3,6 +3,18 @@ import CoreGraphics
 import QuartzCore
 import SwiftUI
 
+/// AppKit normally keeps the previous horizontal scroll origin after a change of
+/// magnification. A page smaller than the viewport should always sit in its centre.
+final class NotebookClipView: NSClipView {
+    override func constrainBoundsRect(_ proposedBounds: NSRect) -> NSRect {
+        var result = super.constrainBoundsRect(proposedBounds)
+        if let documentView, result.width >= documentView.frame.width {
+            result.origin.x = documentView.frame.midX - result.width / 2
+        }
+        return result
+    }
+}
+
 /// Native AppKit `NSScrollView` notebook canvas engineered for 120 Hz scrolling on image-heavy PDFs:
 /// - **Serialized two-tier `MacPDFPageCache`**: Fast 0.5x previews + quantized Retina bitmaps cached
 ///   in RAM across view recycling, with strict per-`CGPDFDocument` locking (no `CATiledLayer` races,
@@ -23,6 +35,7 @@ struct MacNotebookCanvas: NSViewRepresentable {
     let liveStrokesBySection: [String: [QuartzRenderer.StrokeSpec]]
     var screen: [String: CGRect] = [:]
     let zoom: CGFloat
+    var fitsWidth = false
     let scrollTarget: ScrollTarget?
     var following = false
     var marker: ContextMarker = .none
@@ -61,10 +74,11 @@ struct MacNotebookCanvas: NSViewRepresentable {
 
     func makeNSView(context: Context) -> NSScrollView {
         let scroll = NSScrollView()
+        scroll.contentView = NotebookClipView()
         scroll.hasVerticalScroller = true
         scroll.hasHorizontalScroller = true
         scroll.allowsMagnification = true
-        scroll.minMagnification = 0.25
+        scroll.minMagnification = 0.15
         scroll.maxMagnification = 4.0
         scroll.drawsBackground = true
         // The desk behind the pages (`--color-canvas`): light grey, black in dark mode, as on the web.
@@ -123,10 +137,19 @@ struct MacNotebookCanvas: NSViewRepresentable {
 
         // Only push external zoom changes (toolbar +/- buttons) into NSScrollView; never overwrite
         // active trackpad pinch magnification or snap zoom back mid-scroll.
-        if abs(zoom - context.coordinator.lastExternalZoom) > 0.005 {
+        if !context.coordinator.isLiveMagnifying, abs(zoom - context.coordinator.lastExternalZoom) > 0.0001 {
             context.coordinator.lastExternalZoom = zoom
-            if !context.coordinator.isLiveMagnifying, abs(scroll.magnification - zoom) > 0.005 {
+            if abs(scroll.magnification - zoom) > 0.0001 {
+                let clip = scroll.contentView
+                let top = clip.bounds.minY
                 scroll.magnification = zoom
+                if fitsWidth {
+                    // Anchor the top line instead of zooming around the viewport centre.
+                    var bounds = clip.bounds
+                    bounds.origin = CGPoint(x: 0, y: top)
+                    clip.scroll(to: clip.constrainBoundsRect(bounds).origin)
+                    scroll.reflectScrolledClipView(clip)
+                }
                 context.coordinator.scheduleSettleRefresh(for: scroll)
             }
         }

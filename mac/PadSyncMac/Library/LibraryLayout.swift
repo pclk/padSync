@@ -66,6 +66,11 @@ struct LibraryPersonalization: Codable, Equatable {
         Int(id.utf8.reduce(UInt32(5381)) { ($0 &* 33) &+ UInt32($1) } % UInt32(count))
     }
 
+    /// An automatic cover yields to real content as soon as it arrives.
+    func cover(for id: String, blank: Bool) -> Int? {
+        covers[id] ?? (blank ? Self.index(id) : nil)
+    }
+
     static func courseStyle(_ code: String) -> Int {
         let subject = code.uppercased().prefix { $0.isLetter }
         switch subject {

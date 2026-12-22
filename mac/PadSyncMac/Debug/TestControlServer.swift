@@ -162,16 +162,33 @@ final class TestControlServer {
             guard let path = Links.safePath(body["path"] as? String) else { return (400, ["error": "bad path"]) }
             app.open(path)
             return (200, state(app))
+        case "settingsSection":
+            guard app.appModel.route == .settings, let section = body["section"] as? String,
+                  ["account", "appearance", "library", "notebook", "writing", "ai", "agents",
+                   "performance", "canvas", "advanced"].contains(section) else {
+                return (400, ["error": "open Settings and choose a section"])
+            }
+            app.appModel.settingsSection = section
+            return (200, state(app))
         case "notebookLayout":
             guard let window = app.window.window, let content = window.contentView else {
                 return (400, ["error": "no window"])
             }
+            if let chat = body["chat"] as? Bool { app.appModel.currentNotebook?.showChatPanel = chat }
             if let width = (body["width"] as? NSNumber)?.doubleValue {
-                window.setContentSize(NSSize(width: width, height: content.bounds.height))
+                let height = (body["height"] as? NSNumber)?.doubleValue ?? content.bounds.height
+                window.setContentSize(NSSize(width: width, height: height))
             }
             content.layoutSubtreeIfNeeded()
             var result: [String: Any] = ["width": content.bounds.width]
-            var view: NSView? = app.appModel.currentNotebook?.column
+            let column = app.appModel.currentNotebook?.column
+            if let column, let scroll = column.enclosingScrollView {
+                let viewport = scroll.contentView.bounds
+                result["documentFits"] = viewport.minX <= 1 && viewport.maxX >= column.frame.width - 1
+                result["canvasWidth"] = scroll.frame.width
+                result["top"] = viewport.minY
+            }
+            var view: NSView? = column
             while let child = view {
                 if let split = child as? NSSplitView {
                     let frame = split.convert(split.bounds, to: content)
@@ -249,6 +266,12 @@ final class TestControlServer {
                               "effort": selected?.effort ?? "", "tokens": selected?.estimate.sourceTokens ?? 0]
                 return (200, payload)
             } catch { return (200, ["error": error.localizedDescription]) }
+        case "coursePanel":
+            guard let panel = body["panel"] as? String,
+                  ["Overview", "Pipeline", "Activity", "Review", "Study", "Inspector", "Topics", "Run log", "Settings"].contains(panel),
+                  let course = app.appModel.sources.selectedCourse else { return (400, ["error": "unknown course or panel"]) }
+            app.appModel.showCourse(course.id, panel: panel)
+            return (200, state(app))
         case "library":
             // Puts the native library in a state to check or screenshot: a folder, a view, a selection, a dialog.
             guard let m = app.appModel else { return (503, ["error": "no native shell"]) }

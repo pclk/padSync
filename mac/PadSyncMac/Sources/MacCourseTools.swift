@@ -39,9 +39,11 @@ struct MacCourseTools: View {
     var body: some View {
         VStack {
             HStack {
-                Picker("Tools", selection: $section) {
-                    ForEach(["Practice", "Print", "Offline"], id: \.self) { Text($0) }
-                }.pickerStyle(.segmented).fixedSize()
+                PadSegmented(selection: $section, items: [
+                    .init(value: "Practice", label: "Practice", icon: "pencil", help: "Practice problems"),
+                    .init(value: "Print", label: "Print", icon: "printer", help: "Workbooks and reference sheets"),
+                    .init(value: "Offline", label: "Offline", icon: "arrow.down.circle", help: "Download course PDFs")
+                ])
                 Spacer()
                 if busy { ProgressView().controlSize(.small) }
                 if ["workbook", "pdf"].contains(operation) {
@@ -52,13 +54,13 @@ struct MacCourseTools: View {
             if !error.isEmpty { PadInlineError(message: error).padding(.horizontal) }
             if !status.isEmpty { Text(status).textSelection(.enabled) }
             if !pending.isEmpty { Text("Processing · " + pending).foregroundStyle(.secondary) }
-            Form {
+            CoursePanels {
                 switch section {
                 case "Print": printing
                 case "Offline": offline
                 default: practice
                 }
-            }.formStyle(.grouped).disabled(busy)
+            }.disabled(busy)
         }
         .task(id: active) {
             guard active else { return }
@@ -148,7 +150,7 @@ struct MacCourseTools: View {
 
     @ViewBuilder private var practice: some View {
         if let plan = diagnostic["diagnostic"] {
-            Section("Diagnostic · " + diagnostic.str("concept")) {
+            CoursePanel("Diagnostic · " + diagnostic.str("concept")) {
                 let id = diagnostic.str("jobId")
                 if choose {
                     Text("The result is inconclusive. Choose a gap to practise.")
@@ -172,7 +174,7 @@ struct MacCourseTools: View {
                 Button("Dismiss diagnostic") { run("close", ["checkId": id]) }
             }
         }
-        Section("Practice") {
+        CoursePanel("Practice") {
             Button("Practise weak spots from conversations") { run("practice") }
             if !data.rows("topics").isEmpty {
                 Picker("Topic", selection: $topic) {
@@ -188,16 +190,18 @@ struct MacCourseTools: View {
                 Button("Follow-up check · " + d.str("concept")) { run("followup", ["section": d.str("concept"), "checkId": d.rowID]) }
             }
         }
-        Section("Review worksheet") {
-            if data.rows("mistakes").isEmpty { Text("No past mistakes available.").foregroundStyle(.secondary) }
+        CoursePanel("Review worksheet") {
+            if data.rows("mistakes").isEmpty { Text("After you practise, choose mistakes here to build a worksheet.").foregroundStyle(.secondary) }
             ForEach(data.rows("mistakes"), id: \.rowID) { m in
                 Toggle(m.str("title") + " · " + String(m.str("prompt").prefix(130)), isOn: Binding(get: { chosen.contains(m.rowID) }, set: { on in
                     if on { chosen.insert(m.rowID) } else { chosen.remove(m.rowID) }
                 }))
             }
-            Button("Build worksheet (\(chosen.count))") { run("worksheet", ["picked": Array(chosen)]) }.disabled(chosen.isEmpty)
+            if !data.rows("mistakes").isEmpty {
+                Button("Build worksheet (\(chosen.count))") { run("worksheet", ["picked": Array(chosen)]) }.disabled(chosen.isEmpty)
+            }
         }
-        Section("Course exam") {
+        CoursePanel("Course exam") {
             Stepper("\(duration) minutes", value: $duration, in: 5...600, step: 5)
             Stepper("\(count) questions", value: $count, in: 1...30)
             TextField("Permitted formula sheet", text: $formulaSheet, axis: .vertical).lineLimit(2...8)
@@ -214,7 +218,7 @@ struct MacCourseTools: View {
     }
 
     @ViewBuilder private var printing: some View {
-        Section("Printable workbook") {
+        CoursePanel("Printable workbook") {
             paperPicker($paper)
             Picker("Writing space", selection: $template) {
                 ForEach(["plain", "lines", "grid", "dots"], id: \.self) { Text($0.capitalized).tag($0) }
@@ -226,7 +230,7 @@ struct MacCourseTools: View {
                 run("workbook", ["workbook": options])
             }
         }
-        Section("Reference sheet") {
+        CoursePanel("Reference sheet") {
             paperPicker($sheetPaper)
             Picker("Orientation", selection: $orientation) { Text("Portrait").tag("portrait"); Text("Landscape").tag("landscape") }
             Stepper("Maximum \(pages) pages", value: $pages, in: 1...8)
@@ -268,7 +272,7 @@ struct MacCourseTools: View {
     }
 
     private var offline: some View {
-        Section("Notebook PDFs on this Mac") {
+        CoursePanel("Notebook PDFs on this Mac") {
             Text("\(data.rows("pdfs").count - missing.count) of \(data.rows("pdfs").count) downloaded")
             ForEach(Array(missing.enumerated()), id: \.offset) { _, file in Text(file.str("name") + " · " + file.str("notebookTitle")) }
             if download != nil { Button("Cancel download") { download?.cancel() } }
@@ -287,5 +291,37 @@ struct MacCourseTools: View {
                 }.disabled(missing.isEmpty)
             }
         }
+    }
+}
+
+/// Use the same inset surfaces as the course dashboard without the system form background.
+struct CoursePanels<Content: View>: View {
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) { content }
+                .frame(maxWidth: 900).padding(.vertical, 6)
+                .frame(maxWidth: .infinity)
+        }
+    }
+}
+
+struct CoursePanel<Content: View>: View {
+    let title: String
+    let content: Content
+
+    init(_ title: String, @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.content = content()
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(title).font(Pad.baseMedium).accessibilityAddTraits(.isHeader)
+            content
+                .font(Pad.sm).foregroundStyle(Pad.textBody)
+                .controlSize(.regular).textFieldStyle(.roundedBorder)
+        }.frame(maxWidth: .infinity, alignment: .leading).padding(20).padCard(radius: 14)
     }
 }

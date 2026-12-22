@@ -16,72 +16,59 @@ struct LibraryContinue<MenuContent: View, Actions: View>: View {
     var body: some View {
         let items = recent
         let columns = width < 740 ? 2 : 3
-        VStack(alignment: .leading, spacing: 18) {
-            if !items.isEmpty {
-                HStack {
-                    Text("Continue").modifier(LibraryHeading())
-                    Spacer()
-                    actions()
-                    if items.count > columns {
-                        Button(action: allRecent) {
-                            Label("All recent", systemImage: "chevron.right")
-                        }.buttonStyle(.plain).foregroundStyle(Pad.brand700)
-                    }
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                if !items.isEmpty { Text("Continue").font(Pad.font(19, .semibold)) }
+                Spacer()
+                actions()
+                if model.snapshot.nonShelfCount > 0 {
+                    Button(action: allRecent) { Label("All recent", systemImage: "clock") }
+                        .buttonStyle(.plain).foregroundStyle(Pad.brand700)
                 }
-                if items.count == 1, let first = items.first {
-                    HStack(spacing: 32) {
-                        thumbnail(first).frame(maxWidth: 420)
-                        VStack(alignment: .leading, spacing: 12) {
-                            if model.ipadNotebookId == first.id { Text("On your iPad").foregroundStyle(Pad.brand700) }
-                            Text(first.title).font(Pad.font(24, .semibold)).lineLimit(2)
-                            Text(plural(model.snapshot.pages[first.id] ?? 0, "section") + " · " + edited(first))
-                                .font(Pad.sm).foregroundStyle(Pad.textMuted)
-                            Button { resume(first) } label: { Label("Open notebook", systemImage: "arrow.up.right") }
-                                .buttonStyle(LibraryPill(primary: true))
-                        }.frame(maxWidth: .infinity, alignment: .leading)
-                        MoreMenu { menu(first) }
-                    }.padding(22).background(Pad.slate50, in: RoundedRectangle(cornerRadius: 18))
-                } else {
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 24), count: columns), spacing: 20) {
-                        ForEach(items.prefix(columns)) { nb in
-                            VStack(alignment: .leading, spacing: 9) {
-                                thumbnail(nb)
-                                HStack(spacing: 6) {
+            }
+            if !items.isEmpty {
+                HStack(spacing: 12) {
+                    ForEach(items.prefix(columns)) { nb in
+                        HStack(spacing: 6) {
+                            Button { resume(nb) } label: {
+                                HStack(spacing: 12) {
+                                    Image(systemName: model.ipadNotebookId == nb.id ? "ipad" : "book.closed.fill")
+                                        .font(.system(size: 19)).foregroundStyle(Pad.brand700)
+                                        .frame(width: 36, height: 40).background(Pad.current, in: RoundedRectangle(cornerRadius: 9))
                                     VStack(alignment: .leading, spacing: 4) {
-                                        Text(nb.title).font(Pad.baseMedium).lineLimit(1)
-                                        Text(location(nb) + " · " + edited(nb)).font(Pad.xs).foregroundStyle(Pad.textMuted).lineLimit(1)
-                                    }.onTapGesture { resume(nb) }
-                                    Spacer(minLength: 0)
-                                    if model.ipadNotebookId == nb.id {
-                                        Label("On iPad", systemImage: "ipad").font(Pad.xs).foregroundStyle(Pad.brand700)
-                                    }
-                                    MoreMenu { menu(nb) }
-                                }
-                            }
-                        }
+                                        Text(nb.title).font(Pad.smMedium)
+                                        Text((model.ipadNotebookId == nb.id ? "On iPad" : location(nb)) + " · " + edited(nb))
+                                            .font(Pad.xs).foregroundStyle(Pad.textMuted)
+                                    }.lineLimit(1)
+                                }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                            }.buttonStyle(.plain).onDrag { LibraryDrag.provider([nb.id]) }
+                            MoreMenu { menu(nb) }
+                        }.padding(10).padCard(radius: 12).contextMenu { menu(nb) }
                     }
                 }
             }
-            if model.snapshot.courses.isEmpty && model.snapshot.loaded && !items.isEmpty {
-                Text("Courses").font(Pad.font(20, .semibold)).padding(.top, 10)
-                HStack(spacing: 22) {
-                    LibraryFolderIcon(code: "").frame(width: 87, height: 76)
-                    VStack(alignment: .leading, spacing: 6) {
+            if model.snapshot.courses.isEmpty && model.snapshot.loaded {
+                HStack(spacing: 14) {
+                    LibraryFolderIcon(code: "").frame(width: 56, height: 50)
+                    VStack(alignment: .leading, spacing: 4) {
                         Text("Set up your first course").font(Pad.baseMedium)
                         Text("Keep lecture notes, PDFs and tutorials together.").foregroundStyle(Pad.textMuted)
                     }
                     Spacer()
                     Button(action: newCourse) { Label("New course", systemImage: "plus") }.buttonStyle(.padSecondary)
-                }.padding(24).overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Pad.borderStrong, style: StrokeStyle(dash: [4])))
+                }.padding(14).padCard(radius: 14)
             }
-        }.padding(.bottom, items.isEmpty ? 0 : 14)
+        }.padding(.bottom, 8)
     }
 
     private var recent: [LibraryNotebook] {
-        var items = model.continueNotebooks(limit: 4)
+        // Keep the complete selectable grid below. Filter before ranking so a busy
+        // top level cannot crowd out every cross-folder shortcut.
+        let visible = Set((model.snapshot.notebooksByFolder[""] ?? []).map(\.id)).union(preferences.pins)
+        var items = model.continueNotebooks(limit: 3, excluding: visible)
         let handoff = app.today.remoteKey == resumeDismissed ? nil : app.today.remote?["notebookId"]?.string
         for id in [model.ipadNotebookId, handoff].compactMap({ $0 }) {
-            guard let nb = model.snapshot.notebookMap[id], !nb.onShelf else { continue }
+            guard !visible.contains(id), let nb = model.snapshot.notebookMap[id], !nb.onShelf else { continue }
             items.removeAll { $0.id == id }
             items.insert(nb, at: 0)
         }
@@ -101,16 +88,6 @@ struct LibraryContinue<MenuContent: View, Actions: View>: View {
     private func resume(_ nb: LibraryNotebook) {
         if app.today.remote?["notebookId"]?.string == nb.id { app.resumeSession() }
         else { app.openNotebook(nb.id) }
-    }
-
-    private func thumbnail(_ nb: LibraryNotebook) -> some View {
-        Button { resume(nb) } label: {
-            LibraryPageStack(thumbs: app.thumbs, id: nb.id, stamp: model.snapshot.thumbStamps[nb.id] ?? nb.createdAt,
-                             cover: preferences.covers[nb.id])
-                .aspectRatio(1.72, contentMode: .fit)
-        }.buttonStyle(.plain).accessibilityLabel("Continue \(nb.title)")
-            .contextMenu { menu(nb) }
-            .onDrag { LibraryDrag.provider([nb.id]) }
     }
 
 }
@@ -136,7 +113,7 @@ struct LibraryPins<MenuContent: View>: View {
                         HStack(spacing: 12) {
                             Button { app.openNotebook(nb.id) } label: {
                                 HStack(spacing: 12) {
-                                    if let style = preferences.covers[nb.id] {
+                                    if let style = preferences.cover(for: nb.id, blank: app.library.snapshot.blankNotebooks.contains(nb.id)) {
                                         LibraryCover(title: nb.title, subtitle: location, style: style).frame(width: 92, height: 126)
                                     } else {
                                         NotebookThumbView(thumbs: app.thumbs, notebookId: nb.id,

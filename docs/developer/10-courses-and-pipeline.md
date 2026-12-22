@@ -114,8 +114,8 @@ for dates and the concept tree; problem files for problems and solutions.
 
 ### The Sources page
 
-The course files and the live pipeline share one screen. Select a file on the left to pin
-it beside the study page. The checkboxes control which files to process independently of
+On the Mac, **Sources** shows course files and processing controls together.
+Choose **Inspect with study page** from the file’s **…** menu to compare it with a page. The checkboxes control which files to process independently of
 the open preview. Choose **Course model** beside the processing controls. On Mac, **Processing & estimate**
 sets reading depth. In the browser, use **Study pages** for setup and processing.
 The panel also has the inspector, run controls, plan, chat and orphan tray.
@@ -463,7 +463,8 @@ Mac and browser save customisations separately per course. Changing presets star
 
 ### Reading a file again
 
-On the Mac click **Reprocess** beside a file in **Sources**. In a browser open the
+On the Mac open the file’s **…** menu in **Sources** and choose **Reprocess this file**
+(**Plan this file** in assisted mode). In a browser open the
 file and click **Reprocess**. The action uses the current models and requests
 only that file. Assisted mode still asks you to approve the reading plan.
 The bridge selects passages again from the saved text and checks them against
@@ -901,8 +902,9 @@ new brief, **Actions** for section edits and **Review** to check the impact befo
 applying a proposal. **Topics** includes study priorities, exports and the orphan tray.
 **Study** offers diagnostics, practice, exam setup, printable workbooks, reference sheets
 and offline notebook PDF downloads. **Settings** controls future runs, publication and daily scheduling.
-The sidebar stays available for importing, scanning and processing. Open a larger file preview
-from a file’s context menu.
+Choose **Tools** to open Topics, the inspector, the run log or settings.
+Return to **Sources** to add files, scan the course folder or process the selection.
+Open a larger preview by clicking a file name.
 
 The native screens send data requests through the background course job service
 (`src/lib/mac-sources.ts`). No Sources route or web sheet is mounted. A separate

@@ -34,7 +34,7 @@ struct MacSidebar: View {
                     .background(Pad.accent, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                 Text("padSync").font(.system(size: 17, weight: .semibold)).tracking(-0.4).foregroundStyle(Pad.text)
                 Spacer()
-                Button { app.paletteOpen = true } label: { Image(systemName: "magnifyingglass") }
+                Button { app.paletteOpen = true } label: { Image(systemName: "command") }
                     .buttonStyle(.padIcon).help("Search and commands (⌘K)")
                     .accessibilityLabel("Search and commands")
             }
@@ -82,11 +82,11 @@ struct MacSidebar: View {
                 .padding(.bottom, 16)
             }
             if app.today.loaded && !app.today.activities.isEmpty {
-                todayShortcut.padding(.horizontal, 12).padding(.vertical, 12)
+                todayShortcut.padding(.horizontal, 12).padding(.vertical, 4)
             }
             SyncBadge(store: app.store).padding(.horizontal, 10)
             VStack(spacing: 2) {
-                row("Recently Deleted", icon: "trash", here: app.route == .deleted) { app.route = .deleted }
+                row("Recently deleted", icon: "trash", here: app.route == .deleted) { app.route = .deleted }
                 row("Settings", icon: "gearshape", here: app.route == .settings) { app.route = .settings }
             }
             .padding(.horizontal, 12).padding(.top, 8)
@@ -102,29 +102,15 @@ struct MacSidebar: View {
     // MARK: Pieces
 
     private var todayShortcut: some View {
-        let next = app.today.left.first(where: { $0.status == "active" }) ?? app.today.left.first
-        let count = app.cards.queueResult.counts
-        let due = count.due + count.fresh
+        let remaining = app.today.left.count
         return Button { todayOpen = true } label: {
-            HStack(spacing: 11) {
-                ZStack {
-                    Circle().stroke(Pad.slate300.opacity(0.55), lineWidth: 3)
-                    let total = max(1, app.today.activities.count)
-                    Circle().trim(from: 0, to: CGFloat(total - app.today.left.count) / CGFloat(total))
-                        .stroke(Pad.accent, style: StrokeStyle(lineWidth: 3, lineCap: .round))
-                        .rotationEffect(.degrees(-90))
-                    if due > 0 { Text(String(due)).font(.system(size: 12, weight: .semibold)) }
-                    else { Image(systemName: next == nil ? "checkmark" : "sun.max") }
-                }.frame(width: 31, height: 31)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(next?.title ?? "All done today").font(.system(size: 13, weight: .medium)).lineLimit(1)
-                    Text(next.map { "About \($0.estimatedMinutes) min" } ?? "View session").font(.system(size: 12)).foregroundStyle(Pad.slate500)
-                }
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.right").font(.caption).foregroundStyle(Pad.textMuted)
-            }.foregroundStyle(Pad.text).padding(12)
-                .background(Pad.surface.opacity(0.68), in: RoundedRectangle(cornerRadius: 14))
-                .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(Pad.cardBorder) }
+            HStack(spacing: 10) {
+                Image(systemName: remaining == 0 ? "checkmark.circle" : "sun.max")
+                Text("Today").font(Pad.smMedium)
+                Spacer()
+                if remaining > 0 { Text(String(remaining)).font(Pad.xs) }
+                Image(systemName: "chevron.right").font(.caption)
+            }.foregroundStyle(Pad.textBody).padding(10).contentShape(Rectangle())
         }
         .buttonStyle(.plain).help("Today's study session")
         .popover(isPresented: $todayOpen, arrowEdge: .trailing) {
@@ -208,13 +194,19 @@ struct MacSidebar: View {
         .padding(.vertical, 10)
     }
 
+    private var browsingSources: Bool {
+        if case .sources = app.route { return true }
+        return false
+    }
+
     /// A folder's row, with its subfolders unfolded when the open folder is inside it. A course also
     /// counts its new, changed and failed files (its spinner replaces that while a job runs), and
     /// right-click opens its Sources.
     private func folderRows(_ f: LibraryFolder, depth: Int) -> AnyView {
-        let path = app.currentFolderId.isEmpty ? [] : model.breadcrumb(for: app.currentFolderId)
+        let folder = browsingSources ? app.sources.selectedCourseId : app.currentFolderId
+        let path = folder.isEmpty ? [] : model.breadcrumb(for: folder)
         let onPath = path.contains { $0.id == f.id }
-        let here = (app.route == .library) && app.currentFolderId == f.id
+        let here = (app.route == .library || browsingSources) && folder == f.id
         let course = f.courseCode != nil
         let busy = app.sources.runningJob(courseId: f.id) != nil
         let pending = course && !busy ? MacSourcesModel.pendingFiles(app.sources.sourcesByCourse[f.id] ?? []) : (count: 0, reasons: [])

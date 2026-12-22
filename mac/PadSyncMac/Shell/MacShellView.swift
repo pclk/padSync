@@ -18,9 +18,8 @@ struct MacShellView: View {
     @State private var dragStart: Double?
     private var sidebarThreshold: CGFloat? {
         switch app.route {
-        case .library, .books, .deleted, .chats: 965
+        case .library, .books, .deleted, .chats, .sources: 965
         case .cards: app.cardChatVisible ? 1360 : 1150
-        case .sources: nil
         case .guide: 1120
         case .notebook, .settings, .web: nil
         }
@@ -55,7 +54,7 @@ struct MacShellView: View {
             let showSidebar = sidebarVisible && fitsSidebar
             let available = min(max(210, sidebarWidth), min(340, max(210, width - 715)))
             navigation
-                .frame(width: showSidebar ? (isLibraryGroup ? available : 254) : 0)
+                .frame(width: showSidebar ? (isLibraryGroup || isSources ? available : 254) : 0)
                 .clipped()
                 .opacity(showSidebar ? 1 : 0)
                 .allowsHitTesting(showSidebar && (!isLibraryGroup || app.libraryDialog == nil))

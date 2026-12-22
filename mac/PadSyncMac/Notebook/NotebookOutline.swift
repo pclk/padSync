@@ -46,6 +46,9 @@ struct NotebookOutline: View {
             if results.isEmpty {
                 Text(pages.isEmpty ? "No pages yet" : "No matching pages")
                     .font(Pad.sm).foregroundStyle(Pad.textMuted).padding(.horizontal, 16)
+                if !q.isEmpty {
+                    Button("Clear filter") { query = "" }.buttonStyle(.link).padding(.horizontal, 16)
+                }
                 Spacer()
             } else {
                 ScrollViewReader { proxy in
@@ -53,8 +56,7 @@ struct NotebookOutline: View {
                         LazyVStack(spacing: 3) {
                             ForEach(results) { page in
                                 NotebookPageRow(page: page, here: model.activeSectionId == page.id,
-                                                remote: page.id == remoteID, previews: previews,
-                                                ready: backgroundAvailable(page)) {
+                                                remote: page.id == remoteID, previews: previews, model: model) {
                                     visit(page.id)
                                 }.id(page.id)
                             }
@@ -71,12 +73,6 @@ struct NotebookOutline: View {
         }
         .background(Pad.chrome)
     }
-
-    private func backgroundAvailable(_ page: MacNotebookModel.SectionBundle) -> Bool {
-        if let ref = page.pdfRef { return model.pdfDocuments[ref.documentId] != nil }
-        if let rev = page.layoutRevision { return model.artifactDocuments[rev] != nil }
-        return true
-    }
 }
 
 private struct NotebookPageRow: View {
@@ -84,32 +80,17 @@ private struct NotebookPageRow: View {
     let here: Bool
     let remote: Bool
     let previews: Bool
-    let ready: Bool
+    let model: MacNotebookModel
     let action: () -> Void
-    @State private var preview: CGImage?
     @State private var hovering = false
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: 10) {
                 if previews {
-                    Group {
-                        if let preview {
-                            Image(decorative: preview, scale: 2)
-                                .resizable().scaledToFit()
-                                .clipShape(RoundedRectangle(cornerRadius: 3))
-                                .overlay(RoundedRectangle(cornerRadius: 3).strokeBorder(here ? Pad.accent : Pad.cardBorder))
-                                .shadow(color: .black.opacity(0.09), radius: 2, y: 1)
-                        } else {
-                            NotebookGlyph("Pages").foregroundStyle(Pad.textMuted)
-                        }
-                    }
-                    .frame(width: 56, height: 66)
-                    .task(id: "\(page.settledKey)|\(page.height)|\(ready)") {
-                        guard ready else { preview = nil; return }
-                        let image = await MacThumbnails.outline(page)
-                        if !Task.isCancelled { preview = image }
-                    }
+                    OutlinePreview(page: page, model: model)
+                        .id(page.settledKey)
+                        .shadow(color: .black.opacity(0.09), radius: 2, y: 1)
                 } else {
                     Text("\(page.index + 1)").font(Pad.numbers(12, .semibold))
                         .foregroundStyle(here ? Pad.onAccent : Pad.textMuted)
@@ -141,5 +122,57 @@ private struct NotebookPageRow: View {
         .accessibilityAddTraits(here ? .isSelected : [])
         .accessibilityValue(remote ? "On iPad" : "")
         .help(page.title).onHover { hovering = $0 }
+    }
+}
+
+/// Lazy rows reuse the canvas rasterizer. Scrolling the outline never fetches files
+/// or takes the drawing lock away from an on-screen page.
+private struct OutlinePreview: View {
+    let page: MacNotebookModel.SectionBundle
+    let model: MacNotebookModel
+    @State private var paper: CGImage?
+    @State private var ink: CGImage?
+    @State private var paperRequest: MacPDFPageCache.RenderToken?
+    @State private var inkRequest: MacPDFPageCache.RenderToken?
+
+    var body: some View {
+        let size = CGSize(width: page.width, height: page.height)
+        return ZStack(alignment: .top) {
+            Color.white
+            if let paper { Image(decorative: paper, scale: 1).resizable().scaledToFit() }
+            if let ink { Image(decorative: ink, scale: 1).resizable().scaledToFit() }
+        }
+        .aspectRatio(page.width / max(page.height, 1), contentMode: .fit)
+        .clipShape(RoundedRectangle(cornerRadius: 3))
+        .frame(width: 44, height: 58)
+        .accessibilityHidden(true)
+        .onChange(of: model.documentsRevision, initial: true) { _, _ in
+            guard paper == nil, paperRequest == nil else { return }
+            if let ref = page.pdfRef, let doc = model.pdfDocuments[ref.documentId] {
+                draw("pdf:\(ref.documentId)", doc, ref.page, CGSize(width: ref.pdfWidth, height: ref.height))
+            } else if let rev = page.layoutRevision, let doc = model.artifactDocuments[rev] {
+                draw("art:\(rev)", doc, 1, CGSize(width: page.width, height: page.artifactHeight ?? page.height))
+            }
+        }
+        .onAppear {
+            guard ink == nil, !page.compiledStrokes.isEmpty || !page.texts.isEmpty || !page.images.isEmpty else { return }
+            inkRequest = MacPDFPageCache.shared.requestSettledInk(
+                sectionId: page.id, settledKey: page.settledKey, size: size, scale: 0.25,
+                compiledStrokes: page.compiledStrokes, texts: page.texts, images: page.images, priority: .prefetch
+            ) { image, _ in Task { @MainActor in ink = image } }
+        }
+        .onDisappear {
+            paperRequest?.cancel()
+            inkRequest?.cancel()
+            paperRequest = nil
+            inkRequest = nil
+        }
+    }
+
+    private func draw(_ key: String, _ doc: CGPDFDocument, _ number: Int, _ size: CGSize) {
+        paperRequest = MacPDFPageCache.shared.requestPage(
+            docKey: key, document: SendablePDFDoc(doc), pageNumber: number, targetSize: size, scale: 0.25,
+            priority: .prefetch
+        ) { image, _ in Task { @MainActor in paper = image } }
     }
 }

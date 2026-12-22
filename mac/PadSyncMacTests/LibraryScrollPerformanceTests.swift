@@ -51,7 +51,7 @@ final class LibraryScrollPerformanceTests: XCTestCase {
         return url
     }
 
-    private func makePopulatedApp(courses: Int = 6, folders: Int = 8, notebooks: Int = 120) async throws -> (MacAppModel, [URL]) {
+    private func makePopulatedApp(courses: Int = 6, folders: Int = 8, notebooks: Int = 120, blank: Bool) async throws -> (MacAppModel, [URL]) {
         let db = try AppDatabase.inMemory()
         let now = Int64(Date.now.timeIntervalSince1970 * 1000)
         var entities: [Entity] = []
@@ -102,18 +102,22 @@ final class LibraryScrollPerformanceTests: XCTestCase {
                 deleted: false,
                 dirty: false
             ))
+            // Blank notebooks use generated artwork. Give the thumbnail fixture real page
+            // content so it continues to exercise the JPEG path.
+            var page: [String: JSONValue] = [
+                "order": .int(1),
+                "createdAt": .int(now - Int64(i * 60_000)),
+                "template": .string("dots"),
+                "minHeight": .int(1032),
+                "blocks": .array([]),
+            ]
+            if !blank { page["title"] = .string("Lecture \(i + 1)") }
             entities.append(Entity(
                 id: "bench-sec-\(i)",
                 kind: .section,
                 notebookId: nbId,
                 parentId: "",
-                data: .object([
-                    "order": .int(1),
-                    "createdAt": .int(now - Int64(i * 60_000)),
-                    "template": .string("dots"),
-                    "minHeight": .int(1032),
-                    "blocks": .array([]),
-                ]),
+                data: .object(page),
                 hlc: "h-s-\(i)",
                 deleted: false,
                 dirty: false
@@ -131,6 +135,8 @@ final class LibraryScrollPerformanceTests: XCTestCase {
         }
         XCTAssertEqual(app.library.snapshot.notebooks.count, notebooks)
 
+        XCTAssertEqual(app.library.snapshot.blankNotebooks.count, blank ? notebooks : 0)
+        if blank { return (app, []) }
         var createdURLs: [URL] = []
         for nb in app.library.snapshot.notebooks {
             let stamp = app.library.snapshot.thumbStamps[nb.id] ?? nb.createdAt
@@ -194,7 +200,36 @@ final class LibraryScrollPerformanceTests: XCTestCase {
     }
 
     func testAllNotebooksScrollBenchmark() async throws {
-        let (app, thumbURLs) = try await makePopulatedApp(courses: 6, folders: 8, notebooks: 120)
+        try await benchmarkScroll(blank: false)
+    }
+
+    func testAutomaticCoverScrollBenchmark() async throws {
+        try await benchmarkScroll(blank: true)
+    }
+
+    func testPreviewImageSurvivesGalleryCacheReset() async throws {
+        let (app, urls) = try await makePopulatedApp(courses: 0, folders: 0, notebooks: 1, blank: false)
+        defer { for url in urls { try? FileManager.default.removeItem(at: url) } }
+        let notebook = try XCTUnwrap(app.library.snapshot.notebooks.first)
+        let stamp = app.library.snapshot.thumbStamps[notebook.id] ?? notebook.createdAt
+        app.thumbs.prefetch(notebook.id, stamp: stamp)
+        for _ in 0..<200 {
+            if app.thumbs.cachedLayerContents(notebook.id, stamp: stamp) != nil { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let image = try XCTUnwrap(app.thumbs.box(notebook.id, stamp: stamp).cgImage)
+        app.thumbs.reset()
+        XCTAssertNil(app.thumbs.cachedLayerContents(notebook.id, stamp: stamp))
+        // The top-left pixel in the fixture is off-white. A SwiftUI preview can
+        // still read its backing pixels after the gallery releases the surface.
+        let bytes = try XCTUnwrap(image.dataProvider?.data)
+        let pixel = try XCTUnwrap(CFDataGetBytePtr(bytes))
+        XCTAssertTrue((0..<3).allSatisfy { pixel[$0] > 240 })
+        XCTAssertEqual(pixel[3], 255)
+    }
+
+    private func benchmarkScroll(blank: Bool) async throws {
+        let (app, thumbURLs) = try await makePopulatedApp(blank: blank)
         defer {
             for url in thumbURLs { try? FileManager.default.removeItem(at: url) }
         }
@@ -235,7 +270,20 @@ final class LibraryScrollPerformanceTests: XCTestCase {
             docHeight, steps, totalMs, avgMs, p95Ms, maxMs
         ))
 
-        // Brief pause for any in-flight background thumbnail decodes, then measure Warm RAM sweep.
+        // A fixed sleep can mix late disk decodes into the warm measurement.
+        // Require the cold sweep to have loaded every preview without priming the cache here.
+        if !blank {
+            let snapshot = app.library.snapshot
+            let deadline = ContinuousClock.now + .seconds(2)
+            while snapshot.notebooks.contains(where: { nb in
+                app.thumbs.cachedLayerContents(nb.id, stamp: snapshot.thumbStamps[nb.id] ?? nb.createdAt) == nil
+            }) {
+                guard ContinuousClock.now < deadline else {
+                    return XCTFail("Cold scroll did not populate all page previews")
+                }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+        }
         try await Task.sleep(for: .milliseconds(80))
         let (warmTotalMs, warmTickMs) = measureScrollSweep(host: host, window: window, scrollView: scrollView, maxScrollY: maxScrollY, steps: steps)
         let wSorted = warmTickMs.sorted()

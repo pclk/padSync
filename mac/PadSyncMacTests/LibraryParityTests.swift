@@ -90,6 +90,11 @@ final class LibraryParityTests: XCTestCase {
         XCTAssertEqual(first["lineWeight"]?.string, "faint")
         XCTAssertEqual(first["minHeight"]?.int, Int64((1376.0 * 297 / 210).rounded()))
         XCTAssertEqual(lib.lastPaper(), paper)
+        XCTAssertTrue(lib.snapshot.blankNotebooks.contains(nb))
+        var withContent = sections[0]
+        withContent.data["title"] = .string("Lecture notes")
+        try db.save([withContent])
+        try await settle(lib) { !$0.blankNotebooks.contains(nb) }
 
         // White paper and normal lines are left out, as on the web.
         let plain = MacPaper.Choice().sectionFields
@@ -130,14 +135,16 @@ final class LibraryParityTests: XCTestCase {
     func testContinueRanksOpenedAndEdited() async throws {
         let (_, lib) = try make()
         let old = try lib.createNotebook(title: "Old", folderId: nil)
-        _ = try lib.createNotebook(title: "New", folderId: nil)
+        let newer = try lib.createNotebook(title: "New", folderId: nil)
         try await settle(lib) { $0.notebooks.count == 2 }
         lib.markOpened(old, at: Int64(Date.now.timeIntervalSince1970 * 1000) + 60_000)
         XCTAssertEqual(lib.continueNotebooks(limit: 1).first?.id, old)
+        XCTAssertEqual(lib.continueNotebooks(limit: 1, excluding: [old]).map(\.id), [newer])
+        XCTAssertTrue(lib.continueNotebooks(excluding: [old, newer]).isEmpty)
         UserDefaults.standard.removeObject(forKey: MacLibraryModel.openedKey)
     }
 
-    func testPaperPatternsAndPreviewDrawing() async throws {
+    func testPaperPatternsAndPreviewDrawing() throws {
         XCTAssertEqual(MacPaper.patternLabels.count, MacPaper.templates.count)
         for id in MacPaper.templates where id != "plain" {
             XCTAssertNotNil(MacPaper.pattern(id).tile, id)
@@ -153,10 +160,6 @@ final class LibraryParityTests: XCTestCase {
         let cover = try XCTUnwrap(MacThumbnails.draw(page, kind: .cover, pdf: nil, printed: nil))
         XCTAssertEqual(cover.height, 630)
         let preview = try XCTUnwrap(MacThumbnails.draw(page, kind: .card, pdf: nil, printed: nil, fullPage: true))
-        let rendered = await MacThumbnails.outline(page)
-        let row = try XCTUnwrap(rendered)
-        XCTAssertEqual(row.width, 128)
-        XCTAssertEqual(Double(row.height), 128 * page.height / page.width, accuracy: 1)
         XCTAssertEqual(preview.width, 1400)
         XCTAssertEqual(Double(preview.height), 1400 * page.height / page.width, accuracy: 1)
     }

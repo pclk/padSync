@@ -969,12 +969,12 @@ final class LibraryDocumentView: NSView, NSDraggingSource {
                 if let existing = mountedNotebooks[item.id] {
                     if existing.frame != rect { existing.setCardFrame(rect) }
                     if forceReconfigure {
-                        existing.configure(item: item, thumbs: thumbs, palette: palette, selected: isSel, selecting: snap.selecting, cut: isCut)
+                        existing.configure(item: item, thumbs: thumbs, selected: isSel, selecting: snap.selecting, cut: isCut)
                     }
                 } else {
                     let card = notebookPool.popLast() ?? NotebookCardLayer(palette: palette)
                     if card.frame != rect { card.setCardFrame(rect) }
-                    card.configure(item: item, thumbs: thumbs, palette: palette, selected: isSel, selecting: snap.selecting, cut: isCut)
+                    card.configure(item: item, thumbs: thumbs, selected: isSel, selecting: snap.selecting, cut: isCut)
                     card.isHidden = false
                     if card.superlayer == nil { canvasLayer?.addSublayer(card) }
                     mountedNotebooks[item.id] = card
@@ -989,7 +989,7 @@ final class LibraryDocumentView: NSView, NSDraggingSource {
                 if aheadStart < aheadEnd {
                     for idx in aheadStart..<aheadEnd {
                         let nb = snap.notebooks[idx]
-                        thumbs.prefetch(nb.id, stamp: nb.stamp, kind: .card)
+                        if nb.cover == nil { thumbs.prefetch(nb.id, stamp: nb.stamp, kind: .card) }
                     }
                 }
                 let behindEnd = range.lowerBound
@@ -997,7 +997,7 @@ final class LibraryDocumentView: NSView, NSDraggingSource {
                 if behindStart < behindEnd {
                     for idx in behindStart..<behindEnd {
                         let nb = snap.notebooks[idx]
-                        thumbs.prefetch(nb.id, stamp: nb.stamp, kind: .card)
+                        if nb.cover == nil { thumbs.prefetch(nb.id, stamp: nb.stamp, kind: .card) }
                     }
                 }
             }
@@ -1070,7 +1070,7 @@ final class LibraryDocumentView: NSView, NSDraggingSource {
         if aheadStart < aheadEnd {
             for idx in aheadStart..<aheadEnd {
                 let nb = snap.notebooks[idx - foldersTotal]
-                thumbs.prefetch(nb.id, stamp: nb.stamp, kind: .card)
+                if nb.cover == nil { thumbs.prefetch(nb.id, stamp: nb.stamp, kind: .card) }
             }
         }
         let behindEnd = min(listTotalRows, firstIdx)
@@ -1078,7 +1078,7 @@ final class LibraryDocumentView: NSView, NSDraggingSource {
         if behindStart < behindEnd {
             for idx in behindStart..<behindEnd {
                 let nb = snap.notebooks[idx - foldersTotal]
-                thumbs.prefetch(nb.id, stamp: nb.stamp, kind: .card)
+                if nb.cover == nil { thumbs.prefetch(nb.id, stamp: nb.stamp, kind: .card) }
             }
         }
     }
@@ -1396,6 +1396,7 @@ private final class NotebookCardLayer: CALayer {
     private let thumbClipLayer = CALayer()
     private let bindingLayer = CALayer()
     private let thumbLayer = CALayer()
+    private let coverTitle = CATextLayer()
     private let selectedTintLayer = CALayer()
     private let hairlineLayer = CALayer()
 
@@ -1451,15 +1452,22 @@ private final class NotebookCardLayer: CALayer {
 
         thumbClipLayer.isGeometryFlipped = true
         thumbClipLayer.masksToBounds = true
+        // The parent already clips the page and binding to the same rounded frame.
+        // Recycled JPEGs are close to display size. Avoid building a mipmap chain
+        // for each image as it moves through the viewport.
         thumbLayer.backgroundColor = PadNS.paper.cgColor
-        thumbLayer.cornerRadius = 5
-        thumbLayer.masksToBounds = true
+        thumbLayer.isOpaque = true
         cardLayer.addSublayer(thumbClipLayer)
 
         thumbLayer.contentsGravity = .resizeAspectFill
         thumbLayer.magnificationFilter = .linear
-        thumbLayer.minificationFilter = .trilinear
+        thumbLayer.minificationFilter = .linear
         thumbClipLayer.addSublayer(thumbLayer)
+        coverTitle.contentsScale = 2
+        coverTitle.isWrapped = true
+        coverTitle.truncationMode = .end
+        coverTitle.font = NSFont(name: "Georgia", size: 26) ?? NSFont.systemFont(ofSize: 26, weight: .medium)
+        cardLayer.addSublayer(coverTitle)
         bindingLayer.backgroundColor = NSColor(hex: 0x727DD6).cgColor
         bindingLayer.cornerRadius = 2
         thumbClipLayer.addSublayer(bindingLayer)
@@ -1563,7 +1571,6 @@ private final class NotebookCardLayer: CALayer {
     func applyPalette(_ p: ResolvedLibraryPalette) {
         palette = p
         cardLayer.backgroundColor = p.clear
-        borderLayer.borderColor = isSelectedCard ? p.brand500 : p.border
         ringLayer.borderColor = p.brand500Ring
         thumbClipLayer.backgroundColor = p.slate100
         hairlineLayer.backgroundColor = p.slate100
@@ -1580,16 +1587,20 @@ private final class NotebookCardLayer: CALayer {
     func configure(
         item: LibraryGridSnapshot.NotebookItem,
         thumbs: MacThumbnails,
-        palette: ResolvedLibraryPalette,
         selected: Bool,
         selecting: Bool,
         cut: Bool
     ) {
-        let coverChanged = currentCover != item.cover || titleLayer.string as? String != item.title
+        // Only a switch between artwork and a page preview changes the crop and title geometry.
+        let coverLayoutChanged = (currentCover == nil) != (item.cover == nil)
+        let coverChanged = currentCover != item.cover || (item.cover != nil && titleLayer.string as? String != item.title)
         let idChanged = itemId != item.id || currentStamp != item.stamp || coverChanged
         currentCover = item.cover
         bindingLayer.isHidden = item.cover != nil
-        bindingLayer.backgroundColor = NSColor(hex: LibraryStyle.palette[LibraryPersonalization.index(item.id)]).cgColor
+        coverTitle.isHidden = item.cover == nil
+        if item.cover == nil {
+            bindingLayer.backgroundColor = NSColor(hex: LibraryStyle.palette[LibraryPersonalization.index(item.id)]).cgColor
+        }
         itemId = item.id
         currentStamp = item.stamp
         isSelectedCard = selected
@@ -1615,22 +1626,21 @@ private final class NotebookCardLayer: CALayer {
         ringLayer.isHidden = !selected
         selectedTintLayer.isHidden = !selected
         opacity = cut ? 0.5 : 1.0
-        applyPalette(palette)
+        // refreshPalette updates both pooled and mounted cards when the appearance changes.
+        updateInteractiveColors()
 
         if idChanged || thumbLayer.contents == nil {
             requestGeneration &+= 1
             let gen = requestGeneration
             if let cover = item.cover {
-                let art = LibraryCover(title: item.title, subtitle: "padSync", style: cover, landscape: true)
-                    .frame(width: 400, height: 192)
-                let renderer = ImageRenderer(content: art)
-                renderer.scale = 2
-                thumbLayer.contents = renderer.cgImage
-            } else if let hit = thumbs.cachedCGImage(item.id, stamp: item.stamp, kind: .card) {
+                thumbLayer.contents = LibraryCover.galleryBackground(style: cover)
+                coverTitle.string = item.title.isEmpty ? "Untitled notebook" : item.title
+                coverTitle.foregroundColor = LibraryCover.inkColor(cover).cgColor
+            } else if let hit = thumbs.cachedLayerContents(item.id, stamp: item.stamp, kind: .card) {
                 thumbLayer.contents = hit
             } else {
                 thumbLayer.contents = nil
-                thumbs.requestCGImage(item.id, stamp: item.stamp, kind: .card) { [weak self] img in
+                thumbs.requestLayerContents(item.id, stamp: item.stamp, kind: .card) { [weak self] img in
                     guard let self, self.requestGeneration == gen else { return }
                     CATransaction.begin()
                     CATransaction.setDisableActions(true)
@@ -1640,7 +1650,7 @@ private final class NotebookCardLayer: CALayer {
             }
         }
 
-        if bounds.size != lastLayoutSize || locChanged || bookChanged || coverChanged {
+        if bounds.size != lastLayoutSize || locChanged || bookChanged || coverLayoutChanged {
             layoutSublayersForSize(bounds.size)
         }
     }
@@ -1656,14 +1666,16 @@ private final class NotebookCardLayer: CALayer {
         cardLayer.frame = localBounds
         borderLayer.frame = localBounds
         ringLayer.frame = localBounds.insetBy(dx: -2, dy: -2)
-        shadowPath = CGPath(roundedRect: localBounds, cornerWidth: 16, cornerHeight: 16, transform: nil)
 
         thumbClipLayer.frame = CGRect(x: 0, y: 0, width: w, height: thumbH)
         let page = CGRect(x: 0, y: 0, width: w, height: thumbH)
         thumbClipLayer.cornerRadius = 12
         thumbLayer.contentsRect = CGRect(x: 0, y: 0, width: 1, height: currentCover == nil ? min(1, thumbH / (w * 0.625)) : 1)
-        borderLayer.frame = page
-        borderLayer.cornerRadius = 12
+        if currentCover != nil {
+            let size = min(32, thumbH * 0.15)
+            coverTitle.fontSize = size
+            coverTitle.frame = CGRect(x: w * 0.057, y: max(36, thumbH * 0.23), width: w * 0.49, height: size * 3.6)
+        }
         shadowPath = CGPath(roundedRect: page, cornerWidth: 12, cornerHeight: 12, transform: nil)
         thumbLayer.frame = page
         bindingLayer.frame = CGRect(x: page.minX, y: page.minY, width: 9, height: page.height)
@@ -1691,13 +1703,14 @@ private final class NotebookCardLayer: CALayer {
 
     private func updateInteractiveColors() {
         guard let p = palette else { return }
+        borderLayer.borderColor = isSelectedCard ? p.brand500 : p.border
         let showCheck = isSelectedCard || isHovering || isSelectingMode
         checkLayer.isHidden = !showCheck
         checkLayer.backgroundColor = isSelectedCard ? p.accent : p.surface
         checkLayer.borderColor = isSelectedCard ? p.accent : (isHoveringCheck ? p.brand500 : p.borderStrong)
         checkIconLayer.isHidden = !isSelectedCard
 
-        moreLayer.isHidden = false
+        moreLayer.isHidden = !showCheck
         moreLayer.backgroundColor = isHoveringMore ? p.slate100 : p.clear
         moreIconLayer.contents = isHoveringMore ? p.ellipsisTextImg : p.ellipsisMutedImg
 
@@ -2272,7 +2285,7 @@ private final class CourseCardNSView: BaseCardNSView {
         if let code = item.courseCode, !code.isEmpty {
             codeLabel.isHidden = false
             codeBg.isHidden = false
-            codeLabel.stringValue = code
+            codeLabel.stringValue = code == item.name ? "Course" : code
         } else {
             codeLabel.isHidden = true
             codeBg.isHidden = true
@@ -2563,11 +2576,11 @@ private final class ListRowNSView: NSView, NSDraggingSource {
                     let art = LibraryCover(title: data.name, subtitle: "padSync", style: style).frame(width: 68, height: 92)
                     iconTile.layer?.contents = ImageRenderer(content: art).cgImage
                 }
-            } else if let hit = thumbs.cachedCGImage(data.id, stamp: stamp, kind: .card) {
+            } else if let hit = thumbs.cachedLayerContents(data.id, stamp: stamp, kind: .card) {
                 iconTile.layer?.contents = hit
             } else {
                 iconTile.layer?.contents = nil
-                thumbs.requestCGImage(data.id, stamp: stamp, kind: .card) { [weak self] img in
+                thumbs.requestLayerContents(data.id, stamp: stamp, kind: .card) { [weak self] img in
                     guard let self, self.previewGen == gen else { return }
                     CATransaction.begin()
                     CATransaction.setDisableActions(true)

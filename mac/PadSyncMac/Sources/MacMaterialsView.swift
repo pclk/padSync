@@ -185,6 +185,7 @@ struct MacMaterialsView: View {
         if let review, matches(review), let inspection = review.inspection {
             let count = selection.batch(inspection.rows, browsing: browsingWeek).count
             if count == 0 { return "No files selected for this update" }
+            if let browsingWeek { return "\(count) selected for Week \(browsingWeek)" }
             if directBatch { return "\(count) selected for this update" }
             return "\(count) to read · \(inspection.label)"
         }
@@ -238,21 +239,9 @@ struct MacMaterialsView: View {
                     }
                 }
             }
-            if let review, let flow = review.orchestration {
-                CourseModelMenu(route: review.courseModels, flow: flow, code: model.selectedCourse?.courseCode ?? "",
-                                busy: busy) { edit in
-                    guard !busy else { throw CocoaError(.userCancelled) }
-                    submitting = true
-                    defer { submitting = false }
-                    let id = course
-                    let json = try await web.materials(["action": "models", "courseId": id, "modelEdit": edit, "picked": picked])
-                    guard id == model.selectedCourseId else { return }
-                    self.review = try JSONDecoder().decode(MaterialsReview.self, from: Data(json.utf8))
-                }.id(course)
-            }
             HStack {
                 Button(needsScan || !hasFiles ? "Scan folder" : "Rescan") { send("scan") }
-                    .buttonStyle(.pad(needsScan || !hasFiles ? .primary : .secondary, small: true))
+                    .buttonStyle(.pad(needsScan ? .primary : .ghost, small: true))
                     .disabled(job != nil || busy || review == nil)
                 if let data = review, job == nil, !needsScan, !data.refresh, data.proposal == nil,
                    data.topics > 0, hasFiles, matches(data), let inspection = data.inspection,
@@ -267,7 +256,8 @@ struct MacMaterialsView: View {
                             send("process", ["preset": data.selected, "pending": data.pending, "picked": picked, "reprocess": selection.reprocess])
                         }
                     } label: {
-                        Label(data.orchestration?.config.mode == "assisted" ? "Plan update" : rereading ? "Reprocess" : "Process files", systemImage: "sparkles")
+                        let verb = data.orchestration?.config.mode == "assisted" ? "Plan" : rereading ? "Reprocess" : "Process"
+                        Label("\(verb) \(rows.count) \(rows.count == 1 ? "file" : "files")", systemImage: "sparkles")
                             .frame(maxWidth: .infinity)
                     }.buttonStyle(.padPrimary)
                         .disabled(busy || picked.isEmpty || error != nil || data.orchestration?.pending != nil)
@@ -275,6 +265,20 @@ struct MacMaterialsView: View {
                     .onAppear { model.updatePagesCourse = course }
                     .onDisappear { if model.updatePagesCourse == course { model.updatePagesCourse = nil } }
                     #endif
+                }
+            }
+            if let review, let flow = review.orchestration {
+                DisclosureGroup("Course model") {
+                    CourseModelMenu(route: review.courseModels, flow: flow, code: model.selectedCourse?.courseCode ?? "",
+                                    busy: busy) { edit in
+                        guard !busy else { throw CocoaError(.userCancelled) }
+                        submitting = true
+                        defer { submitting = false }
+                        let id = course
+                        let json = try await web.materials(["action": "models", "courseId": id, "modelEdit": edit, "picked": picked])
+                        guard id == model.selectedCourseId else { return }
+                        self.review = try JSONDecoder().decode(MaterialsReview.self, from: Data(json.utf8))
+                    }.id(course)
                 }
             }
             if let inspection = review?.inspection, job == nil {
@@ -364,7 +368,7 @@ struct MacMaterialsView: View {
                     Button("Change model or recover…") {
                         model.workspaceTab = "Pipeline"
                         model.recoveryJob = job.id
-                    }.buttonStyle(.pad(.primary, small: true))
+                    }.buttonStyle(.pad(.secondary, small: true))
                 }
                 if let review { estimate(review).disabled(busy) }
             } else if let review, matches(review) {

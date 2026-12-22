@@ -23,7 +23,7 @@ struct MacNotebookView: View {
     @State private var outlineFilter = ""
     @State private var floatingContents = false
     @State private var width: CGFloat = 1000
-    @AppStorage("padsync.notebook.chatWidth") private var chatWidth = 460.0
+    @AppStorage("padsync.notebook.chatWidth") private var chatWidth = 400.0
     @FocusState private var finding: Bool
     @FocusState private var picking: Bool
     private var compact: Bool { width < (model.showChatPanel ? 1200 : 820) }
@@ -95,10 +95,16 @@ struct MacNotebookView: View {
         }
     }
 
+    private var chatLimit: CGFloat {
+        // Leave the larger share of the split to the page, even with both sidebars open.
+        let available = width - (showOutline && !compact ? 232 : 0)
+        return max(340, min(520, available * 0.39))
+    }
+
     private var panes: some View {
         HSplitView {
-            if showOutline && !compact {
-                outline.frame(minWidth: 180, idealWidth: 220, maxWidth: 320, maxHeight: .infinity)
+            if showOutline && !compact && !model.sections.isEmpty {
+                outline.frame(minWidth: 168, idealWidth: 196, maxWidth: 232, maxHeight: .infinity)
             }
             canvasPane
                 .frame(minWidth: min(530, max(320, width - 350)), maxWidth: .infinity, maxHeight: .infinity)
@@ -134,9 +140,9 @@ struct MacNotebookView: View {
                         model.publishFocus(closed: true)
                         model.publishStatus(closed: true)
                     }
-                    .frame(minWidth: 340, idealWidth: min(chatWidth, max(340, width - 530)), maxWidth: .infinity, maxHeight: .infinity)
+                    .frame(minWidth: 340, idealWidth: min(chatWidth, chatLimit), maxWidth: chatLimit, maxHeight: .infinity)
                     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { w in
-                        if width > 1100 && w >= 340 && w < width - 530 { chatWidth = w }
+                        if NSEvent.pressedMouseButtons == 1 && width > 1100 && w >= 340 { chatWidth = w }
                     }
             }
         }
@@ -218,6 +224,7 @@ struct MacNotebookView: View {
                 }
                 .buttonStyle(.padIcon(size: 32, active: compact ? floatingContents : showOutline))
                 .popover(isPresented: $floatingContents) { outline.frame(width: 320, height: 480) }
+                .disabled(model.sections.isEmpty)
                 .help("Show or hide contents").accessibilityLabel("Contents")
                 .accessibilityValue((compact ? floatingContents : showOutline) ? "Shown" : "Hidden")
                 VStack(alignment: .leading, spacing: 2) {
@@ -231,8 +238,8 @@ struct MacNotebookView: View {
                 pageControls(page.index)
             }
             HStack(spacing: 4) {
-                zoomMenu
-                if copyButton {
+                if !model.sections.isEmpty { zoomMenu }
+                if copyButton && !model.sections.isEmpty {
                     Button { Task { await model.copySectionPNGToClipboard(sectionId: model.activeSectionId) } } label: {
                         Image(systemName: "doc.on.doc")
                     }.buttonStyle(.padIcon).help("Copy Page as Image")
@@ -324,7 +331,7 @@ struct MacNotebookView: View {
             Button("Actual Size") { model.fitsWidth = false; model.zoom = 1 }
             Divider()
             Button("Zoom In") { model.fitsWidth = false; model.zoom = min(4, model.zoom + 0.1) }
-            Button("Zoom Out") { model.fitsWidth = false; model.zoom = max(0.25, model.zoom - 0.1) }
+            Button("Zoom Out") { model.fitsWidth = false; model.zoom = max(0.15, model.zoom - 0.1) }
         } label: {
             HStack(spacing: 4) {
                 Text("\(Int((model.zoom * 100).rounded()))%").font(Pad.numbers(12, .medium))
@@ -352,8 +359,10 @@ struct MacNotebookView: View {
 
     private var moreMenu: some View {
         Menu {
-            Button("Copy Page as Image") { Task { await model.copySectionPNGToClipboard(sectionId: model.activeSectionId) } }
-            Button("Export as PDF…") { Task { await model.exportVectorPDFWithSavePanel() } }
+            Group {
+                Button("Copy Page as Image") { Task { await model.copySectionPNGToClipboard(sectionId: model.activeSectionId) } }
+                Button("Export as PDF…") { Task { await model.exportVectorPDFWithSavePanel() } }
+            }.disabled(model.sections.isEmpty)
             Divider()
             Button("Write on This Mac…", action: onOpenWebEditor)
         } label: {
@@ -373,7 +382,12 @@ struct MacNotebookView: View {
     /// The zoom at which the widest page fills the pane, less the canvas's side padding.
     private func fitZoom(_ width: CGFloat) -> CGFloat {
         let page = max(1376, model.sections.map { CGFloat($0.width) }.max() ?? 1376)
-        return min(1.5, max(0.25, (width - 64) / page))
+        return Self.fittedScale(pane: width, page: page)
+    }
+
+    static func fittedScale(pane: CGFloat, page: CGFloat) -> CGFloat {
+        // Page margins are in document points, while the legacy scroller consumes screen points.
+        min(1.5, max(0.15, (pane - 18) / (page + 64)))
     }
 
     private var contextMarker: MacNotebookCanvas.ContextMarker {
@@ -404,8 +418,9 @@ struct MacNotebookView: View {
             if model.loaded && model.sections.isEmpty {
                 VStack(spacing: 14) {
                     Image("NotebookStudy").accessibilityHidden(true)
-                    Text("Pages from your iPad will appear here as they sync.").font(Pad.baseMedium)
-                    Button("Write on This Mac…", action: onOpenWebEditor).buttonStyle(.padSecondary)
+                    Text("No pages yet").font(Pad.font(17, .semibold))
+                    Text("Add a page on your iPad or start writing on this Mac.").font(Pad.sm).foregroundStyle(Pad.textMuted)
+                    Button("Write on This Mac…", action: onOpenWebEditor).buttonStyle(.padPrimary)
                 }
             } else {
                 MacNotebookCanvas(
@@ -416,7 +431,7 @@ struct MacNotebookView: View {
                     documentsRevision: model.documentsRevision,
                     liveStrokesBySection: liveMap,
                     screen: iPadHere ? store.latestRemoteView?.screen ?? [:] : [:],
-                    zoom: model.zoom,
+                    zoom: model.zoom, fitsWidth: model.fitsWidth,
                     scrollTarget: scrollTarget,
                     following: model.followIPad && iPadHere && !model.editor.isEditing,
                     marker: contextMarker,
