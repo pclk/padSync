@@ -54,10 +54,19 @@ export function sweepStoredPdfs() {
   return fetch('/api/pdfs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'sweep' }) }).then(() => {}, () => {});
 }
 
+/** Whether the server has a PDF; true when it can't say, so a new version isn't kept off it by mistake. */
+export async function pdfOnServer(id: string, signal?: AbortSignal): Promise<boolean> {
+  if (!id.startsWith('local-')) return true;
+  const res = await fetch(`/api/pdfs?id=${encodeURIComponent(id)}`, { cache: 'no-store', signal });
+  return res.status !== 404;
+}
+
 /** Downloads a stored PDF, checks it (size, signature, SHA-256) and keeps it on this device. */
 export async function downloadPdf(id: string, signal?: AbortSignal, onBytes?: (loaded: number, total: number) => void): Promise<Blob> {
   const res = await fetch(`/api/pdfs?id=${encodeURIComponent(id)}`, { cache: 'no-store', signal });
   const data = await res.json();
+  // Imported on one device, which may send it later under this same id (the Mac app's MacPDFUploads).
+  if (res.status === 404 && id.startsWith('local-')) throw new Error('This PDF is only on the device that imported it');
   if (!res.ok) throw new Error(data.error || 'PDF unavailable');
   const download = await fetch(data.url, { signal });
   if (!download.ok) throw new Error('PDF download failed');

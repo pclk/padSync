@@ -3,7 +3,7 @@ import Testing
 @testable import padSync
 
 /// PS-056: a PDF handed over in chunks (the legacy migration's PDFs from the old web screens) is
-/// checked and moved into place; a Local only PDF from another device is reported, not downloaded.
+/// checked and moved into place. PDFs the server doesn't have: PadData's PDFFilesTests.
 struct NativePdfTests {
     private struct Refused: Error {}
     /// The chunked hand-over (PDFFiles), as the old store bridge exposed it.
@@ -48,14 +48,5 @@ struct NativePdfTests {
             #expect(throws: (any Error).self) { try send(["op": "savePdfChunk", "id": bad, "offset": 0, "base64": "AA==", "reset": true]) }
         }
         try send(["op": "discardPdf", "id": id])
-    }
-
-    @Test func aLocalOnlyPdfFromAnotherDeviceIsReportedWithoutDownloading() async {
-        do {
-            _ = try await PDFStore.shared.image(documentId: "local-elsewhere", page: 1, size: CGSize(width: 10, height: 10), scale: 1)
-            Issue.record("expected unavailable")
-        } catch {
-            #expect(error.localizedDescription.contains("another device"))
-        }
     }
 }

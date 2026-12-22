@@ -143,7 +143,7 @@ final class CourseOffline {
         let failures = record?["failures"]?.object ?? [:]
         let missing = all.filter { !hasPdf($0.documentId) }.map { p -> MissingPdf in
             var p = p
-            p.reason = failures[p.documentId]?.string ?? (p.documentId.hasPrefix("local-") ? "Kept on another device only" : nil)
+            p.reason = failures[p.documentId]?.string
             return p
         }
         let status: Readiness.Status = record == nil ? .notDownloaded : record?["state"]?.string == "downloading" && task != nil ? .downloading : missing.isEmpty ? .ready : .partial
@@ -168,9 +168,7 @@ final class CourseOffline {
             var failures: [String: JSONValue] = [:]
             sync.requestSync(after: 0, reason: "course download")
             await inspect()
-            let missing = readiness?.missing ?? []
-            let todo = missing.filter { !$0.documentId.hasPrefix("local-") }
-            for p in missing where p.documentId.hasPrefix("local-") { failures[p.documentId] = "Kept on another device only" }
+            let todo = readiness?.missing ?? []
             progress = (0, todo.count, nil)
             var done = 0
             for (i, p) in todo.enumerated() {

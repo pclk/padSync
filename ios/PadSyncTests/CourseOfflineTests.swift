@@ -4,8 +4,8 @@ import Testing
 @testable import padSync
 
 /// A course downloaded for offline study (Library/CourseOffline.swift, plan 6.4): readiness counts
-/// what this device holds, a download fetches only what's missing, a failure and a PDF kept on
-/// another device are named, and a retry gets the rest.
+/// what this device holds, a download fetches only what's missing, a failure and a PDF still only
+/// on another device are named, and a retry gets the rest.
 @MainActor
 struct CourseOfflineTests {
     final class Files: @unchecked Sendable { var have: Set<String> = []; var fail: Set<String> = []; var fetched: [String] = [] }
@@ -44,7 +44,7 @@ struct CourseOfflineTests {
     @Test func readinessThenDownloadThenRetry() async throws {
         let db = try seed()
         let files = Files()
-        files.fail = ["doc-b"]
+        files.fail = ["doc-b", "local-x"]
         let c = course(db, files)
         await c.inspect()
         var r = try #require(c.readiness)
@@ -55,13 +55,13 @@ struct CourseOfflineTests {
         r = try #require(c.readiness)
         #expect(files.fetched == ["doc-a"])
         #expect(r.status == .partial && r.pdfsReady == 1)
-        #expect(r.missing.first { $0.documentId == "local-x" }?.reason == "Kept on another device only")
+        #expect(r.missing.first { $0.documentId == "local-x" }?.reason != nil)
         #expect(r.missing.first { $0.documentId == "doc-b" }?.reason != nil)
-        files.fail = []
+        files.fail = [] // the Mac has since sent local-x
         c.download()
         while c.busy { try await Task.sleep(for: .milliseconds(10)) }
-        #expect(files.fetched == ["doc-a", "doc-b"], "a retry fetches only what's missing")
-        #expect(c.readiness?.missing.map(\.documentId) == ["local-x"])
+        #expect(files.fetched.first == "doc-a" && Set(files.fetched) == ["doc-a", "doc-b", "local-x"] && files.fetched.count == 3, "a retry fetches only what's missing")
+        #expect(c.readiness?.status == .ready)
     }
 }
 

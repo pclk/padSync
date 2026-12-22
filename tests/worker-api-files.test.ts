@@ -152,6 +152,42 @@ it("aborts pending uploads, removing the object and the row", async () => {
   expect((await post(t, { action: "abort", id })).status).toBe(404);
 });
 
+it("stores a PDF first kept on one device under the id its pages already use", async () => {
+  const { t, r2 } = setup();
+  const id = "local-3qy2VWfxPzs_yTC0KPmyH", bytes = pdfBytes(PDF_PART_BYTES + 100);
+  const start = (over: Record<string, unknown> = {}) => post(t, { action: "create", ...meta, size: bytes.length, id, ...over });
+  // Only a kept PDF's own id: nobody chooses a server id, or a path.
+  for (const bad of ["11111111-1111-4111-8111-111111111111", "local-", "local-../x", `local-${"a".repeat(95)}`]) expect((await start({ id: bad })).status).toBe(400);
+  expect((await t.fetch(`/api/pdfs?id=${id}`, { as: "session" })).status).toBe(404);
+
+  // The Mac sleeps after one part. The next try starts again and leaves no second upload behind.
+  const first = await (await start()).json<{ id: string; urls: string[] }>();
+  expect(first.id).toBe(id);
+  expect((await t.fetch(first.urls[0], { method: "PUT", body: bytes.slice(0, PDF_PART_BYTES) })).status).toBe(200);
+  const { urls } = await (await start()).json<{ urls: string[] }>();
+  expect(r2.uploads.size).toBe(1);
+  expect((await post(t, { action: "complete", id })).status).toBe(400);
+  for (const [i, url] of urls.entries()) expect((await t.fetch(url, { method: "PUT", body: bytes.slice(i * PDF_PART_BYTES, (i + 1) * PDF_PART_BYTES) })).status).toBe(200);
+  expect(await (await post(t, { action: "complete", id })).json()).toEqual({ ready: true });
+  const { url } = await (await t.fetch(`/api/pdfs?id=${id}`, { as: "session" })).json<{ url: string }>();
+  expect(new Uint8Array(await (await t.fetch(url)).arrayBuffer())).toEqual(bytes);
+
+  // Asked again: already there. Other bytes never replace it.
+  expect(await (await start()).json()).toEqual({ id, urls: [], ready: true });
+  expect((await start({ sha256: "b".repeat(64) })).status).toBe(409);
+  expect((await row(t, id))?.ready).toBe(true);
+  expect(r2.objects.size).toBe(1);
+});
+
+it("doesn't restart a kept PDF's upload while a sweep is deleting it", async () => {
+  const { t, r2 } = setup();
+  const id = "local-swept";
+  expect((await post(t, { action: "create", ...meta, id })).status).toBe(200);
+  await t.op("files", "beginCancel", { id });
+  expect((await post(t, { action: "create", ...meta, id })).status).toBe(409);
+  expect(r2.uploads.size).toBe(1);
+});
+
 /** Notebooks in the room, as devices sync them. */
 function notebooks(t: TestRoom, list: [string, 0 | 1][]) {
   const store = new SyncStore(t.room.sql, t.room.transaction);

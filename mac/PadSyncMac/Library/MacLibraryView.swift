@@ -452,6 +452,8 @@ struct MacLibraryView: View {
                 Text(status).font(Pad.sm).foregroundStyle(Pad.textMuted)
             }
             .padding(.bottom, 16)
+        } else if let waiting = app.store.pdfUploads.status {
+            Label(waiting, systemImage: "icloud.and.arrow.up").font(Pad.sm).foregroundStyle(Pad.textMuted).padding(.bottom, 16)
         }
         if let err = model.importError {
             PadInlineError(message: err.components(separatedBy: "\n").first ?? err, detail: err, fixTitle: "Choose again") { pickAndImport(into: current, asBook: false) }

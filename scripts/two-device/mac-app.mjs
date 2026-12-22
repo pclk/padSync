@@ -18,6 +18,7 @@ import { createServer } from "node:net";
 import { setTimeout as delay } from "node:timers/promises";
 import { once } from "node:events";
 import { macCheckOptions } from "./lib.mjs";
+import { pdf } from "./pdf-fixture.mjs";
 import { BASE, ipad as openIpad, importFile, rows, sessionToken, until, wait } from "./devices.mjs";
 
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../..");
@@ -130,6 +131,50 @@ const AUDIO_PROBE = `
   return { played: true, startMs: startMs === null ? null : Math.round(startMs * 10) / 10, advanced: audio.currentTime > 0.1 };`;
 
 const median = (xs) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)];
+
+const macPdfs = [];
+/** PDFs imported on the Mac are on the server by default, so another device opens them without it. */
+async function importedPdfs() {
+  const importPdf = async (name, extra) => {
+    const file = path.join(work, `${name}.pdf`);
+    writeFileSync(file, pdf(name));
+    const made = await act("importPDF", { path: file, ...extra });
+    macPdfs.push(made.document);
+    return made;
+  };
+  const onServer = async (id) => (await fetch(`${BASE}/api/pdfs?id=${id}`, { headers: { cookie: `padsync_session=${sessionToken()}` } })).status;
+  const fresh = await importPdf("Imported today");
+  check(!fresh.document.startsWith("local-") && (await onServer(fresh.document)) === 200, "a PDF imported on the Mac is on the server", fresh.document);
+  const kept = await importPdf("Imported before", { upload: false });
+  await act("sendKeptPDFs");
+  check(kept.document.startsWith("local-") && (await onServer(kept.document)) === 404, "one kept on the Mac by choice isn't sent");
+  // The same PDF as an import from before uploads were the default: nothing was chosen for it.
+  const sent = await act("sendKeptPDFs", { undecided: true });
+  check(sent.done && !sent.waiting.length && (await onServer(kept.document)) === 200, "an older Mac-only PDF is sent under the id its pages use", JSON.stringify(sent));
+  return [fresh, kept];
+}
+
+/** Opens each notebook on the iPad and waits for its PDF page to draw. */
+async function opensOnIpad(notebooks) {
+  for (const { notebook, document: id } of notebooks) {
+    await ipad.page.goto(`${BASE}/notebook?id=${notebook}`);
+    const drawn = await ipad.page.waitForFunction(() => {
+      // Drawn on a canvas or as an <img> (PdfBackground.tsx, course-offline.mjs).
+      const bg = document.querySelector("[data-pdf-background]"), img = bg?.querySelector("img"), canvas = bg?.querySelector("canvas");
+      return (!!img && img.complete && img.naturalWidth > 0) || (!!canvas && canvas.width > 0 && canvas.style.display !== "none");
+    }, null, { timeout: 30_000 }).then(() => true, () => false);
+    check(drawn, "the iPad draws a PDF imported on the Mac with the Mac app closed", id);
+  }
+}
+
+async function closeApp() {
+  if (!app?.pid || app.exitCode !== null || app.signalCode) return;
+  const closed = once(app, "exit");
+  app.kill("SIGTERM");
+  const timer = setTimeout(() => app.kill("SIGKILL"), 3000);
+  await closed;
+  clearTimeout(timer);
+}
 
 async function nativeShell(notebook, bridge) {
   const initial = await state();
@@ -403,6 +448,7 @@ try {
   if (!up) throw new Error(`Debug control startup timed out: ${lastError?.message ?? PORT}`);
 
   await nativeShell(notebook, bridge);
+  const imported = await importedPdfs();
 
   // 1. The app shows the web app, signed in, as the Mac app: never taken for the iPad app.
   await act("open", { path: `/notebook?id=${notebook}` });
@@ -581,17 +627,16 @@ try {
       clearTimeout(timer);
     }
   }
+
+  await closeApp();
+  await opensOnIpad(imported);
 } finally {
-  if (app?.pid && app.exitCode === null && !app.signalCode) {
-    const closed = once(app, "exit");
-    app.kill("SIGTERM");
-    const timer = setTimeout(() => app.kill("SIGKILL"), 3000);
-    await closed;
-    clearTimeout(timer);
-  }
+  await closeApp();
   process.off("exit", stopApp);
   for (const signal of ["SIGINT", "SIGTERM"]) process.off(signal, interrupt);
   rmSync(work, { recursive: true, force: true });
+  // The Debug app keeps PDF files where the installed app does: remove this run's own.
+  for (const id of macPdfs) rmSync(path.join(os.homedir(), "Library/Application Support/pdfs", `${id}.pdf`), { force: true });
   await ipad?.close();
 }
 if (failures.length) {

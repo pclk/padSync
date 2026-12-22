@@ -267,7 +267,7 @@ final class MacAppModel {
     init(store: MacStore, webController: WebController) {
         self.store = store
         self.webController = webController
-        self.library = MacLibraryModel(database: store.database, sync: store.sync)
+        self.library = MacLibraryModel(database: store.database, sync: store.sync, uploads: store.pdfUploads)
         self.cards = MacCardsModel(database: store.database, sync: store.sync)
         self.settings = MacSettingsModel(store: store)
         self.sources = MacSourcesModel(database: store.database)

@@ -243,6 +243,9 @@ random id, independent of filenames.
   streams 8 MiB parts (last may be shorter) to R2 and logs each in the room.
   Completion verifies part sizes, total length and PDF signature. The client
   supplies page count and [[SHA-256|sha256]] fingerprint.
+- **Kept PDFs.** A PDF saved on one device only has a `local-` id. When that device
+  uploads it, `create` takes that id, so no page changes. A repeat returns `ready`.
+  Different bytes under the same id are refused.
 - **Download.** `/api/pdfs/:id/file` supports ranges for five minutes per URL.
   Verify the original before caching.
 - **Cleanup.** Reclaim abandoned uploads after a day. Allow 30 days for completed

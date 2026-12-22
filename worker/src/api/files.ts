@@ -29,6 +29,11 @@ export const pdfMetadata = z.object({
   pageCount: z.number().int().min(1).max(2000),
   sha256: z.string().regex(/^[a-f0-9]{64}$/),
 });
+/** A PDF first kept on one device only. When that device uploads it, it keeps this id, so the pages
+ *  that name it stay as they are (rewriting them could beat an edit another device hasn't sent). */
+const keptId = z.string().regex(/^local-[A-Za-z0-9_-]{1,94}$/);
+const createPdf = pdfMetadata.extend({ id: keptId.optional() });
+const documentId = z.union([z.uuid(), keptId]);
 
 // A PDF's state, in `notebook_pdfs.ready`. Taking `completing` or `deleting` happens inside the
 // room (one request at a time) before R2 is touched, so a complete and an abort (or a sweep) can
@@ -97,6 +102,14 @@ function sweepLater(ctx: ApiContext) {
   if (bucket) ctx.waitUntil(sweepPdfs(bucket, (op, args) => ctx.room("files", op, args)).catch(e => console.warn("PDF sweep failed", e)));
 }
 
+type Taken = { status: "missing" | "conflict" | "ready" | "completing" | "deleting"; row?: StoredPdf };
+/** Removes an upload `beginCancel` has claimed. */
+async function discard(ctx: ApiContext, bucket: R2Bucket, row: StoredPdf) {
+  try { await bucket.resumeMultipartUpload(row.key, row.uploadId).abort(); } catch { /* completed or already aborted */ }
+  await bucket.delete(row.key);
+  await ctx.room("files", "forget", { ids: [row.id] });
+}
+
 const importRow = z.object({
   id: z.string().regex(/^[a-zA-Z0-9_-]{1,100}$/), notebookId: z.string(), key: z.string().min(1), name: z.string(),
   size: z.number().int(), pageCount: z.number().int(), sha256: z.string(), createdAt: z.string(),
@@ -152,12 +165,13 @@ export const files: Area = {
         return done;
       });
     },
-    /** Takes a pending upload for deleting; a finished or completing one is refused. */
-    beginCancel(room: RoomContext, a: { id: string }) {
+    /** Takes a pending upload for deleting; a finished or completing one is refused. `pendingOnly`
+     *  also refuses one something else is deleting, for a caller that will reuse the id at once. */
+    beginCancel(room: RoomContext, a: { id: string; pendingOnly?: boolean }) {
       return room.transaction(() => {
         const row = room.sql.exec<Row>("select * from notebook_pdfs where id = ?", a.id).toArray()[0];
         if (!row) return { status: "missing" as const };
-        if (row.ready === PDF_READY || row.ready === PDF_COMPLETING) return { status: "conflict" as const };
+        if (row.ready === PDF_READY || row.ready === PDF_COMPLETING || (a.pendingOnly && row.ready !== PDF_PENDING)) return { status: "conflict" as const };
         room.sql.exec("update notebook_pdfs set ready = ?, state_at = ? where id = ?", PDF_DELETING, room.now(), a.id);
         return { status: "deleting" as const, row: toPdf({ ...row, ready: PDF_DELETING }) };
       });
@@ -236,10 +250,22 @@ export const files: Area = {
           // The library asks on open, so PDFs of notebooks deleted elsewhere do not linger.
           if (body?.action === "sweep") { sweepLater(ctx); return json({ sweeping: true }); }
           if (body?.action === "create") {
-            const parsed = pdfMetadata.safeParse(body);
+            const parsed = createPdf.safeParse(body);
             if (!parsed.success) return error(400, "Invalid PDF metadata (maximum 100 MiB, 2000 pages)");
             sweepLater(ctx);
-            const d = parsed.data, id = crypto.randomUUID(), key = await pdfKey(ctx.caller!.login, id);
+            const d = parsed.data, id = d.id ?? crypto.randomUUID(), key = await pdfKey(ctx.caller!.login, id);
+            if (d.id) {
+              const stored = await ctx.room<StoredPdf | null>("files", "get", { id });
+              if (stored?.ready) {
+                return stored.sha256 === d.sha256 && stored.size === d.size ? json({ id, urls: [], ready: true }) : error(409, "A different PDF is stored under this id");
+              }
+              if (stored) {
+                // An upload that stopped half way (the Mac slept or quit): start it again.
+                const taken = await ctx.room<Taken>("files", "beginCancel", { id, pendingOnly: true });
+                if (taken.status === "conflict") return error(409, "This PDF is still being stored. Try again shortly.");
+                if (taken.row) await discard(ctx, bucket, taken.row);
+              }
+            }
             const upload = await bucket.createMultipartUpload(key, { httpMetadata: { contentType: "application/pdf" } });
             try {
               await ctx.room("files", "create", { id, notebookId: d.notebookId, key, name: d.name, size: d.size, pageCount: d.pageCount, sha256: d.sha256, uploadId: upload.uploadId });
@@ -251,18 +277,14 @@ export const files: Area = {
               signedUrl(ctx, `/api/pdfs/${id}/parts/${i + 1}`, `put:${id}:${i + 1}`, UPLOAD_URL_SECONDS)));
             return json({ id, urls });
           }
-          const parsed = z.object({ action: z.enum(["complete", "abort"]), id: z.uuid() }).safeParse(body);
+          const parsed = z.object({ action: z.enum(["complete", "abort"]), id: documentId }).safeParse(body);
           if (!parsed.success) return error(400, "Invalid PDF operation");
-          type Taken = { status: "missing" | "conflict" | "ready" | "completing" | "deleting"; row?: StoredPdf };
           if (parsed.data.action === "abort") {
             // Taken for deleting first: a complete already under way (or done) refuses it.
             const taken = await ctx.room<Taken>("files", "beginCancel", { id: parsed.data.id });
             if (taken.status === "missing") return error(404, "PDF not found");
             if (taken.status === "conflict") return error(409, "PDF already finalized");
-            const row = taken.row!;
-            try { await bucket.resumeMultipartUpload(row.key, row.uploadId).abort(); } catch { /* completed or already aborted */ }
-            await bucket.delete(row.key);
-            await ctx.room("files", "forget", { ids: [row.id] });
+            await discard(ctx, bucket, taken.row!);
             return json({ cancelled: true });
           }
           const taken = await ctx.room<Taken>("files", "beginComplete", { id: parsed.data.id });

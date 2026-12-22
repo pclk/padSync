@@ -69,6 +69,7 @@ final class MacStore {
     let transport: SyncTransport
 
     let notebookConnection: NotebookConnection
+    let pdfUploads: MacPDFUploads
     @ObservationIgnored private var ended: [String: Date] = [:]
     private(set) var socketStatus: SyncSocket.Status = .suspended
     private(set) var pendingCardsCount: Int = 0
@@ -107,6 +108,7 @@ final class MacStore {
             makeRequest: { await Server.syncSocketRequest() }
         )
         notebookConnection = NotebookConnection(link: self.socket.nearby, key: "padsync.mac.nearby")
+        pdfUploads = MacPDFUploads(database: self.database)
         wireSocket()
         observePendingCards()
     }
@@ -123,6 +125,7 @@ final class MacStore {
         sync.active = true
         sync.start()
         socket.active = true
+        pdfUploads.start() // also when WebSockets are blocked and the room never goes live
     }
 
     private func ensureStaleStrokeCleanerRunning() {
@@ -144,6 +147,7 @@ final class MacStore {
         started = false
         socket.active = false
         sync.stop()
+        pdfUploads.stop()
         staleStrokeCleaner?.cancel()
         staleStrokeCleaner = nil
     }
@@ -151,6 +155,7 @@ final class MacStore {
     func restartForSessionChange() {
         socket.active = false
         sync.stop()
+        pdfUploads.stop()
         started = false
         ended.removeAll()
         liveStrokes.removeAll()
@@ -173,6 +178,7 @@ final class MacStore {
             guard let self else { return }
             self.socketStatus = status
             self.sync.socketLive = (status == .live)
+            if status == .live { self.pdfUploads.start() }
         }
         socket.onRowsText = { [weak self] text in
             self?.sync.enqueueRows(text)
