@@ -1,5 +1,7 @@
 import { lazy, memo, Suspense, useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
+import { isGuest } from "@/lib/guest";
+import { useSyncStatus } from "@/lib/hooks";
 import { paperOf } from "@/lib/paper";
 import { EvidenceFlags } from "./EvidenceFlags";
 import { RESUME_EVENT, type ResumeDetail } from "@/lib/study-session";
@@ -496,6 +498,25 @@ function pageTitle(section: SectionEntity, index: number, packMap?: Map<string, 
   return packMap?.get(section.id)?.title || section.data.title || (section.data.pdf ? placeOf(section.data, index) : null);
 }
 
+// The web editor only receives previews through the server, even inside the Mac app.
+function NotebookConnection() {
+  const { status, realtimeStatus } = useSyncStatus();
+  if (isGuest()) return null;
+  const label = realtimeStatus === "live" ? "Server"
+    : status === "needs-login" ? "Signed out" : status === "local-only" ? "Device only"
+    : status === "offline" ? "Offline" : "Connecting";
+  return (
+    <Link
+      to={realtimeStatus === "live" ? "/settings#performance" : "/settings#account"}
+      aria-label={`Notebook connection: ${label}. Open sync settings`}
+      title="The web editor uses the server. Open the native Mac and iPad apps for a local connection."
+      className="shrink-0 rounded-full border border-slate-200 bg-white px-2 py-0.5 font-medium text-slate-600 hover:text-brand-700"
+    >
+      {label}
+    </Link>
+  );
+}
+
 function FollowHeader({ follow, setFollow, ipad, notebookId, otherNotebook, sections, packMap }: Props) {
   const section = sections.findIndex((s) => s.id === ipad?.data.sectionId);
   const elsewhere = ipad && ipad.notebookId !== notebookId;
@@ -506,6 +527,7 @@ function FollowHeader({ follow, setFollow, ipad, notebookId, otherNotebook, sect
     <header className="flex shrink-0 items-center gap-2 border-b border-slate-200 bg-slate-50 px-4 py-2 text-xs">
       <Icon name="tablet" className="shrink-0 text-base text-brand-700" />
       <span className="min-w-0 flex-1 truncate font-medium text-slate-700" title={status}>{status}</span>
+      <NotebookConnection />
       {elsewhere && otherNotebook && <Link className="font-semibold text-brand-700" to={`/notebook?id=${encodeURIComponent(otherNotebook.id)}`}>Open it</Link>}
       <button className="shrink-0 font-medium text-brand-700" onClick={() => setFollow(!follow)}>
         {follow ? "Pause" : "Resume following"}

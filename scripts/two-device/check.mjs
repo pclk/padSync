@@ -55,6 +55,10 @@ try {
   await until(() => mac.page.$("[data-section-id]"), 20_000);
   await wait(2_000);
 
+  const route = mac.page.getByRole("link", { name: /Notebook connection: Server/ });
+  check(!!await until(() => route.isVisible(), 6_000) && await route.getAttribute("href") === "/settings#performance",
+    "the web notebook shows its server connection and links to Performance");
+
   // 1. The Mac's page follows the iPad while you use the Mac's side panel.
   for (const target of [5, 9, 3]) {
     await mac.page.getByRole("tab", { name: /contents/i }).click();

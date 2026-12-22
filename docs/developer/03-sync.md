@@ -186,9 +186,18 @@ edited again (making a new stamp), it gets another try.
 
 ## Direct iPad connection
 
-On a Mac, **Settings → Performance → Direct iPad connection** shows whether the
-native apps are connected. It starts on. Open both apps on the same network,
-sign in to the same account and allow Local Network access on both devices.
+The notebook shows **Local** when the iPad and Mac have a working direct link.
+**Server** means the live connection goes through the server. Tap or click
+the label to see which previews are enabled and change the connection.
+The label describes the route for live updates. Saved edits and chat always
+use the server. A successful save alone does not establish a live connection.
+
+**Notebook connection** is also in **Settings → Performance** on Mac and
+**Settings → Sync** on iPad. Each device remembers its choice. **Automatic**
+is the default. For a local link, choose it on both devices, open both native
+apps on the same network, sign in to the same account and allow Local Network
+access. **Server only** on either device turns off the direct link. A browser
+tab always uses the server.
 
 When one native Mac and one native iPad are present, the authenticated room
 sends both a fresh random [[Bonjour|bonjour]] service name and a temporary TLS

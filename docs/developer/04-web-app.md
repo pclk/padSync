@@ -183,6 +183,10 @@ quarters. `panelWidth` reserves room for the notebook and accounts for the left
 toolbar. On a narrow window the editor can pan. The native Mac reader has its
 own resizable chat pane.
 
+The desktop side panel shows **Server** when the live connection is open.
+Click it for timing settings. Only the native iPad and Mac apps can connect
+directly on the local network.
+
 Following a scroll and switching notebooks are separate decisions.
 `shouldFollowNotebook` checks that following is on, the editor is idle and the user
 isn't composing. A report for a different notebook must be recent and at least

@@ -28,6 +28,7 @@ targets:
     sources:
       - path: PadSyncMac
       - path: ../ios/PadSync/Library/HandwritingReview.swift
+      - path: ../ios/PadSync/Settings/NotebookConnection.swift
       - path: ../docs/developer
         type: folder
         buildPhase: resources

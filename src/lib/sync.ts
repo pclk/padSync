@@ -144,7 +144,7 @@ async function refreshConfig() {
 
 /** `at` is when this snapshot was taken, so a countdown to `retryAt` starts from the right moment. */
 export function getSyncState() {
-  return { status, lastSyncedAt, failures, retryAt, held: heldCount, hydrating: hydration, at: Date.now() };
+  return { status, realtimeStatus, lastSyncedAt, failures, retryAt, held: heldCount, hydrating: hydration, at: Date.now() };
 }
 
 export function subscribeSync(fn: () => void) {

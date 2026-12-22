@@ -6,6 +6,7 @@ import SwiftUI
 struct SettingsScreen: View {
     @Environment(AppModel.self) private var model
     @AppStorage(Appearance.key) private var theme = Appearance.system
+    @AppStorage(NotebookConnection.showButtonKey) private var showConnection = true
 
     var body: some View {
         Form {
@@ -17,6 +18,21 @@ struct SettingsScreen: View {
             }
             AccountSection()
             Section("Sync") {
+                if !model.isPhone {
+                    NavigationLink {
+                        Form {
+                            NotebookConnectionSettings(connection: model.notebookConnection, sync: model.sync)
+                                .padding(.vertical, 4)
+                            Toggle(isOn: $showConnection) {
+                                Text("Show in notebooks").font(.body).fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                        .navigationTitle("Notebook connection")
+                    } label: {
+                        let route = model.notebookConnection.route(model.sync)
+                        LabeledContent("Notebook connection", value: route.rawValue)
+                    }
+                }
                 NavigationLink { SyncStatusSheet() } label: { SyncStatusLabel(sync: model.sync) }
                 Button("Sync now") { model.sync.wake(reason: "manual") }
                 if let receipt = LegacyMigration.lastReceipt(model.database), (receipt["entities"]?.int ?? 0) + (receipt["asks"]?.int ?? 0) > 0 {

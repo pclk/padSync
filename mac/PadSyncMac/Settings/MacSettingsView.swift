@@ -33,11 +33,12 @@ struct MacSettingsView: View {
         "writing": ["Touch gestures", "Lasso"],
         "ai": ["New chats", "Course pipeline", "Study record", "Account usage"],
         "agents": ["Let the chat model consult other models", "Allowed models"],
-        "performance": ["Direct iPad connection", "Usage and latency"], "canvas": ["Canvas token"], "advanced": ["Troubleshooting"]
+        "performance": ["Notebook connection", "Usage and latency"], "canvas": ["Canvas token"], "advanced": ["Troubleshooting"]
     ]
     private func matching(_ section: Section, _ query: String) -> [String] {
         (Self.settings[section.id] ?? []).filter { title in
             var words = title.lowercased()
+            if title == "Notebook connection" { words += " automatic direct ipad local network server only sync" }
             if title == "Sync recovery" { words += " re-download everything redownload restore repair refresh" }
             if title == "Manage devices" { words += " signed-in devices sessions revoke sign out" }
             return query.split(separator: " ").allSatisfy { words.contains($0) }
@@ -202,14 +203,9 @@ struct MacSettingsView: View {
                 }.disabled(model.saving || model.loading)
             } else { unavailable }
         case "performance":
-            row("Direct iPad connection", detail: store.nearbyConnected
-                ? "Connected locally · Ink and scrolling up to 120 fps · Shared PDFs"
-                : store.nearbyEnabled
-                    ? "Open padSync on your iPad on the same network for ink and scrolling up to 120 fps and shared PDF downloads. Cloud timings apply while disconnected."
-                    : "Ink and scrolling use the cloud timings below.") {
-                Toggle("Direct iPad connection", isOn: Binding(get: { store.nearbyEnabled }, set: { store.nearbyEnabled = $0 }))
-                    .labelsHidden().toggleStyle(.switch)
-            }
+            NotebookConnectionSettings(connection: store.notebookConnection, sync: store.sync)
+                .padding(.horizontal, 20).padding(.vertical, 16)
+                .id("Notebook connection")
             divider
             if model.timings["followMs"] != nil {
                 MacTimingSettings(model: model)

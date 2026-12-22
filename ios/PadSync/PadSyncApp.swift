@@ -87,6 +87,7 @@ final class AppModel {
         nearbyRole: UIDevice.current.userInterfaceIdiom == .pad ? .ipad : nil,
         makeRequest: { await Server.syncSocketRequest() }
     )
+    let notebookConnection: NotebookConnection
     @ObservationIgnored private var foreground = true
     @ObservationIgnored private var backgroundedAt: Date?
     @ObservationIgnored private var handwriting: HandwritingIndex?
@@ -101,6 +102,7 @@ final class AppModel {
     init(openDatabase: @escaping () throws -> AppDatabase = AppDatabase.openShared) {
         LaunchTimer.appStarted()
         self.openDatabase = openDatabase
+        notebookConnection = NotebookConnection(link: socket.nearby, key: "padsync.ipad.nearby")
         let opened: AppDatabase
         do {
             opened = try openDatabase()
@@ -436,7 +438,7 @@ final class AppModel {
     /// The sync socket stays open in the foreground, so other devices' ink lands as it's written.
     /// Unit tests run inside the app and must not reach the real server.
     private func updateSocket() {
-        socket.nearby?.enabled = isStorageDurable && foreground
+        notebookConnection.active = isStorageDurable && foreground
         socket.active = isStorageDurable && foreground && ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil
     }
 
@@ -467,7 +469,7 @@ final class AppModel {
             handwriting?.update()
         case .background:
             foreground = false
-            socket.nearby?.enabled = false
+            notebookConnection.active = false
             updateJobs()
             backgroundedAt = .now
             publishRecent()

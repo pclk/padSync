@@ -153,6 +153,8 @@ memory.
 The editor is full screen, with native versions of the web's iPad controls, driven by the iPad's own
 synced device settings (`padsync.rail`, `prompts`, `gestures`, `lasso`, `tool`):
 
+- Tap **Local** or **Server** in the corner to see how ink and scrolling reach the Mac.
+  In **Settings → Sync** you can also change the connection or hide the button.
 - **The tool circle and the prompt circle**, docked or placed wherever you dragged them. Hold or drag
   to fan out, flick to pick. A tap on the tool circle opens colours, sizes, undo and redo, the page
   menu and the way back to the library.

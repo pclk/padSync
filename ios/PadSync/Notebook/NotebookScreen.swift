@@ -6,6 +6,8 @@ import SwiftUI
 /// On the iPhone it is a reader instead (`readOnly`). Waits for the notebook if it hasn't synced
 /// to this device yet.
 struct NotebookScreen: View {
+    @Environment(AppModel.self) private var model
+    @AppStorage(NotebookConnection.showButtonKey) private var showConnection = true
     let notebookId: String
     let database: AppDatabase
     let sync: SyncEngine
@@ -56,6 +58,12 @@ struct NotebookScreen: View {
                                 if let onOpenAt { onOpenAt(id, t) } else { onOpenNotebook(id) }
                             }
                             .padding(.top, 8)
+                        }
+                    }
+                    .overlay {
+                        if !readOnly && showConnection {
+                            NotebookConnectionButton(connection: model.notebookConnection, sync: sync,
+                                                     belowExam: meta?.notebook?.data["exam"]?.object != nil)
                         }
                     }
             } else {
