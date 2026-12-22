@@ -24,6 +24,15 @@ final class MacSourcesModel {
 
         var needsProcessing: Bool { ["new", "changed", "failed"].contains(state) }
 
+        var fingerprint: String { raw.data["fingerprint"]?.string ?? "" }
+        var noMatches: Bool {
+            state == "processed" && sourceClass != "admin" && raw.data["processed"]?["units"]?.int == 0
+        }
+        var readingIssue: String? {
+            if noMatches { return "Use “Look for new concepts”, approve missing topics, then reprocess." }
+            return state == "failed" ? raw.data["error"]?.string : nil
+        }
+
         var fileExtension: String {
             (name as NSString).pathExtension.lowercased()
         }
@@ -349,5 +358,31 @@ final class MacSourcesModel {
             ]))
         }
         return (files, "\(filteredSources.count) course files")
+    }
+}
+
+/// Pending files start checked. A reread is opt-in and applies only to the version shown.
+struct MacSourceSelection: Equatable {
+    typealias Item = MacSourcesModel.SourceItem
+    var excluded = Set<String>()
+    var reprocess = [String: String]()
+
+    func includes(_ item: Item) -> Bool {
+        if item.needsProcessing { return !excluded.contains(item.id) }
+        return item.state == "processed" && reprocess[item.id] == item.fingerprint
+    }
+
+    mutating func set(_ item: Item, selected: Bool) {
+        if item.state == "processed" {
+            reprocess[item.id] = selected ? item.fingerprint : nil
+        } else if item.needsProcessing {
+            if selected { excluded.remove(item.id) } else { excluded.insert(item.id) }
+        }
+    }
+
+    mutating func reconcile(_ files: [Item]) {
+        excluded.formIntersection(files.filter(\.needsProcessing).map(\.id))
+        let current = Set(files.filter { $0.state == "processed" && includes($0) }.map(\.id))
+        reprocess = reprocess.filter { current.contains($0.key) }
     }
 }

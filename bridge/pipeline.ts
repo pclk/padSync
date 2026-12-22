@@ -1293,7 +1293,8 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
         const prev = done.get(s.id);
         done.set(s.id, prev ? joinParts(prev, b) : b);
       }
-    } else if (s.state === "processed" && s.processed === s.fingerprint) {
+    } else if ((s.state === "processed" || s.state === "failed") && s.processed === s.fingerprint) {
+      // A failed reread leaves the last successful reading of these bytes in use.
       const b = await loadBreakdown(work, s.fingerprint);
       // Upgrading a legacy solution can reopen its original file. Planning and
       // limited reads may only use the saved breakdown of unselected sources.
@@ -1385,10 +1386,12 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     const primaryFiles = planning ? todo.filter(s => decisions.get(s.id)?.use === "read") : todo;
     /** A cached breakdown to reuse: never for a file you asked to reprocess, nor one made from another tree, class or version. */
     const pending = (s: PipelineSource) => s.state === "new" || s.state === "changed" || s.state === "failed";
-    const forced = (s: PipelineSource) => want?.has(s.id) && !(req.reusePending && pending(s));
+    const forced = (s: PipelineSource) => (s.state === "failed" && s.processed === s.fingerprint) ||
+      (want?.has(s.id) && !(req.reusePending && pending(s)));
     const reusable = async (s: PipelineSource) => {
       const prev = await loadBreakdown(work, keyOf(s));
       if (!prev || prev.inputHash !== breakdownInputHash(sourceTopics(s), s.class, req)) return null;
+      if (!prev.units.length && s.class !== "admin") return null;
       if (!forced(s)) return prev;
       // Earlier clients sent only the selected IDs, even for pending files.
       // On reclaim accept matching work completed since this job was queued.
@@ -1778,7 +1781,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
                   .update(JSON.stringify([task.prompt(""), task.files, part.spans])).digest("hex") + ".json")
               : undefined;
             const saved = checkpoint ? await readJson<{ units: unknown[] }>(checkpoint) : null;
-            const reused = Array.isArray(saved?.units);
+            const reused = Array.isArray(saved?.units) && saved.units.length > 0;
             let raw = reused ? saved : await read(task);
             let checked = checkUnits(raw, freshPages, conceptIds, times, freshFigures, part.spans);
             if (req.roles && req.escalate && !reused && s.class !== "admin" && !checked.units.length && checked.dropped.length) {
@@ -1790,7 +1793,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
             }
             if (checkpoint) {
               checkpoints.push(checkpoint);
-              if (!reused && !checked.dropped.length && Array.isArray((raw as { units?: unknown })?.units)) {
+              if (!reused && checked.units.length && !checked.dropped.length) {
                 await writeJson(checkpoint, raw);
               }
             }
@@ -1801,6 +1804,12 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
             if (s.class === "admin") events.push(...checkEvents(raw));
           }
           if (still && !units.length) throw new Error("No matching material found in this image. Check the course topics or retry with a different model.");
+          // Individual parts may legitimately have no matches. Never replace a
+          // good reading or mark a whole teaching file complete with no evidence.
+          if (!units.length && s.class !== "admin") {
+            if (dropped.length) throw new Error(`No usable material. All ${dropped.length} selections failed validation (${dropped.slice(0, 3).join(", ")}). Check the source and approved topics, then retry.`);
+            throw new Error("No material matched the approved topics. Check the selected weeks and pages, or use “Look for new concepts”, approve missing topics and retry this file.");
+          }
           for (const unit of units) {
             if (unit.page && transcribed.has(unit.page)) unit.md = true;
             const original = originals.get(unit.page ?? 0);

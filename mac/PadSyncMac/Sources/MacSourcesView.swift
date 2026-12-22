@@ -28,7 +28,7 @@ struct MacSourcesView: View {
     @State private var selectedWeek: Int?
     @State private var showFileTools = false
     @State private var showStudyMenu = false
-    @State private var excluded = Set<String>()
+    @State private var selection = MacSourceSelection()
     @State private var importing = false
     @State private var message: String?
     @State private var needsScan = Set<String>()
@@ -96,11 +96,12 @@ struct MacSourcesView: View {
             materials = nil
             citationPage = nil
             seconds = nil
-            excluded = []
+            selection = MacSourceSelection()
             showEstimate = false
             showTopics = false
             showAllPages = false
         }
+        .onChange(of: files) { _, files in selection.reconcile(files) }
         .onChange(of: weeks.map(\.id)) { _, ids in
             if let selectedWeek, !ids.contains(selectedWeek), materials != nil { self.selectedWeek = nil }
         }
@@ -173,7 +174,7 @@ struct MacSourcesView: View {
 
     private var updatePanel: some View {
         MacMaterialsView(model: model, web: web, active: active, showEstimate: $showEstimate,
-                         excluded: $excluded, needsScan: needsScan.contains(model.selectedCourseId),
+                         selection: $selection, needsScan: needsScan.contains(model.selectedCourseId),
                          showFiles: { showFileTools = true }, advanced: { model.workspaceTab = "Review" },
                          review: $materials, browsingWeek: selectedWeek)
     }
@@ -284,7 +285,7 @@ struct MacSourcesView: View {
         let assignments = fileWeeks
         let shown = model.filteredSources.filter { selectedWeek == nil || assignments[$0.id] == selectedWeek }
         let eligible = Set(shown.filter(\.needsProcessing).map(\.id))
-        let all = eligible.isDisjoint(with: excluded)
+        let all = eligible.isDisjoint(with: selection.excluded)
         let rows = Dictionary((materials?.inspection?.rows ?? []).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         return VStack(alignment: .leading, spacing: 18) {
             HStack {
@@ -303,7 +304,7 @@ struct MacSourcesView: View {
             }
             HStack(spacing: 12) {
                 Button {
-                    if all { excluded.formUnion(eligible) } else { excluded.subtract(eligible) }
+                    if all { selection.excluded.formUnion(eligible) } else { selection.excluded.subtract(eligible) }
                 } label: {
                     Image(systemName: all && !eligible.isEmpty ? "checkmark.square.fill" : "square")
                 }.disabled(eligible.isEmpty || processingFiles).buttonStyle(.plain).help("Toggle visible pending files")
@@ -334,25 +335,33 @@ struct MacSourcesView: View {
         }
     }
 
+    private func fileToggle(_ item: MacSourcesModel.SourceItem) -> some View {
+        let reread = item.state == "processed"
+        return Toggle((reread ? "Reprocess " : "Include ") + item.name, isOn: Binding(
+            get: { selection.includes(item) },
+            set: { selection.set(item, selected: $0) }
+        )).labelsHidden().toggleStyle(.checkbox)
+            .disabled(model.runningJob(courseId: model.selectedCourseId) != nil)
+            .help(reread ? "Reprocess this file in the next update" : "Include this file in the next update")
+    }
+
     private func fileRow(_ item: MacSourcesModel.SourceItem, row: SourceInspectionData.Row?) -> some View {
-        let checked = !excluded.contains(item.id)
+        let checked = selection.includes(item)
         let read = checked && row?.included == true
-        let label = item.state == "changed" ? "Revised" : item.state == "deleted" ? "Missing" : item.state.capitalized
-        let color = item.state == "processed" ? Pad.emerald700 : item.state == "new" ? Pad.brand500 : Pad.amber700
+        let label = item.noMatches ? "No matches" : item.state == "changed" ? "Revised" : item.state == "deleted" ? "Missing" : item.state.capitalized
+        let color = item.state == "processed" && !item.noMatches ? Pad.emerald700 : item.state == "new" ? Pad.brand500 : Pad.amber700
         return HStack(spacing: 12) {
-            if item.needsProcessing {
-                Toggle("Include \(item.name)", isOn: Binding(get: { checked }, set: { on in
-                    if on { excluded.remove(item.id) } else { excluded.insert(item.id) }
-                })).labelsHidden().toggleStyle(.checkbox).disabled(processingFiles)
-            } else { Image(systemName: item.state == "processed" ? "checkmark" : "minus").frame(width: 16) }
+            if item.state == "deleted" { Image(systemName: "minus").frame(width: 16) }
+            else { fileToggle(item) }
             Button { selectFile(item.id, inspect: false); panel = .preview } label: {
                 HStack(spacing: 12) {
                     Image(systemName: icon(for: item)).font(.title2).foregroundStyle(Pad.brand700)
                         .frame(width: 38, height: 48).background(Pad.current, in: RoundedRectangle(cornerRadius: 5))
                     VStack(alignment: .leading, spacing: 6) {
                         Text(item.name).font(Pad.font(14, .medium)).lineLimit(1).truncationMode(.middle)
-                        Text(row?.reason.isEmpty == false ? row?.reason ?? "" : ByteCountFormatter.string(fromByteCount: item.sizeBytes, countStyle: .file))
-                            .font(Pad.xs).foregroundStyle(Pad.textMuted).lineLimit(2)
+                        let reason = row?.reason ?? ""
+                        let detail = !reason.isEmpty && checked ? reason : item.readingIssue ?? ByteCountFormatter.string(fromByteCount: item.sizeBytes, countStyle: .file)
+                        Text(detail).font(Pad.xs).foregroundStyle(Pad.textMuted).lineLimit(2).help(detail)
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
             }.buttonStyle(.plain).help(item.path)
@@ -360,10 +369,16 @@ struct MacSourcesView: View {
                 Circle().fill(color).frame(width: 7, height: 7)
                 Text(label).lineLimit(1)
             }.font(Pad.xs).frame(width: 90, alignment: .leading)
-            Text(item.state == "processed" ? "Processed" : read ? (item.state == "changed" ? "Read again" : "Read") : "Skip")
+            Text(read ? (item.state == "processed" ? "Reprocess" : item.state == "changed" ? "Read again" : "Read") : "Skip")
                 .font(Pad.sm).frame(width: 65, alignment: .leading)
             MoreMenu {
                 Button("Preview") { selectFile(item.id, inspect: false); panel = .preview }
+                if item.state == "processed" {
+                    Button("Select only this file to reprocess") {
+                        selection = MacSourceSelection(excluded: Set(files.filter(\.needsProcessing).map(\.id)))
+                        selection.set(item, selected: true)
+                    }.disabled(model.runningJob(courseId: model.selectedCourseId) != nil)
+                }
                 Button("Inspect with study page") { selectFile(item.id) }
                 if let url = model.localURL(for: item) {
                     Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
@@ -536,18 +551,18 @@ struct MacSourcesView: View {
             if processingFiles {
                 Text("Saved file results update when this run is applied. See live progress above.")
                     .font(Pad.xs).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            } else if !pending.isEmpty {
+            } else if !pending.isEmpty || !selection.reprocess.isEmpty {
                 HStack {
                     Text("\(pending.count) awaiting processing")
                         .font(Pad.xs).foregroundStyle(Pad.textMuted)
                     Spacer()
-                    Button("Select all") { excluded = [] }
-                    Button("Clear") { excluded = Set(pending.map(\.id)) }
+                    Button("Select pending") { selection = MacSourceSelection() }
+                    Button("Clear") { selection = MacSourceSelection(excluded: Set(pending.map(\.id))) }
                 }.buttonStyle(.link).disabled(model.runningJob(courseId: model.selectedCourseId) != nil)
                 let failed = pending.filter { $0.state == "failed" }
                 if !failed.isEmpty && model.runningJob(courseId: model.selectedCourseId) == nil {
                     Button("Select only failed files (\(failed.count))") {
-                        excluded = Set(pending.filter { $0.state != "failed" }.map(\.id))
+                        selection = MacSourceSelection(excluded: Set(pending.filter { $0.state != "failed" }.map(\.id)))
                         showEstimate = true
                     }.buttonStyle(.link)
                 }
@@ -576,12 +591,7 @@ struct MacSourcesView: View {
                 LazyVStack(spacing: 2) {
                     ForEach(shown) { item in
                         HStack(spacing: 6) {
-                            if item.needsProcessing && !processingFiles {
-                                Toggle("Process \(item.name)", isOn: Binding(get: { !excluded.contains(item.id) }, set: { on in
-                                    if on { excluded.remove(item.id) } else { excluded.insert(item.id) }
-                                })).labelsHidden().toggleStyle(.checkbox)
-                                    .disabled(model.runningJob(courseId: model.selectedCourseId) != nil)
-                            }
+                            if item.state != "deleted" && !processingFiles { fileToggle(item) }
                             SourceRow(item: item, icon: icon(for: item), previous: processingFiles, selected: model.selectedSourceId == item.id) {
                                 selectFile(item.id)
                             }
@@ -697,7 +707,7 @@ private struct SourceRow: View {
                 Image(systemName: icon).font(Pad.font(13)).foregroundStyle(selected ? Pad.brand700 : Pad.textFaint).frame(width: 16)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(item.name).font(Pad.font(13, .medium)).foregroundStyle(selected ? Pad.brand800 : Pad.text).lineLimit(1)
-                    if let error = item.raw.data["error"]?.string, item.state == "failed" {
+                    if let error = item.readingIssue {
                         Text(error).font(Pad.xs).foregroundStyle(Pad.rose700).lineLimit(2).help(error)
                     } else {
                         Text(item.name == item.path ? ByteCountFormatter.string(fromByteCount: item.sizeBytes, countStyle: .file) : item.path)
@@ -706,13 +716,13 @@ private struct SourceRow: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 let (fg, bg): (Color, Color) = switch item.state {
-                case "processed": (Pad.emerald700, Pad.emerald50)
+                case "processed" where !item.noMatches: (Pad.emerald700, Pad.emerald50)
                 case "new": (Pad.brand700, Pad.brand50)
-                case "changed": (Pad.amber700, Pad.amber50)
+                case "changed", "processed": (Pad.amber700, Pad.amber50)
                 case "failed": (Pad.rose700, Pad.rose50)
                 default: (Pad.slate500, Pad.slate100)
                 }
-                let label = previous && item.state == "failed" ? "Prior failure" : item.state.capitalized
+                let label = item.noMatches ? "No matches" : previous && item.state == "failed" ? "Prior failure" : item.state.capitalized
                 PadChip(text: item.state == "deleted" ? "Missing" : label, capsule: false, color: fg, fill: bg)
             }
             .padding(.horizontal, 10).padding(.vertical, 7)

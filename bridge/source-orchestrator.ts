@@ -74,12 +74,19 @@ export async function proposeSources(
     });
     if (duplicate) continue;
     seen.set(key, s.path);
+    // Processed files only enter the eligible set through an explicit pick.
+    // Their existing coverage must not persuade the planner to skip the reread.
+    if (s.state === "processed") {
+      files[item.slot].use = "read";
+      files[item.slot].reason = "Selected for reprocessing";
+      continue;
+    }
     candidates.push(item);
   }
-  if (!candidates.length) throw new Error("No eligible sources to plan.");
+  if (!files.length) throw new Error("No eligible sources to plan.");
   // Do not spend a planner turn picking between a handful of explicitly bounded inputs.
   // Unknown sizes, recordings and course-specific priorities still go to the planner.
-  if (plan.requireAll || (!customized(plan) && candidates.length <= 4 &&
+  if (!candidates.length || plan.requireAll || (!customized(plan) && candidates.length <= 4 &&
       candidates.reduce((n, c) => n + (c.estimate ?? Infinity), 0) <= 12)) {
     for (const { slot } of candidates) {
       files[slot].use = "read";

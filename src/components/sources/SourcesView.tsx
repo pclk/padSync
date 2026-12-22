@@ -66,6 +66,10 @@ export default function SourcesView() {
   return courseId ? <CourseSources key={courseId} courseId={courseId} params={params} /> : <CourseIndex missing={false} />;
 }
 
+function noMatches(s: SourceEntity) {
+  return s.data.state === "processed" && s.data.class !== "admin" && s.data.processed?.units === 0;
+}
+
 function CourseSources({ courseId, params }: { courseId: string; params: URLSearchParams }) {
   const fromIndex = useLocation().state?.fromSources === true;
   const folder = useLiveQuery(async () => ((await db.entities.get(courseId)) as FolderEntity | undefined) ?? null, [courseId]);
@@ -111,6 +115,7 @@ function CourseSources({ courseId, params }: { courseId: string; params: URLSear
       .map((dir) => ({ key: dir || "/", label: dir || "Top level", icon: "folder" as IconName, list: shown.filter((s) => dirOf(s.data.path) === dir) }));
   const live = sources.filter((s) => s.data.state !== "deleted");
   const pickedLive = [...picked].filter((id) => live.some((s) => s.id === id));
+  const rereads = live.filter(s => picked.has(s.id) && s.data.state === "processed");
   const narrowPane = pane ?? (setup ? "panel" : panel === "workspace" ? "preview" :
     initialNarrowPane({ hasCourse: !!code, hasFile: !!fileId, panelParam: panel }));
   const { showLeft, showRight } = visiblePanes({ wide, hasCourse: !!code, leftOpen, rightOpen, narrowPane });
@@ -181,6 +186,9 @@ function CourseSources({ courseId, params }: { courseId: string; params: URLSear
             <div className="space-y-3 border-b border-slate-100 p-3">
               {code ? <UpdateBar courseId={courseId} code={code} onError={setError} /> : <p className="text-xs text-slate-500">Make this folder a course to see its files.</p>}
               {!!live.length && <Progress counts={counts} total={live.length} />}
+              {live.some(noMatches) && !processingFiles && (
+                <p className="text-xs text-amber-800">For files marked “No matches”, open Study pages, look for new concepts and approve missing topics before reprocessing.</p>
+              )}
               {processingFiles && <p className="text-xs text-slate-500">Saved file results update when this run is applied. Live progress is in the pipeline.</p>}
               {!!counts.failed && !processingFiles && (
                 <button className="btn btn-secondary btn-sm" onClick={() => {
@@ -272,7 +280,7 @@ function CourseSources({ courseId, params }: { courseId: string; params: URLSear
               <div role="status" className="flex items-center gap-2 border-t border-slate-200 px-3 py-2.5 text-sm">
                 <span className="min-w-0 flex-1 font-medium text-slate-800">{pickedLive.length} ticked</span>
                 <button className="btn btn-ghost btn-sm" onClick={() => setPicked(new Set())}>Clear</button>
-                {code && <button className="btn btn-primary btn-sm" onClick={processing}>Process…</button>}
+                {code && <button className="btn btn-primary btn-sm" onClick={processing}>{rereads.length === pickedLive.length ? "Reprocess…" : "Process…"}</button>}
               </div>
             )}
           </aside>
@@ -298,7 +306,7 @@ function CourseSources({ courseId, params }: { courseId: string; params: URLSear
                 <span className="min-w-0 flex-1">
                   <span className="flex min-w-0 items-center gap-2">
                     <span className="truncate text-sm font-semibold text-slate-900" title={file.data.path}>{file.data.name}</span>
-                    <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ${STATE[file.data.state][1]}`}>{STATE[file.data.state][0]}</span>
+                    <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ${STATE[file.data.state][1]}`}>{noMatches(file) ? "No matches" : STATE[file.data.state][0]}</span>
                   </span>
                   <span className="flex min-w-0 items-center gap-1 text-xs text-slate-500">
                     <span className="truncate">{[dirOf(file.data.path), size(file.data.size), file.data.processed && `processed ${new Date(file.data.processed.at).toLocaleDateString()}`, file.data.processed?.units !== undefined && `${file.data.processed.units} unit${file.data.processed.units === 1 ? "" : "s"}`, file.data.state === "failed" && file.data.error].filter(Boolean).join(" · ")}</span>
@@ -313,6 +321,12 @@ function CourseSources({ courseId, params }: { courseId: string; params: URLSear
                     {(["lecturer", "course", "textbook", "external"] as const).map((a) => <option key={a} value={a}>{AUTHORITY_TAG[a]}</option>)}
                   </select>
                 </label>
+                {code && file.data.state === "processed" && (
+                  <button className="btn btn-secondary btn-sm shrink-0" disabled={processingFiles} title="Select only this file to reprocess"
+                    onClick={() => { setPicked(new Set([file.id])); processing(); }}>
+                    <Icon name="refresh" /><span className="@max-lg:sr-only">Reprocess…</span>
+                  </button>
+                )}
                 {file.data.state !== "deleted" && (
                   <button className="btn btn-ghost btn-sm shrink-0" onClick={() => void markProcessed([file], file.data.state !== "processed")} title={file.data.state === "processed" ? "Mark as not processed" : "Mark as processed (until the pipeline does it)"}>
                     <Icon name={file.data.state === "processed" ? "x" : "check"} />
@@ -388,7 +402,7 @@ function useWide() {
 }
 
 function SourceRow({ source: s, showDir, open, onOpen, picked, onPick }: { source: SourceEntity; showDir: boolean; open: boolean; onOpen(): void; picked: boolean; onPick(on: boolean): void }) {
-  const [label, tone, dot] = STATE[s.data.state];
+  const [label, tone, dot] = noMatches(s) ? ["No matches", "bg-amber-50 text-amber-800", "bg-amber-500"] : STATE[s.data.state];
   const dir = showDir ? dirOf(s.data.path) : "";
   return (
     <li className={`relative flex items-center gap-2.5 px-3 py-1.5 text-sm transition-colors ${open ? "bg-brand-50" : picked ? "bg-slate-50" : "hover:bg-slate-50"}`} data-testid="source-row">

@@ -58,12 +58,12 @@ try {
   await inspection.getByLabel("Weeks to update").selectOption("only");
   await inspection.getByText("0 of 2 files in this update").waitFor({timeout:5000});
   const { token } = await api("/api/tokens", { name: "Workspace test" });
-  const claimPipeline = () => until(
+  const claimPipeline = (notebookId = id) => until(
     async () =>
       (
         await api(
           "/api/bridge/claim",
-          { agents: ["codex", "claude", "antigravity"], features: ["pipeline"], notebookId: id },
+          { agents: ["codex", "claude", "antigravity"], features: ["pipeline"], notebookId },
           token,
         )
       ).job,
@@ -265,6 +265,39 @@ try {
   console.log(
     "✓ Draft preview, checked notebook and working sandboxed activity on iPad, independent rewrite queued during the run",
   );
+
+  // Old bridges marked a file processed even when nothing matched its topics.
+  const course = id + "-reread", file = course + "-lab";
+  const seed = (key, kind, data) => ({ id: key, notebookId: course, kind, parentId: "", deleted: 0, hlc: Date.now() + "-0001-seed", data });
+  const pdf = { class: "readable", origin: "folder", size: 4000, modifiedAt: t, addedAt: t, seenAt: t };
+  await api("/api/sync", { since: 0, events: [], changes: [
+    seed(course, "folder", { name: "Labs", createdAt: t, course: { code: "LAB", concepts: [{ id: "C1", label: "MATLAB", week: 1 }] } }),
+    seed(file, "source", { ...pdf, name: "Lab.pdf", path: "Lab.pdf", state: "processed", fingerprint: "lab",
+      processed: { fingerprint: "lab", at: t, units: 0 } }),
+    seed(course + "-pending", "source", { ...pdf, name: "Next.pdf", path: "Next.pdf", state: "new", fingerprint: "next" }),
+  ] });
+  await mac.page.goto(BASE + "/sources?course=" + course);
+  const lab = mac.page.getByTestId("source-row").filter({ hasText: "Lab.pdf" });
+  await lab.getByText("No matches", { exact: true }).waitFor();
+  await lab.getByText("Lab.pdf", { exact: true }).click();
+  await mac.page.getByTitle("Select only this file to reprocess").click();
+  const posting = mac.page.waitForRequest(req => req.url().endsWith("/api/jobs") && req.method() === "POST");
+  await mac.page.getByRole("button", { name: "Reprocess 1 ticked" }).click();
+  const reread = JSON.parse((await posting).postDataJSON().files.find(f => f.path === "pipeline.json").text);
+  assert.deepEqual(reread.only, [file]);
+  assert.equal(reread.sources.find(s => s.id === file).state, "processed");
+  const retry = (await claimPipeline(course)).value;
+  await api("/api/bridge/jobs/" + retry.id, {
+    claimId: retry.claimId, status: "done", output: "Read one file.",
+    files: [{ path: "result.json", mime: "application/json", text: JSON.stringify({
+      version: 1, course: "LAB", step: "process", processed: [{ id: file, fingerprint: "lab", units: 1, dropped: 0, events: 0 }],
+      failed: [], skipped: [], pages: [], deferredWeeks: [], touched: [], warnings: [],
+      report: { version: 1, sources: [{ id: file, units: 1, dropped: [], droppedCount: 0, mathsPictures: [] }], weeks: [] },
+    }) }],
+  }, token);
+  await ipad.page.goto(BASE + "/sources?course=" + course);
+  assert.ok(await until(async () => (await rows(ipad.page, course, "source")).some(s => s.id === file && s.data.processed?.units === 1), 20000));
+  console.log("✓ Reprocessing updates the selected file on both devices and leaves pending files out of the job");
 } finally {
   await close();
 }

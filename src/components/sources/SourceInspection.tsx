@@ -27,6 +27,7 @@ export function useSourceSelection(course: FolderEntity, sources: SourceEntity[]
   const selection = sourceSelection(sources, plan, data, ids, processingFor(prefs).excludeBookPdfs);
   return {
     ...selection,
+    reprocessing: selection.files.length > 0 && selection.files.every(s => s.data.state === "processed"),
     ready: courseWeeks(data).length > 0,
     assign: () => startPipeline(course, "assign", { only: ids }),
     plan,

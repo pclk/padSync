@@ -41,6 +41,17 @@ it("plans nine PDF pages locally, skips exact duplicates and reports only uncove
   expect(agent).toHaveBeenCalledOnce();
 });
 
+it("always plans a selected reread even if the topic already has coverage", async () => {
+  const reread: PipelineSource = { id: "a", name: "a.pdf", path: "a.pdf", class: "readable", state: "processed", fingerprint: "a", modifiedAt: 1 };
+  const pending = { ...reread, id: "b", name: "b.pdf", path: "b.pdf", state: "new" as const, fingerprint: "b" };
+  const agent = vi.fn(async () => ({ files: [{ slot: 1, use: "reserve", reason: "Additional examples" }] }));
+  const run = async (sources: PipelineSource[]) => proposeSources(sources, topics, planning, async () => ({ week: 1 }),
+    { agent, progress }, await evidence());
+  expect((await run([reread])).files[0].use).toBe("read");
+  expect(agent).not.toHaveBeenCalled();
+  expect((await run([reread, pending])).files.map(f => f.use)).toEqual(["read", "reserve"]);
+});
+
 it("keeps a savings margin, without credit for duplicates, unless the student prioritizes coverage", async () => {
   const files = [file("a", "read"), file("b", "reserve", 100), file("c", "skip"), { ...file("copy", "skip"), fingerprint: "c" }];
   const plan = { ...planning, files };

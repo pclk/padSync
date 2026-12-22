@@ -138,7 +138,7 @@ export function PipelineWorkspace(props: Props) {
                   .catch((e) => fail(e.message));
               }}
             >
-              {assisted ? "Plan update" : props.picked.length ? "Process " + selection.files.length + " ticked" : "Process pending files"}
+              {assisted ? "Plan update" : props.picked.length ? (selection.reprocessing ? "Reprocess " : "Process ") + selection.files.length + " ticked" : "Process pending files"}
             </button>}</>
           ) : <button onClick={props.processing}>Set up concepts</button>
         )}

@@ -1,7 +1,34 @@
+import PadModel
 import XCTest
 @testable import padSync
 
 final class SourceWeekTests: XCTestCase {
+    func testReprocessingSelectionIsExplicitAndVersionBound() {
+        func item(_ id: String, _ state: String, _ fingerprint: String, sourceClass: String = "readable") -> MacSourcesModel.SourceItem {
+            let row = Entity(id: id, kind: .source, notebookId: "course", parentId: "",
+                             data: .object(["fingerprint": .string(fingerprint), "processed": .object(["units": .int(0)])]),
+                             hlc: "", deleted: false, dirty: false)
+            return .init(id: id, courseId: "course", name: id, path: id, state: state, sourceClass: sourceClass, sizeBytes: 1, raw: row)
+        }
+        let done = item("lecture", "processed", "one")
+        let pending = item("notes", "new", "two")
+        var selection = MacSourceSelection()
+        XCTAssertTrue(done.noMatches)
+        XCTAssertFalse(item("events", "processed", "schedule", sourceClass: "admin").noMatches)
+        XCTAssertFalse(selection.includes(done))
+        XCTAssertTrue(selection.includes(pending))
+        selection.set(done, selected: true)
+        selection.set(pending, selected: false)
+        XCTAssertTrue(selection.includes(done))
+        XCTAssertFalse(selection.includes(pending))
+        let replacement = item("lecture", "processed", "replacement")
+        XCTAssertFalse(selection.includes(replacement))
+        selection.reconcile([replacement])
+        XCTAssertEqual(selection, MacSourceSelection())
+        selection.set(item("removed", "deleted", "three"), selected: true)
+        XCTAssertTrue(selection.reprocess.isEmpty)
+    }
+
     func testWeekLabels() {
         XCTAssertEqual(MacTeachingWeek.fileWeek("Week 09/Week 9 notes.pdf", lectures: false), 9)
         XCTAssertEqual(MacTeachingWeek.fileWeek("wk_04.pdf", lectures: false), 4)

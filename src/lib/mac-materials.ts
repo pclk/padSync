@@ -26,6 +26,7 @@ interface Request {
   preset?: Preset;
   pending?: string[];
   picked?: string[];
+  reprocess?: Record<string, string>;
   change?: ProcessingChange;
   refreshCatalog?: boolean;
 }
@@ -147,20 +148,23 @@ export async function macMaterials(request: Request) {
     const pending = all.filter(s => ["new", "changed", "failed"].includes(s.data.state));
     let prefs = read(keys.processing, DEFAULT_PROCESSING);
     const picked = request.picked && new Set(request.picked);
-    const sources = picked ? pending.filter(s => picked.has(s.id)) : pending;
+    const sources = picked ? all.filter(s => s.data.state !== "deleted" && picked.has(s.id)) : pending;
     if (picked && sources.length !== picked.size) throw new Error("The file list changed. Reload to review it.");
     if (action === "assign") return await startPipeline(folder, "assign", { only: request.picked });
     if (action === "process") {
       const ids = new Set(request.pending);
-      if (!concepts.length || !sources.length || ids.size !== pending.length || pending.some(s => !ids.has(s.id)))
+      const rereads = sources.filter(s => s.data.state === "processed");
+      if (!concepts.length || !sources.length || ids.size !== pending.length || pending.some(s => !ids.has(s.id)) ||
+          rereads.length !== Object.keys(request.reprocess ?? {}).length ||
+          rereads.some(s => request.reprocess?.[s.id] !== s.data.fingerprint))
         throw new Error("Files or topics are still syncing. Reload to review the latest list.");
       if (refresh || proposal || !preset || !Object.hasOwn(PRESETS, preset)) throw new Error("Review the pending changes first.");
       writeValue(keys.processing, { ...prefs, selected: preset });
-      const useAll = sources.length === pending.length && read(keys.workflow, defaultWorkflow).mode !== "manual";
+      const useAll = !rereads.length && sources.length === pending.length && read(keys.workflow, defaultWorkflow).mode !== "manual";
       return await startPipeline(folder, "process", { only: useAll ? undefined : sources.map(s => s.id), reusePending: true });
     }
     if (action === "inspect") {
-      const row = sourceSelection(all,plan,course).rows.find(r=>r.id===request.file);
+      const row = sourceSelection(all,plan,course,request.file ? [request.file] : undefined).rows.find(r=>r.id===request.file);
       if (!row?.pdf || row.fingerprint!==request.fingerprint) throw new Error("The PDF changed. Reload the list.");
       return (await import("./inspect-pdf")).checkPdf(course.code,row.path,row.fingerprint,row.choice.pages,row.admin);
     }
