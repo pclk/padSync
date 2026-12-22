@@ -99,6 +99,8 @@ final class ControlsOverlay: UIView {
         promptIcon.sizeToFit()
         promptIcon.center = CGPoint(x: rail.diameter(.prompts) / 2, y: rail.diameter(.prompts) / 2)
         promptCircle.addSubview(promptIcon)
+        promptCircle.isAccessibilityElement = true
+        promptCircle.accessibilityTraits = .button
         promptCircle.accessibilityLabel = "Chat prompts: tap to choose, or hold and drag towards one"
         dialogueIcon.image = UIImage(systemName: "waveform", withConfiguration: UIImage.SymbolConfiguration(pointSize: (rail.diameter(.dialogue) * 0.4).rounded(), weight: .medium))
         dialogueIcon.sizeToFit()
