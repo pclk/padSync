@@ -1,6 +1,7 @@
 import Foundation
 import PencilKit
 import Testing
+import UIKit
 @testable import padSync
 
 @MainActor
@@ -78,6 +79,28 @@ struct DeviceSettingsTests {
         #expect(s.gestures[.twoTap] == .undo && s.gestures[.fingerHold] == .lassoHold)
         #expect(s.rail.tools == [.pen, .highlighter, .eraser, .painter, .lasso, .text])
         #expect(s.tool.kind == .pen && s.tool.penSize == 3.4)
+    }
+
+    @MainActor @Test func restoredPromptButtonOpensTheSavedPrompts() throws {
+        let settings = DeviceSettings(backup: backup([
+            "padsync.rail": #"{"hidden":["prompts"]}"#,
+            "padsync.prompts": #"[{"id":"custom","label":"My hint","text":"Give a hint"}]"#,
+        ]))
+        let actions = ControlsActions(
+            tool: { settings.tool }, setTool: { _ in }, undo: {}, redo: {}, canUndo: { false }, canRedo: { false },
+            prompts: { settings.prompts }, sendPrompt: { _ in }, close: {}, contents: {}, syncStatus: { "" },
+            pageMenu: { UIMenu() }, sectionSpan: { .section }, setSectionSpan: { _ in }, switchLassoShape: {}, pressDialogue: {}
+        )
+        let overlay = ControlsOverlay(actions: actions, rail: settings.rail)
+        overlay.frame = CGRect(x: 0, y: 0, width: 1024, height: 768)
+        overlay.layoutIfNeeded()
+        let button = overlay.promptCircle
+        #expect(overlay.bounds.contains(button.frame))
+        #expect(overlay.hitTest(button.center, with: nil) === button)
+        let press = try #require(button.press)
+        press.began(at: button.center)
+        press.ended(at: button.center)
+        #expect(press.fan?.items.map(\.key) == ["custom"])
     }
 
     @MainActor @Test func thePainterHasItsOwnColourFromThePensPaletteAndNoWidth() {

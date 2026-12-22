@@ -178,6 +178,14 @@ struct PromptSettingsView: View {
     var body: some View {
         let prompts = store.settings.prompts
         Form {
+            Toggle("Show prompt button in notebooks", isOn: Binding(
+                get: { store.settings.rail.showsPrompts },
+                set: { shown in
+                    var rail = store.settings.rail
+                    rail.showsPrompts = shown
+                    store.setRail(rail)
+                }
+            ))
             Section {
                 ForEach(prompts) { p in
                     Button { editing = p } label: {

@@ -164,7 +164,13 @@ struct RailLayout: Equatable, Sendable {
     }
     /// The circle's fan: the tools it shows, in its order.
     var tools: [ToolKind] { visible.compactMap(ToolKind.init(rawValue:)) }
-    var showsPrompts: Bool { visible.contains("prompts") }
+    var showsPrompts: Bool {
+        get { shows(.prompts) }
+        set {
+            hidden.removeAll { $0 == CircleKey.prompts.rawValue }
+            if !newValue { hidden.append(CircleKey.prompts.rawValue) }
+        }
+    }
     /// The dialogue circle (src/lib/dialogue.ts): its item is shown.
     var showsDialogue: Bool { visible.contains("dialogue") }
     func shows(_ key: CircleKey) -> Bool { key == .tools || visible.contains(key.rawValue) }
@@ -550,6 +556,13 @@ struct DeviceSettings: Equatable, Sendable {
             return try? JSONValue.parse(Data(v.utf8))
         }
         rail = RailLayout(json: value(Self.railKey))
+        // Before the iPad had a visibility switch, a hidden web prompt button could
+        // strand it there. Restore those layouts on read, including offline copies.
+        // Honour later edits from either client without writing over the backup.
+        let promptSwitchIntroduced: Int64 = 1_797_902_400_000 // 2026-12-22 01:20 UTC
+        if (backup?[Self.railKey]?["at"]?.int ?? 0) < promptSwitchIntroduced {
+            rail.showsPrompts = true
+        }
         prompts = ChatPrompt.normalize(value(Self.promptsKey))
         gestures = GestureBindings(json: value(Self.gesturesKey))
         tuning = GestureTuning(json: value(Self.tuningKey))
