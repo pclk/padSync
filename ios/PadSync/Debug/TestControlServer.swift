@@ -294,6 +294,55 @@ final class TestControlServer {
             return ["mounted": Array(vc.views.keys)]
         case "drawStroke":
             return try await drawStroke(body)
+        case "openPages":
+            // Pages of one section's ink mounted afresh, `together` at a time as when a notebook opens, with
+            // blank ones between (`blankSectionId`), and how many show a tile without its ink once settled
+            // (InkTiles). `inkMs`: how long each took to have its ink on the page. `zoomAfter`: ms until the
+            // pages are zoomed in, whether or not PencilKit has finished. The notebook stays as it was.
+            guard let vc = NotebookViewController.current, let sid = body["sectionId"] as? String, let section = vc.views[sid]?.section else { throw Failure("sectionId / not mounted") }
+            let blankSection = (body["blankSectionId"] as? String).flatMap { vc.views[$0]?.section }
+            var opened = 0, blank = 0, mended = 0
+            var inkMs: [Int] = []
+            for _ in 0..<(body["rounds"] as? Int ?? 5) {
+                let host = UIView(frame: CGRect(x: 0, y: 0, width: SectionView.pageWidth, height: 1810))
+                host.transform = CGAffineTransform(scaleX: 0.75, y: 0.75)
+                host.frame.origin = .zero
+                vc.view.addSubview(host)
+                var pages: [SectionView] = [], blanks: [SectionView] = []
+                let start = CACurrentMediaTime()
+                for _ in 0..<(body["together"] as? Int ?? 6) {
+                    pages.append(SectionView(section: section, index: 0, context: vc.context))
+                    if let blankSection { blanks.append(SectionView(section: blankSection, index: 1, context: vc.context)) }
+                }
+                for v in zip(pages, blanks).flatMap({ [$0, $1] }) + (blanks.isEmpty ? pages : []) {
+                    host.addSubview(v)
+                    v.showCanvas(top: 0, bottom: 1810, pixelsPerUnit: 1.5)
+                }
+                var waiting = pages
+                var zoom = (body["zoomAfter"] as? NSNumber)?.doubleValue
+                while CACurrentMediaTime() - start < (body["settle"] as? Double ?? 1500) / 1000 {
+                    waiting.removeAll { v in
+                        guard v.canvas.superview != nil, InkTiles.layers(in: v.canvas).contains(where: { $0.contents != nil }) else { return false }
+                        inkMs.append(Int((CACurrentMediaTime() - start) * 1000))
+                        return true
+                    }
+                    if let at = zoom, (CACurrentMediaTime() - start) * 1000 > at {
+                        zoom = nil
+                        for v in pages { v.showCanvas(top: 0, bottom: 905, pixelsPerUnit: 3) }
+                    }
+                    try await Task.sleep(for: .milliseconds(5))
+                }
+                for v in pages {
+                    opened += 1
+                    if v.canvas.drawing.strokes.isEmpty { throw Failure("a page opened without its ink") }
+                    if InkTiles.layers(in: v.canvas).isEmpty { throw Failure("PencilKit no longer draws in \(InkTiles.side) pt tiles: this check sees nothing") }
+                    if !InkTiles.lost(InkTiles.empty(in: v.canvas), drawing: v.canvas.drawing).isEmpty { blank += 1 }
+                    mended += v.mended
+                }
+                for v in pages + blanks { v.teardown() }
+                host.removeFromSuperview()
+            }
+            return ["opened": opened, "blank": blank, "mended": mended, "inkMs": inkMs.sorted()]
         case "eraseStroke":
             // As the eraser does: the stroke leaves the canvas and the section saves the erase.
             guard let vc = NotebookViewController.current, let sid = body["sectionId"] as? String, let id = body["id"] as? String else { throw Failure("sectionId / id") }

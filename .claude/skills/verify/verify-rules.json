@@ -35,6 +35,7 @@
     "native-recovery":  { "cmd": "npm run check:native-recovery", "simulator": true, "cost": 10, "mac": true },
     "native-artifacts": { "cmd": "node scripts/two-device/artifacts.mjs && node scripts/two-device/sheet-links.mjs", "simulator": true, "cost": 8, "mac": true },
     "native-near-miss": { "cmd": "node scripts/two-device/ft005-near-miss.mjs", "simulator": true, "cost": 6, "mac": true },
+    "native-ink-tiles": { "cmd": "node scripts/two-device/ink-tiles.mjs", "simulator": true, "cost": 3, "mac": true },
     "upgrade":          { "cmd": "npm run check:upgrade", "simulator": true, "cost": 25, "mac": true }
   },
   "rules": [
@@ -60,6 +61,7 @@
     { "why": "native app",                    "paths": "^ios/(?!.*\\.md$)",                                  "checks": ["ios-unit", "native-harness"] },
     { "why": "native store and migration",    "paths": "^ios/(PadSync/(Store|Data|Migration|Sync)|Packages/PadData)", "checks": ["native-recovery", "upgrade"] },
     { "why": "native eraser",                 "paths": "^ios/PadSync/.*(Eraser|Ink|Canvas|Section)", "checks": ["native-near-miss"] },
+    { "why": "how native pages draw their ink", "paths": "^(ios/PadSync/Notebook/(InkTiles|SectionView|NotebookViewController)\\.swift|scripts/two-device/ink-tiles\\.mjs)$", "checks": ["native-ink-tiles"] },
     { "why": "Mac installer isolation",       "paths": "^\\.claude/skills/ship/scripts/(ship\\.mjs|install-mac\\.(swift|test\\.mjs))$", "checks": ["mac-install"] },
     { "why": "Mac E2E harness",               "paths": "^scripts/two-device/mac-(app|native-shell)\\.mjs$", "checks": ["mac-app"] },
     { "why": "local resource limits",        "paths": "^(scripts/(apple-build\\.sh|host-lock\\.mjs|two-device/(sim-pool|sim-suite|native-harness|native-web|upgrade)\\.mjs)|vitest(\\.golden)?\\.config\\.mts|\\.claude/skills/_lib/padsync\\.mjs)$", "checks": ["unit"] },

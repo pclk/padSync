@@ -265,7 +265,7 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
             v.isHidden = true
             addSubview(v)
         }
-        addSubview(canvas)
+        // The canvas joins the page with its first ink (placeInk).
         selectionView.isHidden = true
         selectionView.onDrag = { [weak self] d, state in
             guard let self else { return }
@@ -298,6 +298,8 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
         observation?.cancel()
         pdfTask?.cancel()
         blocksTask?.cancel()
+        tileCheck?.cancel()
+        TileTurns.leave(self)
         editor?.resignFirstResponder()
         context.inking.remove(ObjectIdentifier(canvas))
     }
@@ -474,7 +476,7 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
                 b.sizeToFit()
                 // In the problem's top right corner, as .origin-link sits on the web: nothing moves.
                 b.frame.origin = CGPoint(x: action.x + action.w - b.frame.width, y: action.y)
-                self.insertSubview(b, aboveSubview: self.canvas)
+                self.insertOverInk(b)
                 self.sheetLinks.append(b)
             }
         }
@@ -610,9 +612,51 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
     //   and new strokes) enlarged towards the bottom right until it's made again: seen with a
     //   page-height canvas plus room, and a window kept tall while zooming in. So its height on
     //   screen is capped at maxPixels, whatever the zoom or the page's length.
+    // - It joins the page only once the page's first ink is on it, already in its place, and while no
+    //   other page's canvas is being built: PencilKit loses tiles when builds overlap (InkTiles).
 
     /// The tallest the canvas may be on screen, in pixels.
     static let maxPixels: CGFloat = 6000
+
+    /// The canvas has its first ink, or there is none to wait for.
+    private var inkReady = false
+    /// The canvas is on the page; before that it may be waiting for its turn.
+    private var canvasJoined = false
+    private var canvasWaits = false
+
+    private func placeInk() {
+        inkReady = true
+        offerCanvas()
+    }
+
+    /// The canvas joins the page once it has its ink and the page has its place (one made ahead of
+    /// being shown hasn't).
+    private func offerCanvas() {
+        guard inkReady, shown != nil, !canvasJoined, !canvasWaits else { return }
+        // A blank page has no ink to lose, and PencilKit never says it's done with one: it's ready to
+        // be written on at once.
+        guard !canvas.drawing.strokes.isEmpty else { return joinCanvas() }
+        canvasWaits = true
+        TileTurns.take(self) { [weak self] in
+            self?.joinCanvas()
+            return true
+        }
+    }
+
+    private func joinCanvas() {
+        canvasWaits = false
+        canvasJoined = true
+        placeCanvas()
+        insertSubview(canvas, aboveSubview: visibleInk)
+    }
+
+    /// Puts `view` over the ink, whether or not the canvas has joined the page yet.
+    private func insertOverInk(_ view: UIView) {
+        insertSubview(view, aboveSubview: canvas.superview === self ? canvas : visibleInk)
+    }
+
+    /// Whether any of this page is on the screen (TileTurns).
+    var isOnScreen: Bool { shown.map { $0.top < height && $0.bottom > 0 } ?? false }
 
     /// The part of this section on screen (section units) and how many pixels one unit is.
     private var shown: (top: CGFloat, bottom: CGFloat, pixels: CGFloat)?
@@ -622,11 +666,12 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
     /// lift); its height changes only with the zoom, in steps, and at once if over the cap.
     func showCanvas(top: CGFloat, bottom: CGFloat, pixelsPerUnit: CGFloat) {
         shown = (top, bottom, max(pixelsPerUnit, 0.01))
+        offerCanvas()
         placeCanvas()
     }
 
     private func placeCanvas() {
-        guard let shown else { return }
+        guard let shown, canvasJoined else { return }
         let screen = max(1, shown.bottom - shown.top)
         let cap = Self.maxPixels / shown.pixels
         var f = canvas.frame
@@ -644,8 +689,92 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
         if f != canvas.frame {
             canvas.frame = f
             canvas.contentOffset = CGPoint(x: 0, y: f.minY)
+            watchTiles()
         }
         canvas.contentSize = CGSize(width: Self.pageWidth, height: max(height, f.maxY))
+    }
+
+    // MARK: Lost tiles (InkTiles)
+
+    /// Counts the times PencilKit was set to build this canvas's tiles by us, so a look at one build
+    /// never judges the next.
+    private var tileBuild = 0
+    private var tilesUnchecked = false
+    private var looking = false
+    private var tileCheck: Task<Void, Never>?
+    private var tileMends = 0
+    /// How many times this page's tiles were mended (the harness's check).
+    private(set) var mended = 0
+    /// A tile to mend was found under the Pencil: it's mended after the lift.
+    private var mendWaits = false
+    /// Enough to get past a tile lost again; a canvas that can't be mended isn't rebuilt for ever.
+    private static let maxTileMends = 3
+
+    /// The canvas was given ink or moved, so PencilKit is building tiles: they're looked over when it
+    /// says it's done, and once more when it surely is (after a new height it doesn't always say).
+    private func watchTiles() {
+        tileMends = 0
+        lookOverTiles()
+    }
+
+    private func lookOverTiles() {
+        tileBuild += 1
+        tilesUnchecked = true
+        mendWaits = false
+        tileCheck?.cancel()
+        // A mend is a new height, which PencilKit often says nothing after: looked at sooner.
+        let waits: [Double] = tileMends > 0 ? [0.35, 1.65] : [2]
+        tileCheck = Task { [weak self] in
+            for wait in waits {
+                try? await Task.sleep(for: .seconds(wait))
+                guard !Task.isCancelled else { return }
+                self?.tilesUnchecked = wait != waits.last
+                await self?.mendTiles()
+            }
+        }
+    }
+
+    func canvasViewDidFinishRendering(_ canvasView: PKCanvasView) {
+        TileTurns.finished(self)
+        // One look at a time: a lasso drag finishes a build every frame, and the last check covers it.
+        guard tilesUnchecked, !looking else { return }
+        looking = true
+        Task { [weak self] in
+            await self?.mendTiles()
+            self?.looking = false
+        }
+    }
+
+    /// Has PencilKit build the canvas's tiles again if one is missing its ink. Only a new height does
+    /// that: setting the same drawing or asking for a redraw leaves the tile blank.
+    private func mendTiles() async {
+        let build = tileBuild
+        let lost = await lostTiles()
+        guard !lost.isEmpty else { return }
+        // Still blank a moment later: not one it was only just drawing.
+        try? await Task.sleep(for: .milliseconds(150))
+        let still = await lostTiles()
+        guard build == tileBuild, still.contains(where: lost.contains), tileMends < Self.maxTileMends else { return }
+        TileTurns.take(self) { [weak self] in
+            // Something else had the canvas built again meanwhile: that build gets its own look.
+            guard let self, build == self.tileBuild else { return false }
+            guard !self.context.inking.contains(ObjectIdentifier(self.canvas)) else {
+                self.mendWaits = true
+                return false
+            }
+            self.tileMends += 1
+            self.mended += 1
+            self.canvas.frame.size.height += self.tileMends.isMultiple(of: 2) ? 1 : -1
+            self.lookOverTiles()
+            return true
+        }
+    }
+
+    private func lostTiles() async -> [CGRect] {
+        guard window != nil else { return [] }
+        let empty = InkTiles.empty(in: canvas), drawing = canvas.drawing
+        guard !empty.isEmpty else { return [] }
+        return await Task.detached(priority: .utility) { InkTiles.lost(empty, drawing: drawing) }.value
     }
 
     private var bottomCache: [String: (hlc: String, bottom: Double)] = [:]
@@ -792,6 +921,7 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
                     // to load, so it counts as loaded (an Ask AI snapshot needn't wait it out).
                     if strokes == self.seenStrokes {
                         self.strokesLoaded = true
+                        self.placeInk()
                         continue
                     }
                     // Held back while the Pencil is down, and while an erase is still provisional
@@ -802,7 +932,10 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
                         self.pendingRemote = true
                     }
                 }
-            } catch {}
+            } catch {
+                // Its ink can't be read, but the page can still be written on.
+                if !Task.isCancelled { self?.placeInk() }
+            }
         }
     }
 
@@ -826,6 +959,7 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
         // change hasn't been delivered) would be wiped by the merge: save it first.
         if !saveInk() {
             pendingRemote = true
+            placeInk()
             return
         }
         // A page mounting with an empty canvas (scrolling into it): its ink is read and decoded
@@ -858,9 +992,11 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
                     applying = true
                     canvas.drawing = PKDrawing(strokes: prepared.strokes.map(\.1))
                     applying = false
+                    watchTiles()
                 }
                 pendingRemote = false
                 strokesLoaded = true
+                placeInk()
                 relayout()
                 drawUnderLayers()
                 return
@@ -926,9 +1062,11 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
             applying = true
             canvas.drawing = drawing
             applying = false
+            watchTiles()
         }
         pendingRemote = false
         strokesLoaded = true
+        placeInk()
         relayout()
         drawUnderLayers()
     }
@@ -987,6 +1125,7 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
         else if pendingRemote { Task { try? await reload() } }
         // A move held back while the Pencil was down.
         placeCanvas()
+        if mendWaits { lookOverTiles() }
     }
 
     func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) {
@@ -1354,6 +1493,7 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
         applying = true
         canvas.drawing = drawing
         applying = false
+        watchTiles()
         var claimed: [StrokeCodec.Key: [String]] = [:]
         for (e, key) in saved {
             if e.deleted || e.parentId != section.id {
@@ -1416,6 +1556,7 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
         applying = true
         canvas.drawing = drawing
         applying = false
+        watchTiles()
         if save { canvasViewDrawingDidChange(canvas) }
     }
 
@@ -1577,7 +1718,7 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
         view.onMove = { [weak self] dx, dy in self?.saveText(id) { TextBoxes.moved($0, dx: dx, dy: dy) } }
         view.onResize = { [weak self] w in self?.saveText(id) { TextBoxes.resized($0, width: w) } }
         view.onDelete = { [weak self] in self?.deleteText(id) }
-        insertSubview(view, aboveSubview: canvas)
+        insertOverInk(view)
         return view
     }
 

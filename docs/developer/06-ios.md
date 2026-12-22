@@ -69,6 +69,13 @@ clock and EPUB import.
    `requestEditSync()`, which takes the shorter of the edit and send delays.
    The engine exchanges rows over `SyncSocket` or HTTP.
 
+**Opening a page.** PencilKit draws a canvas's ink as 512-point tiles in the background, and it can
+lose one when several canvases draw at once or one changes while it's still drawing. The page then
+showed a blank square where there was handwriting; the ink itself was safe in the store. So a page's
+canvas joins it only once its ink is on it, and pages with ink take turns, the ones on screen first
+(`TileTurns` in `InkTiles.swift`). `SectionView` also looks for lost tiles whenever it has changed a
+canvas, such as after a zoom or ink from the Mac, and has them drawn again.
+
 Ink from other devices flows the other way: `SyncEngine` stores the incoming rows, and
 `InkMerge.plan` works out how to apply them to the open canvas.
 

@@ -6,14 +6,15 @@
 //        [--from ~/Downloads/recording.json | --template write|section-grow|zoomed|erase-near-miss|eraser-hit]
 //        [--platform web|native|both]
 //   node .claude/skills/ink-bug/scripts/ink-repro.mjs web <slug>                       # replay through the real ink engine (vitest)
-//   node .claude/skills/ink-bug/scripts/ink-repro.mjs native <slug> [--scenario write|section-grow|lasso-move|erase]
+//   node .claude/skills/ink-bug/scripts/ink-repro.mjs native <slug> [--scenario write|section-grow|lasso-move|erase|open]
 //        [--shots 6] [--scale 1]                                                     # native app in a simulator beside a Mac browser
 //   node .claude/skills/ink-bug/scripts/ink-repro.mjs both <slug>
 //   node .claude/skills/ink-bug/scripts/ink-repro.mjs ledger [--native]               # every past regression, rerun
 //
 // The native run watches the canvas while it draws: it polls the section's rendered strokes every
 // ~40 ms and fails when a stroke that wasn't moved changes its bounds (a hop, shift or resize) or
-// vanishes and comes back (a blink), then checks the Mac's store converges.
+// vanishes and comes back (a blink), then checks the Mac's store converges. `--scenario open` opens
+// many pages instead, and fails when one shows a blank square in its ink.
 
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
@@ -85,6 +86,11 @@ async function webRun(s) {
 }
 
 async function nativeRun(s, scenario, { shots = 6, scale = 1 } = {}) {
+  if (scenario === "open") {
+    const r = await run("node", ["scripts/two-device/ink-tiles.mjs"], { timeout: 30 * 60_000 });
+    const lines = `${r.stdout}\n${r.stderr}`.split("\n").filter((l) => /^[✓✗]/.test(l));
+    return { name: `native ${s} (open)`, ok: r.code === 0, detail: lines.join(" / ") || `exit ${r.code}` };
+  }
   const outDir = path.join(os.tmpdir(), "padsync-ink", s, new Date().toISOString().replace(/[:.]/g, "-"));
   mkdirSync(outDir, { recursive: true });
   let steps;
@@ -197,7 +203,7 @@ if (cmd === "new") {
   }
   emit({ ok: true, steps, next: [
     `Write the failing assertion in ${path.relative(REPO, testFor(slug))} and see it fail: node .claude/skills/ink-bug/scripts/ink-repro.mjs web ${slug}`,
-    `If it shows on the iPad: node .claude/skills/ink-bug/scripts/ink-repro.mjs native ${slug} --scenario <write|section-grow|lasso-move|erase|fixture>`,
+    `If it shows on the iPad: node .claude/skills/ink-bug/scripts/ink-repro.mjs native ${slug} --scenario <write|section-grow|lasso-move|erase|open|fixture>`,
     "Fix, rerun both, then fill the ledger row's cause, fix commit and set status fixed; PENCIL_UPDATE_BASELINES=1 only if the baseline change is intended",
   ] });
 } else if (cmd === "web") {
@@ -226,7 +232,7 @@ if (cmd === "new") {
     }
   }
   for (const r of rows.filter((x) => !existsSync(testFor(x.slug)))) steps.push({ name: `${r.slug}: ${r.symptom}`, ok: "skipped", detail: "no automated test yet: add one when this area is touched" });
-  if (a.native) for (const sc of ["write", "section-grow", "lasso-move", "erase"]) steps.push(await nativeRun(`ledger-${sc}`, sc));
+  if (a.native) for (const sc of ["write", "section-grow", "lasso-move", "erase", "open"]) steps.push(await nativeRun(`ledger-${sc}`, sc));
   emit({ ok: steps.every((s) => s.ok !== false), steps });
 } else {
   console.error("usage: ink-repro.mjs new|web|native|both|ledger …");

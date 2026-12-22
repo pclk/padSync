@@ -21,7 +21,7 @@ node $I ledger [--native]                      # every past regression + all Pen
 
 1. **Classify.** Which device (iPad native app, Mac web, or both)? Which moment: while writing, at lift, during zoom or scroll, when the section grows, after lasso or erase? Ask the user for a Pencil lab recording if the bug is about stroke shape or feel: Settings → Troubleshooting → Pencil lab → Record → Save file.
 2. **`new`** makes the fixture (from the recording, or a template close to the symptom), `tests/ink-regressions/<slug>.test.ts` with an assertion that fails on purpose, and a row in `tests/fixtures/pencil/REGRESSIONS.md`. Replace the failing assertion with one that **shows the bug**, and run `web` to see it fail for the right reason.
-3. **Native:** run `native --scenario` with the closest scenario (`write`, `section-grow`, `lasso-move`, `erase`, or `fixture` to draw the recording's strokes). It polls the section's rendered strokes about every 40 ms and reports:
+3. **Native:** run `native --scenario` with the closest scenario (`write`, `section-grow`, `lasso-move`, `erase`, `open` for ink missing when a page opens, or `fixture` to draw the recording's strokes). It polls the section's rendered strokes about every 40 ms and reports:
    - `jump` / `shift`: a stroke that wasn't moved changed its bounds.
    - `blink`: a stroke vanished and came back.
    - the Mac failing to converge.
@@ -34,6 +34,7 @@ node $I ledger [--native]                      # every past regression + all Pen
 
 ## Limits worth knowing
 
+- PencilKit's tile races (`blank-tiles`) don't happen in the unit-test host, however often you try; they do in the harness app. Check that a test fails on the old code before trusting it.
 - `drawStroke` in the native harness sets the canvas drawing directly. It exercises saving, re-layout, rendering and sync, but not PencilKit's live touch path. Bugs that only happen *during* a real Pencil stroke need a recording from the device, plus `-recordPencilOutcome` (see "Pencil fixtures, latency and profiling" in `docs/developer/12-testing-and-operations.md`), or the user's eyes. Say so instead of claiming a fix you couldn't observe.
 - Touch-to-ink latency can't be measured in software. It needs the 240 fps camera procedure (`scripts/pencil-latency.mjs`).
 - On a physical iPad, use the `ship` skill to install. Then ask the user to try the exact gesture that failed, and say which gesture.

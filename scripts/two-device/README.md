@@ -147,6 +147,9 @@ row and names the first mismatch (`tests/three-store-compare.test.ts`).
   the Mac adds Corrections through its layer control, the iPad overlays them faintly; every stroke on
   its layer in all three stores, and the iPad's view kept, after cold reopens.
 
+`node scripts/two-device/ink-tiles.mjs` opens 210 pages and fails if any shows a blank square where
+there is handwriting (PencilKit's tile race, `InkTiles.swift`), including when zoomed mid-draw.
+
 ### On a physical iPad (can't be simulated)
 
 With the app signed in on a real iPad and the Mac's web app open on the same notebook:
