@@ -127,8 +127,12 @@ configuration and failure diagnostics.
 PencilKit, sync engine and socket) with signed-in Chromium on Mac in a
 dedicated local Worker room.
 
-On the same Mac account, worktrees queue for a single test iPad and a single
-Apple build at a time. Within a run the harness reinstalls the app for each
+On the same Mac account, browser batches and simulator tests queue for one
+slot because the native harness also runs Chromium and a Worker. Apple builds
+queue separately.
+The simulator profiler and native screenshot and ink tools use the same test
+iPad. Screenshot tours switch to a managed phone after finishing the iPad shots.
+Within a run the harness reinstalls the app for each
 scenario and keeps the simulator warm. The runner shuts down its iPad at the end
 and reuses the same device on the next run.
 

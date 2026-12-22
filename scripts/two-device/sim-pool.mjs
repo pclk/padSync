@@ -1,67 +1,97 @@
-// One verifier-owned iPad per Mac user. Never borrow a personal iPad as the
-// default test target, even when another checkout is already using the pool.
+// One verifier-owned simulator at a time per Mac user. Never install over a
+// personal device by default, even for screenshots or profiling.
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { hostLock, stateDir } from "../host-lock.mjs";
+import { setTimeout as wait } from "node:timers/promises";
+import { deviceCheckLock, stateDir } from "../host-lock.mjs";
 
-const name = "padSync verification";
-const record = path.join(stateDir, "verification-ipad");
 const simctl = (...args) => execFileSync("xcrun", ["simctl", ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
 const listDevices = () => JSON.parse(simctl("list", "devices", "available", "-j")).devices;
 
-function baseSimulatorInfo(devices) {
-  for (const runtime of Object.keys(devices).filter((r) => r.includes("iOS")).sort().reverse()) {
-    const ipads = devices[runtime].filter((d) => d.name.startsWith("iPad"));
-    const ipad = ipads.find((d) => /Pro 13/.test(d.name)) ?? ipads.find((d) => /Pro/.test(d.name)) ?? ipads[0];
-    if (ipad) return { ...ipad, runtime };
+// Older worktrees create padsync-test-<pid>-<tag>-<nonce> before booting.
+// They don't hold our lock. Let a live owner finish, never touch its clone.
+function liveClone(device) {
+  const match = /^padsync-test-([1-9]\d*)-.+-[a-f0-9]{6}$/.exec(device.name);
+  if (!match) return false;
+  try { process.kill(Number(match[1]), 0); return true; }
+  catch (error) { return error.code === "EPERM"; }
+}
+
+async function waitForLegacyRuns() {
+  let devices = listDevices();
+  let warned = false;
+  while (Object.values(devices).flat().some(liveClone)) {
+    if (!warned) console.error("Waiting for an older padSync simulator run. Use sim-suite.mjs -- for older worktrees.");
+    warned = true;
+    await wait(2000);
+    devices = listDevices();
   }
-  throw new Error("No iPad simulator: install one in Xcode, or set SIMULATOR_ID.");
+  return devices;
 }
 
-// The interactive profiler still selects a regular simulator.
-export function baseSimulator() {
-  return process.env.SIMULATOR_ID || baseSimulatorInfo(listDevices()).udid;
-}
-
-function managedDevice() {
-  const devices = listDevices();
-  const base = baseSimulatorInfo(devices);
+function managedDevice(devices, kind) {
+  const name = kind === "iPad" ? "padSync verification" : "padSync verification phone";
+  const record = path.join(stateDir, "verification-" + kind.toLowerCase());
   const saved = existsSync(record) && readFileSync(record, "utf8").trim();
-  const match = devices[base.runtime].find((d) => d.udid === saved && d.name === name && d.deviceTypeIdentifier === base.deviceTypeIdentifier);
-  if (match) return match.udid;
-  const udid = simctl("create", name, base.deviceTypeIdentifier, base.runtime).trim();
-  writeFileSync(record, udid, { mode: 0o600 });
-  return udid;
+  const preferred = kind === "iPad" ? /Pro 13/ : /18 Pro/;
+  for (const runtime of Object.keys(devices).filter((r) => r.includes("iOS")).sort().reverse()) {
+    const models = devices[runtime].filter((d) => d.name.startsWith(kind));
+    const base = models.find((d) => preferred.test(d.name)) ?? models.find((d) => /Pro/.test(d.name)) ?? models[0];
+    if (!base) continue;
+    const match = devices[runtime].find((d) => d.udid === saved && d.name === name && d.deviceTypeIdentifier === base.deviceTypeIdentifier);
+    if (match) return match.udid;
+    const udid = simctl("create", name, base.deviceTypeIdentifier, runtime).trim();
+    writeFileSync(record, udid, { mode: 0o600 });
+    return udid;
+  }
+  throw new Error(`No ${kind} simulator installed in Xcode.`);
+}
+
+function shutdown(udid) {
+  try { simctl("shutdown", udid); }
+  catch (error) {
+    if (!/current state: Shutdown/i.test(String(error.stderr))) throw error;
+  }
 }
 
 // A suite owns the lock while its sequential child scenarios borrow the UDID.
-// Direct invocations and explicit SIMULATOR_IDs also queue, but only the managed
-// device is shut down. A caller-selected device keeps its existing lifecycle.
+// Explicit devices queue too, but the caller keeps control of their lifecycle.
 export async function acquireSimulator(explicit = process.env.SIMULATOR_ID) {
-  if (explicit && explicit === process.env.PADSYNC_SIMULATOR_LEASE) {
-    return { udid: explicit, release() {} };
+  const borrowed = explicit && explicit === process.env.PADSYNC_SIMULATOR_LEASE;
+  if (!borrowed && process.env.SIMULATOR_ID && process.env.SIMULATOR_ID === process.env.PADSYNC_SIMULATOR_LEASE) {
+    throw new Error("A nested simulator command must use the device held by its suite");
   }
-  const unlock = await hostLock("simulator");
+  const unlock = borrowed ? null : await deviceCheckLock();
   try {
-    const udid = explicit || managedDevice();
+    const devices = borrowed ? null : await waitForLegacyRuns();
+    const udid = explicit || managedDevice(devices, "iPad");
+    let owned = explicit ? null : udid;
     let released = false;
     return {
       udid,
+      // A screenshot tour finishes the iPad shots before starting its phone.
+      // Keep the same lock and Worker room across the handoff.
+      switchToPhone() {
+        if (released) throw new Error("Simulator lease already released");
+        if (owned) shutdown(owned);
+        owned = managedDevice(listDevices(), "iPhone");
+        return owned;
+      },
       release() {
         if (released) return;
         released = true;
         try {
-          if (!explicit) simctl("shutdown", udid);
+          if (owned) shutdown(owned);
         } catch (error) {
-          if (!/Shutdown/.test(String(error.stderr))) console.warn("Simulator shutdown failed", error.message);
+          console.warn("Simulator shutdown failed", error.message);
         } finally {
-          unlock();
+          unlock?.();
         }
       },
     };
   } catch (error) {
-    unlock();
+    unlock?.();
     throw error;
   }
 }

@@ -238,23 +238,38 @@ export { execFile };
 // ---------------------------------------------------------------------------------------------
 // Simulators.
 
-/** The newest available simulator whose name starts with `prefix` (e.g. "iPad Pro 13-inch", "iPhone 18 Pro"), preferring one that isn't booted. */
-export async function simulatorNamed(prefix) {
-  const l = await run("xcrun", ["simctl", "list", "devices", "available", "-j"], { quiet: true, timeout: 60_000 });
+// Screenshot and ink tools can target an older checkout via PADSYNC_REPO.
+// Take the lease here, before even an old harness can create a private clone.
+export async function openNativeHarness() {
+  const { acquireSimulator, simulatorEnv } = await import("../../../scripts/two-device/sim-pool.mjs");
+  const nh = await import(path.join(REPO, "scripts/two-device/native-harness.mjs"));
+  const sim = await acquireSimulator();
+  const env = simulatorEnv(sim);
+  const previous = Object.fromEntries(Object.keys(env).map((key) => [key, process.env[key]]));
   try {
-    const all = JSON.parse(l.stdout).devices;
-    const matches = Object.keys(all).filter((r) => r.includes("iOS")).sort().reverse().flatMap((r) => all[r]).filter((d) => d.name.startsWith(prefix));
-    // A booted simulator may belong to another session (the harness reinstalls the app on it): idle ones first.
-    return matches.find((d) => d.state !== "Booted") ?? matches[0] ?? null;
-  } catch {
-    return null;
+    Object.assign(process.env, env);
+    const h = await nh.harness();
+    return {
+      h,
+      async startPhone() {
+        h.ipad.terminate();
+        const udid = sim.switchToPhone();
+        const app = h.app ?? process.env.APP ?? path.join(REPO, "ios/build/harness-dd/Build/Products/Debug-iphonesimulator/padSync.app");
+        const phone = await nh.launchNative({ udid, app, base: h.ipadBase, session: h.session });
+        return { udid, phone };
+      },
+      async close() {
+        try { await h.close(); }
+        finally { sim.release(); }
+      },
+    };
+  } catch (error) {
+    sim.release();
+    throw error;
+  } finally {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
   }
-}
-
-/** Points the native harness at a 13-inch iPad Pro simulator (the user's iPad) unless SIMULATOR_ID is set. */
-export async function preferIpadProSimulator() {
-  if (process.env.SIMULATOR_ID) return process.env.SIMULATOR_ID;
-  const d = await simulatorNamed("iPad Pro 13-inch");
-  if (d) process.env.SIMULATOR_ID = d.udid;
-  return d?.udid ?? null;
 }

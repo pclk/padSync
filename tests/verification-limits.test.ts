@@ -39,8 +39,11 @@ describe.runIf(process.platform === "darwin")("Mac verification limits", () => {
     stub("xcrun", `
       test "$1" = simctl
       case "$2" in
-        list) echo '{"devices":{"iOS-27":[{"name":"iPad Pro 13","udid":"personal","state":"Booted","deviceTypeIdentifier":"type"},{"name":"padSync verification","udid":"managed","deviceTypeIdentifier":"type"}]}}';;
-        create) echo create >> "$HOME/events"; echo managed;;
+        list) echo '{"devices":{"iOS-27":[{"name":"iPad Pro 13","udid":"personal","state":"Booted","deviceTypeIdentifier":"type"},{"name":"iPhone 18 Pro","udid":"personal-phone","state":"Booted","deviceTypeIdentifier":"phone"},{"name":"padSync verification","udid":"managed","deviceTypeIdentifier":"type"}]}}';;
+        create)
+          if test "$4" = phone; then echo "create phone" >> "$HOME/events"; echo managed-phone
+          else echo create >> "$HOME/events"; echo managed
+          fi;;
         shutdown) echo "stop $3" >> "$HOME/events";;
         *) exit 99;;
       esac`);
@@ -78,6 +81,108 @@ describe.runIf(process.platform === "darwin")("Mac verification limits", () => {
     explicit.env.SIMULATOR_ID = "override";
     await expect(run(process.execPath, args, explicit)).rejects.toMatchObject({ code: 1 });
     expect(log()).toEqual(["create", "managed", "stop managed", "override"]);
+  });
+
+  it("holds one slot across a legacy benchmark and its nested harness, even on failure", async () => {
+    const options = fixture();
+    const suite = join(root, "scripts/two-device/sim-suite.mjs");
+    const pool = pathToFileURL(join(root, "scripts/two-device/sim-pool.mjs")).href;
+    const benchmark = `
+      import { appendFileSync } from "node:fs";
+      import { acquireSimulator } from "${pool}";
+      const sim = await acquireSimulator();
+      const { HOME, PADSYNC_IOS_SIMULATOR, ID } = process.env;
+      appendFileSync(HOME + "/events", ID + " " + sim.udid + " " + PADSYNC_IOS_SIMULATOR + "\\n");
+      sim.release();
+      process.exitCode = 17;
+    `;
+    stub("npm", 'echo "verify $SIMULATOR_ID" >> "$HOME/events"; sleep 0.1');
+    await Promise.all([
+      expect(run(process.execPath, [suite, "--", process.execPath, "--input-type=module", "-e", benchmark],
+        options("legacy"))).rejects.toMatchObject({ code: 17 }),
+      run(process.execPath, [verify, "--run", "--base", "HEAD", "--files", "README.md", "--only", "native-harness"],
+        options("current")),
+    ]);
+    const [created, first, stop, second, last] = log();
+    expect([created, stop, last]).toEqual(["create", "stop managed", "stop managed"]);
+    expect([first, second].sort()).toEqual(["legacy managed managed", "verify managed"]);
+    expect(log()).toHaveLength(5);
+  });
+
+  it("keeps the browser batch outside a native run in another worktree", async () => {
+    const options = fixture();
+    const locks = pathToFileURL(join(root, "scripts/host-lock.mjs")).href;
+    const web = `
+      import { deviceCheckLock } from "${locks}";
+      import { appendFileSync } from "node:fs";
+      const release = await deviceCheckLock();
+      appendFileSync(process.env.HOME + "/events", "web start\\n");
+      await new Promise(resolve => setTimeout(resolve, 150));
+      appendFileSync(process.env.HOME + "/events", "web end\\n");
+      release();
+    `;
+    stub("npm", 'echo "native" >> "$HOME/events"; sleep 0.15');
+    await Promise.all([
+      run(process.execPath, ["--input-type=module", "-e", web], options("web")),
+      run(process.execPath, [verify, "--run", "--base", "HEAD", "--files", "README.md", "--only", "native-harness"],
+        options("native")),
+    ]);
+    const batch = ["web start", "web end"];
+    const native = ["create", "native", "stop managed"];
+    expect([[...batch, ...native], [...native, ...batch]]).toContainEqual(log());
+  });
+
+  it("waits for a live old-style clone before allocating and leaves it untouched", async () => {
+    const options = fixture();
+    stub("xcrun", `
+      case "$2" in
+        list)
+          if ! test -f "$HOME/events"; then
+            echo found >> "$HOME/events"
+            echo '{"devices":{"iOS-27":[{"name":"padsync-test-${process.pid}-harness-abc123","state":"Booted","udid":"old"}]}}'
+          else
+            echo clear >> "$HOME/events"
+            echo '{"devices":{"iOS-27":[{"name":"iPad Pro 13","deviceTypeIdentifier":"type"}]}}'
+          fi;;
+        create) echo create >> "$HOME/events"; echo managed;;
+        shutdown) echo "stop $3" >> "$HOME/events";;
+        *) exit 99;;
+      esac`);
+    await run(process.execPath, [join(root, "scripts/two-device/sim-suite.mjs"), "--", "/usr/bin/true"], options("next"));
+    expect(log()).toEqual(["found", "clear", "create", "stop managed"]);
+  }, 15000);
+
+  it("uses the managed device for profiling and releases it if app setup fails", async () => {
+    const options = fixture();
+    stub("plutil", 'echo setup >> "$HOME/events"; exit 1');
+    await expect(run(process.execPath, [join(root, "scripts/profile-ipad.mjs"), "run", "--app", "missing.app"],
+      options("profile"))).rejects.toMatchObject({ code: 1 });
+    expect(log()).toEqual(["create", "setup", "stop managed"]);
+  });
+
+  it("runs a tour against an older checkout without borrowing personal devices or keeping both booted", async () => {
+    const opts = fixture()("tour");
+    const dir = join(opts.cwd, "scripts/two-device");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "native-harness.mjs"), `
+      import { appendFileSync } from "node:fs";
+      const log = text => appendFileSync(process.env.HOME + "/events", text + "\\n");
+      export async function harness() {
+        log("seed " + process.env.SIMULATOR_ID);
+        return { app: "local.app", ipad: { terminate() {} }, close() { log("closed"); } };
+      }
+      export async function launchNative({ udid, app }) { log("launch " + udid + " " + app); }
+    `);
+    const lib = pathToFileURL(join(root, ".claude/skills/_lib/padsync.mjs")).href;
+    await run(process.execPath, ["--input-type=module", "-e", `
+      import { openNativeHarness } from "${lib}";
+      const session = await openNativeHarness();
+      if (process.env.SIMULATOR_ID) throw new Error("leaked simulator override");
+      await session.startPhone();
+      await session.close();
+    `], opts);
+    expect(log()).toEqual(["create", "seed managed", "stop managed", "create phone",
+      "launch managed-phone local.app", "closed", "stop managed-phone"]);
   });
 
   it("sleeps while queued instead of spending a CPU core on lock contention", async () => {

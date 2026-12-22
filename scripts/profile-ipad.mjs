@@ -15,6 +15,7 @@ import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { acquireSimulator } from "./two-device/sim-pool.mjs";
 import { comparability, compareWorkload, table } from "./profile-lib.mjs";
 
 const [cmd, ...rest] = process.argv.slice(2);
@@ -23,13 +24,12 @@ const has = (name) => rest.includes(`--${name}`);
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const xcrun = (...a) => execFileSync("xcrun", a, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
 
-async function run() {
+async function run(target) {
   const workloads = flag("workloads", "all");
   const seconds = flag("seconds", "120");
   const out = flag("out", path.join("profiles", new Date().toISOString().replace(/[:.]/g, "-")));
   const device = flag("device");
   const harness = await import("./two-device/native-harness.mjs");
-  const target = device ?? flag("simulator") ?? harness.simulator();
   const app = flag("app") ?? (device ? null : harness.buildApp(target));
   if (!app) throw new Error("--device needs --app: a signed Debug build for that iPad (see ios/README.md)");
   const bundle = execFileSync("plutil", ["-extract", "CFBundleIdentifier", "raw", path.join(app, "Info.plist")], { encoding: "utf8" }).trim();
@@ -98,6 +98,10 @@ function compare() {
   if (failed) { console.log(`\n${failed} regressions`); process.exitCode = 1; }
 }
 
-if (cmd === "run") await run();
-else if (cmd === "compare") compare();
+if (cmd === "run") {
+  const device = flag("device");
+  const sim = device ? null : await acquireSimulator(flag("simulator"));
+  try { await run(device ?? sim.udid); }
+  finally { sim?.release(); }
+} else if (cmd === "compare") compare();
 else { console.log("usage: profile-ipad.mjs run|compare (see the file's header)"); process.exitCode = 1; }

@@ -15,7 +15,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
-import { hostLock } from "../../../../scripts/host-lock.mjs";
+import { deviceCheckLock, hostLock } from "../../../../scripts/host-lock.mjs";
 import { acquireSimulator, simulatorEnv } from "../../../../scripts/two-device/sim-pool.mjs";
 import { emit, git, parseArgs, REPO, run, until } from "../../_lib/padsync.mjs";
 
@@ -259,7 +259,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   }
 
   if (web.length && built && canRun()) {
-    const unlock = process.platform === "darwin" ? await hostLock("browser-checks") : null;
+    const unlock = await deviceCheckLock();
     let browser;
     const rooms = [];
     let bundleBuilt = false;

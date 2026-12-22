@@ -66,11 +66,29 @@ Pencil-to-display latency still requires a physical iPad and Mac.
 
 ## Sharing the Mac across worktrees
 
-The verifier and standalone native suites queue for one dedicated **padSync verification**
-iPad per macOS account. Each harness scenario installs a fresh app and gets its own Worker
-room. The suite shuts down the iPad after the last scenario and retains the device for the
+Native checks, the simulator profiler, ink reproductions, native screenshot tours and
+browser batches run by the verifier or `check:devices` queue for one slot per Mac account.
+Native checks use a dedicated **padSync verification** iPad. A tour takes its iPad shots
+before switching to a dedicated iPhone. It shuts down each managed device after use.
+Each harness scenario installs a fresh app and gets its own Worker room.
+The suite shuts down the iPad after the last scenario and retains the device for the
 next run. A crash releases the file lock automatically. Leave the files under `~/.padsync`
 in place while other checks are running.
+
+A checkout without `scripts/host-lock.mjs` can still clone and boot its own iPad.
+A version that invokes `lockf 3` can consume a CPU core while it waits. Update
+either version before running checks. To benchmark an old revision unchanged,
+run the current main checkout's wrapper from the old working directory. For example,
+
+```bash
+main=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")
+node "$main/scripts/two-device/sim-suite.mjs" -- node scripts/two-device/ft001-native-mac-harness.mjs
+```
+
+The wrapper passes the managed simulator ID into the command. Use it for a single
+harness or a sequential benchmark that honors `SIMULATOR_ID`. Run the verifier
+directly from an updated checkout. A new native run waits for live legacy clones
+it sees at startup. An unwrapped older script started later cannot see the lock.
 
 Only set `SIMULATOR_ID` to a disposable test device. The harness can uninstall padSync there.
 The pool leaves the selected device running. Use `scripts/apple-build.sh` in place of

@@ -29,3 +29,19 @@ export async function hostLock(name) {
     clearTimeout(waiting);
   }
 }
+
+// Native checks run a Worker and Chromium too. Share one slot with web suites,
+// taking both existing locks in this order for compatibility with older runners.
+export async function deviceCheckLock() {
+  const { SIMULATOR_ID, PADSYNC_SIMULATOR_LEASE } = process.env;
+  if (SIMULATOR_ID && SIMULATOR_ID === PADSYNC_SIMULATOR_LEASE) return () => {};
+  if (process.platform !== "darwin") return () => {};
+  const releaseSim = await hostLock("simulator");
+  try {
+    const releaseBrowser = await hostLock("browser-checks");
+    return () => { releaseBrowser(); releaseSim(); };
+  } catch (error) {
+    releaseSim();
+    throw error;
+  }
+}
