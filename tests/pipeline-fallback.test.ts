@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { liveRoute, providerFailure, providerRefusal, ProviderUnavailable, RetryWithFiles, pipelineChoices, quotaError, QuotaRejected, resumablePipeline, type Choice } from "../bridge/pipeline-fallback";
+import { taskSettings } from "@/lib/course-models";
 import { editFallbacks } from "@/lib/course-processing";
 import type { CatalogAccount } from "@/lib/chat-types";
 
@@ -31,6 +32,19 @@ it("keeps the chosen order and exact login, rejects duplicates and skips disable
   expect(pipelineChoices(primary, [...list, primary, { agent: "codex", options: { account: "unknown", model: "first" } }],
     accounts, { codex_work: ["second"] })).toMatchObject(choices.slice(0, 2));
   expect(editFallbacks(list, primary, { action: "remove", index: 0 }, accounts)).toEqual([list[1]]);
+});
+
+it("tries a task fallback before the ordered pipeline backups, without duplicating the base", () => {
+  const first = { model: "codex:codex_work:first", effort: "high" };
+  const second = { model: "codex:codex_work:second" };
+  const settings = taskSettings({
+    base: { model: "claude:claude:opus" }, escalate: true, fallbacks: [first, second],
+    roles: { maths: { ...first, fallback: "claude:claude:opus" } },
+  });
+  const route = liveRoute(primary, choices, "auto", true, null, accounts, {}, settings);
+  expect(route.byRole?.maths?.map(c => c.options.model)).toEqual(["first", "opus", "second"]);
+  expect(route.byRole?.reader?.map(c => c.options.model)).toEqual(["opus", "first", "second"]);
+  expect(route.byRole?.reader?.[1]).toMatchObject({ fallback: true, options: { account: "codex_work", effort: "high" } });
 });
 
 it("retries only the interrupted step, remembers limits and restores completed work on reclaim", async () => {

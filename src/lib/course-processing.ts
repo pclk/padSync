@@ -1,5 +1,5 @@
-import type { CatalogAccount, DisabledModels } from "./chat-types";
-import { chooseModel, filterEnabledAccounts, modelChoice, type ModelChoice } from "./chat-ui";
+import type { CatalogAccount } from "./chat-types";
+import { chooseModel, modelChoice, type ModelChoice } from "./chat-ui";
 
 export const PRESETS = {
   saver: { label: "Saver", commentary: false, plainFirst: false, smallParts: false, fullBooks: false },
@@ -12,6 +12,8 @@ export const PDF_MATHS_LIMITS = [0, 6, 24, 60, 120];
 export const BOOK_FOLDER = /(?:^|\/)(?:text ?books?|books?|readings?|references?)\//i;
 export const bookPdf = (path: string) => /\.pdf$/i.test(path) && BOOK_FOLDER.test(path);
 export type Processing = Omit<(typeof PRESETS)[Preset], "label"> & {
+  /** Resolved at submission, including for a scheduled update or a follow-up. */
+  models?: import("./course-models").CourseModels;
   model?: ModelChoice;
   fallbacks?: ModelChoice[];
   holdScans?: boolean;
@@ -39,22 +41,6 @@ export function processingFor(prefs: ProcessingPreferences, preset = prefs.selec
     model: custom?.model,
     fallbacks: custom?.fallbacks,
   };
-}
-
-// Suggestions are opt-in. Prefer the current login when it offers the model.
-const SUGGESTIONS = {
-  saver: ["codex", "gpt-6.2-sol", "low"],
-  moderate: ["claude", "claude-opus-5-5", "medium"],
-  high: ["codex", "gpt-6.3-astra", "high"],
-} as const;
-
-export function suggestedProcessingModel(preset: Preset, accounts: CatalogAccount[], disabled: DisabledModels, preferred?: string) {
-  const [agent, id, effort] = SUGGESTIONS[preset];
-  const eligible = filterEnabledAccounts(accounts, disabled).filter((a) => a.agent === agent &&
-    a.models.some((m) => m.id === id && m.efforts.includes(effort)));
-  const account = eligible.find((a) => a.id === preferred) ?? eligible.find((a) => a.id === agent) ?? eligible[0];
-  if (!account) return;
-  return chooseModel({ effort }, account, { id, efforts: [effort] });
 }
 
 // Effort changes how a model runs, not which login/model quota it draws on.

@@ -1,3 +1,4 @@
+import { CourseModelPicker } from "./CourseModelPicker";
 import { fetchPipelineRuns, pipelineRuns, type RemoteRun } from "@/lib/pipeline-runs";
 import { defaultWorkflow } from "../../../bridge/course-workflow";
 import { useSourceSelection } from "./SourceInspection";
@@ -125,6 +126,7 @@ export function PipelineWorkspace(props: Props) {
             </option>
           ))}
         </select>
+        {(!props.right || props.tab !== "Study pages") && <CourseModelPicker key={course.id} courseId={course.id} code={course.data.course?.code} />}
         {run?.observed && <span>Started on another device</span>}
         {!jobs.length && !runs.some(r => r.live) && !queue.first && !props.right && (
           course.data.course?.concepts?.length ? (
@@ -819,36 +821,6 @@ function Run({ course, sources, run, live, queued, output, ...board }: Props & {
                     ))}
                   </select>
                 </label>
-                <label>
-                  OCR &amp; passage extraction model
-                  <select
-                    value={policy.mechanicalModel ?? "auto"}
-                    onChange={(e) => configure({ ...policy, mechanicalModel: e.target.value })}
-                  >
-                    <option value="auto">Auto (Sonnet for Opus runs)</option>
-                    <option value="primary">Same as primary model</option>
-                    {models.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <p>
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={policy.separateReview ?? false}
-                      onChange={(e) =>
-                        configure({
-                          ...policy,
-                          separateReview: e.target.checked,
-                        })
-                      }
-                    />{" "}
-                    Prefer the first fallback model for citation review
-                  </label>
-                </p>
                 <label>
                   Model call limit per job (0 for unlimited)
                   <input

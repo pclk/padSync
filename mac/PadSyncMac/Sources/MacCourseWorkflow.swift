@@ -16,7 +16,7 @@ struct MacWorkflowData: Decodable {
         let id, label, provider, model, name, effort: String
     }
     struct Model: Decodable, Identifiable {
-        let id, label: String
+        let id, label, name, account, quota: String
         let effortOptions: [String]
     }
     struct Plan: Decodable {
@@ -57,7 +57,7 @@ struct MacCourseWorkflow: View {
     var body: some View {
         VStack(alignment: .leading) {
             HStack {
-                Text("Strategy & model roles").font(.title2.weight(.semibold))
+                Text("Source planning").font(.title2.weight(.semibold))
                 Spacer()
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("Save") {
@@ -74,7 +74,6 @@ struct MacCourseWorkflow: View {
                     }.pickerStyle(.segmented)
                     if config.mode == "manual" {
                         Text("Read the files you select without a planning pass.").foregroundStyle(.secondary)
-                        Toggle("Use separate models in Manual mode", isOn: $config.useRoles)
                     } else {
                         Text(config.mode == "assisted"
                             ? "Review the proposed files before reading, including scheduled updates."
@@ -94,55 +93,8 @@ struct MacCourseWorkflow: View {
                         }
                     }
                 }
-                if config.mode != "manual" || config.useRoles {
-                    Section("Models for this course") {
-                        Text("These choices override the preset model, extraction and citation settings. A live recovery override takes priority. Estimates still use preset pricing.")
-                            .foregroundStyle(.secondary)
-                        ForEach(data.defaults) { role in
-                            VStack(alignment: .leading, spacing: 6) {
-                                Text(role.label).font(.headline)
-                                modelRow(role, fallback: false)
-                                modelRow(role, fallback: true)
-                            }.padding(.vertical, 4)
-                        }
-                        Toggle("Use the orchestrator for disputed maths and one retry when all quotations fail validation", isOn: $config.escalate)
-                        Button("Reset model roles") { config.roles = [:] }
-                    }
-                }
             }.formStyle(.grouped)
-        }.frame(width: 690, height: 600)
-    }
-
-    private func modelRow(_ role: MacWorkflowData.Role, fallback: Bool) -> some View {
-        let choice = config.roles[role.id] ?? .init()
-        let id = (fallback ? choice.fallback : choice.model) ?? ""
-        let standard = data.models.first { $0.id.hasPrefix(role.provider + ":") && $0.id.hasSuffix(":" + role.model) }
-        let selected = id.isEmpty && !fallback ? standard : data.models.first { $0.id == id }
-        let efforts = selected?.effortOptions ?? []
-        let effort = (fallback ? choice.fallbackEffort : choice.effort) ?? (fallback || !id.isEmpty ? "" : role.effort)
-        return HStack {
-            Picker(fallback ? "Fallback" : "Model", selection: Binding(get: { id }, set: { next in
-                var value = choice
-                if fallback { value.fallback = next; value.fallbackEffort = "" }
-                else { value.model = next; value.effort = next.isEmpty ? role.effort : "" }
-                config.roles[role.id] = value
-            })) {
-                Text(fallback ? "No fallback" : "Default · " + (standard?.label ?? role.name + " (unavailable)")).tag("")
-                if !id.isEmpty && selected == nil { Text("Unavailable · " + id).tag(id) }
-                ForEach(data.models.filter { role.id != "maths" || !$0.id.hasPrefix("antigravity:") }) { m in
-                    Text(m.label).tag(m.id)
-                }
-            }
-            Picker("Effort", selection: Binding(get: { effort }, set: { next in
-                var value = choice
-                if fallback { value.fallbackEffort = next } else { value.effort = next }
-                config.roles[role.id] = value
-            })) {
-                Text("Auto").tag("")
-                if !effort.isEmpty && !efforts.contains(effort) { Text(effort).tag(effort) }
-                ForEach(efforts, id: \.self) { Text($0.capitalized).tag($0) }
-            }.frame(width: 150).disabled(efforts.isEmpty)
-        }
+        }.frame(width: 640, height: config.mode == "manual" ? 220 : 520)
     }
 }
 

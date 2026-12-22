@@ -15,11 +15,12 @@ async function call<T>(
   path: string,
   method = "GET",
   body?: unknown,
+  signal?: AbortSignal,
 ): Promise<T> {
   let res: Response;
   try {
     res = await fetch(path, {
-      method,
+      method, signal,
       cache: "no-store",
       headers: { "content-type": "application/json" },
       body: body === undefined ? undefined : JSON.stringify(body),
@@ -87,7 +88,7 @@ export const getPricing = () => call<PricingResponse>("/api/chat/pricing");
 /** How much of each Claude and Codex login's plan is used (bridge/usage.ts). */
 export const getUsage = () => call<UsageResponse>("/api/chat/usage");
 /** Preferences synced to every device of the signed-in user (worker/src/api/account.ts). */
-export const getPrefs = () => call<{ prefs: Record<string, unknown>; updatedAt: Record<string, string> }>("/api/prefs");
+export const getPrefs = (signal?: AbortSignal) => call<{ prefs: Record<string, unknown>; updatedAt: Record<string, string> }>("/api/prefs", "GET", undefined, signal);
 export const putPref = (key: string, value: unknown) =>
   call<{ prefs: Record<string, unknown>; updatedAt: Record<string, string> }>("/api/prefs", "PUT", { key, value });
 export const cancelTurn = (jobId: string) =>

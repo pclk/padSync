@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_PROCESSING, PRESETS, processingFor, suggestedProcessingModel } from "@/lib/course-processing";
+import { DEFAULT_PROCESSING, PRESETS, processingFor } from "@/lib/course-processing";
 import { describeEstimate, estimateRun } from "@/lib/pipeline-estimate";
 import type { CourseConcept, SourceEntity } from "@/lib/types";
 
@@ -94,15 +94,6 @@ it("only forecasts thinking with enough matching history for each stage", () => 
   counts.calls = 2;
   run.tokenUsage.calls = run.tokenUsage.reported = 2;
   expect(estimateRun(files, concepts, saver, [run]).reasoningTokens).toBeUndefined();
-});
-
-it("recommends only enabled models with the requested effort, preferring the current login", () => {
-  const id = "gpt-6.3-astra";
-  const accounts = ["codex", "work"].map((label) => ({ id: label, label, agent: "codex" as const, models: [{ id, label: id, efforts: ["high"] }] }));
-  expect(suggestedProcessingModel("high", accounts, {}, "work")?.options).toEqual({ account: "work", model: id, effort: "high" });
-  accounts[0].models[0].efforts = ["low"];
-  expect(suggestedProcessingModel("high", accounts, { work: [id] })).toBeUndefined();
-  expect(suggestedProcessingModel("moderate", accounts, {})).toBeUndefined();
 });
 
 it("calibrates reading time only from complete runs with matching model, login and effort",()=>{

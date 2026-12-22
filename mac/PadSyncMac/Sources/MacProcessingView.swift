@@ -4,8 +4,6 @@ import SwiftUI
 /// on screen always describe the settings saved for this course.
 struct MacProcessingView: View {
     typealias Preset = MaterialsReview.Preset
-    @State private var customID = ""
-    @State private var customAccount: MaterialsReview.Account?
     let data: MaterialsReview
     let count: Int
     let width: CGFloat
@@ -19,19 +17,6 @@ struct MacProcessingView: View {
             layout {
                 VStack(alignment: .leading, spacing: 12) {
                     comparison
-                    Divider()
-                    modelControls(preset)
-                    fallbackControls(preset)
-                    if let login = customAccount {
-                        HStack {
-                            TextField("Model ID for \(login.label)", text: $customID)
-                            Button("Cancel") { customAccount = nil }
-                            Button("Use model") {
-                                configure(preset.id, ["account": login.id, "model": customID.trimmingCharacters(in: .whitespacesAndNewlines), "customId": true])
-                                customAccount = nil
-                            }.disabled(customID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                        }
-                    }
                 }.frame(maxWidth: .infinity, alignment: .leading)
                 VStack(alignment: .leading, spacing: 12) {
                     if count > 0 { details(preset) }
@@ -41,7 +26,6 @@ struct MacProcessingView: View {
                 .frame(maxWidth: wide ? min(480, width * 0.34) : .infinity, alignment: .leading)
             }
             .font(Pad.sm).padding(16).padCard()
-            .onChange(of: preset.id) { _, _ in customAccount = nil }
         }
     }
 
@@ -67,7 +51,7 @@ struct MacProcessingView: View {
                             Image(systemName: selected ? "largecircle.fill.circle" : "circle")
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(preset.label + (preset.custom ? " · Custom" : "")).font(Pad.smMedium)
-                                Text([preset.model, preset.effort].filter { !$0.isEmpty }.joined(separator: " · "))
+                                Text(!preset.commentary ? "Cited passages" : preset.fullBooks ? "Full textbooks" : "Syllabus sections")
                                     .lineLimit(1).font(Pad.xs).foregroundStyle(Pad.textMuted)
                             }
                         }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
@@ -82,113 +66,6 @@ struct MacProcessingView: View {
                 }.font(Pad.xs).monospacedDigit().foregroundStyle(selected ? Pad.brand700 : Pad.text)
             }
         }
-    }
-
-    @ViewBuilder private func modelControls(_ preset: Preset) -> some View {
-        let account = data.accounts.first { $0.id == preset.account }
-        HStack(spacing: 10) {
-            Text("Model").font(Pad.smMedium)
-            Menu {
-                ForEach(data.accounts) { login in
-                    Section([login.label, login.detail, login.quota].compactMap { $0 }.joined(separator: " · ")) {
-                        ForEach(login.models) { model in
-                            Button {
-                                configure(preset.id, ["account": login.id, "model": model.id])
-                            } label: {
-                                if login.id == preset.account && model.id == preset.modelId {
-                                    Label(model.label, systemImage: "checkmark")
-                                } else { Text(model.label) }
-                            }
-                        }
-                        Button("Other model…") { customID = ""; customAccount = login }
-                    }
-                }
-                Divider()
-                Button("Use pipeline model") { configure(preset.id, ["pipeline": true]) }
-            } label: {
-                Text([preset.model, account?.label ?? preset.account].compactMap { $0 }.joined(separator: " · "))
-                    .lineLimit(1)
-            }
-            if !preset.efforts.isEmpty {
-                Picker("Effort", selection: Binding(get: { preset.effort }, set: {
-                    configure(preset.id, ["effort": $0])
-                })) {
-                    Text("Auto").tag("")
-                    ForEach(preset.efforts, id: \.self) { effort in
-                        Text(effort == "xhigh" ? "Extra" : effort.capitalized).tag(effort)
-                    }
-                }.fixedSize()
-            }
-        }
-        HStack {
-            Text(account?.quota ?? "No quota reading")
-            if data.fallback { Text("· Built-in models") }
-            Spacer()
-            if preset.followsPipeline { Text("Using pipeline model") }
-            else { Button("Use pipeline model") { configure(preset.id, ["pipeline": true]) }.buttonStyle(.link) }
-        }.font(Pad.xs).foregroundStyle(Pad.textMuted)
-        if let suggestion = preset.suggestion {
-            HStack {
-                Text("Recommended · \(suggestion)")
-                Spacer()
-                if preset.recommended { Image(systemName: "checkmark") }
-                else { Button("Use recommendation") { configure(preset.id, ["recommend": true]) }.buttonStyle(.link) }
-            }.font(Pad.xs)
-        }
-    }
-
-    private func fallbackControls(_ preset: Preset) -> some View {
-        let list = preset.fallbacks ?? []
-        return VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text("Fallback models").font(Pad.smMedium)
-                Spacer()
-                Menu("Add fallback") {
-                    ForEach(data.accounts) { account in
-                        Section("\(account.label) · \(account.quota)") {
-                            ForEach(account.models) { model in
-                                Button(model.label) {
-                                    configure(preset.id, ["fallback": ["action": "add", "account": account.id, "model": model.id]])
-                                }
-                                .disabled((preset.account == account.id && preset.modelId == model.id) ||
-                                          list.contains { $0.account == account.id && $0.model == model.id })
-                            }
-                        }
-                    }
-                }.fixedSize().disabled(preset.fallbacks == nil)
-            }
-            ForEach(Array(list.enumerated()), id: \.element.id) { index, item in
-                HStack(spacing: 8) {
-                    Text("\(index + 1)").foregroundStyle(Pad.textMuted).monospacedDigit()
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(item.label).lineLimit(1)
-                        Text(item.login + (item.available ? "" : " · Unavailable")).font(Pad.xs).foregroundStyle(Pad.textMuted)
-                    }.frame(maxWidth: .infinity, alignment: .leading)
-                    if !item.efforts.isEmpty {
-                        Picker("Effort", selection: Binding(get: { item.effort }, set: { value in
-                            let edit: [String: Any] = ["action": "effort", "index": index, "effort": value]
-                            configure(preset.id, ["fallback": edit])
-                        })) {
-                            Text("Auto").tag("")
-                            ForEach(item.efforts, id: \.self) { Text($0.capitalized).tag($0) }
-                        }.labelsHidden().fixedSize()
-                    }
-                    fallbackButton(preset, index, "up", "arrow.up", "Move up").disabled(index == 0)
-                    fallbackButton(preset, index, "down", "arrow.down", "Move down").disabled(index == list.count - 1)
-                    fallbackButton(preset, index, "remove", "minus.circle", "Remove fallback")
-                }
-            }
-            Text("Page updates try these in order on usage limits, then wait and retry. Estimates use the primary model.")
-                .font(Pad.xs).foregroundStyle(Pad.textMuted).fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
-    private func fallbackButton(_ preset: Preset, _ index: Int, _ action: String, _ icon: String, _ label: String) -> some View {
-        Button {
-            let edit: [String: Any] = ["action": action, "index": index]
-            configure(preset.id, ["fallback": edit])
-        } label: { Image(systemName: icon) }
-            .buttonStyle(.padIcon).help(label).accessibilityLabel(label)
     }
 
     private func details(_ preset: Preset) -> some View {
