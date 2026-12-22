@@ -10,13 +10,21 @@ const suites = {
   recovery: [["ft014-history-restore"], ["ft037-layers"]],
   upgrade: [["upgrade"], ["upgrade", "--from", "5316d8bc^"]],
 };
-const suite = suites[process.argv[2]];
+// Use this checkout's queue around an older harness or a custom benchmark.
+// Keep the original working directory so its app and fixtures stay local.
+const custom = process.argv[2] === "--";
+const suite = custom ? [process.argv.slice(3)] : suites[process.argv[2]];
+if (custom && !suite[0].length) throw new Error("Expected a command after --");
 if (!suite) throw new Error("Unknown simulator suite");
 const sim = await acquireSimulator();
 try {
   for (const [scenario, ...args] of suite) {
-    const child = spawn(process.execPath, [path.join(import.meta.dirname, scenario + ".mjs"), ...args], {
-      stdio: "inherit", env: { ...process.env, ...simulatorEnv(sim) },
+    const command = custom ? scenario : process.execPath;
+    const argv = custom ? args : [path.join(import.meta.dirname, scenario + ".mjs"), ...args];
+    const env = { ...process.env, ...simulatorEnv(sim) };
+    if (custom) Object.assign(env, { PADSYNC_IOS_SIMULATOR: sim.udid, PADSYNC_VERIFY_SERIAL: "1" });
+    const child = spawn(command, argv, {
+      stdio: "inherit", env,
     });
     const [code, signal] = await once(child, "exit");
     if (code !== 0) {

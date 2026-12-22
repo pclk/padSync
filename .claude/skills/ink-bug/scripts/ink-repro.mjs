@@ -19,7 +19,7 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { emit, parseArgs, preferIpadProSimulator, REPO, run, wait } from "../../_lib/padsync.mjs";
+import { emit, parseArgs, openNativeHarness, REPO, run, wait } from "../../_lib/padsync.mjs";
 import { parseLedger, scenarioSteps, stabilityViolations, strokesFromRecording } from "./ink-lib.mjs";
 
 const FIXTURES = path.join(REPO, "tests/fixtures/pencil");
@@ -98,9 +98,7 @@ async function nativeRun(s, scenario, { shots = 6, scale = 1 } = {}) {
     const rec = JSON.parse(readFileSync(fixtureFor(s), "utf8"));
     steps = strokesFromRecording(rec, scale).slice(0, 40).map((x) => ({ draw: x.points }));
   } else steps = scenarioSteps(scenario);
-  await preferIpadProSimulator();
-  const { harness } = await import(path.join(REPO, "scripts/two-device/native-harness.mjs"));
-  const h = await harness();
+  const { h, close } = await openNativeHarness();
   const snaps = [];
   const moved = new Map();
   const erased = new Map();
@@ -161,7 +159,7 @@ async function nativeRun(s, scenario, { shots = 6, scale = 1 } = {}) {
     };
   } finally {
     sampling = false;
-    await h.close();
+    await close();
   }
 }
 

@@ -22,8 +22,10 @@ Other options: `--base <ref>` (the default is the merge-base with origin/main, p
 List options accept repeated flags and comma lists. For example, `--skip ios-unit --skip native-harness`
 and `--skip ios-unit,native-harness` are equivalent.
 
-On macOS, let queued checks finish. All updated worktrees under one account share one simulator
-and one Apple build slot. The verifier runs up to two local checks at once, then the native
+On macOS, let queued checks finish. Native scenarios and browser batches share a slot across
+worktrees. Apple builds have a separate slot. Before using a historical checkout, read
+`scripts/two-device/README.md` under “Sharing the Mac across worktrees”.
+The verifier runs up to two local checks at once, then the native
 scenarios in sequence, then up to two browser checks at once. Each Mac user can run one
 verifier-managed Vitest batch and one browser batch at a time. `PADSYNC_VERIFY_SERIAL=1`
 reduces both pools to one. Use `scripts/apple-build.sh` for scripted Xcode builds.

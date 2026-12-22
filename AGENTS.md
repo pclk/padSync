@@ -11,7 +11,18 @@ change that works only in the app needs a fallback in the tab, or a stated reaso
 
 ## Parallel worktrees
 
-Use one worktree per task. For a focused Mac check run
+Use one worktree per task. Before native checks or benchmarks in an older worktree, check
+that `scripts/host-lock.mjs` has `deviceCheckLock`. If missing, integrate the current workflow
+first. For a historical comparison, run the old harness through the main checkout's
+`node <main>/scripts/two-device/sim-suite.mjs -- node <benchmark>` from the old working directory.
+Let queued checks finish. Keep simulator selection automatic and use `scripts/apple-build.sh`
+for scripted Apple builds. See `scripts/two-device/README.md` for the shared slots.
+
+Interactive Device panel sessions run outside this queue. Reuse your own session for
+successive checks, work on one simulator at a time when possible, and let verification
+finish before starting another simulator. Leave other sessions' devices alone.
+
+For a focused Mac check run
 `node .claude/skills/verify/scripts/verify.mjs --run --only mac-app`. It builds the web app,
 starts a private Worker and runs `npm run check:mac-app`. A passing full verify that includes
 `mac-app` already covers this check. Keep the default random control port. Use the current

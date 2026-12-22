@@ -17,7 +17,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { emit, parseArgs, preferIpadProSimulator, REPO, run, simulatorNamed, wait } from "../../_lib/padsync.mjs";
+import { emit, parseArgs, openNativeHarness, REPO, run, wait } from "../../_lib/padsync.mjs";
 import { NATIVE_SCREENS, planTour, tourCourse, WEB_SCREENS } from "./tour-lib.mjs";
 
 const a = parseArgs();
@@ -39,15 +39,16 @@ try {
   let notebook = null;
   let ipadNative = null;
   let iphoneNative = null;
+  let startPhone;
   let ipadUdid = null;
   let iphoneUdid = null;
 
   if (native) {
     if (process.platform !== "darwin") throw new Error("native devices need macOS with Xcode");
-    await preferIpadProSimulator();
-    const nh = await import(path.join(REPO, "scripts/two-device/native-harness.mjs"));
-    const h = await nh.harness();
-    cleanup.push(() => h.close());
+    const session = await openNativeHarness();
+    const { h } = session;
+    startPhone = session.startPhone;
+    cleanup.push(session.close);
     base = h.macBase;
     macPage = h.mac.page;
     ipadNative = h.ipad;
@@ -59,14 +60,6 @@ try {
     for (let i = 0; i < 6; i++) await h.ipad.action("drawStroke", { sectionId: nb.sectionId, points: Array.from({ length: 14 }, (_, k) => [120 + i * 110 + k * 6, 160 + 10 * Math.sin(k / 2)]) });
     await h.converge(nb.id, 30_000).catch(() => null);
     await h.ipad.action("closeNotebook").catch(() => null);
-    if (devices.includes("iphone-sim")) {
-      const phone = (await simulatorNamed("iPhone 18 Pro")) ?? (await simulatorNamed("iPhone 17 Pro")) ?? (await simulatorNamed("iPhone"));
-      if (!phone) throw new Error("no iPhone simulator installed");
-      iphoneUdid = phone.udid;
-      const app = process.env.APP ?? path.join(os.tmpdir(), "padsync-harness-dd/Build/Products/Debug-iphonesimulator/padSync.app");
-      iphoneNative = await nh.launchNative({ udid: phone.udid, app, base: h.ipadBase, session: h.session });
-      cleanup.push(async () => iphoneNative.terminate());
-    }
     if (devices.includes("ipad-web")) {
       const d = await import(path.join(REPO, "scripts/two-device/devices.mjs"));
       process.env.BASE = base;
@@ -110,7 +103,13 @@ try {
     if (status !== 200) throw new Error(`seeding the course answered ${status}`);
   }
 
-  for (const s of shots) {
+  // Take the phone shots last so the simulator slot can switch devices once.
+  const ordered = [...shots.filter((s) => s.device !== "iphone-sim"), ...shots.filter((s) => s.device === "iphone-sim")];
+  for (const s of ordered) {
+    if (s.device === "iphone-sim" && !iphoneNative) {
+      ({ phone: iphoneNative, udid: iphoneUdid } = await startPhone());
+      cleanup.push(() => iphoneNative.terminate());
+    }
     const file = path.join(out, `${s.device}--${s.screen}.png`);
     try {
       if (s.device === "mac" || s.device === "ipad-web") {

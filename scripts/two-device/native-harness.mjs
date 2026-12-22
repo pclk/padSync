@@ -15,7 +15,7 @@ import { chromium } from "playwright-core";
 import { compareStores } from "./compare.mjs";
 import { chrome, sessionToken, until, wait } from "./devices.mjs";
 import { faultProxy } from "./fault-proxy.mjs";
-import { acquireSimulator, baseSimulator } from "./sim-pool.mjs";
+import { acquireSimulator } from "./sim-pool.mjs";
 
 const repo = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../..");
 const ios = path.join(repo, "ios");
@@ -76,11 +76,6 @@ export async function startWorker({ port, stateDir }) {
 
 // ---------------------------------------------------------------------------------------------
 // The native app in a simulator.
-
-/** An available iPad simulator: SIMULATOR_ID, else the first one on the newest iOS. */
-export function simulator() {
-  return baseSimulator();
-}
 
 /** Builds the Debug app for the simulator (once per run) and returns the .app's path. Signed ad hoc,
  *  not unsigned: the simulator then honours its entitlements (the app group the Share inbox uses).
@@ -274,7 +269,7 @@ async function startHarness(sim, nativeArgs) {
   let snapshots = 0;
 
   const h = {
-    work, session, udid, ipad, ipadProxy, macProxy, macBase, ipadBase,
+    work, session, udid, app, ipad, ipadProxy, macProxy, macBase, ipadBase,
     get mac() { return mac; },
     get workerPort() { return worker.port; },
     /** Closes the Mac's browser and opens it again on the same profile (IndexedDB kept). */

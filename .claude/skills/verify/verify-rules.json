@@ -64,7 +64,7 @@
     { "why": "how native pages draw their ink", "paths": "^(ios/PadSync/Notebook/(InkTiles|SectionView|NotebookViewController)\\.swift|scripts/two-device/ink-tiles\\.mjs)$", "checks": ["native-ink-tiles"] },
     { "why": "Mac installer isolation",       "paths": "^\\.claude/skills/ship/scripts/(ship\\.mjs|install-mac\\.(swift|test\\.mjs))$", "checks": ["mac-install"] },
     { "why": "Mac E2E harness",               "paths": "^scripts/two-device/mac-(app|native-shell)\\.mjs$", "checks": ["mac-app"] },
-    { "why": "local resource limits",        "paths": "^(scripts/(apple-build\\.sh|host-lock\\.mjs|two-device/(sim-pool|sim-suite|native-harness|native-web|upgrade)\\.mjs)|vitest(\\.golden)?\\.config\\.mts|\\.claude/skills/_lib/padsync\\.mjs)$", "checks": ["unit"] },
+    { "why": "local resource limits",        "paths": "^(scripts/(apple-build\\.sh|profile-ipad\\.mjs|host-lock\\.mjs|two-device/(sim-pool|sim-suite|native-harness|native-web|upgrade)\\.mjs)|vitest(\\.golden)?\\.config\\.mts|\\.claude/skills/(_lib/padsync|ink-bug/scripts/ink-repro|screenshot-tour/scripts/screenshot-tour)\\.mjs)$", "checks": ["unit"] },
     { "why": "simulator lifecycle",          "paths": "^scripts/two-device/(sim-pool|sim-suite|native-harness)\\.mjs$", "checks": ["build", "native-harness"] },
     { "why": "native web test runner",       "paths": "^scripts/two-device/native-web\\.mjs$", "checks": ["native-web"] },
     { "why": "upgrade test runner",          "paths": "^scripts/two-device/upgrade\\.mjs$", "checks": ["upgrade"] },
