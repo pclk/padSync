@@ -249,7 +249,20 @@ final class LibraryScrollPerformanceTests: XCTestCase {
             docHeight, steps, totalMs, avgMs, p95Ms, maxMs
         ))
 
-        // Brief pause for any in-flight background thumbnail decodes, then measure Warm RAM sweep.
+        // A fixed sleep can mix late disk decodes into the warm measurement.
+        // Require the cold sweep to have loaded every preview without priming the cache here.
+        if !blank {
+            let snapshot = app.library.snapshot
+            let deadline = ContinuousClock.now + .seconds(2)
+            while snapshot.notebooks.contains(where: { nb in
+                app.thumbs.cachedCGImage(nb.id, stamp: snapshot.thumbStamps[nb.id] ?? nb.createdAt) == nil
+            }) {
+                guard ContinuousClock.now < deadline else {
+                    return XCTFail("Cold scroll did not populate all page previews")
+                }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+        }
         try await Task.sleep(for: .milliseconds(80))
         let (warmTotalMs, warmTickMs) = measureScrollSweep(host: host, window: window, scrollView: scrollView, maxScrollY: maxScrollY, steps: steps)
         let wSorted = warmTickMs.sorted()

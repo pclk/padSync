@@ -1452,14 +1452,16 @@ private final class NotebookCardLayer: CALayer {
 
         thumbClipLayer.isGeometryFlipped = true
         thumbClipLayer.masksToBounds = true
+        // The parent already clips the page and binding to the same rounded frame.
+        // Recycled JPEGs are close to display size. Avoid building a mipmap chain
+        // for each image as it moves through the viewport.
         thumbLayer.backgroundColor = PadNS.paper.cgColor
-        thumbLayer.cornerRadius = 5
-        thumbLayer.masksToBounds = true
+        thumbLayer.isOpaque = true
         cardLayer.addSublayer(thumbClipLayer)
 
         thumbLayer.contentsGravity = .resizeAspectFill
         thumbLayer.magnificationFilter = .linear
-        thumbLayer.minificationFilter = .trilinear
+        thumbLayer.minificationFilter = .linear
         thumbClipLayer.addSublayer(thumbLayer)
         coverTitle.contentsScale = 2
         coverTitle.isWrapped = true
