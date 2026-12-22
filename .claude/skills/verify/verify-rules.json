@@ -14,7 +14,7 @@
     "ios-unit":         { "cmd": "cd ios && xcodegen && DEST=${PADSYNC_IOS_SIMULATOR:+id=$PADSYNC_IOS_SIMULATOR} && DEST=${DEST:-name=iPad Pro 13-inch (M5)} && xcodebuild test -derivedDataPath build -parallel-testing-enabled NO -collect-test-diagnostics never -project PadSync.xcodeproj -scheme PadSync -destination \"platform=iOS Simulator,$DEST\" CODE_SIGNING_ALLOWED=NO -quiet", "cost": 5, "mac": true },
     "mac-install":      { "cmd": "node --test .claude/skills/ship/scripts/install-mac.test.mjs", "cost": 1, "mac": true },
     "mac-build":        { "cmd": "cd mac && xcodegen && xcodebuild build-for-testing -derivedDataPath build -project PadSyncMac.xcodeproj -scheme PadSyncMac -destination 'platform=macOS' -quiet", "cost": 2, "mac": true, "quickOnly": true },
-    "mac-unit":         { "cmd": "cd mac && xcodegen && xcodebuild test -derivedDataPath build -parallel-testing-enabled YES -project PadSyncMac.xcodeproj -scheme PadSyncMac -destination 'platform=macOS' -quiet", "cost": 3, "mac": true, "fullOnly": true },
+    "mac-unit":         { "cmd": "cd mac && xcodegen && xcodebuild test -derivedDataPath build -parallel-testing-enabled $(test \"$PADSYNC_VERIFY_SERIAL\" = 1 && echo NO || echo YES) -project PadSyncMac.xcodeproj -scheme PadSyncMac -destination 'platform=macOS' -quiet", "cost": 3, "mac": true, "fullOnly": true },
     "dev:pipeline-workspace": { "cmd": "node scripts/two-device/pipeline-workspace.mjs", "cost": 2, "worker": true },
     "dev:check":        { "cmd": "node scripts/two-device/check.mjs", "cost": 2, "worker": true },
     "dev:live":         { "cmd": "node scripts/two-device/live.mjs", "cost": 2, "worker": true, "flaky": "timing bound ~3 s" },

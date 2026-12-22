@@ -106,7 +106,7 @@ struct MacMaterialsView: View {
     let web: WebController
     let active: Bool
     @Binding var showEstimate: Bool
-    @Binding var excluded: Set<String>
+    @Binding var selection: MacSourceSelection
     let needsScan: Bool
     let showFiles: () -> Void
     let advanced: () -> Void
@@ -138,14 +138,19 @@ struct MacMaterialsView: View {
         return "\(picked.count) selected for update out of \(count) course files"
     }
 
-    private var picked: [String] { pending.map(\.id).filter { !excluded.contains($0) } }
+    private var picked: [String] { (model.sourcesByCourse[course] ?? []).filter(selection.includes).map(\.id) }
+    private var hasFiles: Bool { !pending.isEmpty || !selection.reprocess.isEmpty }
+    private var rereading: Bool { !picked.isEmpty && picked.count == selection.reprocess.count }
     private var busy: Bool { submitting || refreshing }
     private var scopeMismatch: Bool {
         guard let browsingWeek else { return false }
         return review?.inspection?.mode != "only" || review?.inspection?.week != browsingWeek
     }
     private func matches(_ data: MaterialsReview) -> Bool {
-        Set(data.pending) == Set(pending.map(\.id)) && data.topics >= model.currentMaterials.topics.count
+        let waiting = Set(data.pending)
+        guard waiting == Set(pending.map(\.id)), data.topics >= model.currentMaterials.topics.count else { return false }
+        let rereads = data.inspection?.rows.filter { !waiting.contains($0.id) } ?? []
+        return rereads.count == selection.reprocess.count && rereads.allSatisfy { selection.reprocess[$0.id] == $0.fingerprint }
     }
 
     var body: some View {
@@ -153,7 +158,7 @@ struct MacMaterialsView: View {
             HStack(spacing: 10) {
                 if let job, job.kind == "process" {
                     Button("View course files", action: showFiles).buttonStyle(.link)
-                } else if !pending.isEmpty {
+                } else if hasFiles {
                     Button(selectionSummary, action: showFiles)
                         .buttonStyle(.link).help("Choose files below")
                 } else {
@@ -224,15 +229,15 @@ struct MacMaterialsView: View {
                 }
             }
             HStack {
-                Button(needsScan || pending.isEmpty ? "Scan folder" : "Rescan") { send("scan") }
-                    .buttonStyle(.pad(needsScan || pending.isEmpty ? .primary : .secondary, small: true))
+                Button(needsScan || !hasFiles ? "Scan folder" : "Rescan") { send("scan") }
+                    .buttonStyle(.pad(needsScan || !hasFiles ? .primary : .secondary, small: true))
                     .disabled(job != nil || busy || review == nil)
                 if let data = review, job == nil, !needsScan, !data.refresh, data.proposal == nil,
-                   data.topics > 0, !pending.isEmpty, matches(data) {
+                   data.topics > 0, hasFiles, matches(data) {
                     Button {
-                        send("process", ["preset": data.selected, "pending": data.pending, "picked": picked])
+                        send("process", ["preset": data.selected, "pending": data.pending, "picked": picked, "reprocess": selection.reprocess])
                     } label: {
-                        Label(data.orchestration?.config.mode == "assisted" ? "Plan update" : "Update pages", systemImage: "sparkles")
+                        Label(data.orchestration?.config.mode == "assisted" ? "Plan update" : rereading ? "Reprocess" : "Update pages", systemImage: "sparkles")
                             .frame(maxWidth: .infinity)
                     }.buttonStyle(.padPrimary)
                         .disabled(busy || picked.isEmpty || error != nil || scopeMismatch ||
@@ -289,11 +294,8 @@ struct MacMaterialsView: View {
             guard active else { return }
             await load()
         }
-        .onChange(of: pending.map(\.id)) { _, ids in
-            excluded.formIntersection(ids)
-            revision += 1
-        }
-        .onChange(of: excluded) { _, _ in revision += 1 }
+        .onChange(of: pending.map(\.id)) { _, _ in revision += 1 }
+        .onChange(of: selection) { _, _ in revision += 1 }
         .onChange(of: model.currentMaterials.topics.map(\.id)) { _, _ in revision += 1 }
     }
 
@@ -367,7 +369,7 @@ struct MacMaterialsView: View {
                 Spacer()
                 Button(data.topics == 0 ? "Propose concepts" : "Look for new concepts") { send("concepts") }
             }
-            if (pending.isEmpty || data.inspection?.count == 0) && !data.weeks.isEmpty {
+            if (!hasFiles || data.inspection?.count == 0) && !data.weeks.isEmpty {
                 Button(data.inspection?.mode == "all" ? "Render all pages again" : "Render selected weeks again") { send("pages") }.disabled(scopeMismatch)
             }
         }
@@ -381,7 +383,7 @@ struct MacMaterialsView: View {
         defer { if !Task.isCancelled { refreshing = false } }
         do {
             var request: [String: Any] = ["action": "review", "courseId": course, "refreshCatalog": refreshCatalog]
-            if !excluded.isEmpty { request["picked"] = picked }
+            if !selection.excluded.isEmpty || !selection.reprocess.isEmpty { request["picked"] = picked }
             // GRDB and the job store can receive a scan in either order. A later
             // job-store update alone doesn't invalidate this SwiftUI view.
             for attempt in 0...30 {
@@ -421,7 +423,7 @@ struct MacMaterialsView: View {
                 if action == "configure" || action == "sourcePlan" || action == "workflow" {
                     review = try JSONDecoder().decode(MaterialsReview.self, from: Data(json.utf8))
                 } else {
-                    if action == "process" || action == "approveReading" { excluded = [] }
+                    if action == "process" || action == "approveReading" { selection = MacSourceSelection() }
                     revision += 1
                 }
             } catch { self.error = error.localizedDescription }

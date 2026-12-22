@@ -67,7 +67,7 @@ export function PipelinePanel({ course, sources, onError, picked = [], onPicked 
   const weeks = [...new Set(concepts.map((c) => c.week).filter((w): w is number => w !== undefined))].sort((a, b) => a - b);
   const render = weeks.filter(n=>!review.scope || review.scope.includes(n));
   const busy = !!job;
-  const label = workflow.mode === "assisted" ? "Plan update" : processButtonLabel({ todoCount: todo.length, pickedCount: picked.length ? todo.length : 0, job });
+  const label = workflow.mode === "assisted" ? "Plan update" : review.reprocessing && !job ? `Reprocess ${todo.length} ticked` : processButtonLabel({ todoCount: todo.length, pickedCount: picked.length ? todo.length : 0, job });
 
   return (
     <section className="mb-6 rounded-2xl border border-slate-200 bg-white" aria-labelledby="pipeline">
@@ -78,7 +78,7 @@ export function PipelinePanel({ course, sources, onError, picked = [], onPicked 
         </button>
         <button
           className="btn btn-primary btn-sm"
-          disabled={busy || !!pendingPlan || !concepts.length || !todo.length}
+          disabled={busy || !!pendingPlan || !!proposal || !!refresh || !concepts.length || !todo.length}
           onClick={async () => {
             const ok = picked.length ? await start("process", { only: picked, reusePending: true }) : await start("process");
             if (ok && picked.length) onPicked?.();

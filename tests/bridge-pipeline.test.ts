@@ -369,7 +369,7 @@ describe("runPipeline", () => {
       await writeFile(join(root, "CS1231S", path), id);
       return { ...sources()[0], id, path, name: id + ".pdf", fingerprint: sha(id) };
     }));
-    const model = vi.fn<AgentTask>(async () => ({ units: [] }));
+    const model = vi.fn<AgentTask>(async () => answers["Week 5 notes"]);
     const r = await runPipeline(request({ sources: docs, holdScans: true, commentary: false }), {
       root, agent: model, progress: () => {},
       extract: async file => file.endsWith("empty.pdf") ? Array(100).fill(" \n")
@@ -1059,6 +1059,45 @@ describe("runPipeline", () => {
   });
 
   // PS-034: a cached breakdown is reused only for the same file, tree, class and version.
+  it("keeps a new subject retryable until approved topics match, then protects its reading on a failed reread", async () => {
+    const path = "MATLAB Week 1.pdf";
+    const quote = "In MATLAB, assign a value to a variable with the equals sign.";
+    await writeFile(join(root, "CS1231S", path), quote);
+    const source = { ...sources()[0], path, name: path, fingerprint: sha(quote) };
+    const read = vi.fn<AgentTask>(async () => ({ units: [] }));
+    const run = (options: Partial<PipelineRequest> = {}) => runPipeline(request({
+      sources: [source], commentary: false, ...options,
+    }), { root, agent: read, extract, progress: () => {} });
+    const cached = join(root, "CS1231S", ".padsync", "units", source.fingerprint + ".json");
+    const empty = await run();
+    expect(empty).toMatchObject({ processed: [], pages: [], failed: [{ id: source.id, error: expect.stringContaining("Look for new concepts") }] });
+    await expect(readFile(cached)).rejects.toMatchObject({ code: "ENOENT" });
+
+    const concepts = [...TREE, { id: "C7", label: "MATLAB assignments", week: 1 }];
+    const good = { units: [{ concepts: ["C7"], quote }] };
+    read.mockResolvedValueOnce(good);
+    const recovered = await run({ concepts });
+    expect(recovered.processed[0].units).toBe(1);
+    expect(recovered.pages.map(p => p.week)).toEqual([1, 1]);
+    const original = await readFile(cached, "utf8");
+    const processed = { ...source, state: "processed" as const, processed: source.fingerprint };
+    const pick = { concepts, sources: [processed], only: [source.id], reusePending: true };
+    expect(await run(pick)).toMatchObject({ processed: [], failed: [{ id: source.id }], pages: [], touched: [] });
+    expect(await readFile(cached, "utf8")).toBe(original);
+    const failed = { ...processed, state: "failed" as const };
+    const render = await run({ concepts, sources: [failed], step: "pages", weeksToRender: [1] });
+    expect(render.pages.some(page => page.html.includes(quote))).toBe(true);
+    read.mockResolvedValueOnce({ units: [{ concepts: ["C7"], quote: "Invented text" }] });
+    expect((await run({ ...pick, sources: [failed] })).failed[0].error).toContain("failed validation");
+    expect(await readFile(cached, "utf8")).toBe(original);
+
+    // Old versions saved a successful receipt for an empty breakdown.
+    await writeFile(cached, JSON.stringify({ ...JSON.parse(original), units: [] }));
+    read.mockResolvedValueOnce(good);
+    expect((await run({ concepts })).processed[0].units).toBe(1);
+    expect(read).toHaveBeenCalledTimes(5);
+  });
+
   it("makes a file's breakdown again for a new concept tree, an explicit reprocess or an old cache", async () => {
     const notes = sources().filter((s) => s.id === "src-notes");
     let extracted = 0;

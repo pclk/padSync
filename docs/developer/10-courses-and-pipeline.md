@@ -449,8 +449,23 @@ check the account before applying these model and effort suggestions.
 Weeks without ink can optionally publish plain source notebooks first.
 Mac and browser save customisations separately per course. Presets inherit
 the pipeline model unless given a model, account and effort. Follow-ups inherit
-the original job's choices. Changing presets starts no work. The browser
-can reprocess selected files.
+the original job's choices. Changing presets starts no work.
+
+### Reading a file again
+
+On the Mac, tick one or more processed files in **Sources**. To exclude all
+other files, use **Select only this file to reprocess** in the file menu. In
+a browser, **Reprocess…** opens **Study pages** for the file. Check the scope,
+model and estimate before starting. The bridge selects passages again from
+the saved text and checks them against the approved topics. Other files keep
+their readings. **Render again** only rebuilds pages from existing evidence.
+
+If a teaching file yields no verified material, the run reports a failure
+and keeps any previous good reading of that file. A schedule can still
+succeed with calendar events alone. Older empty readings show **No matches**.
+Check the selected weeks and pages first. If the file introduces a new
+subject, choose **Look for new concepts**, approve the missing topics and
+reprocess the file.
 
 **Fallback models** saves an ordered list of logins, models and effort levels for each
 course and preset on this device. New page updates keep the selection they started with.

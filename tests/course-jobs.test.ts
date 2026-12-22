@@ -153,6 +153,32 @@ describe("course jobs", () => {
     await cancelCourseJob(picked);
   });
 
+  it("reprocesses the exact Mac selection even when it has the same size as the pending set", async () => {
+    const folder = await makeCourse("LinAlg");
+    const courseId = folder.id;
+    const course = { code: "LinAlg", concepts: [{ id: "C1", label: "MATLAB", week: 1 }] };
+    const files = ["done", "pending", "missing"].map((id, i) => newEntity<"source", SourceData>("source", courseId, "", {
+      name: id + ".pdf", path: id + ".pdf", class: "readable", origin: "folder", fingerprint: id, size: 100,
+      modifiedAt: 1, state: i === 0 ? "processed" : i === 1 ? "new" : "deleted", addedAt: 1, seenAt: 1,
+      ...(i === 0 ? { processed: { fingerprint: id, at: 1, units: 0 } } : {}),
+    }, id));
+    await putEntities([{ ...folder, data: { ...folder.data, course } }, ...files]);
+    const pick = { courseId, action: "process" as const, preset: "moderate" as const, pending: ["pending"], picked: ["done"], reprocess: { done: "done" } };
+    await expect(macMaterials({ ...pick, picked: ["missing"] })).rejects.toThrow("file list changed");
+    await expect(macMaterials({ ...pick, reprocess: { done: "older" } })).rejects.toThrow("syncing");
+    expect(await macMaterials({ courseId, action: "review", picked: pick.picked })).toMatchObject({
+      pending: ["pending"], inspection: { count: 1, rows: [{ id: "done", reason: "" }, { id: "pending", reason: "Not selected" }] },
+    });
+    await macMaterials(pick);
+    expect(posted.at(-1)?.pipeline).toMatchObject({ only: ["done"], reusePending: true,
+      sources: [{ id: "done", state: "processed", processed: "done" }, { id: "pending", state: "new" }] });
+    await cancelCourseJob(inFlight()[0].id);
+    await putEntities([{ ...files[1], data: { ...files[1].data, state: "processed" } }]);
+    await macMaterials({ ...pick, pending: [], picked: ["done", "pending"], reprocess: { done: "done", pending: "pending" } });
+    expect(posted.at(-1)?.pipeline).toMatchObject({ only: ["done", "pending"] });
+    await cancelCourseJob(inFlight()[0].id);
+  });
+
   it("reviews an Astra plan, rejects stale approvals and skips unchanged reserves on the next scheduled scan", async () => {
     const folder = await makeCourse("CS1101");
     const courseId = folder.id, keys = courseKeys(courseId);
