@@ -91,7 +91,7 @@ final class ShellUITests: XCTestCase {
     }
 
     @MainActor
-    func testNotebookConnectionPanel() throws {
+    func testNotebookKeepsConnectionControlsOffCanvas() throws {
         try XCTSkipUnless(isPad, "The iPad publishes live ink and scrolling")
         let app = XCUIApplication()
         app.launchArguments = ["-uiTesting", "-noResume", "-seedLibrary"]
@@ -99,18 +99,9 @@ final class ShellUITests: XCTestCase {
         let sketch = card(app, "Sketches")
         XCTAssertTrue(sketch.waitForExistence(timeout: 10))
         sketch.tap()
+        XCTAssertTrue(app.buttons["notebook.contents"].waitForExistence(timeout: 10))
         let route = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Notebook connection,'")).firstMatch
-        XCTAssertTrue(route.waitForExistence(timeout: 10))
-        route.tap()
-        app.buttons["Server only"].tap()
-        // Dismissing over the page must consume the tap before PencilKit starts a stroke.
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        XCTAssertTrue(route.waitForExistence(timeout: 5))
-        route.tap()
-        XCTAssertTrue(app.buttons["Server only"].isSelected)
-        app.buttons["Automatic"].tap()
-        app.buttons["Done"].tap()
-        XCTAssertTrue(route.waitForExistence(timeout: 5))
+        XCTAssertFalse(route.exists)
         closeEditor(app)
     }
 
