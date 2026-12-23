@@ -51,7 +51,7 @@ const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catc
 /** One unmasked text frame, server to client (RFC 6455); our frames are short. */
 const frame = (text: string) => Buffer.concat([Buffer.from([0x81, Buffer.byteLength(text)]), Buffer.from(text)]);
 
-async function startBridge() {
+async function startBridge(extra: (dir: string) => Promise<Json> = async () => ({})) {
   const { token } = await bridgeToken(t, "e2e");
   const dir = await mkdtemp(join(tmpdir(), "padsync-worker-e2e-"));
   const fakeClaude = join(dir, "fake-claude.mjs");
@@ -62,7 +62,7 @@ async function startBridge() {
   jobTmp = join(await realpath(dir), "tmp");
   await mkdir(jobTmp);
   const cfg = join(dir, "bridge.json");
-  await writeFile(cfg, JSON.stringify({ server: base, token, agents: ["claude"], claudeBin: fakeClaude }), { mode: 0o600 });
+  await writeFile(cfg, JSON.stringify({ server: base, token, agents: ["claude"], claudeBin: fakeClaude, ...(await extra(dir)) }), { mode: 0o600 });
   bridge = spawn(process.execPath, [join(__dirname, "..", "bridge", "padsync-bridge.ts"), "run"], {
     env: {
       ...process.env,
@@ -167,6 +167,36 @@ describe("bridge end to end, against the Worker", () => {
   });
 
   // PS-070 (and PS-069's lease on every call): a finish lost on the way is sent again, never turned into an error.
+  it("answers while Antigravity's models are still being fetched, then reports them", async () => {
+    // `agy models` asks over the network for several seconds; a chat used to wait for it ("Waiting for your Mac").
+    let release = "";
+    await startBridge(async (dir) => {
+      release = join(dir, "release");
+      const agy = join(dir, "fake-agy.mjs");
+      await writeFile(agy, `#!/usr/bin/env node
+import { existsSync } from "node:fs";
+if (process.argv.includes("--version")) { console.log("9.9.9"); process.exit(0); }
+while (!existsSync(${JSON.stringify(release)})) await new Promise((r) => setTimeout(r, 20));
+console.log("gemini-probed-high   Gemini Probed (High)");
+`);
+      await chmod(agy, 0o755);
+      const home = join(dir, "gemini");
+      await mkdir(home);
+      return { agents: ["claude", "antigravity"], antigravityBin: agy, antigravityHomes: { antigravity_personal: home } };
+    });
+    const id = await ask("Is line 3 right?");
+    // Well inside the 8 s the bridge gives `agy models`, which can't answer before it is released.
+    const done = await waitFor(() => job(id), (j) => j.status === "done", 6000);
+    expect(done.output).toBe("image=true context=true");
+    expect(logs).not.toContain("accounts:");
+    await writeFile(release, "");
+    const probed = await waitFor(
+      async () => (await call(t, "GET", "/api/chat/catalog")).body.accounts as { id: string; models: { id: string }[] }[] | null,
+      (a) => !!a?.find((x) => x.id === "antigravity_personal")?.models.some((m) => m.id === "gemini-probed"),
+    );
+    expect(probed!.find((a) => a.id === "claude")).toBeTruthy();
+  });
+
   it("sends a lost finish again until the Worker has it, keeping the answer", async () => {
     loseFinals = ["before", "after"];
     await startBridge();

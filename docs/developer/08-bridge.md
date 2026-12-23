@@ -239,7 +239,9 @@ default when unset (`src/lib/task-models.ts`).
   [[Codex home|codex-home]] with a login (`~/.codex`, `~/.codex_personal`, `~/.codex_work`…), and Antigravity
   profiles. It reads only labels, model information and the account's email and plan; tokens never
   leave their files. The catalog is posted to `/api/bridge/catalog` when it changes, and the chat's
-  model picker shows it.
+  model picker shows it. The logins come from local files, read in milliseconds before a claim.
+  Antigravity's models come from `agy models`, which asks over the network and takes several seconds,
+  so that runs beside the claim loop and a queued chat never waits for it.
 - **Usage** (`bridge/usage.ts`): how much of each Claude and Codex login's 5-hour and weekly
   allowance is used, with reset times. Codex reports it through `codex app-server` without running a
   model; Claude reports it on every run, and the bridge makes a tiny probe run when it hasn't heard
@@ -260,7 +262,7 @@ and enabled tools before using sensitive material.
 | Observation | First check |
 | --- | --- |
 | Uploading | Check which declared part is missing. A bridge cannot claim an incomplete upload. |
-| Waiting for the Mac | Check `status`, the configured server, token, available provider login and whether an earlier turn or course job is active. |
+| Waiting for the Mac | Check `status`, the configured server, token, available provider login and whether an earlier turn or course job is active. The bridge's log says how long a job waited when it was over 2 seconds (`claimed … s after it was asked`). |
 | Running without new answer text | Inspect the activity and last [[heartbeat]]. A leased job may be waiting on a tool, quota or transcription. |
 | Pipeline paused | Inspect the run's model, limits and recovery controls before starting duplicate work. |
 | Done but no notebook change | Check returned-file validation, the review queue and the client collector. A finished job and an applied edit are separate events. |
