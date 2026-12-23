@@ -6,10 +6,14 @@ threads were spending an hour in test queues. This overrides older advice in pla
 - `node .claude/skills/verify/scripts/verify.mjs --run` is the whole routine. It typechecks, lints, runs
   the unit tests that import what you changed and compiles the app you touched, in a few minutes at most.
 - Add one device check only if your change alters behaviour that check tests: `--run --only dev:ink`,
-  or one Swift class with `--run --only ios-unit --test InkTilesTests`. The run lists the candidates as
-  `optional`. Pick the one that covers your change. Don't work through the list.
+  or one Swift class with `--run --only ios-unit --test InkTilesTests` (`--test auto` picks classes
+  from changed Swift declarations; `--only ios-ui` runs the opt-in `PadSyncUI` scheme). The run lists
+  the candidates as `optional`. Pick the one that covers your change. Don't work through the list.
 - Never run `--full`, all of `npm test`, `check:devices` without a scenario name, or `check:native-harness`
-  unless the owner asks in the current request.
+  unless the owner asks in the current request. Perf microbenchmarks stay gated behind `PADSYNC_RUN_BENCHMARKS=1`.
+- Quick builds use `PADSYNC_FAST_BUILD=1` (no minify/sourcemap); `verify.mjs` reuses per-subsystem passes
+  and APFS-cloned build outputs from `~/.padsync` across worktrees. `check:devices` runs scenarios in
+  parallel against direct Miniflare in isolated `test-*` rooms.
 - Don't test again because you committed, merged, or `main` moved. After a clean merge run only
   `npm run typecheck` (or the app's build if both sides changed Swift). After resolving a conflict in
   code, rerun only the test for the files you resolved.

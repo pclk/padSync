@@ -4,14 +4,14 @@
 //   A. the iPad erases A, the Mac draws B, the iPad restores A (its page history action).
 //   B. the Mac erases C, the iPad draws D, the Mac restores C through Page history's own dialog.
 // Run with `npm run build` done (see README.md):  node scripts/two-device/ft014-history-restore.mjs
+import { pathToFileURL } from "node:url";
 import { checker, harness, macDraw, macEditSelection, readIndexedDb, until, wait } from "./native-harness.mjs";
 
-const { check, done } = checker();
-const h = await harness();
 const line = (y) => Array.from({ length: 16 }, (_, i) => [140 + i * 14, y + Math.sin(i / 3) * 12]);
 const row = async (page, nb, id) => (await readIndexedDb(page, nb)).find((r) => r.id === id);
 const same = (a, b) => !!a && !!b && a.hlc === b.hlc && a.deleted === b.deleted && JSON.stringify(a.data) === JSON.stringify(b.data);
-try {
+
+export async function run(h, { check } = checker()) {
   const { id: notebook, sectionId } = await h.ipad.action("createNotebook", { title: "FT-014" });
   await h.ipad.action("openNotebook", { id: notebook });
   const a = await h.ipad.action("drawStroke", { sectionId, points: line(200) });
@@ -91,16 +91,23 @@ try {
   await h.ipad.action("openNotebook", { id: notebook });
   mac = await h.reopenMac();
   await mac.page.goto(`${h.macBase}/notebook?id=${notebook}`, { waitUntil: "load" });
-  await wait(1500);
   const cold = await h.converge(notebook, 20_000);
   check(cold.ok, "the three stores agree after both reopen cold", cold.ok ? JSON.stringify(cold.summary) : JSON.stringify(cold.firstMismatch));
   const canvas = await until(async () => { const r = await h.ipad.rendered(sectionId); return [a.id, bId, c.id, d.id].every((id) => r.strokes.some((s) => s.id === id)) ? r : null; }, 20_000);
   check(!!canvas, "the reopened iPad draws A, B, C and D");
   const macRows = await readIndexedDb(mac.page, notebook);
   check([a.id, bId, c.id, d.id].every((id) => macRows.find((r) => r.id === id && !r.deleted)), "the reopened Mac has A, B, C and D live");
-} catch (e) {
-  check(false, "the run finished", e.stack ?? String(e));
-} finally {
-  await h.close();
 }
-done();
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const { check, done } = checker();
+  const h = await harness();
+  try {
+    await run(h, { check });
+  } catch (e) {
+    check(false, "the run finished", e.stack ?? String(e));
+  } finally {
+    await h.close();
+  }
+  done();
+}

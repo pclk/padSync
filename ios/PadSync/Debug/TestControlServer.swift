@@ -138,6 +138,7 @@ final class TestControlServer {
             let rows = try notebookId.map { try Entity.filter(Column("notebookId") == $0).fetchAll(db) } ?? Entity.fetchAll(db)
             return (rows, try AppDatabase.meta(db, "cursor"), model.database.device)
         }
+        let receipt = LegacyMigration.lastReceipt(model.database)
         return [
             "rows": rows.map(Self.json),
             "cursor": cursor.map(Self.any) ?? NSNull(),
@@ -147,6 +148,12 @@ final class TestControlServer {
             "openNotebook": model.openNotebook?.id ?? NSNull(),
             "mounted": NotebookViewController.current.map { Array($0.views.keys) } ?? [],
             "durable": model.isStorageDurable,
+            "migrationStatus": [
+                "inProgress": LegacyMigration.debugInProgress,
+                "completed": LegacyMigration.debugRunCompleted,
+                "readerInvoked": LegacyMigration.debugReaderInvoked,
+                "receipt": receipt.map(Self.any) ?? NSNull(),
+            ] as [String: Any],
         ]
     }
 
@@ -274,7 +281,14 @@ final class TestControlServer {
                   let x = (body["x"] as? NSNumber)?.doubleValue, let y = (body["y"] as? NSNumber)?.doubleValue else { throw Failure("sectionId, x, y") }
             guard let action = v.action(at: CGPoint(x: x, y: y)) else { return ["action": NSNull()] }
             let done = v.perform(action)
-            try? await Task.sleep(for: .milliseconds(600))
+            if action.kind == "link" {
+                try? await Task.sleep(for: .milliseconds(100))
+            } else {
+                let deadline = Date.now.addingTimeInterval(0.6)
+                while v.lastPresentedAction == nil, Date.now < deadline {
+                    try? await Task.sleep(for: .milliseconds(15))
+                }
+            }
             return ["action": action.kind, "performed": done, "shown": v.lastPresentedAction ?? NSNull()]
         case "dismissPresented":
             // Only the topmost card: dismissing from the root would take the notebook with it.
@@ -290,10 +304,20 @@ final class TestControlServer {
         case "scrollToSection":
             guard let id = body["sectionId"] as? String, let vc = NotebookViewController.current else { throw Failure("sectionId / no notebook open") }
             vc.jump(toSection: id)
-            try await Task.sleep(for: .milliseconds(300))
+            let unmountId = body["unmountSectionId"] as? String
+            let deadline = Date.now.addingTimeInterval(0.3)
+            while (vc.views[id] == nil || (unmountId != nil && vc.views[unmountId!] != nil)), Date.now < deadline {
+                try await Task.sleep(for: .milliseconds(15))
+            }
             return ["mounted": Array(vc.views.keys)]
         case "drawStroke":
             return try await drawStroke(body)
+        case "drawStrokes":
+            return try await drawStrokes(body)
+        case "resetStore":
+            let session: String? = body.keys.contains("session") ? (body["session"] as? String) : Server.testSession
+            let reset = try await model.testResetStore(session: session, base: body["base"] as? String)
+            return ["reset": reset, "needsRelaunch": !reset, "device": model.database.device]
         case "openPages":
             // Pages of one section's ink mounted afresh, `together` at a time as when a notebook opens, with
             // blank ones between (`blankSectionId`), and how many show a tile without its ink once settled
@@ -320,15 +344,37 @@ final class TestControlServer {
                 }
                 var waiting = pages
                 var zoom = (body["zoomAfter"] as? NSNumber)?.doubleValue
-                while CACurrentMediaTime() - start < (body["settle"] as? Double ?? 1500) / 1000 {
+                let settleSec = (body["settle"] as? Double ?? 1500) / 1000
+                let earlyGrace: Double = zoom != nil ? 0.2 : 0.15
+                var allReadyAt: Double?
+                while CACurrentMediaTime() - start < settleSec {
+                    let now = CACurrentMediaTime()
                     waiting.removeAll { v in
                         guard v.canvas.superview != nil, InkTiles.layers(in: v.canvas).contains(where: { $0.contents != nil }) else { return false }
-                        inkMs.append(Int((CACurrentMediaTime() - start) * 1000))
+                        inkMs.append(Int((now - start) * 1000))
                         return true
                     }
-                    if let at = zoom, (CACurrentMediaTime() - start) * 1000 > at {
+                    if let at = zoom, (now - start) * 1000 > at {
                         zoom = nil
+                        allReadyAt = nil
                         for v in pages { v.showCanvas(top: 0, bottom: 905, pixelsPerUnit: 3) }
+                    }
+                    // Exit early once zoom (if any) ran, every page rendered non-nil tiles with no
+                    // lost tiles, and a short post-render/post-zoom grace window elapsed.
+                    if waiting.isEmpty && zoom == nil {
+                        let allClean = pages.allSatisfy { v in
+                            let layers = InkTiles.layers(in: v.canvas)
+                            return !layers.isEmpty && InkTiles.lost(InkTiles.empty(in: v.canvas), drawing: v.canvas.drawing).isEmpty
+                        }
+                        if allClean {
+                            if let readyAt = allReadyAt {
+                                if now - readyAt >= earlyGrace { break }
+                            } else {
+                                allReadyAt = now
+                            }
+                        } else {
+                            allReadyAt = nil
+                        }
                     }
                     try await Task.sleep(for: .milliseconds(5))
                 }
@@ -468,6 +514,34 @@ final class TestControlServer {
             id = v.strokeIds(v.canvas.drawing).compactMap { $0 }.first { !before.contains($0) }
         }
         return ["id": id ?? NSNull(), "saved": id != nil && !v.unsavedInk, "unsaved": v.unsavedInk]
+    }
+
+    /// Appends a batch of pen strokes on a mounted section through the same canvas/drawing + saveInk
+    /// path in a single HTTP call.
+    private func drawStrokes(_ body: [String: Any]) async throws -> [String: Any] {
+        guard let vc = NotebookViewController.current, let sid = body["sectionId"] as? String else { throw Failure("no notebook open / sectionId") }
+        guard let v = vc.views[sid] else { throw Failure("section \(sid) isn't mounted") }
+        guard let specs = body["strokes"] as? [[String: Any]], !specs.isEmpty else { throw Failure("strokes") }
+        var added: [PKStroke] = []
+        added.reserveCapacity(specs.count)
+        for spec in specs {
+            guard let raw = spec["points"] as? [[Double]], raw.count >= 2 else { throw Failure("points") }
+            let width = spec["width"] as? Double ?? 3
+            let color = UIColor(hex: spec["color"] as? String ?? "#111827") ?? .black
+            let points = raw.enumerated().map { i, p in
+                PKStrokePoint(location: CGPoint(x: p[0], y: p[1]), timeOffset: Double(i) * 0.008, size: CGSize(width: width, height: width),
+                              opacity: 1, force: 1, azimuth: 0, altitude: .pi / 2)
+            }
+            added.append(PKStroke(ink: PKInk(.pen, color: color), path: PKStrokePath(controlPoints: points, creationDate: .now)))
+        }
+        let before = Set(v.strokeIds(v.canvas.drawing).compactMap { $0 })
+        v.canvas.drawing = PKDrawing(strokes: v.canvas.drawing.strokes + added)
+        var newIds = v.strokeIds(v.canvas.drawing).compactMap { $0 }.filter { !before.contains($0) }
+        if newIds.count < added.count, !v.unsavedInk {
+            _ = v.saveInk()
+            newIds = v.strokeIds(v.canvas.drawing).compactMap { $0 }.filter { !before.contains($0) }
+        }
+        return ["ids": newIds, "saved": newIds.count == added.count && !v.unsavedInk, "unsaved": v.unsavedInk]
     }
 
     /// The lasso's move: strokes `ids` (in one mounted section) shifted by dx, dy into

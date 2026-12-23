@@ -7,6 +7,7 @@ import UIKit
 /// PS-052: an erase saved ahead of PencilKit is undone when PencilKit keeps the stroke.
 /// PS-054: a stroke edited on the Mac shows the Mac's edit, not the kept PencilKit copy.
 @MainActor
+@Suite(.serialized)
 struct InkConvergenceTests {
     private func host() throws -> (AppDatabase, NotebookViewController, UIWindow) {
         let db = try AppDatabase.inMemory()
@@ -47,6 +48,8 @@ struct InkConvergenceTests {
     }
 
     @Test func aNearMissRestoresTheStrokeThePencilKitKept() async throws {
+        SectionView.eraseReconcileDelay = .milliseconds(50)
+        defer { SectionView.eraseReconcileDelay = .milliseconds(80) }
         let (db, vc, window) = try host()
         defer { vc.stop(); window.isHidden = true }
         let sv = try await sectionView(vc)
@@ -70,6 +73,8 @@ struct InkConvergenceTests {
     }
 
     @Test func aRealEraseStaysErasedWithNoRestoreWrite() async throws {
+        SectionView.eraseReconcileDelay = .milliseconds(25)
+        defer { SectionView.eraseReconcileDelay = .milliseconds(80) }
         let (db, vc, window) = try host()
         defer { vc.stop(); window.isHidden = true }
         let sv = try await sectionView(vc)
@@ -83,7 +88,7 @@ struct InkConvergenceTests {
         sv.canvasViewDrawingDidChange(sv.canvas)
         sv.eraserMoved(nil)
         sv.canvasViewDidEndUsingTool(sv.canvas)
-        try await Task.sleep(for: .milliseconds(300))
+        try await Task.sleep(for: .milliseconds(60))
         #expect(try deleted(db) == [true])
         #expect(try stamp(db) == hlc)
     }

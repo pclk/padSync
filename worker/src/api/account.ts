@@ -1,8 +1,8 @@
 import { z } from "zod";
 import { DEVICE_SETTING_KEYS } from "../../../src/lib/device-setting-keys";
 import { normalizeSyncConfig, SYNC_FIELDS, validSyncField, type SyncConfig } from "../../../src/lib/sync-policy";
-import { base64url, makeToken } from "../auth";
-import { allowedLogin, cookie, createSession, roomFor, SESSION_COOKIE } from "./router";
+import { base64url, isAdmin, makeToken } from "../auth";
+import { allowedLogin, cookie, createSession, roomForLogin, SESSION_COOKIE } from "./router";
 import { completeNativeSignIn } from "./native-auth";
 import { hasBearerScheme } from "./tokens";
 import { error, json, type ApiContext, type Area, type RoomContext } from "./types";
@@ -13,7 +13,6 @@ import { error, json, type ApiContext, type Area, type RoomContext } from "./typ
 
 const STATE_COOKIE = "padsync_oauth_state";
 const SESSION_DAYS = 365;
-const isAdmin = (login: string | null | undefined) => login?.toLowerCase() === "pclk";
 
 function setCookie(name: string, value: string, url: URL, maxAgeSec: number) {
   return `${name}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSec}${url.protocol === "https:" ? "; Secure" : ""}`;
@@ -233,7 +232,7 @@ export const account: Area = {
         // Bridge liveness is only shown to the signed-in user.
         const bridgeSeenAt = login ? await ctx.room<string | null>("tokens", "lastActivity").catch(() => null) : null;
         return json({
-          db: true, auth: authConfigured(ctx), authed: login !== null, login, admin: isAdmin(login), allowed: allowedLogin(ctx.env), bridgeSeenAt,
+          db: true, auth: authConfigured(ctx), authed: login !== null, login, admin: isAdmin(login, ctx.env), allowed: allowedLogin(ctx.env), bridgeSeenAt,
           canvas: { configured: !!ctx.env.CANVAS_TOKEN, expiresAt: ctx.env.CANVAS_TOKEN_EXPIRES ?? null },
         });
       },
@@ -249,11 +248,11 @@ export const account: Area = {
         return json(await ctx.room("account", "setPref", { login: ctx.caller!.login, key: body.key, value: parsed.data }));
       },
     },
-    { method: "GET", path: "/api/sync-config", auth: "session", handler: async ctx => json({ ...(await ctx.room<SyncConfig>("account", "syncConfig")), admin: isAdmin(ctx.caller!.login) }) },
+    { method: "GET", path: "/api/sync-config", auth: "session", handler: async ctx => json({ ...(await ctx.room<SyncConfig>("account", "syncConfig")), admin: isAdmin(ctx.caller!.login, ctx.env) }) },
     {
       method: "PUT", path: "/api/sync-config", auth: "session",
       async handler(ctx) {
-        if (!isAdmin(ctx.caller!.login)) return error(403, "Admin required");
+        if (!isAdmin(ctx.caller!.login, ctx.env)) return error(403, "Admin required");
         const body = await ctx.req.json().catch(() => null);
         if (!body || typeof body !== "object" || Array.isArray(body) || !Object.keys(body).length
           || Object.keys(body).some(key => !Object.hasOwn(SYNC_FIELDS, key) || !validSyncField(key as keyof SyncConfig, (body as Record<string, unknown>)[key])))
@@ -290,7 +289,7 @@ export const account: Area = {
     {
       method: "POST", path: "/api/sync", auth: "session",
       async handler(ctx) {
-        const res = await roomFor(ctx.env).fetch(new Request("https://room/sync", { method: "POST", body: await ctx.req.text() }));
+        const res = await roomForLogin(ctx.env, ctx.caller!.login).fetch(new Request("https://room/sync", { method: "POST", body: await ctx.req.text() }));
         return new Response(res.body, { status: res.status, headers: { "content-type": "application/json", "Cache-Control": "no-store" } });
       },
     },
@@ -302,7 +301,7 @@ export const account: Area = {
         const q = ctx.url.searchParams, num = (k: string) => (q.has(k) ? Number(q.get(k)) : undefined);
         const kinds = q.get("kinds")?.split(",").filter(Boolean);
         const body = { after: num("after") ?? 0, upto: num("upto"), fresh: q.get("fresh") === "1", ...(kinds?.length ? { kinds } : {}) };
-        const res = await roomFor(ctx.env).fetch(new Request("https://room/snapshot", { method: "POST", body: JSON.stringify(body) }));
+        const res = await roomForLogin(ctx.env, ctx.caller!.login).fetch(new Request("https://room/snapshot", { method: "POST", body: JSON.stringify(body) }));
         // The runtime gzips the body for this header; browsers and URLSession undo it.
         const headers: Record<string, string> = { "content-type": "application/json", "Cache-Control": "no-store" };
         if (res.ok) headers["Content-Encoding"] = "gzip";

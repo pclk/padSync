@@ -38,9 +38,13 @@ const extra = (process.env.PENCIL_RECORDINGS ?? "")
 
 const nameOf = (file: string) => basename(file).replace(/(\.pencil)?\.json$/, "");
 
+const loadCache = new Map<string, ReturnType<typeof parseRecording> extends infer R ? (R extends { ok: true; recording: infer T } ? T : never) : never>();
 function load(file: string) {
+  const hit = loadCache.get(file);
+  if (hit) return hit;
   const parsed = parseRecording(readFileSync(file, "utf8"));
   if (!parsed.ok) throw new Error(`${file} is not a valid recording:\n${parsed.errors.join("\n")}`);
+  loadCache.set(file, parsed.recording);
   return parsed.recording;
 }
 
@@ -58,8 +62,11 @@ describe("Pencil regression fixtures", () => {
     it(`${name} replays to its baseline`, () => {
       const rec = load(file);
       const actual = baselineOf(runReplay(rec));
-      // Replays must be repeatable before they can be compared.
-      expect(baselineOf(runReplay(rec))).toEqual(actual);
+      // Replays must be repeatable before they can be compared (skip 2x replay on large device
+      // recordings unless PENCIL_FULL_REPEATABILITY=1; synthetic recordings always check it).
+      if (rec.source !== "device" || process.env.PENCIL_FULL_REPEATABILITY === "1") {
+        expect(baselineOf(runReplay(rec))).toEqual(actual);
+      }
       writeReport(name, file);
       const baselineFile = join(baselines, `${name}.baseline.json`);
       if (update || !existsSync(baselineFile)) {

@@ -15,6 +15,7 @@ private final class BundleToken {}
 /// Fixtures captured on a device (PencilOutcomeRecorder) carry no replayable steps; they are
 /// checked for shape and consistency.
 @MainActor
+@Suite(.serialized)
 struct PencilOutcomeReplayTests {
     nonisolated static let files: [String] = {
         guard let dir = Bundle(for: BundleToken.self).url(forResource: "native", withExtension: nil),
@@ -72,6 +73,8 @@ struct PencilOutcomeReplayTests {
             return
         }
 
+        SectionView.eraseReconcileDelay = .milliseconds(25)
+        defer { SectionView.eraseReconcileDelay = .milliseconds(80) }
         let db = try AppDatabase.inMemory()
         let section = Entity(id: "s0", kind: .section, notebookId: "n", parentId: "",
                              data: .object(["order": .double(0), "template": .string("lines"), "minHeight": .double(1032)]),
@@ -116,7 +119,10 @@ struct PencilOutcomeReplayTests {
                 // The Pencil lifted, or the system cancelled the touch: both end the eraser here.
                 sv.eraserMoved(nil)
                 sv.canvasViewDidEndUsingTool(sv.canvas)
-                try await Task.sleep(for: .milliseconds(300))
+                try await Task.sleep(for: .milliseconds(60))
+                if SectionView.eraseReconcileDelay > .milliseconds(25) {
+                    try await Task.sleep(for: .milliseconds(60))
+                }
             case "draw":
                 let before = Set(sv.strokeIds(sv.canvas.drawing).compactMap { $0 })
                 sv.canvas.drawing = PKDrawing(strokes: sv.canvas.drawing.strokes + [stroke(step["points"] as! [[Double]], width: step["width"] as? Double ?? 3)])

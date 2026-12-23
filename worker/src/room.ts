@@ -2,8 +2,8 @@ import { AREAS } from "./api/areas";
 import { sweepPdfs } from "./api/files";
 import { handleApi } from "./api/router";
 import type { Env, RoomContext } from "./api/types";
-import { offeredTicket, sessionHeader, ticketSession, tokenLogin } from "./auth";
-import { parseImport, parseSnapshot, parseSync, SyncStore, type Broadcast, type Sql, type SyncBody } from "./core";
+import { base64url, isTestMultiRoom, offeredTicket, sessionHeader, ticketSession, tokenLogin } from "./auth";
+import { parseImport, parseSnapshot, parseSync, SyncStore, type Broadcast, type Sql, type SqlValue, type SyncBody } from "./core";
 import { ensureRoomSchema, HOUSEKEEPING_INTERVAL_MS, lastHousekeeping, runHousekeeping } from "./schema";
 
 // The sync room and the Worker's front door without the Cloudflare runtime: worker/src/index.ts
@@ -65,7 +65,7 @@ export interface RoomDeps<S extends RoomSocket = RoomSocket> {
 export const sessionTag = (sessionId: string) => `sid:${sessionId}`;
 
 export class RoomCore<S extends RoomSocket = RoomSocket> {
-  readonly store: SyncStore;
+  store: SyncStore;
   readonly api: RoomContext;
   /** When housekeeping is next due (loaded from the room once, on the first request). */
   private housekeepingDue: number | null = null;
@@ -125,8 +125,91 @@ export class RoomCore<S extends RoomSocket = RoomSocket> {
         if (!area || !op) return json({ error: "area and op are required" }, 400);
         try { return json(await this.op(area, op, args)); } catch (e) { return json({ error: (e as Error).message }, 400); }
       }
+      case "/__test/snapshot": {
+        if (!isTestMultiRoom(this.deps.env)) return json({ error: "not found" }, 404);
+        if (req.method !== "GET") return json({ error: "method not allowed" }, 405);
+        return json(this.exportSnapshot());
+      }
+      case "/__test/restore": {
+        if (!isTestMultiRoom(this.deps.env)) return json({ error: "not found" }, 404);
+        if (req.method !== "POST") return json({ error: "method not allowed" }, 405);
+        try {
+          const result = this.restoreSnapshot(body);
+          return json(result);
+        } catch (e) {
+          return json({ error: (e as Error).message }, 400);
+        }
+      }
     }
     return json({ error: "not found" }, 404);
+  }
+
+  private exportSnapshot() {
+    const virtualNames = new Set(
+      this.deps.sql.exec<{ name: string }>("select name from sqlite_master where type = 'table' and upper(sql) like 'CREATE VIRTUAL TABLE%'").toArray().map(r => r.name),
+    );
+    const isShadow = (n: string) => virtualNames.has(n) || [...virtualNames].some(v => n.startsWith(v + "_"));
+    const allTables = this.deps.sql.exec<{ name: string }>("select name from sqlite_master where type = 'table' and name not like 'sqlite_%' order by name").toArray();
+    const tables: Record<string, { columns: string[]; rows: unknown[][] }> = {};
+    for (const t of allTables) {
+      if (isShadow(t.name)) continue;
+      const qt = `"${t.name.replace(/"/g, '""')}"`;
+      const cols = this.deps.sql.exec<{ name: string }>(`pragma table_info(${qt})`).toArray().map(c => c.name);
+      const colList = t.name === "jobs" ? ["rowid", ...cols] : cols;
+      const qc = colList.map(c => `"${c.replace(/"/g, '""')}"`).join(", ");
+      const rows = this.deps.sql.exec<Record<string, SqlValue>>(`select ${qc} from ${qt}`).toArray().map(r => colList.map(c => encodeSqlValue(r[c])));
+      tables[t.name] = { columns: colList, rows };
+    }
+    return { tables };
+  }
+
+  private restoreSnapshot(body: unknown) {
+    if (!body || typeof body !== "object" || !("tables" in body) || !body.tables || typeof body.tables !== "object") {
+      throw new Error("snapshot must include tables object");
+    }
+    const incoming = (body as { tables: Record<string, { columns?: unknown; rows?: unknown }> }).tables;
+    const virtualNames = new Set(
+      this.deps.sql.exec<{ name: string }>("select name from sqlite_master where type = 'table' and upper(sql) like 'CREATE VIRTUAL TABLE%'").toArray().map(r => r.name),
+    );
+    const isShadow = (n: string) => virtualNames.has(n) || [...virtualNames].some(v => n.startsWith(v + "_"));
+    const currentTables = new Set(
+      this.deps.sql.exec<{ name: string }>("select name from sqlite_master where type = 'table' and name not like 'sqlite_%'").toArray()
+        .map(r => r.name).filter(n => !isShadow(n)),
+    );
+    const triggers = this.deps.sql.exec<{ name: string; sql: string }>("select name, sql from sqlite_master where type = 'trigger' and sql is not null").toArray();
+    let restoredRows = 0;
+    this.deps.transaction(() => {
+      for (const tr of triggers) this.deps.sql.exec(`drop trigger if exists "${tr.name.replace(/"/g, '""')}"`);
+      for (const name of currentTables) this.deps.sql.exec(`delete from "${name.replace(/"/g, '""')}"`);
+      if (virtualNames.has("chat_search")) this.deps.sql.exec("delete from chat_search");
+      for (const [name, table] of Object.entries(incoming)) {
+        if (!currentTables.has(name)) continue;
+        if (!Array.isArray(table?.columns) || !Array.isArray(table?.rows)) throw new Error(`invalid table payload: ${name}`);
+        const cols = table.columns as string[];
+        if (!cols.length || cols.some(c => typeof c !== "string")) throw new Error(`invalid columns for ${name}`);
+        const qt = `"${name.replace(/"/g, '""')}"`;
+        const qc = cols.map(c => `"${c.replace(/"/g, '""')}"`).join(", ");
+        const ph = cols.map(() => "?").join(", ");
+        for (const row of table.rows) {
+          if (!Array.isArray(row) || row.length !== cols.length) throw new Error(`row length mismatch for ${name}`);
+          this.deps.sql.exec(`insert into ${qt} (${qc}) values (${ph})`, ...row.map(decodeSqlValue));
+          restoredRows++;
+        }
+      }
+      if (virtualNames.has("chat_search")) {
+        this.deps.sql.exec(
+          `insert into chat_search (rowid, thread_id, job_id, text)
+           select rowid, thread_id, id, question || char(10) || (case when status in ('uploading', 'queued', 'running') then '' else output end)
+           from jobs where thread_id is not null`,
+        );
+      }
+      for (const tr of triggers) this.deps.sql.exec(tr.sql);
+    });
+    // Reset in-memory caches (head, generation, housekeeping timer) and kick open sockets.
+    this.store = new SyncStore(this.deps.sql, this.deps.transaction, { now: this.deps.now });
+    this.housekeepingDue = null;
+    const closed = (this.deps.close?.(DEVICE, 1012, "room restored") ?? 0) + (this.deps.close?.(BRIDGE, 1012, "room restored") ?? 0);
+    return { ok: true, tables: Object.keys(incoming).length, rows: restoredRows, closed };
   }
 
   webSocketMessage(ws: S, message: string | ArrayBuffer) {
@@ -182,12 +265,14 @@ export class RoomCore<S extends RoomSocket = RoomSocket> {
   }
 }
 
+const LOCAL_TEST_ORIGIN_RE = /^http:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?$/;
 let cachedOriginsRaw: string | undefined;
 let cachedOrigins: Set<string> | undefined;
 function allowedOrigin(env: Env, origin: string | null) {
   // Native clients send no Origin. A page on any other site must not ride the user's ticket.
   if (!origin) return true;
   if (origin === PRODUCTION_ORIGIN) return true;
+  if (isTestMultiRoom(env) && LOCAL_TEST_ORIGIN_RE.test(origin)) return true;
   const raw = env.ALLOWED_ORIGINS ?? "";
   if (!raw) return false;
   if (raw !== cachedOriginsRaw || !cachedOrigins) {
@@ -195,6 +280,19 @@ function allowedOrigin(env: Env, origin: string | null) {
     cachedOrigins = new Set(raw.split(",").map(s => s.trim()).filter(Boolean));
   }
   return cachedOrigins.has(origin);
+}
+
+function encodeSqlValue(v: unknown): unknown {
+  if (v instanceof ArrayBuffer) return { __blob: base64url(new Uint8Array(v)) };
+  if (ArrayBuffer.isView(v)) return { __blob: base64url(new Uint8Array(v.buffer, v.byteOffset, v.byteLength)) };
+  return v;
+}
+function decodeSqlValue(v: unknown): SqlValue {
+  if (v && typeof v === "object" && "__blob" in v && typeof (v as { __blob?: unknown }).__blob === "string") {
+    const bin = atob((v as { __blob: string }).__blob.replace(/-/g, "+").replace(/_/g, "/"));
+    return Uint8Array.from(bin, c => c.charCodeAt(0)).buffer as unknown as SqlValue;
+  }
+  return v as SqlValue;
 }
 
 /** The Worker's fetch handler: health, the API, the static frontend, and the sync room's own paths. */
@@ -212,9 +310,10 @@ export async function handleWorkerRequest(req: Request, env: Env, exec: Executio
   const allowed = env.ALLOWED_GITHUB_LOGIN ?? "pclk";
   const upgrade = req.headers.get("upgrade")?.toLowerCase() === "websocket";
   const ticket = offeredTicket(req.headers.get("sec-websocket-protocol"));
+  const testMultiRoom = isTestMultiRoom(env);
   const login = upgrade
-    ? await tokenLogin(ticket, url.pathname === "/bridge" ? "bridge" : "ticket", env.SYNC_SECRET, allowed)
-    : await tokenLogin(sessionHeader(req.headers.get("authorization")), "session", env.SYNC_SECRET, allowed);
+    ? await tokenLogin(ticket, url.pathname === "/bridge" ? "bridge" : "ticket", env.SYNC_SECRET, allowed, Date.now(), testMultiRoom)
+    : await tokenLogin(sessionHeader(req.headers.get("authorization")), "session", env.SYNC_SECRET, allowed, Date.now(), testMultiRoom);
   if (!login) return json({ error: "unauthorized" }, 401);
 
   const route = `${req.method} ${url.pathname}`;

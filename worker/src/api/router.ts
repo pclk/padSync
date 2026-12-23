@@ -1,4 +1,5 @@
-import { equal, makeToken, sign } from "../auth";
+import { allowedLogin, equal, isAdmin, isAllowedRoom, isTestMultiRoom, makeToken, sign, TEST_ROOM_RE } from "../auth";
+export { allowedLogin };
 import { AREAS } from "./areas";
 import { bearerToken, hasBearerScheme, hashToken, isWellFormedToken, type DeviceToken } from "./tokens";
 import { verifyNativeSession } from "./native-auth";
@@ -78,8 +79,10 @@ function match(method: string, pathname: string): { route: Route; params: Record
   return wrongMethod ? "method" : null;
 }
 
-export const allowedLogin = (env: Env) => (env.ALLOWED_GITHUB_LOGIN ?? "pclk").toLowerCase();
-export const roomFor = (env: Env) => env.SYNC.get(env.SYNC.idFromName(allowedLogin(env)), { locationHint: "apac" });
+export const roomForLogin = (env: Env, login: string) => env.SYNC.get(env.SYNC.idFromName(login.toLowerCase()), { locationHint: "apac" });
+export const roomFor = (env: Env) => roomForLogin(env, allowedLogin(env));
+
+const PDF_SIGNED_PATH_RE = /^\/api\/pdfs\/[^/]+\/(?:parts\/[^/]+|file)$/;
 
 /** The login a session cookie was issued to, or null. */
 export async function sessionLogin(req: Request, env: Env): Promise<string | null> {
@@ -90,7 +93,7 @@ export async function sessionLogin(req: Request, env: Env): Promise<string | nul
   if (!payload || !sig || !equal(sig, await sign(payload, env.SESSION_SECRET))) return null;
   try {
     const { login, exp } = JSON.parse(atob(payload.replace(/-/g, "+").replace(/_/g, "/"))) as { login?: unknown; exp?: unknown };
-    return typeof login === "string" && typeof exp === "number" && exp > Date.now() && login.toLowerCase() === allowedLogin(env) ? login : null;
+    return typeof login === "string" && typeof exp === "number" && exp > Date.now() && isAllowedRoom(login, env) ? login : null;
   } catch {
     return null;
   }
@@ -110,18 +113,44 @@ export function cookie(req: Request, name: string) {
 
 export async function handleApi(req: Request, env: Env, exec: ExecutionContext): Promise<Response> {
   const url = new URL(req.url);
+  if (url.pathname === "/api/__test/snapshot" || url.pathname === "/api/__test/restore") {
+    if (!isTestMultiRoom(env)) return error(404, "not found");
+    const want = url.pathname === "/api/__test/snapshot" ? "GET" : "POST";
+    if (req.method !== want) return error(405, "method not allowed");
+    if (req.headers.get("authorization") !== null) return error(403, "session cookie required");
+    const origin = req.headers.get("origin");
+    if (!SAFE_METHODS.has(req.method) && origin && origin !== url.origin) return error(403, "cross-origin request refused");
+    const login = await sessionLogin(req, env);
+    if (!login) return error(401, "unauthorized");
+    if (!isAdmin(login, env)) return error(403, "Admin required");
+    const target = url.pathname.slice("/api".length);
+    const res = await roomForLogin(env, login).fetch(new Request(`https://room${target}`, {
+      method: req.method,
+      ...(req.method === "POST" ? { body: await req.text(), headers: { "content-type": "application/json" } } : {}),
+    }));
+    return new Response(res.body, { status: res.status, headers: { "content-type": "application/json", "Cache-Control": "no-store" } });
+  }
   const found = match(req.method, url.pathname);
   if (found === null) return error(404, "not found");
   if (found === "method") return error(405, "method not allowed");
   const { route, params } = found;
-  const room = roomFor(env);
+  let roomLogin = allowedLogin(env);
+  if (isTestMultiRoom(env)) {
+    const cookieUser = await sessionLogin(req, env);
+    const bridgeRoom = url.pathname.startsWith("/api/bridge/") ? req.headers.get("x-padsync-test-room")?.toLowerCase() : null;
+    const pdfRoom = PDF_SIGNED_PATH_RE.test(url.pathname) ? url.searchParams.get("room")?.toLowerCase() : null;
+    if (bridgeRoom && TEST_ROOM_RE.test(bridgeRoom)) roomLogin = bridgeRoom;
+    else if (cookieUser) roomLogin = cookieUser.toLowerCase();
+    else if (pdfRoom && TEST_ROOM_RE.test(pdfRoom)) roomLogin = pdfRoom;
+  }
+  const room = roomForLogin(env, roomLogin);
   let caller: Caller | null = null;
 
   if (route.auth === "device") {
     const token = bearerToken(req.headers);
     const device = token && isWellFormedToken(token) ? await room.op("tokens", "verify", { hash: await hashToken(token) }) as DeviceToken | null : null;
     if (!device) return error(401, "invalid or revoked device token");
-    caller = { kind: "device", login: allowedLogin(env), deviceId: device.id, deviceName: device.name };
+    caller = { kind: "device", login: roomLogin, deviceId: device.id, deviceName: device.name };
   } else if (route.auth !== "none") {
     const authorization = req.headers.get("authorization");
     const native = /^Session-Token\s+(\S+)$/i.exec(authorization ?? "");

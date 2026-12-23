@@ -12,7 +12,7 @@
 // is also the "offline upgrade" case; the imported rows wait, dirty, for the first sync.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
@@ -35,7 +35,9 @@ const { check, done } = checker();
 // The old build, from its commit, in a worktree of its own (kept between runs).
 
 function buildOld() {
-  const tree = path.join(os.tmpdir(), `padsync-upgrade-${from.slice(0, 10)}`);
+  const cacheRoot = path.join(os.homedir(), ".padsync/upgrade-cache");
+  mkdirSync(cacheRoot, { recursive: true });
+  const tree = path.join(cacheRoot, from.slice(0, 10));
   const derived = `${tree}-dd`;
   const app = path.join(derived, "Build/Products/Debug-iphonesimulator/padSync.app");
   if (existsSync(app)) return app;
@@ -45,7 +47,7 @@ function buildOld() {
   execFileSync("xcodegen", { cwd: path.join(tree, "ios"), stdio: "ignore" });
   const log = `${derived}.log`;
   try {
-    execFileSync("sh", ["-c", `exec "${repo}/scripts/apple-build.sh" build -project PadSync.xcodeproj -scheme PadSync -configuration Debug -destination "platform=iOS Simulator,id=${udid}" CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= -derivedDataPath "${derived}" > "${log}" 2>&1`], { cwd: path.join(tree, "ios"), stdio: "ignore" });
+    execFileSync("sh", ["-c", `exec "${repo}/scripts/apple-build.sh" build -project PadSync.xcodeproj -scheme PadSync -configuration Debug -destination "platform=iOS Simulator,id=${udid}" CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= ONLY_ACTIVE_ARCH=YES ARCHS=arm64 COMPILER_INDEX_STORE_ENABLE=NO DEBUG_INFORMATION_FORMAT=dwarf -derivedDataPath "${derived}" > "${log}" 2>&1`], { cwd: path.join(tree, "ios"), stdio: "ignore" });
   } catch {
     throw new Error(`the old build failed; see ${log}`);
   }
@@ -117,7 +119,7 @@ try {
   const base = `http://127.0.0.1:${seed.port}`;
   console.log(`Upgrading from ${from.slice(0, 10)} (${git("log", "-1", "--format=%s", from).slice(0, 70)})`);
   const oldApp = buildOld();
-  const newApp = buildApp(udid);
+  const newApp = process.env.APP ?? buildApp(udid);
 
   // 1. The old build, fresh, with a native notebook of its own.
   const old = await launchNative({ udid, app: oldApp, base, session: "", fresh: true });
@@ -129,9 +131,9 @@ try {
   const result = await Promise.race([seed.seeded, wait(60_000).then(() => ({ ok: false, error: "the seed page never reported" }))]);
   check(result.ok === true, "the old build's web screen seeded its storage", result.error ?? `Dexie v${result.version}`);
   if (!result.ok) throw new Error("no seed");
-  await wait(1500); // IndexedDB's own flush
+  await wait(250); // IndexedDB's own flush
   old.terminate();
-  await wait(1000);
+  await wait(250);
   const bundle = old.bundle;
   const before = store(bundle);
   const nativeBefore = before.q(`SELECT hlc FROM entity WHERE id = '${nativeNewerId}'`)[0]?.hlc;
@@ -151,6 +153,12 @@ try {
   // 4. And a launch left to finish.
   const fresh = await launchNative({ udid, app: newApp, base, session: "", fresh: false });
   const finished = await until(async () => {
+    const st = await fresh.state();
+    const ms = st.migrationStatus;
+    if (ms) {
+      return !ms.inProgress && !!ms.receipt?.sourceStamp;
+    }
+    // Fallback if a build lacks migrationStatus.
     fresh.terminate(); await wait(300);
     const s = store(bundle);
     const r = meta(s, "legacyMigration");
@@ -159,7 +167,9 @@ try {
     await fresh.relaunch();
     await wait(3000);
     return false;
-  }, 120_000);
+  }, 120_000, 50);
+  fresh.terminate();
+  await wait(200);
   check(finished, "the migration finished, with its receipt");
   const s = store(bundle);
   const ent = (id) => s.q(`SELECT id, hlc, deleted, dirty, data FROM entity WHERE id = '${id}'`)[0];
@@ -203,9 +213,16 @@ try {
   const c1 = counts(s2);
   const at1 = meta(s2, "legacyMigration")?.at;
   s2.done();
-  await fresh.relaunch(); await wait(4000); fresh.terminate(); await wait(500);
+  await fresh.relaunch();
+  const settled2 = await until(async () => {
+    const ms = (await fresh.state()).migrationStatus;
+    return ms && ms.completed && !ms.inProgress ? ms : null;
+  }, 30_000, 50);
+  if (!settled2) await wait(4000);
+  fresh.terminate(); await wait(200);
   const s3 = store(bundle);
   check(counts(s3) === c1, "a second launch takes nothing twice", c1);
+  if (settled2) check(settled2.value.readerInvoked === false, "a second launch did not invoke the WebKit reader");
   check(meta(s3, "legacyMigration")?.at === at1, "a second launch doesn't read the web storage again");
   s3.done();
 } finally {

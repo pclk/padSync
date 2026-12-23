@@ -12,8 +12,8 @@ final class SourceMarkdownTests: XCTestCase {
         let reader = preview.makeCoordinator()
         let view = preview.makeReader(reader)
         view.frame = NSRect(x: 0, y: 0, width: 400, height: 600)
-        for _ in 0..<120 {
-            try await Task.sleep(for: .milliseconds(50))
+        for _ in 0..<600 {
+            try await Task.sleep(for: .milliseconds(10))
             if reader.ready, try await view.evaluateJavaScript("!!document.querySelector('[data-source]')") as? Bool == true {
                 _ = try await view.evaluateJavaScript("document.querySelector('[data-source]').click()")
                 reader.markup = "<p>Reviewed</p>"
@@ -43,8 +43,8 @@ final class SourceMarkdownTests: XCTestCase {
         let view = WKWebView(frame: NSRect(x: 0, y: 0, width: 420, height: 600))
         view.navigationDelegate = reader
         view.loadFileURL(page, allowingReadAccessTo: page.deletingLastPathComponent())
-        for _ in 0..<100 {
-            try await Task.sleep(for: .milliseconds(50))
+        for _ in 0..<500 {
+            try await Task.sleep(for: .milliseconds(10))
             if reader.ready, try await view.evaluateJavaScript("!!document.querySelector('article .katex')") as? Bool == true {
                 let valid = try await view.evaluateJavaScript("""
                 document.querySelector('h1').textContent === 'Course notes' &&

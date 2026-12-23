@@ -29,18 +29,21 @@ npm run build
 npm run serve:devices
 ```
 
-`serve.mjs` starts a Worker with local Durable Object and R2 storage under
-`worker/.cloudflare` at http://localhost:8787. Plain Vite development can
-drop socket upgrades and hide live failures behind HTTP polling. Restart
-the server after rebuilding. For a second checkout, set `PORT=8797` on the
-server and `BASE=http://localhost:8797` on the tests.
+`serve.mjs` runs the Worker directly in Miniflare (`workerd`) with a content-hashed
+rolldown bundle cache (`~/.padsync/build-cache/worker-bundle`), local Durable Object and
+R2 storage under `worker/.cloudflare`, and static assets from `out/` at
+http://localhost:8787 (with `TEST_MULTI_ROOM=1` so parallel scenarios isolate themselves in
+`test-*` rooms). Plain Vite development can drop socket upgrades and hide live failures
+behind HTTP polling. Restart the server after rebuilding. For a second checkout, set
+`PORT=8797` on the server and `BASE=http://localhost:8797` on the tests.
 
 In another terminal, run the scenario that covers your change, for example
-`npm run check:devices -- ink`. Without a name the suite runs every scenario
-in order in one Chromium process, giving each device fresh cookies, storage
-and service workers. A failure stops the run and prints a rerun command.
-Several names run in turn: `npm run check:devices -- check ink`. Set `SHOTS=<dir>`
-to save screenshots or `HEADED=1` to show the browsers.
+`npm run check:devices -- ink`. Without a name `suite.mjs` runs every scenario in
+parallel (default `PADSYNC_E2E_CONCURRENCY=4`, `PADSYNC_E2E_SW_CONCURRENCY=2`) in one
+Chromium process, giving each scenario its own isolated `test-*` room and fresh cookies,
+storage and service workers. Multiple names run in parallel:
+`npm run check:devices -- check ink`. Set `SHOTS=<dir>` to save screenshots or `HEADED=1`
+to show the browsers.
 
 | Scenario names in `suite.mjs` | Coverage |
 | --- | --- |
@@ -97,7 +100,11 @@ it sees at startup. An unwrapped older script started later cannot see the lock.
 Only set `SIMULATOR_ID` to a disposable test device. The harness can uninstall padSync there.
 The pool leaves the selected device running. Use `scripts/apple-build.sh` in place of
 `xcodebuild` in automation and `scripts/apple-build.sh swift-test` for Swift package tests.
-Both queue for the same build slot and use four jobs.
+It holds `apple-build.lock` only during compilation (with `-jobs 4`, shared
+`~/.padsync/spm-cache`, and CAS caching) and runs `swift test --skip-build` and
+`xcodebuild test-without-building` unlocked. `sim-suite.mjs` keeps one warm harness across
+`harness`, `recovery`, and `artifacts` (`artifacts` + `sheet-links`). Perf microbenchmarks
+run only with `PADSYNC_RUN_BENCHMARKS=1`.
 
 ## Native to web sync
 

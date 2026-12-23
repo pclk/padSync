@@ -700,6 +700,9 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
     /// never judges the next.
     private var tileBuild = 0
     private var tilesUnchecked = false
+    #if DEBUG
+    private(set) var tileWatchDone = false
+    #endif
     private var looking = false
     private var tileCheck: Task<Void, Never>?
     private var tileMends = 0
@@ -709,6 +712,12 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
     private var mendWaits = false
     /// Enough to get past a tile lost again; a canvas that can't be mended isn't rebuilt for ever.
     private static let maxTileMends = 3
+    #if DEBUG
+    /// Injectable delay before checking tiles for blanks (default matches production 2 s).
+    static var tileWatchDelay: Duration = .seconds(2)
+    /// Injectable delay for reconciling provisional erases after the Pencil lifts (default 80 ms).
+    static var eraseReconcileDelay: Duration = .milliseconds(80)
+    #endif
 
     /// The canvas was given ink or moved, so PencilKit is building tiles: they're looked over when it
     /// says it's done, and once more when it surely is (after a new height it doesn't always say).
@@ -720,16 +729,27 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
     private func lookOverTiles() {
         tileBuild += 1
         tilesUnchecked = true
+        #if DEBUG
+        tileWatchDone = false
+        #endif
         mendWaits = false
         tileCheck?.cancel()
         // A mend is a new height, which PencilKit often says nothing after: looked at sooner.
-        let waits: [Double] = tileMends > 0 ? [0.35, 1.65] : [2]
+        #if DEBUG
+        let waits: [Duration] = tileMends > 0 ? [.milliseconds(350), .milliseconds(1650)] : [Self.tileWatchDelay]
+        #else
+        let waits: [Duration] = tileMends > 0 ? [.milliseconds(350), .milliseconds(1650)] : [.seconds(2)]
+        #endif
         tileCheck = Task { [weak self] in
             for wait in waits {
-                try? await Task.sleep(for: .seconds(wait))
+                try? await Task.sleep(for: wait)
                 guard !Task.isCancelled else { return }
-                self?.tilesUnchecked = wait != waits.last
+                let last = wait == waits.last
+                self?.tilesUnchecked = !last
                 await self?.mendTiles()
+                #if DEBUG
+                if last { self?.tileWatchDone = true }
+                #endif
             }
         }
     }
@@ -1356,8 +1376,13 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
     private func scheduleEraseReconcile() {
         guard !provisionalErased.isEmpty else { return }
         reconcileTask?.cancel()
+        #if DEBUG
+        let delay = Self.eraseReconcileDelay
+        #else
+        let delay: Duration = .milliseconds(80)
+        #endif
         reconcileTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .milliseconds(80))
+            try? await Task.sleep(for: delay)
             guard !Task.isCancelled, let self else { return }
             self.reconcileProvisionalErases()
             if self.pendingRemote, self.context.inking.isEmpty { try? await self.reload() }

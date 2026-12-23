@@ -1,3 +1,4 @@
+import GRDB
 import SwiftUI
 import UIKit
 import UserNotifications
@@ -5,11 +6,20 @@ import WidgetKit
 
 @main
 struct PadSyncApp: App {
+    /// True when running XCTest / Swift Testing inside the app host (not UI tests or the native harness).
+    nonisolated static let isRunningUnitTests: Bool = {
+        let args = ProcessInfo.processInfo.arguments
+        return ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+            && !args.contains("-uiTesting")
+            && !args.contains("-testControlPort")
+    }()
+
     @State private var model = AppModel(openDatabase: PadSyncApp.storeForLaunch)
 
-    /// The store on disk, or (Debug, `-uiTesting`) a fresh one in memory that never syncs, so UI
-    /// tests start from nothing and can't touch real notebooks.
+    /// The store on disk, or (Debug, `-uiTesting`, or unit tests) a fresh one in memory that never
+    /// syncs, so tests start from nothing and can't touch real notebooks.
     nonisolated static func storeForLaunch() throws -> AppDatabase {
+        if isRunningUnitTests { return try AppDatabase.inMemory() }
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("-uiTesting") { return try AppDatabase.inMemory() }
         #endif
@@ -120,7 +130,7 @@ final class AppModel {
         today = TodayModel(database: opened, sync: engine)
         jobs = JobCollector(database: opened, sync: engine)
         attach(sync)
-        Self.removeRetiredCaches()
+        if !PadSyncApp.isRunningUnitTests { Self.removeRetiredCaches() }
         Account.shared.onChange = { [weak self] session in
             guard let self else { return }
             if session == nil {
@@ -150,9 +160,8 @@ final class AppModel {
                 Task { await self.refreshSettings() }
             }
         }
-        // The native-to-web check drives its own store against the local Worker: the test host app stays out of that room.
-        if isStorageDurable, !ProcessInfo.processInfo.arguments.contains("-uiTesting"),
-           Server.testBase == nil || ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil { sync.start() }
+        // Unit tests stay silent and never start the host app's sync engine (NativeWebSyncTests runs its own).
+        if isStorageDurable, !ProcessInfo.processInfo.arguments.contains("-uiTesting"), !PadSyncApp.isRunningUnitTests { sync.start() }
         #if DEBUG
         TestControlServer.startIfRequested(model: self)
         WorkloadProfiler.startIfRequested()
@@ -166,8 +175,8 @@ final class AppModel {
         #endif
         updateSocket()
         updateJobs()
-        // Unit tests run inside the app: keep them on the web screens.
-        if isStorageDurable, openNotebook == nil, ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil {
+        // Unit tests run inside the app: skip startup side effects, migration and background tasks.
+        if isStorageDurable, openNotebook == nil, !PadSyncApp.isRunningUnitTests {
             // The iPad goes back to the page you were writing on; the phone starts at the library.
             if !isPhone && !ProcessInfo.processInfo.arguments.contains("-noResume") { resumeNotebook(since: .now) }
             Task { await SigningExpiry.schedule() }
@@ -213,6 +222,96 @@ final class AppModel {
         Server.testSession = session
         testSessionChanged(session)
     }
+
+    /// Resets the app's store, sync engine, caches and settings in place for the next warm harness
+    /// scenario. Returns `false` if a relaunch is required (changed `base` or dirty in-memory
+    /// DeviceSettingsStore state that can't be cleared without recreating the singleton).
+    func testResetStore(session: String?, base: String? = nil) async throws -> Bool {
+        if let base, let cur = Server.testBase?.absoluteString, base != cur {
+            return false
+        }
+        setNotebook(nil)
+        sourceCourse = nil
+        shellRequest = nil
+        routeNotice = nil
+        voiceRequested = false
+        routedAt = .distantPast
+        backgroundedAt = nil
+        handwriting = nil
+        backgroundFlush?.cancel()
+        backgroundFlush = nil
+        TestFaults.failSaves = 0
+        LegacyMigration.resetDebugStatus()
+
+        let deadline = Date.now.addingTimeInterval(2)
+        while NotebookViewController.current != nil, Date.now < deadline {
+            try? await Task.sleep(for: .milliseconds(15))
+        }
+        for scene in UIApplication.shared.connectedScenes {
+            (scene as? UIWindowScene)?.keyWindow?.undoManager?.removeAllActions()
+        }
+
+        sync.stop()
+        jobs.stop()
+        socket.signOut()
+
+        // Clear persisted preferences & caches.
+        let defaults = UserDefaults.standard
+        let settingsDirty = !DeviceSettingsStore.shared.pending.isEmpty
+            || DeviceSettingsStore.shared.settings != DeviceSettings(backup: nil)
+        defaults.removeObject(forKey: DeviceSettingsStore.cacheKey)
+        defaults.removeObject(forKey: DeviceSettingsStore.pendingKey)
+        defaults.removeObject(forKey: ReviewSession.key)
+        defaults.removeObject(forKey: CardReminders.newPerDayKey)
+        for key in defaults.dictionaryRepresentation().keys where key.hasPrefix("padsync.questionsOnly.") {
+            defaults.removeObject(forKey: key)
+        }
+        RecentNotebook.save([])
+        let fm = FileManager.default
+        for url in Inbox.files() { try? fm.removeItem(at: url) }
+        for dir in [LayoutArtifacts.folder, PDFFiles.folder] {
+            if let items = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) {
+                for item in items { try? fm.removeItem(at: item) }
+            }
+        }
+        LayoutArtifacts.purgeParsed()
+
+        // Wipe every table in the existing database pool and construct a fresh AppDatabase (new device id + HLC).
+        try await database.writer.write { db in
+            try db.execute(sql: "DELETE FROM entity")
+            try db.execute(sql: "DELETE FROM event")
+            try db.execute(sql: "DELETE FROM meta")
+            try db.execute(sql: "DELETE FROM inkText")
+            try db.execute(sql: "DELETE FROM revision")
+        }
+        let fresh = try AppDatabase(database.writer)
+        database = fresh
+        storageError = nil
+        let engine = SyncEngine(db: fresh)
+        sync = engine
+        library = LibraryModel(database: fresh, sync: engine)
+        importer = Importer(database: fresh, sync: engine)
+        cards = CardsModel(database: fresh, sync: engine)
+        today = TodayModel(database: fresh, sync: engine)
+        jobs = JobCollector(database: fresh, sync: engine)
+        attach(engine)
+
+        Server.testSession = session
+        if settingsDirty {
+            return false
+        }
+        if session == nil {
+            engine.signedOut()
+        } else {
+            engine.signedIn()
+            engine.start()
+            socket.reauthenticate()
+            engine.wake(reason: "reset")
+        }
+        updateSocket()
+        updateJobs()
+        return true
+    }
     #endif
 
     func cardsNewPerDay(_ n: Int) {
@@ -224,7 +323,9 @@ final class AppModel {
     /// Wires the socket to this store's sync engine.
     private func attach(_ sync: SyncEngine) {
         sync.socket = socket
-        Task { [socket] in await PDFStore.shared.useNearby(socket.nearby) }
+        if !PadSyncApp.isRunningUnitTests {
+            Task { [socket] in await PDFStore.shared.useNearby(socket.nearby) }
+        }
         socket.onRows = { [sync] rows in
             var tagged = rows
             tagged.epoch = sync.epoch
@@ -242,7 +343,7 @@ final class AppModel {
                 Task { await AskOutbox.drain(database: database) }
             }
             // Back online or in the foreground: settings changed while away go now.
-            if reason == "online" || reason == "foreground", ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil {
+            if reason == "online" || reason == "foreground", !PadSyncApp.isRunningUnitTests {
                 Task { await self?.refreshSettings() }
             }
         }
@@ -444,13 +545,14 @@ final class AppModel {
     /// The sync socket stays open in the foreground, so other devices' ink lands as it's written.
     /// Unit tests run inside the app and must not reach the real server.
     private func updateSocket() {
-        notebookConnection.active = isStorageDurable && foreground
-        socket.active = isStorageDurable && foreground && ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil
+        let live = isStorageDurable && foreground && !PadSyncApp.isRunningUnitTests
+        notebookConnection.active = live
+        socket.active = live
     }
 
     /// The job collectors run in the foreground.
     func updateJobs() {
-        if foreground && isStorageDurable && ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil {
+        if foreground && isStorageDurable && !PadSyncApp.isRunningUnitTests {
             jobs.start()
         } else {
             jobs.stop()
@@ -563,6 +665,15 @@ struct RootView: View {
     @AppStorage(Appearance.key) private var theme = Appearance.system
 
     var body: some View {
+        if PadSyncApp.isRunningUnitTests {
+            EmptyView()
+        } else {
+            shellBody
+        }
+    }
+
+    @ViewBuilder
+    private var shellBody: some View {
         @Bindable var model = model
         // Native screens (plan 5.2); no web view anywhere (plan 12.2).
         Group { if model.isPhone { PhoneShell() } else { PadShell() } }

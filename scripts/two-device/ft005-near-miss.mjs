@@ -3,11 +3,10 @@
 // so other devices saw it go; once the canvas keeps it, it must come back everywhere: live on the
 // iPad and the Mac, and in the Worker, after both reopen cold (PS-052).
 //   node scripts/two-device/ft005-near-miss.mjs   (npm run build done; see README.md)
+import { pathToFileURL } from "node:url";
 import { checker, harness, readIndexedDb, until } from "./native-harness.mjs";
 
-const { check, done } = checker();
-const h = await harness();
-try {
+export async function run(h, { check } = checker()) {
   const { id: notebook, sectionId } = await h.ipad.action("createNotebook", { title: "FT-005 near miss" });
   await h.ipad.action("openNotebook", { id: notebook });
   const target = await h.ipad.action("drawStroke", { sectionId, points: Array.from({ length: 10 }, (_, i) => [200 + i * 20, 300]), width: 3 });
@@ -33,9 +32,17 @@ try {
   check(rendered, "the reopened iPad draws it");
   const onMac = (await readIndexedDb(mac.page, notebook)).find((r) => r.id === target.id);
   check(!!onMac && !onMac.deleted, "the reopened Mac has it live");
-} catch (e) {
-  check(false, "the run finished", e.stack ?? String(e));
-} finally {
-  await h.close();
 }
-done();
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const { check, done } = checker();
+  const h = await harness();
+  try {
+    await run(h, { check });
+  } catch (e) {
+    check(false, "the run finished", e.stack ?? String(e));
+  } finally {
+    await h.close();
+  }
+  done();
+}

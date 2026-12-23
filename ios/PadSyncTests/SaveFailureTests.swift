@@ -191,7 +191,7 @@ struct SaveFailureTests {
         var remote = try #require(try stored())
         remote.data = remote.data.merging(["x": .double(300)])
         _ = try db.save([remote])
-        try await Task.sleep(for: .milliseconds(300))
+        try await Task.sleep(for: .milliseconds(50))
 
         gate.failing = false
         sv.retryDraft()

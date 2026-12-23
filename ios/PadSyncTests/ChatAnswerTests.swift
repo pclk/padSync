@@ -49,9 +49,9 @@ final class ChatAnswerTests: XCTestCase {
             host.layoutIfNeeded()
             #endif
         }
-        for _ in 0..<120 {
+        for _ in 0..<600 {
             layout()
-            try await Task.sleep(for: .milliseconds(50))
+            try await Task.sleep(for: .milliseconds(10))
             guard let web = reader(in: host), web.bounds.height > 100 else { continue }
             let valid = try await web.evaluateJavaScript("""
                 document.querySelectorAll('.katex').length === 2 &&
@@ -71,8 +71,8 @@ final class ChatAnswerTests: XCTestCase {
             #else
             controller.rootView = ChatAnswer(markdown: "Next $x^2$").frame(width: 270).environment(\.colorScheme, .light)
             #endif
-            for _ in 0..<80 {
-                try await Task.sleep(for: .milliseconds(50))
+            for _ in 0..<400 {
+                try await Task.sleep(for: .milliseconds(10))
                 layout()
                 if web.bounds.height < firstHeight,
                    try await web.evaluateJavaScript("document.body.textContent.includes('Next') && document.documentElement.dataset.theme === 'light'") as? Bool == true {

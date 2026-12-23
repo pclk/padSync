@@ -1,7 +1,7 @@
 import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
 import { VoicePool, VoiceQuotaError, replayMessage, usageOf, userMessage, voiceWorkerArgs } from "../bridge/voice-pool";
 import { dialogueParts } from "../bridge/lib";
 
@@ -52,7 +52,7 @@ const make = (o: ConstructorParameters<typeof VoicePool>[0] = {}) => {
   pools.push(p);
   return p;
 };
-afterEach(async () => {
+afterAll(async () => {
   for (const p of pools.splice(0)) await p.closeAll();
 });
 
@@ -65,7 +65,7 @@ const turn = (name: string, said: string, extra: Partial<Parameters<VoicePool["t
 };
 
 describe("the warm voice worker", () => {
-  it("streams several turns through one process, sending the prefix once", async () => {
+  it.concurrent("streams several turns through one process, sending the prefix once", async () => {
     const pool = make();
     const seen: string[] = [];
     const a = await pool.turn(turn("multi", "why is it reflexive", { onText: (t) => seen.push(t) }));
@@ -82,7 +82,7 @@ describe("the warm voice worker", () => {
     expect(t2.text).not.toContain("DIALOGUE");
   });
 
-  it("starts isolated: a private folder with an empty .git/HEAD, CLAUDE.md files off, never --bare", async () => {
+  it.concurrent("starts isolated: a private folder with an empty .git/HEAD, CLAUDE.md files off, never --bare", async () => {
     const pool = make();
     await pool.turn(turn("iso", "hello", { model: "claude-opus-5-5", effort: "low" }));
     const start = events("iso").find((e) => e.start);
@@ -93,11 +93,10 @@ describe("the warm voice worker", () => {
     expect(statSync(start.cwd).mode & 0o777).toBe(0o700);
   });
 
-  it("reaps an idle worker, and the next turn replays the conversation to a fresh one", async () => {
-    const pool = make({ ttlMs: 150 });
+  it.concurrent("reaps an idle worker, and the next turn replays the conversation to a fresh one", async ({ expect }) => {
+    const pool = make({ ttlMs: 25 });
     await pool.turn(turn("idle", "first thing"));
-    await new Promise((r) => setTimeout(r, 600));
-    expect(pool.keys()).toEqual([]);
+    await expect.poll(() => pool.keys(), { interval: 10, timeout: 2000 }).toEqual([]);
     const r = await pool.turn(turn("idle", "second thing"));
     expect(r).toMatchObject({ status: "done", started: true });
     const second = events("idle").filter((e) => e.turn)[1];
@@ -107,7 +106,7 @@ describe("the warm voice worker", () => {
     expect(events("idle").filter((e) => e.start)).toHaveLength(2);
   });
 
-  it("starts a crashed worker again and replays the conversation, invisibly to the student", async () => {
+  it.concurrent("starts a crashed worker again and replays the conversation, invisibly to the student", async () => {
     const pool = make();
     const flag = join(dir, "crashed-once");
     const env = { ...process.env, FAKE_LOG: logFile("crash"), FAKE_CRASH_ONCE: flag };
@@ -119,27 +118,27 @@ describe("the warm voice worker", () => {
     expect(replayed.text.endsWith("What I just said:\ntwo")).toBe(true);
   });
 
-  it("closes the other section's worker on a section switch", async () => {
+  it.concurrent("closes the other section's worker on a section switch", async () => {
     const pool = make();
     await pool.turn(turn("switch", "a"));
     await pool.turn(turn("switch", "b", { key: "nb1|s2|claude|haiku" }));
     expect(pool.keys()).toEqual(["nb1|s2|claude|haiku"]);
   });
 
-  it("sends images in the same user message", async () => {
+  it.concurrent("sends images in the same user message", async () => {
     const pool = make();
     const r = await pool.turn(turn("img", "look at what I wrote", { images: [{ mime: "image/png", base64: "iVBORw0KGgo=" }] }));
     expect(r).toMatchObject({ output: "Reply 1 with ink.", sawImage: true });
   });
 
-  it("refuses a turn for a login under 1% of its plan", async () => {
+  it.concurrent("refuses a turn for a login under 1% of its plan", async () => {
     const pool = make({ leftPercent: (a) => (a === "claude" ? 0.5 : 50) });
     await expect(pool.turn(turn("quota", "hi"))).rejects.toBeInstanceOf(VoiceQuotaError);
     expect(events("quota")).toEqual([]);
     await expect(pool.turn(turn("quota", "hi", { account: "claude_work" }))).resolves.toMatchObject({ status: "done" });
   });
 
-  it("stops the worker when the turn is cancelled", async () => {
+  it.concurrent("stops the worker when the turn is cancelled", async () => {
     const pool = make();
     const ac = new AbortController();
     ac.abort();
@@ -163,7 +162,7 @@ describe("its pieces", () => {
     expect(a).not.toContain("--effort");
   });
 
-  it("checks the optional flags once, lazily, from --help", async () => {
+  it.concurrent("checks the optional flags once, lazily, from --help", async () => {
     const help = join(dir, "fake-help.mjs");
     writeFileSync(help, `process.stdout.write("--no-session-persistence  Don't save\\n"); process.exit(0);`);
     const sh = join(dir, "claude-help.sh");

@@ -1404,23 +1404,23 @@ describe("runGroup", () => {
     return { pids, args: ["-c", `trap "" TERM; sleep 30 & echo "$$ $!" > "${pids}"; wait`] };
   }
   const readPids = async (file: string) => {
-    for (let i = 0; i < 100; i++) {
+    for (let i = 0; i < 200; i++) {
       const text = await readFile(file, "utf8").catch(() => "");
       if (text.trim().split(" ").length === 2) return text.trim().split(" ").map(Number);
-      await new Promise((r) => setTimeout(r, 20));
+      await new Promise((r) => setTimeout(r, 10));
     }
     throw new Error("the launcher never started");
   };
   const gone = async (pid: number) => {
     // A killed process may wait a moment to be reaped by launchd.
-    for (let i = 0; i < 50 && alive(pid); i++) await new Promise((r) => setTimeout(r, 10));
+    for (let i = 0; i < 100 && alive(pid); i++) await new Promise((r) => setTimeout(r, 5));
     return !alive(pid);
   };
 
   it("cancels the launcher and what it started before settling", async () => {
     const { pids, args } = await launcher();
     const abort = new AbortController();
-    const run = runGroup("sh", args, { signal: abort.signal, graceMs: 200 });
+    const run = runGroup("sh", args, { signal: abort.signal, graceMs: 50 });
     const [shell, child] = await readPids(pids);
     abort.abort();
     await expect(run).rejects.toThrow("cancelled");
@@ -1430,7 +1430,7 @@ describe("runGroup", () => {
 
   it("times out the launcher and what it started before settling", async () => {
     const { pids, args } = await launcher();
-    const run = runGroup("sh", args, { timeoutMs: 300, graceMs: 200 });
+    const run = runGroup("sh", args, { timeoutMs: 80, graceMs: 50 });
     const [shell, child] = await readPids(pids);
     await expect(run).rejects.toThrow(/timed out/);
     expect(await gone(shell)).toBe(true);

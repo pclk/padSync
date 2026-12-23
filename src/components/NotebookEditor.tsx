@@ -178,9 +178,16 @@ function Editor({ notebookId, navigate, undoMove }: {
   const readIndex = sections && currentId ? sections.findIndex((s) => s.id === currentId) : -1;
   useEffect(() => {
     if (!reading || readIndex < 0 || advanceReached(reading, readIndex) === null) return;
+    let dwell = READ_DWELL_MS;
+    try {
+      if (localStorage.getItem("padsync.testHooks") === "1") {
+        const n = Number(localStorage.getItem("padsync.testReadDwellMs"));
+        if (Number.isFinite(n) && n >= 0) dwell = n;
+      }
+    } catch { /* storage blocked */ }
     const timer = setTimeout(() => {
       void updateData<NotebookData>(notebookId, (d) => (d.reading && advanceReached(d.reading, readIndex) !== null ? { ...d, reading: { ...d.reading, reached: readIndex } } : d));
-    }, READ_DWELL_MS);
+    }, dwell);
     return () => clearTimeout(timer);
   }, [reading, readIndex, notebookId]);
 

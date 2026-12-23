@@ -6,13 +6,12 @@
 // Run with `npm run build` done (see README.md):  node scripts/two-device/artifacts.mjs
 import { execFileSync } from "node:child_process";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { checker, harness, until, wait } from "./native-harness.mjs";
 
-const { check, done } = checker();
 // The iPad lays pages out natively: WebKit left the app in Phase 12 (fb61c509). WEBKIT=1 checks
 // the old WebKit renderer's producer instead.
 const native = !process.env.WEBKIT;
-const h = await harness({ nativeArgs: native ? ["-nativeLayout"] : [] });
 const ipadProducer = native ? "native-ios:" : "webkit-ios:";
 const line = (y, x0 = 160) => Array.from({ length: 16 }, (_, i) => [x0 + i * 14, y + Math.sin(i / 3) * 10]);
 const blocks = [
@@ -21,10 +20,11 @@ const blocks = [
   { type: "cloze", text: "The answer is {{c1::$1$}}." },
   { type: "space", size: "md" },
 ];
-// SHOTS=<dir>: screenshots of the page drawn from its own layout and from its artifact.
-const shot = async (name) => { if (process.env.SHOTS) { await wait(1500); execFileSync("xcrun", ["simctl", "io", h.udid, "screenshot", path.join(process.env.SHOTS, `${name}.png`)], { stdio: "ignore" }); } };
-const api = (path, init = {}) => fetch(`${h.macBase}${path}`, { ...init, headers: { cookie: `padsync_session=${h.session}`, "content-type": "application/json", ...(init.headers ?? {}) } });
-try {
+
+export async function run(h, { check } = checker()) {
+  // SHOTS=<dir>: screenshots of the page drawn from its own layout and from its artifact.
+  const shot = async (name) => { if (process.env.SHOTS) { await wait(1500); execFileSync("xcrun", ["simctl", "io", h.udid, "screenshot", path.join(process.env.SHOTS, `${name}.png`)], { stdio: "ignore" }); } };
+  const api = (p, init = {}) => fetch(`${h.macBase}${p}`, { ...init, headers: { cookie: `padsync_session=${h.session}`, "content-type": "application/json", ...(init.headers ?? {}) } });
   const { id: notebook, sectionId } = await h.ipad.action("createNotebook", { title: "Artifacts", blocks, sectionTitle: "Integration by parts" });
   await h.ipad.action("openNotebook", { id: notebook });
   const before = (await until(async () => { const p = await h.ipad.action("printed", { sectionId }); return p.ownLayout ? p : null; }, 30_000))?.value;
@@ -81,9 +81,17 @@ try {
   check(after.artifact?.contentHeight === reopened?.artifact?.contentHeight, "the page keeps its layout with the card open and closed");
   const blank = await h.ipad.action("tapPage", { sectionId, x: 900, y: 700 });
   check(blank.action === null, "a tap away from the controls is no action (it stays the canvas's)");
-} catch (e) {
-  check(false, "the scenario ran", e.stack ?? String(e));
-} finally {
-  await h.close();
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const { check, done } = checker();
+  const h = await harness({ nativeArgs: native ? ["-nativeLayout"] : [] });
+  try {
+    await run(h, { check });
+  } catch (e) {
+    check(false, "the scenario ran", e.stack ?? String(e));
+  } finally {
+    await h.close();
+  }
   done();
 }

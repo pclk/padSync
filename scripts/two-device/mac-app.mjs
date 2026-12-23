@@ -93,20 +93,20 @@ function appPath() {
   const app = path.join(root, "mac/build/Build/Products/Debug/padSync.app");
 
   console.log("Building the Mac app (Debug)…");
-  execFileSync("xcodegen", [], { cwd: path.join(root, "mac"), stdio: "inherit" });
-  execFileSync(path.join(root, "scripts/apple-build.sh"), ["-project", "PadSyncMac.xcodeproj", "-scheme", "PadSyncMac", "-quiet", "-configuration", "Debug", "-derivedDataPath", "build", "-destination", "platform=macOS", "build"], { cwd: path.join(root, "mac"), stdio: "inherit" });
+  execFileSync(process.execPath, [path.join(root, "scripts/xcodegen-if-stale.mjs"), "mac"], { cwd: root, stdio: "inherit" });
+  execFileSync(path.join(root, "scripts/apple-build.sh"), ["-project", "PadSyncMac.xcodeproj", "-scheme", "PadSyncMac", "-quiet", "-configuration", "Debug", "-derivedDataPath", "build", "-destination", "platform=macOS", "ONLY_ACTIVE_ARCH=YES", "ARCHS=arm64", "COMPILER_INDEX_STORE_ENABLE=NO", "DEBUG_INFORMATION_FORMAT=dwarf", "build"], { cwd: path.join(root, "mac"), stdio: "inherit" });
   return app;
 }
 
 // A pen drag on the iPad page's pad, as the Pencil would (ink.mjs).
-async function drag(page, y, steps = 30) {
+async function drag(page, y, steps = 12) {
   const box = await page.locator("[data-section-id]").first().boundingBox();
   const x0 = box.x + box.width * 0.55, x1 = box.x + box.width * 0.85;
   await page.mouse.move(x0, box.y + y);
   await page.mouse.down();
   for (let i = 1; i <= steps; i++) {
     await page.mouse.move(x0 + ((x1 - x0) * i) / steps, box.y + y + Math.sin(i / 3) * 20);
-    await wait(16);
+    await wait(5);
   }
   await page.mouse.up();
 }
@@ -197,7 +197,7 @@ async function nativeShell(notebook, bridge) {
   const synced = await until(async () => {
     const s = await state();
     return s.nativeNotebooks >= 1 && s.nativePendingCards >= 1 && s.dockBadge === String(s.nativePendingCards) ? s : false;
-  }, 20_000);
+  }, 20_000, 25);
   check(!!synced, "native GRDB MacStore syncs notebook, pending card and sets Dock badge without WebKit", synced ? `${synced.ms} ms, webStarted=${synced.value.webStarted}` : "timed out");
   check(synced && synced.value.webStarted === false, "WebKit remained unloaded throughout native sync & badge update");
 
@@ -211,7 +211,7 @@ async function nativeShell(notebook, bridge) {
       const fits = await until(async () => {
         layout = await act("notebookLayout");
         return layout.width === width && layout.panes === panes && layout.left === 0 && layout.right === width && layout.documentFits && layout.canvasWidth >= 320;
-      }, 5000);
+      }, 5000, 25);
       await snapshot(`notebook-${width}${chat ? "" : "-without-chat"}`);
       check(!!fits, `Native notebook fits ${panes} panes at ${width} pt`, JSON.stringify(layout));
     }
@@ -252,7 +252,7 @@ async function nativeShell(notebook, bridge) {
   const ready = await until(async () => {
     review = await act("materialsReview", { courseId });
     return review.topics === 1 && review.presets === 3 && review.pending?.[0] === "lecture-" + notebook;
-  }, 20000);
+  }, 20000, 25);
   check(ready && (await state()).shellMode === "native", "Update pages reads pending files and estimates without switching screens", JSON.stringify(review));
 
   // An installed Mac can start the old offline page while a new worker waits.
@@ -445,49 +445,54 @@ process.on("exit", stopApp);
 const interrupt = () => process.exit(130);
 for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, interrupt);
 try {
-  ipad = await openIpad();
-  const notebook = await importFile(ipad.page, file);
-  await until(() => ipad.page.$("[data-section-id]"), 20_000);
-
-  // The chat a reply will stream into: a thread for this notebook, its turn claimed by the "bridge".
-  // Made before the app opens the notebook, so its chat list has it (the list refreshes every 30 s).
-  const { token: bridge } = await api("POST", "/api/tokens", { name: "Mac app check bridge" });
-  // A title of this run's own: the local Worker keeps earlier runs' chats, which the switcher lists too.
-  const title = `Mac app check ${Date.now()}`;
-  const { thread } = await api("POST", "/api/chat/threads", { notebookId: notebook, agent: "claude", title });
-  const { turn } = await api("POST", `/api/chat/threads/${thread.id}/turns`, { question: "Why does it converge?", files: [], uploads: [] });
-  const { job } = await api("POST", "/api/bridge/claim", { agents: ["claude", "codex", "antigravity"], features: ["chat"], notebookId: notebook }, bridge);
-  check(job?.id === turn.jobId, "the played bridge claims the turn");
-
-  const sections = (await rows(ipad.page, notebook, "section")).sort((a, b) => a.data.order - b.data.order);
-  async function proposeCard() {
-    const stamp = `${String(Date.now()).padStart(13, "0")}-0000-maccheck`;
-    await api("POST", "/api/sync", { since: 0, events: [], changes: [{ id: `card-maccheck-${Date.now()}`, kind: "card", notebookId: notebook, parentId: sections[0].id, hlc: stamp, deleted: 0, data: { status: "pending", type: "basic", front: "Why does it converge?", back: "Geometric terms.", createdAt: Date.now() } }] });
-  }
-  await proposeCard();
-  // Pick the port after Xcode and fixture setup, immediately before launch.
   const socket = createServer().listen(Number(process.env.CONTROL_PORT ?? 0), "127.0.0.1");
   await once(socket, "listening");
   PORT = socket.address().port;
   await new Promise((resolve) => socket.close(resolve));
-  app = spawn(binary, ["-nativeShell", "-testControlPort", String(PORT), "-noBridgeMenu", "-ApplePersistenceIgnoreState", "YES",
-    "-padsync.notebook.outline", "YES", "-padsync.mac.showChat", "YES"], {
-    // The bridge set-up below writes its config here, never to ~/.config/padsync.
-    env: { ...process.env, PADSYNC_TEST_BASE_URL: BASE, PADSYNC_TEST_SESSION: sessionToken(), PADSYNC_TEST_HOME: work, PADSYNC_BRIDGE_CONFIG: path.join(work, "bridge.json") },
-    stdio: ["ignore", "ignore", "pipe"],
-  });
-  app.stderr.on("data", (d) => { if (process.env.DEBUG) process.stderr.write(d); });
-  app.once("exit", (code, signal) => {
-    exited.abort(new Error(`Debug app pid ${app.pid} exited (${signal ?? "code " + code}) on control port ${PORT}`));
-  });
-  await once(app, "spawn");
-  let lastError;
-  const up = await until(async () => {
-    exited.signal.throwIfAborted();
-    try { return (await ctl("GET", "/health")).ok; }
-    catch (error) { exited.signal.throwIfAborted(); lastError = error; return false; }
-  }, 30_000);
-  if (!up) throw new Error(`Debug control startup timed out: ${lastError?.message ?? PORT}`);
+  const launchMac = async () => {
+    app = spawn(binary, ["-nativeShell", "-testControlPort", String(PORT), "-noBridgeMenu", "-ApplePersistenceIgnoreState", "YES",
+      "-padsync.notebook.outline", "YES", "-padsync.mac.showChat", "YES"], {
+      // The bridge set-up below writes its config here, never to ~/.config/padsync.
+      env: { ...process.env, PADSYNC_TEST_BASE_URL: BASE, PADSYNC_TEST_SESSION: sessionToken(), PADSYNC_TEST_HOME: work, PADSYNC_BRIDGE_CONFIG: path.join(work, "bridge.json") },
+      stdio: ["ignore", "ignore", "pipe"],
+    });
+    app.stderr.on("data", (d) => { if (process.env.DEBUG) process.stderr.write(d); });
+    app.once("exit", (code, signal) => {
+      exited.abort(new Error(`Debug app pid ${app.pid} exited (${signal ?? "code " + code}) on control port ${PORT}`));
+    });
+    await once(app, "spawn");
+    let lastError;
+    const up = await until(async () => {
+      exited.signal.throwIfAborted();
+      try { return (await ctl("GET", "/health")).ok; }
+      catch (error) { exited.signal.throwIfAborted(); lastError = error; return false; }
+    }, 30_000, 25);
+    if (!up) throw new Error(`Debug control startup timed out: ${lastError?.message ?? PORT}`);
+  };
+  const setupIpad = async () => {
+    ipad = await openIpad();
+    const notebook = await importFile(ipad.page, file);
+    await until(() => ipad.page.$("[data-section-id]"), 20_000, 25);
+
+    // The chat a reply will stream into: a thread for this notebook, its turn claimed by the "bridge".
+    // Made before the app opens the notebook, so its chat list has it (the list refreshes every 30 s).
+    const { token: bridge } = await api("POST", "/api/tokens", { name: "Mac app check bridge" });
+    // A title of this run's own: the local Worker keeps earlier runs' chats, which the switcher lists too.
+    const title = `Mac app check ${Date.now()}`;
+    const { thread } = await api("POST", "/api/chat/threads", { notebookId: notebook, agent: "claude", title });
+    const { turn } = await api("POST", `/api/chat/threads/${thread.id}/turns`, { question: "Why does it converge?", files: [], uploads: [] });
+    const { job } = await api("POST", "/api/bridge/claim", { agents: ["claude", "codex", "antigravity"], features: ["chat"], notebookId: notebook }, bridge);
+    check(job?.id === turn.jobId, "the played bridge claims the turn");
+
+    const sections = (await rows(ipad.page, notebook, "section")).sort((a, b) => a.data.order - b.data.order);
+    const proposeCard = async () => {
+      const stamp = `${String(Date.now()).padStart(13, "0")}-0000-maccheck`;
+      await api("POST", "/api/sync", { since: 0, events: [], changes: [{ id: `card-maccheck-${Date.now()}`, kind: "card", notebookId: notebook, parentId: sections[0].id, hlc: stamp, deleted: 0, data: { status: "pending", type: "basic", front: "Why does it converge?", back: "Geometric terms.", createdAt: Date.now() } }] });
+    };
+    await proposeCard();
+    return { notebook, bridge, title, job, sections, proposeCard };
+  };
+  const [{ notebook, bridge, title, job, sections, proposeCard }] = await Promise.all([setupIpad(), launchMac()]);
 
   await nativeShell(notebook, bridge);
   const imported = await importedPdfs();
@@ -646,7 +651,7 @@ try {
       const s=await state().catch(e=>{ wakeStatus={ error: e.cause?.code ?? e.message }; });
       if (s) wakeStatus = { parked:s.parked, key:s.key, alpha:s.alpha, web:s.webStarted, url:s.url };
       return s?.parked && !s.key && s.alpha === 0 && s.webStarted && (await inApp('return location.protocol.startsWith("http") && document.readyState==="complete"').catch(duringNavigation));
-    },30000);
+    },30000,25);
     check(!!parked,"schedule wake starts the signed-in workspace without showing the window", parked ? "" : JSON.stringify(wakeStatus));
     if(parked){
       const courseId = "course-"+notebook;

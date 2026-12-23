@@ -650,10 +650,18 @@ export interface Extracted {
 /** Runs bridge/extract.py with its pinned packages (pypdf for text, pdfium for figures, ocrmac for scans). */
 export function runExtract(args: string[], uvBin: string, signal?: AbortSignal): Promise<string> {
   const withs = PY_PACKAGES.flatMap((p) => ["--with", p]);
-  return runGroup(uvBin, ["run", "--no-project", "--quiet", "--python", "3.12", ...withs, "python", EXTRACT, ...args], { signal })
-    .catch((e: Error) => {
-      throw (e as NodeJS.ErrnoException).code === "ENOENT" ? new Error("Reading PDFs needs uv on this Mac (brew install uv).") : e;
-    });
+  const baseArgs = ["run", "--no-project", "--quiet", "--python", "3.12", ...withs, "python", EXTRACT, ...args];
+  const mapMissing = (e: Error) => {
+    throw (e as NodeJS.ErrnoException).code === "ENOENT" ? new Error("Reading PDFs needs uv on this Mac (brew install uv).") : e;
+  };
+  // Pinned exact versions need no network check once cached; fall back online only on a cache miss.
+  return runGroup(uvBin, ["run", "--offline", ...baseArgs.slice(1)], { signal }).catch((e: Error) => {
+    if (signal?.aborted || (e as NodeJS.ErrnoException).code === "ENOENT") return mapMissing(e);
+    if (/offline|cache|No solution found|not found in/i.test(e.message)) {
+      return runGroup(uvBin, baseArgs, { signal }).catch(mapMissing);
+    }
+    throw e;
+  });
 }
 
 /**

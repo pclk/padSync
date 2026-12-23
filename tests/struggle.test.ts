@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 import "fake-indexeddb/auto";
 import { describe, expect, it, vi } from "vitest";
 import { exportSignal, noteFor, struggleLine, struggles } from "@/lib/struggle";

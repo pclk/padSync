@@ -153,7 +153,7 @@ describe("BridgeApi", () => {
   });
 });
 
-describe("runAgent (with fake agent processes)", () => {
+describe.concurrent("runAgent (with fake agent processes)", () => {
   async function fake(script: string, parse = parseClaudeLine, finalFile?: string): Promise<{ cwd: string; command: AgentCommand }> {
     const cwd = await mkdtemp(join(tmpdir(), "padsync-run-"));
     await writeFile(join(cwd, "agent.mjs"), script);
@@ -279,7 +279,7 @@ describe("runAgent (with fake agent processes)", () => {
   it("ends timed out when the time runs out before the completion is read", async () => {
     const last = JSON.stringify(JSON.stringify({ type: "result", subtype: "success", is_error: false, result: "Too late" }));
     const { cwd, command } = await fake(`process.on("SIGTERM", () => { process.stdout.write(${last} + "\\n"); process.exit(0); }); setTimeout(() => {}, 20000);`);
-    const r = await runAgent({ cwd, prompt: "", command, timeoutMs: 300, onText: () => {} });
+    const r = await runAgent({ cwd, prompt: "", command, timeoutMs: 80, onText: () => {} });
     expect(r.status).toBe("error");
     expect(r.error).toMatch(/timed out/);
   });
@@ -295,7 +295,7 @@ describe("runAgent (with fake agent processes)", () => {
 
   it("times out a hung agent", async () => {
     const { cwd, command } = await fake(`setInterval(() => {}, 1000);`);
-    const r = await runAgent({ cwd, prompt: "", command, timeoutMs: 300, onText: () => {} });
+    const r = await runAgent({ cwd, prompt: "", command, timeoutMs: 80, onText: () => {} });
     expect(r.status).toBe("error");
     expect(r.error).toMatch(/timed out/);
   });

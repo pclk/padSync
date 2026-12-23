@@ -39,7 +39,12 @@ struct NativeAccessibilityTests {
         window.isHidden = false
         defer { vc.stop(); window.isHidden = true }
         vc.view.layoutIfNeeded()
-        try await Task.sleep(for: .milliseconds(600))
+        let deadline = Date.now.addingTimeInterval(5)
+        while Date.now < deadline {
+            vc.view.layoutIfNeeded()
+            if vc.views["s0"]?.strokesLoaded == true && !controls(in: vc.view).isEmpty { break }
+            try await Task.sleep(for: .milliseconds(15))
+        }
         vc.view.layoutIfNeeded()
         let all = controls(in: vc.view)
         #expect(!all.isEmpty)
