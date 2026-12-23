@@ -67,11 +67,13 @@ export const cap = (s, n = 4000) => (s.length <= n ? s : `…(${s.length - n} ch
 /**
  * Runs a command without a shell. Resolves {code, stdout, stderr, ms}; never rejects.
  * Output is appended to the run's log; `stdout`/`stderr` are returned whole (callers cap them).
+ * `onSpawn` gets the child, for callers that may have to stop it.
  */
-export function run(cmd, args = [], { cwd = REPO, timeout = 10 * 60_000, env, input, quiet = false } = {}) {
+export function run(cmd, args = [], { cwd = REPO, timeout = 10 * 60_000, env, input, quiet = false, onSpawn } = {}) {
   const t0 = Date.now();
   return new Promise((resolve) => {
     const child = spawn(cmd, args, { cwd, env: { ...process.env, ...env }, stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"] });
+    onSpawn?.(child);
     let stdout = "";
     let stderr = "";
     const timer = setTimeout(() => child.kill("SIGTERM"), timeout);

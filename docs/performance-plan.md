@@ -119,8 +119,8 @@ Some actions are bounded by external compute (LLM inference, speech transcriptio
 
 Each section of §2 is one step: deliver its *Recommended UI Enhancements* (or record under the step why one
 was changed or already exists). Step 1.1 commits the measured optimisations of §1. Every step's gate is
-`npm run typecheck`, `npm run lint`, `npm test`, plus whatever `node .claude/skills/verify/scripts/verify.mjs`
-selects for the files it changes (two-device checks against a private Worker). Anything that needs the
+`node .claude/skills/verify/scripts/verify.mjs --run`, plus one device check by name when the step changes
+what it tests. Anything that needs the
 iPad, a live model or the Mac bridge with real credentials is recorded as **Pending** for the owner.
 
 ### 1.1 Commit the measured optimisations

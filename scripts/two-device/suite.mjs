@@ -1,13 +1,13 @@
 // Scenarios share a Worker, so run in order, with independent Node processes and contexts.
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { deviceCheckLock } from "../host-lock.mjs";
+import { browserLane } from "../host-lock.mjs";
 import { browserServer } from "./devices.mjs";
 
 const all = ["check", "live", "ink", "subagents", "cards", "cards-phone", "cards-phone-deck", "course-offline", "citations", "resume", "capture", "problem-sheet", "study-questions", "handwriting"];
 const requested = process.argv.slice(2);
 for (const name of requested) if (!all.includes(name)) throw new Error(`Unknown scenario: ${name}. Choose from ${all.join(", ")}`);
-const unlock = await deviceCheckLock();
+const unlock = await browserLane();
 let browser;
 try {
   browser = await browserServer();

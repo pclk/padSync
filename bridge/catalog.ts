@@ -258,12 +258,24 @@ async function probeAgyModels(bin: string, dir: string): Promise<CatalogModel[]>
   }
 }
 
+/**
+ * Each Antigravity login's models, by account id. `agy models` asks over the network and takes about
+ * 4 s (8 s at most), so the logins are asked side by side, and the bridge never makes a job wait for
+ * it. A login that gave no answer is left out.
+ */
+export async function probeAntigravity(homes: Record<string, string>, bin = "agy"): Promise<Record<string, CatalogModel[]>> {
+  const found = await Promise.all(Object.entries(homes).map(async ([id, dir]) => [id, await probeAgyModels(bin, dir)] as const));
+  return Object.fromEntries(found.filter(([, models]) => models.length));
+}
+
+/** Reads local files, plus `agy models` unless `antigravityModels` (an earlier probeAntigravity) is given. */
 export async function discoverCatalog(opts: {
   home?: string;
   agents: Agent[];
   codexHomes?: Record<string, string>;
   antigravityHomes?: Record<string, string>;
   antigravityBin?: string;
+  antigravityModels?: Record<string, CatalogModel[]>;
 }): Promise<Catalog> {
   const home = opts.home ?? homedir();
   const accounts: CatalogAccount[] = [];
@@ -307,10 +319,9 @@ export async function discoverCatalog(opts: {
   const agHomes = opts.agents.includes("antigravity") ? await antigravityHomes(home, opts.antigravityHomes) : {};
   if (opts.agents.includes("antigravity")) {
     const agIds = Array.from(new Set(["antigravity_personal", "antigravity_work", ...Object.keys(agHomes)]));
-    const bin = opts.antigravityBin ?? "agy";
+    const known = opts.antigravityModels ?? (await probeAntigravity(agHomes, opts.antigravityBin));
     for (const id of agIds) {
-      const dir = agHomes[id];
-      const live = dir ? await probeAgyModels(bin, dir) : [];
+      const live = agHomes[id] ? known[id] ?? [] : [];
       const fallback = id === "antigravity_work" ? ANTIGRAVITY_WORK_FALLBACK : ANTIGRAVITY_PERSONAL_FALLBACK;
       accounts.push({
         id,

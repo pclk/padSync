@@ -31,27 +31,40 @@ needs its own login and tools. See [The Mac bridge and AI jobs](#md-the-mac-brid
 
 ```bash
 node .claude/skills/verify/scripts/verify.mjs
-node .claude/skills/verify/scripts/verify.mjs --run --quick
 node .claude/skills/verify/scripts/verify.mjs --run
+node .claude/skills/verify/scripts/verify.mjs --run --only dev:ink
+node .claude/skills/verify/scripts/verify.mjs --run --only ios-unit --test InkTilesTests
 ```
 
-The verifier lists checks for changes since the merge base with `origin/main`,
-including local edits and new files. Use quick mode while iterating and the
-full run before committing and shipping. `--only` restricts the plan to named
-checks and `--include` adds checks. Repeat `--skip` for each unwanted check or
+Test what you changed, once. A plain run covers changes since the merge base
+with `origin/main`, including local edits and new files. It typechecks, lints,
+runs the unit tests that import the changed files and compiles the app they
+belong to. It never waits for a simulator, a second device or a Mac window.
+The device checks for those files are listed as `optional`. Run one of them by
+name if the change alters the behaviour it tests. `--test` narrows the iOS or
+Mac tests to one class. `--full` runs everything, and is for when the owner
+asks for it.
+
+`--only` restricts the plan to named checks and `--include` adds checks. Repeat `--skip` for each unwanted check or
 supply a comma-separated list. Scenarios marked `worker` also require a
 site build and a private Worker. See `.claude/skills/verify/verify-rules.json`.
 
+Passes from the last 24 hours count in any worktree on the Mac. A check that
+passed on identical code is skipped, so committing repeats nothing. After
+`main` moves under files the change doesn't touch, only checks that read what
+`main` changed run again, such as the typecheck. Starting a run after an edit
+stops the older run it replaces. Pass `--fresh` to repeat everything.
+
 | Change | What to run and look for |
 | --- | --- |
-| Web, bridge or Worker logic | `npm test` runs [[Vitest|vitest]] with fake model programs, in-process Worker API tests using Node SQLite and the import/export corpus in `tests/fixtures/corpus/`. Run `npm run typecheck` and `npm run lint` too. |
+| Web, bridge or Worker logic | `npx vitest run tests/<name>.test.ts` runs the tests for the module. The suite uses [[Vitest|vitest]] with fake model programs, in-process Worker API tests using Node SQLite and the import/export corpus in `tests/fixtures/corpus/`. |
 | Browser routes, offline assets or this guide | `npm run build` writes the production site to `out/`. Check the manifest generator and guide assets with `npm test -- tests/offline-build.test.ts tests/developer-guide.test.ts`. |
 | Web ink | `npm run test:pencil` compares recordings and synthetic input to stored [[baselines|baseline]]. |
 | Shared TypeScript and Swift logic | Run `npm run check:golden`, `npm run check:ported` and the Swift tests below. Inspect differences before updating fixtures or the port manifest. |
 | Printed page layout | `npm run check:ios-renderer` compares the checked-in bundle used by the Mac to the source. Regenerate with `npm run build:ios-renderer` and check placement on both devices. |
 | iPad or iPhone | `--run --only ios-unit` generates the project and normally uses an isolated iPad simulator, preferring a 13-inch iPad Pro. Set `SIMULATOR_ID` only to select another disposable test device. |
 | Mac | Use `--run --only mac-unit` for Xcode tests and `--run --only mac-app` for the running app. |
-| Cross-device behaviour | Run `npm run check:devices` against a local Worker, plus the relevant native harness for Swift code. Compare what the other device sees after a real edit. |
+| Cross-device behaviour | Run the scenario that covers it, such as `--run --only dev:check`, or one native harness scenario for Swift code. Compare what the other device sees after a real edit. |
 
 ```bash
 scripts/apple-build.sh swift-test --package-path ios/Packages/PadModel
@@ -91,12 +104,12 @@ Once the Worker answers at `http://localhost:8787`, run these in a second
 terminal from the same checkout.
 
 ```bash
-npm run check:devices
+npm run check:devices -- ink
 npm run check:devices -- check ink
 ```
 
-The first runs the suite. The second illustrates a focused rerun. The server
-keeps state under the ignored `.cloudflare` directory inside `worker/`.
+Name the scenario that covers the change. Without a name the whole suite runs.
+The server keeps state under the ignored `.cloudflare` directory inside `worker/`.
 Restart it after rebuilding. Plain Vite development can drop socket upgrades.
 Polling can still deliver saved rows while live strokes never appear.
 
@@ -127,9 +140,9 @@ configuration and failure diagnostics.
 PencilKit, sync engine and socket) with signed-in Chromium on Mac in a
 dedicated local Worker room.
 
-On the same Mac account, browser batches and simulator tests queue for one
-slot because the native harness also runs Chromium and a Worker. Apple builds
-queue separately.
+On the same Mac account, simulator tests queue for one lane and browser batches
+for another, which caps the load at two batches: the native harness also runs
+Chromium and a Worker. Apple builds queue separately.
 The simulator profiler and native screenshot and ink tools use the same test
 iPad. Screenshot tours switch to a managed phone after finishing the iPad shots.
 Within a run the harness reinstalls the app for each
@@ -192,9 +205,8 @@ and plays the bridge with a device token, as `subagents.mjs` does. It checks the
    the app explicitly restores the window.
 
 Run `node .claude/skills/verify/scripts/verify.mjs --run --only mac-app`
-after changing `mac/`, `src/lib/mac-app.ts` or anything gated by `pageAwake()`.
-A full run that includes this check covers it. Expect one visible, silent
-window. Leave the control port random. Inspect the log, exit code and signal
+after changing how the Mac app parks, wakes or opens links, or what
+`pageAwake()` gates. Expect one visible, silent window. Leave the control port random. Inspect the log, exit code and signal
 before retrying a failure. Quitting by name or bundle id can close another
 checkout's test. Use the ten-minute park (`-- --soak`) or audible probes
 (`-- --audio`) with `npm run check:mac-app` only when requested.
@@ -332,7 +344,7 @@ fixed format.
 
 ![The same Markdown and SVGs ship through the web build and the Mac bundle. Deploying the Worker updates only the web copy.](figures/guide-release.svg)
 
-Run full local verification before committing. On relevant pushes to `main`,
+Test the change locally before committing. On relevant pushes to `main`,
 `.github/workflows/deploy.yml` installs both lockfiles, builds `out/`, stamps
 `/version.json` with the commit, run id and timestamp, then runs `npx cf deploy`
 with `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. Changes limited to
@@ -340,22 +352,22 @@ iOS, Mac, docs or Markdown skip deployment except `docs/developer/`. This guide
 deploys to the web and ships in the next Mac build.
 
 For a branch, fetch `origin/main` and integrate in a temporary worktree.
-Set `branch` to the task branch and `worktree` to the printed path. Resolve
-conflicts and run full verification before finishing. The merge command's
-`--verify` runs quick checks only.
+Set `branch` to the task branch and `worktree` to the printed path. After a
+clean merge a typecheck is enough. After resolving conflicts in code, test the
+files you resolved.
 
 ```bash
 git fetch origin main
 node .claude/skills/merge-threads/scripts/merge-threads.mjs plan "$branch"
-node .claude/skills/merge-threads/scripts/merge-threads.mjs merge "$branch" --verify
-(cd "$worktree" && node .claude/skills/verify/scripts/verify.mjs --run)
+node .claude/skills/merge-threads/scripts/merge-threads.mjs merge "$branch"
+(cd "$worktree" && npm run typecheck)
 node .claude/skills/merge-threads/scripts/merge-threads.mjs finish "$worktree"
 ```
 
 If another checkout has `main` open, the script can decline to move it.
-Integrate the task in an isolated checkout, verify the result and
+Integrate the task in an isolated checkout and
 fast-forward `main` in its own checkout. Keep unrelated edits intact.
-If the remote advances during verification, integrate again and recheck.
+If the remote advances, integrate again and push. The tests don't need repeating.
 
 From the integrated `main` checkout, inspect the targets and ship the ones
 affected. This example updates the online guide and the installed Mac copy.
