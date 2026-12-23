@@ -1,4 +1,4 @@
-import { modelChoiceFor, singleModel, type CourseModels } from "./course-models";
+import { roleModel, singleModel, type CourseModels } from "./course-models";
 import { atLimit, blockedUntil, effectiveWindows, readingAge, resetsIn } from "./account-usage";
 import * as api from "./chat-api";
 import { BUILTIN_PRICES, formatUsd, priceFor } from "./chat-cost";
@@ -122,7 +122,7 @@ export function processingReview(catalog: Catalog, prefs: ProcessingPreferences,
   const presets = (Object.keys(PRESETS) as Preset[]).map(id => {
     const config = processingFor(prefs, id);
     const primary = singleModel(route);
-    const choice = modelChoiceFor(route.base) ?? taskModel("pipeline");
+    const choice = roleModel("planner", route.roles.planner ?? route.base);
     const { account, model, label, effort } = describeModel(catalog.accounts, choice);
     const estimate = estimateRun(sources, concepts, { ...config, model: primary }, runs, !faithful);
     const price = primary && priceFor(catalog.prices, primary, account?.defaultModel);

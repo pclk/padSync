@@ -1,4 +1,4 @@
-import { taskModel } from "./task-models";
+import { pipelineJobModel } from "./task-models";
 
 // A job for the Mac's AI that writes a JSON file in `out/` (practice, diagnostics, transfer
 // problems, assessments): asked once, then read back when it finishes.
@@ -13,7 +13,7 @@ export const submitJob: Submit = async (body) => {
 
 /** Asks for `question` with `files`; the answer is expected in `out/<name>`. */
 export async function askForJson(notebookId: string, question: string, files: unknown[], submit: Submit = submitJob): Promise<string> {
-  const model = taskModel("pipeline");
+  const model = await pipelineJobModel();
   return (await submit({ kind: "ask", notebookId, agent: model.agent, options: { ...model.options, allowEdits: true }, question, files })).id;
 }
 

@@ -1,4 +1,5 @@
-import { roleDefaults, type SourceProposal, type Planning, type RoleSettings, type Coverage } from "../../bridge/course-workflow";
+import type { SourceProposal, Planning, RoleSettings, Coverage } from "../../bridge/course-workflow";
+import { roleModel } from "./course-models";
 import { db } from "./db";
 import { taskModel } from "./task-models";
 import type { StudyOpen } from "./for-you";
@@ -115,13 +116,7 @@ export async function requestPipeline(course: FolderEntity, step: PipelineStep, 
   // fallbacks against its live catalog separately for every task.
   const first = step === "assign" ? "reader" : step === "pages" ? "writer"
     : step === "process" && !extra.planning ? "reader" : "planner";
-  const def = roleDefaults[first];
-  const role = extra.roles?.[first];
-  const [provider, login, ...name] = role?.model?.split(":") ?? [];
-  const lead = extra.roles ? { agent: provider || def.provider, options: {
-    account: login && login !== "claude" ? login : undefined,
-    model: name.join(":") || def.model, effort: (role?.effort ?? (provider ? undefined : def.effort)) || undefined,
-  } } : model;
+  const lead = extra.roles ? roleModel(first, extra.roles[first]) : model;
   const res = await fetch("/api/jobs", {
     method: "POST",
     headers: { "content-type": "application/json" },

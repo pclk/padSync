@@ -222,12 +222,15 @@ when two offline devices accept the same result.
 
 ## Jobs that return a file
 
-Study records, flashcards, practice, diagnostics, exams and marking use
-`src/lib/ask-job.ts`. It sends the question and files. Client
-code checks `out/<name>.json` and applies proposals subject to any required review.
+For practice, diagnostics, exams and marking, `src/lib/ask-job.ts` sends the
+question and files. Client code checks `out/<name>.json` and applies proposals
+subject to any required review.
 
-Which model runs each of these is chosen per job type in Settings → AI models
-(`src/lib/task-models.ts`), defaulting to the chat's default model.
+These jobs and flashcard drafts use the orchestrator from **Settings → AI models
+→ Course pipeline**. They refresh that preference before submission, even if
+you haven't opened Sources. With **Automatic**, the orchestrator is GPT-6.3
+Astra at high effort. Study records have their own setting and follow the chat
+default when unset (`src/lib/task-models.ts`).
 
 ## Plan usage and the model catalog
 

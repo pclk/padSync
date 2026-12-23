@@ -102,8 +102,8 @@ try {
   assert.ok(primary);
   await models.getByLabel("Add exception").selectOption("planner");
   await models.locator("summary").click();
-  assert.equal(await models.getByLabel("Plan reading effort", { exact: true }).inputValue(), "high");
-  assert.match(await models.getByLabel("Plan reading model", { exact: true }).locator("option:checked").textContent(), /Astra/);
+  assert.equal(await models.getByLabel("Orchestrator (concepts and plans) effort", { exact: true }).inputValue(), "high");
+  assert.match(await models.getByLabel("Orchestrator (concepts and plans) model", { exact: true }).locator("option:checked").textContent(), /Astra/);
   await models.getByLabel("Save as pipeline default").check();
   await models.getByRole("button", { name: "Save changes" }).click();
   await models.waitFor({ state: "hidden", timeout: 5000 });

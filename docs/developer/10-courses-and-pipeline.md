@@ -332,6 +332,11 @@ For example, choose a model for **Transcribe maths** and leave the other tasks
 on the course default. Remove an exception to follow that default again.
 **Advanced** shows effort, login usage, fallbacks and retries.
 
+**Orchestrator (concepts and plans)** drafts the concept tree, plans reading
+and checks coverage. A single model selected for all tasks also takes over
+these steps. To keep that model for other tasks, add an orchestrator exception
+and choose **Automatic**. The chat model is independent.
+
 Enable **Save as pipeline default** and save changes to reuse the whole setup
 across signed-in clients. It applies to this course and others following the
 pipeline default. A course override stays local to the Mac app or browser profile.

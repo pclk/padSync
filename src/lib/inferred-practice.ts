@@ -4,7 +4,7 @@ import { db } from "./db";
 import { courseNotebooks } from "./sources";
 import { courseStudy } from "./study";
 import { createNotebook } from "./store";
-import { taskModel } from "./task-models";
+import { pipelineJobModel } from "./task-models";
 import type { FolderEntity, SectionData } from "./types";
 
 // Practice from difficulties inferred from conversation (FT-019). The course's own chats (only its
@@ -106,7 +106,7 @@ const submitJob: Submit = async (body) => {
 export async function startPractice(courseId: string, o: { submit?: Submit; threads?: Threads } = {}): Promise<string> {
   const b = await buildCourseDifficultyBundle(courseId, o.threads);
   if (b.turns < MIN_TURNS) throw new Error(NOT_ENOUGH);
-  const model = taskModel("pipeline");
+  const model = await pipelineJobModel();
   const job = await (o.submit ?? submitJob)({ kind: "ask", notebookId: courseId, agent: model.agent, options: { ...model.options, allowEdits: true }, question: PRACTICE_QUESTION, files: b.files });
   return job.id;
 }
