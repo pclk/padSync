@@ -198,7 +198,9 @@ export function conceptReport(c: { id: string; label: string }, o: {
 }): ConceptReport {
   const own = o.units.filter((u) => u.concepts[0] === c.id);
   const coverage = coverageOf(own, o.composed);
-  const missing = ROLES.filter((r) => !coverage[r]);
+  // Pages read as originals aren't sorted into definitions, examples and so on, so nothing can be
+  // said to be missing from them.
+  const missing = own.some((u) => u.visual) ? [] : ROLES.filter((r) => !coverage[r]);
   const shown = new Set<string>();
   for (const b of o.composed?.body ?? []) {
     if (b.t === "show" || b.t === "example") shown.add(b.id);
