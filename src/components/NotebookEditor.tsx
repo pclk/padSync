@@ -1,4 +1,5 @@
 import "@/lib/rich-styles";
+import { studyTitle } from "@/lib/weekly-pages";
 import { useLiveQuery } from "dexie-react-hooks";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -1507,7 +1508,7 @@ function Editor({ notebookId, navigate, undoMove }: {
   const showPanel = panelShown;
   const order = sections.map((s) => s.id);
   const nav: PageNavigation = {
-    title: notebook.data.title, sections, current: current ? sections.indexOf(current) : 0, jump,
+    title: studyTitle(notebook.data), sections, current: current ? sections.indexOf(current) : 0, jump,
     label: i => pageTitle(sections[i], i, packMap) || `Page ${i + 1}`,
     returnToPlace: previousPlace && order.includes(previousPlace.sid) ? () => jump(previousPlace.sid, previousPlace.offset) : undefined,
   };
@@ -1542,7 +1543,7 @@ function Editor({ notebookId, navigate, undoMove }: {
         pages={nav}
         notebookId={notebookId}
         layout={isIpad ? undefined : layout}
-        title={notebook.data.title}
+        title={studyTitle(notebook.data)}
         tool={tool}
         setTool={setTool}
         canUndo={canUndo}

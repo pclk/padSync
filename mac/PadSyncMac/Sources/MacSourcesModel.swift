@@ -88,7 +88,7 @@ final class MacSourcesModel {
 
     struct Materials: Sendable {
         var weeks: [MacTeachingWeek] = []
-        var documents: [String: String] = [:]
+        var documents: [String: MacWeekPage] = [:]
         var topics: [Topic] = []
         var notebooks: [LibraryNotebook] = []
     }
@@ -231,15 +231,16 @@ final class MacSourcesModel {
             materials[folder.id] = Materials(weeks: weeks, topics: topics)
         }
         for row in try Entity.fetchAll(db, sql: "SELECT * FROM entity WHERE kind = 'notebook' AND deleted = 0") {
-            guard let doc = row.data["doc"]?.string, doc.hasSuffix("/overview") || doc.hasSuffix("/reference") else { continue }
-            let notebook = LibraryNotebook(id: row.id, data: row.data)
+            guard let doc = row.data["doc"]?.string, let page = MacWeekPage(doc: doc) else { continue }
+            var notebook = LibraryNotebook(id: row.id, data: row.data)
+            notebook.title = MacWeekPage.title(row.data)
             guard !notebook.onShelf else { continue }
             var parent = notebook.folderId
             var seen = Set<String>()
             while let id = parent, seen.insert(id).inserted {
                 if materials[id] != nil {
                     materials[id]?.notebooks.append(notebook)
-                    materials[id]?.documents[notebook.id] = doc
+                    materials[id]?.documents[notebook.id] = page
                     break
                 }
                 parent = parents[id]

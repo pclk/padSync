@@ -23,7 +23,11 @@ export async function finishedPages(id: string, snapshots: Iterable<Snapshot>) {
   if (!result) return;
   const ready = new Set(Array.from(snapshots).filter(s => s.state === "ready").map(s => s.page.doc));
   const pages = result.pages.filter(page => !ready.has(page.doc))
-    .map(page => ({ page, state: "ready" as const, warnings: result.warnings ?? [] }));
+    .map(page => ({ page, state: "ready" as const, warnings: (result.warnings ?? []).filter(line => {
+      // The final result spans weeks, unlike a live snapshot. Keep unscoped notes.
+      const match = /^Week (\d+)(?::| · )/.exec(line);
+      return !match || Number(match[1]) === page.week;
+    }) }));
   return { pages, usage: result.tokenUsage };
 }
 

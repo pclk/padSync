@@ -2,9 +2,10 @@
 import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { db } from "@/lib/db";
-import { courseSources, orphans, reconcile, removeSource, restoreOrphan, saveScan, sourceTrace, summary, traceSummary, type ScanReport } from "@/lib/sources";
+import { studyTitle, weeklyPage } from "@/lib/weekly-pages";
+import { courseNotebooks, courseSources, deleteWeeklyPage, orphans, reconcile, removeSource, restoreOrphan, saveScan, sourceTrace, summary, traceSummary, type ScanReport } from "@/lib/sources";
 import { createFolder, createNotebook, liveSections, newEntity, putEntities } from "@/lib/store";
-import type { SectionEntity, SourceEntity, StrokeData } from "@/lib/types";
+import type { NotebookData, SectionEntity, SourceEntity, StrokeData } from "@/lib/types";
 
 vi.mock("@/lib/sync", () => ({ requestSync: vi.fn(), requestEditSync: vi.fn() }));
 
@@ -17,6 +18,37 @@ const scan = (files: ScanReport["files"], found = true): ScanReport => ({ versio
 beforeEach(async () => {
   await db.entities.clear();
   await db.events.clear();
+});
+
+describe("weekly notebooks", () => {
+  it("finds a padded week and only translates the generated Reference title", () => {
+    const doc = "linalg/w01/reference";
+    expect(weeklyPage(doc)).toEqual({ week: 1, kind: "reference", label: "Lesson" });
+    expect(weeklyPage("linalg/w1/reference")).toEqual(weeklyPage(doc));
+    expect(weeklyPage("linalg/w10/overview")?.week).toBe(10);
+    expect(studyTitle({ doc, title: "LinAlg · Week 1 Reference · Vectors" })).toBe("LinAlg · Week 1 Lesson · Vectors");
+    expect(studyTitle({ doc, title: "My Reference" })).toBe("My Reference");
+    expect(weeklyPage("linalg/w01/custom-notes")).toBeUndefined();
+  });
+
+  it("deletes only the chosen published copy and leaves its sections recoverable", async () => {
+    const course = await createFolder("LinAlg");
+    await saveScan(course, scan([file("lecture.pdf", "a")]));
+    const page = (doc: string) => newEntity<"notebook", NotebookData>("notebook", doc, "",
+      { title: doc, doc, folderId: course, createdAt: 1 }, doc);
+    const [lesson, overview, custom] = await putEntities(["linalg/w01/reference", "linalg/w01/overview", "linalg/w01/custom-notes"].map(page));
+    const [section] = await putEntities([newEntity("section", lesson.id, "", { order: 1, blocks: [], createdAt: 1 })]);
+    await expect(deleteWeeklyPage("another-course", lesson)).rejects.toThrow("changed");
+    await expect(deleteWeeklyPage(course, custom)).rejects.toThrow("changed");
+    await deleteWeeklyPage(course, lesson);
+    expect((await courseNotebooks(course)).map(nb => nb.id).sort()).toEqual([overview.id, custom.id].sort());
+    expect(await db.entities.get(lesson.id)).toMatchObject({ deleted: 1, dirty: 1 });
+    expect(await db.entities.get(section.id)).toEqual(section);
+    expect(await courseSources(course)).toHaveLength(1);
+    await expect(deleteWeeklyPage(course, lesson)).rejects.toThrow("changed");
+    await putEntities([{ ...overview, data: { ...overview.data, title: "Renamed" } }]);
+    await expect(deleteWeeklyPage(course, overview)).rejects.toThrow("changed");
+  });
 });
 
 describe("reconcile", () => {

@@ -3,6 +3,8 @@ import { applyCourseRefresh, planCourseRefresh, StalePlan, type CourseRefreshPla
 import { recordApplied } from "@/lib/course-jobs";
 import type { PipelineResult } from "@/lib/pipeline";
 import { Dialog } from "../Dialog";
+import { CourseWarnings } from "./CourseWarnings";
+import { studyTitle } from "@/lib/weekly-pages";
 
 // Before a refresh changes an annotated course (FT-022): the pages, where the ink on them goes,
 // the cards resting on what changed, and why files a partial scan couldn't see were kept. Cancel
@@ -31,7 +33,7 @@ export function RefreshPreview({ courseId, pending, onClose, onApplied }: { cour
     }
   };
 
-  const changed = plan?.pages.flatMap((p) => p.sections.filter((s) => s.action !== "unchanged").map((s) => ({ page: p.title, created: !!p.create, ...s }))) ?? [];
+  const changed = plan?.pages.flatMap((p) => p.sections.filter((s) => s.action !== "unchanged").map((s) => ({ page: studyTitle(p), created: !!p.create, ...s }))) ?? [];
   const empty = plan && !changed.length && !plan.cards.length && !plan.evidence.length;
   return (
     <Dialog title="Preview course refresh" onClose={onClose} onSubmit={() => void apply()} size="max-w-2xl">
@@ -54,7 +56,7 @@ export function RefreshPreview({ courseId, pending, onClose, onApplied }: { cour
             {tab === "notes" && plan.evidence.map((e) => <li key={e.id} data-evidence-note={e.targetKind}><span className="font-medium">“{e.affectedClaim.slice(0, 140)}”</span> <span className="text-slate-600">— {e.oldCite} changed ({e.summary}); your note stays as you wrote it, flagged to review</span></li>)}
             {tab === "cards" && plan.cards.map((c) => <li key={c.id} data-affected-card={c.id}><span className="font-medium">{c.front}</span> <span className="text-slate-600">— {c.reason}; kept, to review</span></li>)}
           </ul>
-          {plan.scanWarnings.length > 0 && <ul className="list-disc pl-5 text-xs text-amber-800">{plan.scanWarnings.map((w, i) => <li key={i}>{w}</li>)}</ul>}
+          {plan.scanWarnings.length > 0 && <CourseWarnings lines={plan.scanWarnings} />}
         </div>
       )}
       {status && <p role="alert" className="mt-2 text-sm text-amber-800">{status}</p>}

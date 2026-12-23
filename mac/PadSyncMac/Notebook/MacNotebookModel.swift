@@ -186,7 +186,7 @@ final class MacNotebookModel {
 
     nonisolated static func readNotebook(_ db: Database, notebookId: String) throws -> (String, [SectionBundle]) {
         let nb = try Entity.fetchOne(db, key: notebookId)
-        let nbTitle = nb?.data["title"]?.string ?? "Untitled notebook"
+        let nbTitle = MacWeekPage.title(nb?.data ?? .null)
 
         let rawSections = try Entity.fetchAll(
             db,

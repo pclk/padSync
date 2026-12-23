@@ -1,4 +1,5 @@
 import { HandwritingReview } from "./HandwritingReview";
+import { CourseWarnings } from "./CourseWarnings";
 import { useLiveQuery } from "dexie-react-hooks";
 import { EmptyLine } from "../Quiet";
 import { FOLDER_KEY, LibrarySidebar } from "../LibraryNav";
@@ -363,9 +364,8 @@ function CourseSources({ courseId, params }: { courseId: string; params: URLSear
             )}
           </div>
           {(error || notes) && (
-            <div role="alert" className="m-3 flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">
-              <Icon name="alert" className="mt-0.5 shrink-0" />
-              <p className="min-w-0 flex-1 whitespace-pre-line">{[error, notes].filter(Boolean).join("\n")}</p>
+            <div className="m-3 flex max-h-64 items-start justify-between gap-2 overflow-auto rounded-xl border border-slate-200 bg-white p-3 text-sm">
+              <CourseWarnings lines={[error, ...(notes?.split("\n") ?? [])]} />
               <button className="shrink-0 font-medium underline-offset-2 hover:underline" onClick={() => { setError(""); setNotes(null); }}>Dismiss</button>
             </div>
           )}

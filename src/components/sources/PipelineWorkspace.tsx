@@ -19,7 +19,10 @@ import {
 import { firstCitation, readingPreview, type ReadingPreview } from "@/lib/pipeline-preview";
 import { renderMarkdown } from "@/lib/markdown";
 import { pipelineProgress, progressLines, type PipelineProgress } from "@/lib/pipeline-progress";
-import { courseNotebooks } from "@/lib/sources";
+import { courseNotebooks, deleteWeeklyPage } from "@/lib/sources";
+import { studyTitle, weeklyPage } from "@/lib/weekly-pages";
+import { Dialog } from "../Dialog";
+import { CourseWarnings } from "./CourseWarnings";
 import { useLecternHost } from "@/lib/lectern";
 import { MAX_COURSE_PAGE_CHARS, parseHtmlPage } from "@/lib/html-page";
 import { withoutPictures, withPictures } from "@/lib/run-pictures";
@@ -41,7 +44,7 @@ import { CourseTool } from "../CourseTool";
 import { inMacApp } from "@/lib/mac-app";
 import { RunRecovery } from "./RunRecovery";
 import { liveModels, processingCatalog } from "@/lib/mac-processing";
-import type { FolderEntity, SectionEntity, SourceEntity } from "@/lib/types";
+import type { FolderEntity, NotebookEntity, SectionEntity, SourceEntity } from "@/lib/types";
 import { HtmlColumn, htmlPx } from "../SectionContent";
 import { ChatPanel } from "../chat/ChatPanel";
 import { RefreshPreview } from "./RefreshPreview";
@@ -194,6 +197,22 @@ function Run({ course, sources, run, live, queued, output, ...board }: Props & {
   const [grouping, groupBy] = useState("Week");
   const [pick, setPick] = useState("");
   const [publishedId, publishFocus] = useState("");
+  const [deleting, setDeleting] = useState<NotebookEntity>();
+  const weekBooks = useMemo(() => {
+    const byPage = new Map<string, NotebookEntity>();
+    for (const nb of books ?? []) {
+      const page = weeklyPage(nb.data.doc);
+      if (page) byPage.set(keyOf(page.week, page.kind), nb);
+    }
+    return byPage;
+  }, [books]);
+  const openWeekPage = (k: string) => {
+    const nb = weekBooks.get(k);
+    if (!snapshots[k] && nb) publishFocus(nb.id);
+    else select(k);
+    setCompare(false);
+    target("");
+  };
   const select = (value: string) => {
     setPick(value);
     publishFocus("");
@@ -290,6 +309,7 @@ function Run({ course, sources, run, live, queued, output, ...board }: Props & {
     ...new Set([
       ...(course.data.course?.concepts ?? []).flatMap((c) => (c.week == null ? [] : [c.week])),
       ...Object.values(snapshots).map((s) => s.page.week),
+      ...Array.from(weekBooks.keys(), k => Number(k.split("/")[0])),
     ]),
   ].sort((a, b) => a - b);
   const navigation = useMemo(() => {
@@ -352,7 +372,7 @@ function Run({ course, sources, run, live, queued, output, ...board }: Props & {
     ? snapshots[key].page : undefined;
   const current = publishedId ? savedPage : early ? undefined : snapshots[key];
   const page = current?.page;
-  const book = books?.find((b) => b.data.doc === page?.doc && !!page);
+  const book = stored?.nb ?? books?.find((b) => b.data.doc === page?.doc && !!page);
   // The run's pictures come after its words.
   const [pictured, setPictured] = useState<{ of: string; html: string }>();
   useEffect(() => {
@@ -492,6 +512,24 @@ function Run({ course, sources, run, live, queued, output, ...board }: Props & {
   };
   return (
     <>
+      {deleting && (
+        <Dialog title={"Delete “" + studyTitle(deleting.data) + "”?"} onClose={() => setDeleting(undefined)}
+          onSubmit={() => {
+            setDeleting(undefined);
+            void action(async () => {
+              await deleteWeeklyPage(course.id, deleting);
+              if (publishedId === deleting.id) select("");
+              setCompare(false);
+              target("");
+            });
+          }}>
+          <p className="mt-2 text-sm">This removes the published notebook and its annotations from your library. Your course files, other notebooks and run history stay in place. Publishing this week again can create a new copy.</p>
+          <div className="mt-4 flex justify-end gap-2">
+            <button type="button" data-autofocus className="btn btn-secondary" onClick={() => setDeleting(undefined)}>Cancel</button>
+            <button type="submit" className="btn btn-secondary !text-rose-700" disabled={live}>Delete notebook</button>
+          </div>
+        </Dialog>
+      )}
       {live && editingRoute && (
         <RunRecovery control={control} status={recovery} models={models} close={() => editRoute(false)}
           reload={async () => setModels(liveModels(await processingCatalog(true)))} update={update} />
@@ -553,7 +591,7 @@ function Run({ course, sources, run, live, queued, output, ...board }: Props & {
                   .filter((b) => /\/w\d+\/(overview|reference|custom-[a-z0-9-]+)$/.test(b.data.doc ?? ""))
                   .map((b) => (
                     <option key={b.id} value={b.id}>
-                      {b.data.title}
+                      {studyTitle(b.data)}
                     </option>
                   ))}
               </select>
@@ -578,7 +616,7 @@ function Run({ course, sources, run, live, queued, output, ...board }: Props & {
                       target("");
                     }}
                   >
-                    W{snapshots[k].page.week} · {snapshots[k].page.title} <small>{snapshots[k].state}</small>
+                    W{snapshots[k].page.week} · {studyTitle(snapshots[k].page)} <small>{snapshots[k].state}</small>
                   </button>
                 ))}
               </div>
@@ -589,20 +627,18 @@ function Run({ course, sources, run, live, queued, output, ...board }: Props & {
                   <h3>Week {w}</h3>
                   {kinds(w).map((kind) => {
                     const k = keyOf(w, kind),
-                      s = snapshots[k];
+                      s = snapshots[k], nb = weekBooks.get(k);
                     return (
                       <button
                         key={k}
                         aria-pressed={key === k}
-                        onClick={() => {
-                          select(k);
-                          target("");
-                        }}
+                        disabled={!s && !nb}
+                        onClick={() => openWeekPage(k)}
                       >
-                        {s?.page.kind.startsWith("custom-") ? s.page.title : kind}{" "}
+                        {s?.page.kind.startsWith("custom-") ? s.page.title : kind === "reference" ? "Lesson" : "Overview"}{" "}
                         <small>
                           {s?.warnings.length ? "⚠ " : ""}
-                          {s?.state ?? (control.skip.includes(w) ? "Skipped" : "—")}
+                          {s ? (s.state === "draft" ? "Draft" : "Run preview") : nb ? "Published" : control.skip.includes(w) ? "Skipped" : "No page yet"}
                         </small>
                       </button>
                     );
@@ -691,24 +727,27 @@ function Run({ course, sources, run, live, queued, output, ...board }: Props & {
             )}
             <div ref={preview} className="pw-preview">
               <header>
-                <strong>{page?.title ?? (reading ? "Live extraction" : "Page preview")}</strong>
+                <strong>{page ? studyTitle(page) : reading ? "Live extraction" : "Page preview"}</strong>
                 {early && <button onClick={() => select(key)}>Week {early.week} draft</button>}
                 {live && (fileId || pick || publishedId || compare) && (
                   <button onClick={followLive} aria-label="Follow live preview">Follow live</button>
                 )}
-                {book && (
+                {book && !stored && (
                   <button aria-pressed={compare} onClick={() => setCompare(!compare)}>
                     Compare published
                   </button>
                 )}
                 {book && <Link to={`/notebook?id=${encodeURIComponent(book.id)}`}>Open notebook ↗</Link>}
+                {book && weeklyPage(book.data.doc) && (
+                  <button disabled={live} onClick={() => setDeleting(book)}>Delete published notebook…</button>
+                )}
               </header>
               {current?.state === "draft" && <p role="status">{page?.provisional
                 ? "Early draft · Verified excerpts so far. Updates as more files are read."
                 : "Draft · citations and writing still under review"}</p>}
-              {current?.warnings.map((w) => (
-                <p role="alert" key={w}>
-                  {w}{" "}
+              {!!current?.warnings.length && (
+                <div className="p-3">
+                  <CourseWarnings lines={current.warnings} />
                   <button
                     className="underline"
                     onClick={() => {
@@ -718,8 +757,8 @@ function Run({ course, sources, run, live, queued, output, ...board }: Props & {
                   >
                     Repair options
                   </button>
-                </p>
-              ))}
+                </div>
+              )}
               {typeof sections === "string" ? (
                 <p role="alert">{sections}</p>
               ) : sections ? (
@@ -904,10 +943,10 @@ function Run({ course, sources, run, live, queued, output, ...board }: Props & {
                     {kinds(week).map((kind) => {
                       const k = keyOf(week, kind);
                       return (
-                        <button key={kind} disabled={!week} onClick={() => select(k)}>
-                          {snapshots[k]?.page.title ?? kind}
+                        <button key={kind} disabled={!snapshots[k] && !weekBooks.has(k)} onClick={() => openWeekPage(k)}>
+                          {snapshots[k] ? studyTitle(snapshots[k].page) : kind === "reference" ? "Lesson" : "Overview"}
                           <br />
-                          {snapshots[k]?.state ?? "Waiting"}
+                          {snapshots[k]?.state ?? (weekBooks.has(k) ? "Published" : "Waiting")}
                         </button>
                       );
                     })}

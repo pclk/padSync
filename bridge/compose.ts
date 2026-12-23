@@ -1103,9 +1103,9 @@ export async function writeWeek(o: {
         const source = t.ev.ids.get(id);
         if (m.kind === "outline_only" && source && (!source.visual || source.visual === "page")) {
           outlines.set(t.c.id, source);
-        } else if (text(m.reason, 180)) {
-          o.warnings.push(t.c.id + " · missing evidence · " + text(m.reason, 180));
-          lacking.set(t.c.id, [...new Set([...(lacking.get(t.c.id) ?? []), text(m.reason, 400)!])]);
+        } else {
+          const reason = text(m.reason, 400)?.replace(/\s+/g, " ");
+          if (reason) lacking.set(t.c.id, [...new Set([...(lacking.get(t.c.id) ?? []), reason])]);
         }
       }
       if(combine && raw?.week && typeof raw.week==="object")overview=raw.week as Record<string,unknown>;
@@ -1160,6 +1160,11 @@ export async function writeWeek(o: {
   }
   // Another batch may have supplied the actual lesson after the outline.
   for (const c of o.concepts) {
+    // A writer sees just part of the evidence. Keep its caveats in lecture order,
+    // without presenting them as a finding about the entire course.
+    for (const reason of new Set(slots.flatMap(s => s.lacking.get(c.id) ?? []))) {
+      o.warnings.push(o.label + " · " + c.id + " · source note · " + reason);
+    }
     const section = fresh.find(f => f.c.id === c.id)?.composed ?? composed.get(c.id);
     const outline = section ? byId.get(section.report?.outlineOnly ?? "")
       : slots.find(s => s.outlines.has(c.id))?.outlines.get(c.id);

@@ -180,6 +180,7 @@ struct MacSourcesView: View {
     private var weeks: [MacTeachingWeek] {
         let content = model.currentMaterials
         var ids = Set(content.weeks.map(\.id))
+        ids.formUnion(content.documents.values.map(\.week))
         ids.formUnion(content.topics.compactMap { $0.week.map(Int.init) })
         ids.formUnion(materials?.inspection?.available ?? [])
         return ids.filter { $0 > 0 }.sorted().map { n in
@@ -251,7 +252,7 @@ struct MacSourcesView: View {
                                 Text(w.label).lineLimit(1).font(chosen ? Pad.smMedium : Pad.sm)
                                 Spacer(minLength: 2)
                                 if let count = counts[w.id] { PadChip(text: "\(count)") }
-                                else if model.currentMaterials.documents.values.contains(where: { $0.contains("/w\(w.id)/") }) {
+                                else if model.currentMaterials.documents.values.contains(where: { $0.week == w.id }) {
                                     Image(systemName: "checkmark").font(Pad.xs).foregroundStyle(Pad.textFaint)
                                 }
                             }.padding(.horizontal, 10).frame(height: 42).contentShape(Rectangle())

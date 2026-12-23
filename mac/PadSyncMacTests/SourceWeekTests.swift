@@ -3,6 +3,37 @@ import XCTest
 @testable import padSync
 
 final class SourceWeekTests: XCTestCase {
+    @MainActor func testRereadingChecksForAnUpdatedCourseServiceBeforeSubmitting() {
+        XCTAssertTrue(WebController.startsRun(["action": "rereadWeek"]))
+        XCTAssertTrue(WebController.startsRun(["action": "weekTopics"]))
+        XCTAssertTrue(WebController.startsRun(["action": "approve", "rewrite": true]))
+        XCTAssertFalse(WebController.startsRun(["action": "approve", "rewrite": false]))
+    }
+
+    func testWeekPagesUseNumericWeeksAndKeepTheStoredDocumentID() throws {
+        let lesson = try XCTUnwrap(MacWeekPage(doc: "linalg/w01/reference"))
+        XCTAssertEqual(lesson.week, 1)
+        XCTAssertEqual(lesson.kind, .reference)
+        XCTAssertEqual(lesson.name, "Week 1 Lesson")
+        XCTAssertEqual(lesson, MacWeekPage(doc: "linalg/w1/reference"))
+        XCTAssertNotEqual(lesson, MacWeekPage(doc: "linalg/w10/reference"))
+        XCTAssertEqual(MacWeekPage(doc: "linalg/w01/overview")?.name, "Week 1 Overview")
+        XCTAssertEqual(MacWeekPage(doc: "linalg/w00/reference")?.name, "Unscheduled Lesson")
+        XCTAssertNil(MacWeekPage(doc: "linalg/w01/custom-worksheet"))
+        XCTAssertNil(MacWeekPage(doc: "linalg/overview"))
+        XCTAssertNil(MacWeekPage(doc: "linalg/w01/reference/more"))
+    }
+
+    func testOldReferenceTitlesOnlyChangeOnGeneratedLessons() {
+        func title(_ title: String, _ doc: String) -> String {
+            MacWeekPage.title(.object(["title": .string(title), "doc": .string(doc)]))
+        }
+        let old = "LinAlg · Week 1 Reference · Vectors"
+        XCTAssertEqual(title(old, "linalg/w01/reference"), "LinAlg · Week 1 Lesson · Vectors")
+        XCTAssertEqual(title(old, "linalg/w01/overview"), old)
+        XCTAssertEqual(title("My Reference", "linalg/w01/reference"), "My Reference")
+    }
+
     /// The sidebar's count and the course banner: files that need you, and why.
     func testPendingFilesCountNewChangedAndFailed() {
         func files(_ states: [String]) -> [MacSourcesModel.SourceItem] {

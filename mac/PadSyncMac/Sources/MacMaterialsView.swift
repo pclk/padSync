@@ -2,6 +2,31 @@ import PadModel
 import SwiftUI
 import WebKit
 
+struct MacCourseNotes: Decodable, View {
+    let issues, advice, details: [String]
+
+    init(_ page: JSONValue) {
+        let summary = page["warningSummary"]
+        // Older services sent the review warnings twice, as warnings and scanWarnings.
+        let fallback = page.rows("warnings").isEmpty ? page.rows("scanWarnings") : page.rows("warnings")
+        issues = (summary?.rows("issues") ?? fallback).compactMap(\.string)
+        advice = summary?.rows("advice").compactMap(\.string) ?? []
+        details = summary?.rows("details").compactMap(\.string) ?? []
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if !issues.isEmpty { PadInlineError(message: issues.joined(separator: "\n")) }
+            if !advice.isEmpty {
+                Text(advice.joined(separator: "\n")).foregroundStyle(Pad.amber700)
+                DisclosureGroup("View notes (\(details.count))") {
+                    Text(details.joined(separator: "\n\n")).foregroundStyle(Pad.textBody)
+                }
+            }
+        }.font(Pad.sm).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
 struct MaterialsReview: Decodable {
     struct Proposal: Decodable {
         struct Concept: Decodable, Identifiable {
@@ -89,6 +114,7 @@ struct MaterialsReview: Decodable {
     }
     let retry: [RetryFile]?
     let notes, last, scan: String?
+    let warningSummary: MacCourseNotes?
 }
 
 extension WebController {
@@ -150,7 +176,8 @@ extension WebController {
         if action == "workspace" {
             return ["processFile", "render", "create", "rewrite", "improve"].contains(request["op"] as? String ?? "")
         }
-        return ["processFiles", "process", "pages", "renderInk", "concepts", "assign", "approveReading", "command"].contains(action)
+        if action == "approve" { return request["rewrite"] as? Bool == true }
+        return ["processFiles", "process", "pages", "renderInk", "concepts", "assign", "approveReading", "command", "weekTopics", "rereadWeek"].contains(action)
     }
 
     /// A plain reload can still be served by the old worker. Use the same activation
@@ -445,7 +472,8 @@ struct MacMaterialsView: View {
     }
 
     @ViewBuilder private func controls(_ data: MaterialsReview) -> some View {
-        if let notes = data.notes { PadInlineError(message: notes) }
+        if let summary = data.warningSummary { summary }
+        else if let notes = data.notes { PadInlineError(message: notes) }
         estimate(data)
         actions(data)
     }

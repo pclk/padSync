@@ -1,4 +1,37 @@
 import Foundation
+import PadModel
+
+/// Generated document IDs use w01, w02, …, w10. Keep accepting the earlier unpadded form.
+struct MacWeekPage: Equatable, Sendable {
+    enum Kind: String, CaseIterable, Sendable {
+        case overview, reference
+        var label: String { self == .overview ? "Overview" : "Lesson" }
+    }
+
+    let week: Int
+    let kind: Kind
+    var name: String { "\(week == 0 ? "Unscheduled" : "Week \(week)") \(kind.label)" }
+
+    init?(doc: String) {
+        let parts = doc.split(separator: "/", omittingEmptySubsequences: false)
+        guard parts.count == 3, !parts[0].isEmpty, parts[1].first == "w",
+              let week = Int(parts[1].dropFirst()), week >= 0,
+              let kind = Kind(rawValue: String(parts[2])) else { return nil }
+        self.week = week
+        self.kind = kind
+    }
+
+    /// Translate only the generated title. Preserve the stored ID, topic and any custom title.
+    static func title(_ data: JSONValue) -> String {
+        let title = data["title"]?.string ?? "Untitled notebook"
+        guard let doc = data["doc"]?.string, let page = Self(doc: doc), page.kind == .reference else { return title }
+        var parts = title.components(separatedBy: " · ")
+        let when = page.week == 0 ? "Unscheduled" : "Week \(page.week)"
+        guard parts.count >= 2, parts[1] == "\(when) Reference" else { return title }
+        parts[1] = page.name
+        return parts.joined(separator: " · ")
+    }
+}
 
 struct MacTeachingWeek: Identifiable, Sendable {
     let id: Int

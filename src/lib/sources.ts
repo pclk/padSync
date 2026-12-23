@@ -3,6 +3,7 @@ import { nanoid } from "nanoid";
 import { db } from "./db";
 import { logEvent, newEntity, putEntities } from "./store";
 import { onShelf } from "./reading";
+import { weeklyPage } from "./weekly-pages";
 import type { Entity, FolderEntity, ImageEntity, NotebookEntity, SectionEntity, SourceClass, SourceData, SourceEntity, StrokeEntity, TextBoxEntity } from "./types";
 
 // Sources (plan §9, docs/developer/10-courses-and-pipeline.md): the files a course's material comes from. A course is a
@@ -213,6 +214,16 @@ export async function courseNotebooks(courseId: string): Promise<NotebookEntity[
     return false;
   };
   return all.filter((e): e is NotebookEntity => e.kind === "notebook" && !onShelf(e.data) && inside(e.data.folderId));
+}
+
+/** Same soft deletion as the library. Recheck the exact published copy after confirmation. */
+export async function deleteWeeklyPage(courseId: string, notebook: NotebookEntity) {
+  await db.transaction("rw", db.entities, async () => {
+    const current = (await courseNotebooks(courseId)).find(n => n.id === notebook.id);
+    if (!current || !weeklyPage(current.data.doc) || current.data.doc !== notebook.data.doc || current.hlc !== notebook.hlc)
+      throw new Error("That notebook has changed. Check this week again.");
+    await putEntities([{ ...current, deleted: 1 }]);
+  });
 }
 
 async function courseSections(courseId: string) {

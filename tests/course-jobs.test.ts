@@ -4,6 +4,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { defaultWorkflow } from "../bridge/course-workflow";
 import { macMaterials } from "@/lib/mac-materials";
 import { db } from "@/lib/db";
+import { courseWarnings } from "@/lib/course-warnings";
+import { finishedPages } from "@/lib/pipeline-workspace";
 import { cancelCourseJob, clearNotices, courseKeys, currentNotices, pipelineCompletionNotice, pollCourseJobs, startPipeline, startScan, writeValue } from "@/lib/course-jobs";
 import { processButtonLabel } from "@/components/sources/layout";
 import type { PipelineResult } from "@/lib/pipeline";
@@ -63,6 +65,16 @@ beforeEach(async () => {
 });
 
 describe("course jobs", () => {
+  it("keeps Week 2 warnings off Week 1 when loading a completed run without snapshots", async () => {
+    const pages = [1, 2].map(week => ({
+      doc: `linalg/w0${week}/reference`, week, kind: "reference" as const, title: "Lesson", html: "", solutions: {},
+    }));
+    const warnings = ["Check this file", "Week 2 · C3.1 · source note · No definition here.", "Week 2: Lesson C3: 1 picture is named but not shown"];
+    finish("saved", { ...proposal([]), step: "pages", pages, warnings });
+    const result = await finishedPages("saved", []);
+    expect(result?.pages.map(s => s.warnings)).toEqual([["Check this file"], warnings]);
+  });
+
   it("saves native study settings and reference sheets without replacing other course data", async () => {
     const { courseTools } = await import("@/lib/mac-course-tools");
     const folder = await makeCourse("CS2100");
@@ -796,6 +808,23 @@ describe("course jobs", () => {
     expect(rows).toContain("data:image/gif;base64,R0lGOD");
     expect(rows).not.toContain("#picture-");
     expect((await courseSources(a.id))[0].data.textbook).toBe("print");
+  });
+
+  it("explains earlier source and picture notes without counting them as failed files", () => {
+    const note = "C3.1 · missing evidence · The supplied pages only give examples.";
+    const lines = [note, note, "Week 2 · C4.3 · source note · Only the outline is here.",
+      "Week 2: left out its pictures (too big for one result)",
+      "Week 2: Reference C3: 1 picture is named but not shown", "Week 2: 4 more like these"];
+    const summary = courseWarnings(lines);
+    expect(summary.issues).toEqual([]);
+    expect(summary.advice.join(" ")).toMatch(/Week 2.*Read files again.*2 topics/);
+    expect(summary.details).toHaveLength(5);
+    expect(summary.details.join(" ")).toContain("Lesson C3");
+    const job = { courseId: "c1", code: "LinAlg", kind: "process" as const };
+    expect(pipelineCompletionNotice(job, { pages: [] }, lines)).toMatchObject({ tone: "done", message: expect.stringContaining("Notes to review") });
+    const failed = [...lines, "slides.pdf: unreadable"];
+    expect(courseWarnings(failed).issues).toEqual(["slides.pdf: unreadable"]);
+    expect(pipelineCompletionNotice(job, { pages: [] }, failed)).toMatchObject({ tone: "error", message: expect.stringContaining("(1 problem)") });
   });
 
   it("falls back to Study pages when no notebooks were generated, and keeps See why alongside notebooks on warnings", () => {

@@ -8,6 +8,7 @@ import { db } from "./db";
 import { approveConcepts, type PipelineResult } from "./pipeline";
 import { liveModels, configureProcessing, processingCatalog, processingReview, type ProcessingChange } from "./mac-processing";
 import { courseSources } from "./sources";
+import { courseWarnings } from "./course-warnings";
 import { approveWaitingWeek, proposedTopics, rereadWeek, startWeekTopics, topicsOf } from "./week-topics";
 import type { FolderEntity } from "./types";
 
@@ -223,6 +224,7 @@ export async function macMaterials(request: Request) {
     const estimate = sourceSelection(all,plan,course,request.picked);
     const report = read<ReadingReport|null>(keys.readingReport,null);
     const last = read<string|null>(keys.pipelineLast,null);
+    const notes = read<string | null>(keys.notes, null);
     // Older bridges saved this incorrect instruction as plain text. Recover
     // only the matching, unchanged whole files from the actual reading plan.
     const legacy = " · Assign the file or its page ranges to a week. Uncertain pages:";
@@ -244,7 +246,8 @@ export async function macMaterials(request: Request) {
       proposal: proposal && { id: saved?.jobId, concepts: proposal.concepts, added: proposal.added,
         ...(proposal.reorganised ? { week: proposal.reorganised.week, missing: proposal.reorganised.missing, weekTopics: proposal.reorganised.topics.map(t => ({ id: t.id, label: t.label, covers: t.covers,
           from: t.from.map(id => concepts.find(c => c.id === id)?.label ?? id) })) } : {}) },
-      refresh, notes: read(keys.notes, null), retry, last: lines.map(line=>line.includes(legacy) ? line.split(legacy)[0]+" · Some slides had no topic match." : line).join("\n") || null, scan: read(keys.scanLast, null),
+      refresh, notes, warningSummary: notes ? courseWarnings(notes.split("\n")) : undefined,
+      retry, last: lines.map(line=>line.includes(legacy) ? line.split(legacy)[0]+" · Some slides had no topic match." : line).join("\n") || null, scan: read(keys.scanLast, null),
     };
   } finally {
     if (edit) submitting.delete(courseId);

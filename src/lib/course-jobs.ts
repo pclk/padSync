@@ -1,5 +1,6 @@
 import { defaultWorkflow, type Workflow, type Use, type SourceProposal, type Coverage } from "../../bridge/course-workflow";
 import { useLiveQuery } from "dexie-react-hooks";
+import { courseWarnings } from "./course-warnings";
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { defaultPlan, handwritingSettings, isTextbook, learningSettings, inLectureGroup, selectedTopics, skippedBooks, sourceSelection, syllabusKey } from "./source-plan";
 import { DEFAULT_PROCESSING, processingFor, type Processing } from "./course-processing";
@@ -623,8 +624,9 @@ export function pipelineCompletionNotice(
   skipped = 0,
 ): Omit<CourseNotice, "id"> {
   const label = LABELS[job.kind];
-  const message = `${job.code}: ${label.done.toLowerCase()}${skipped ? ` · ${skipped} skipped` : ""}${problems.length ? ` (${problems.length} problem${problems.length === 1 ? "" : "s"})` : ""}`;
-  const tone = problems.length ? "error" : "done";
+  const { issues, advice } = courseWarnings(problems);
+  const message = `${job.code}: ${label.done.toLowerCase()}${skipped ? ` · ${skipped} skipped` : ""}${issues.length ? ` (${issues.length} problem${issues.length === 1 ? "" : "s"})` : ""}${advice.length ? " · Notes to review" : ""}`;
+  const tone = issues.length ? "error" : "done";
   const seen = new Set<string>();
   const uniquePages = applied.pages.filter((p) => {
     if (seen.has(p.notebookId)) return false;
@@ -794,7 +796,12 @@ export async function recordApplied(courseId: string, applied: ApplySummary, res
   if (result.skipped.length > 6) summary.push(`${result.skipped.length - 6} more skipped. See the run log for details.`);
   writeValue(keys.pipelineLast, summary.join("\n"));
   const problems = [...result.failed.map((f) => `${names.get(f.id) ?? f.id}: ${f.error}`), ...result.warnings];
-  if (problems.length) writeValue(keys.notes, problems.slice(0, 6).join("\n"));
+  if (problems.length) {
+    // File failures come first, even if the writer produced many notes.
+    const { issues } = courseWarnings(problems);
+    const lines = [...new Set([...issues, ...problems])];
+    writeValue(keys.notes, lines.slice(0, 40).join("\n") + (lines.length > 40 ? "\nMore notes in Activity." : ""));
+  }
   return problems;
 }
 
@@ -812,7 +819,10 @@ async function publishNew(job: CourseJob, since: number, delta: Awaited<ReturnTy
     const plan = await planPage(job.courseId, s.page, undefined, job.id);
     if (!plan?.create) continue;
     const change = await writePagePlan(job.courseId, plan);
-    if (s.warnings.length) showNotice({ tone: "error", message: change.title + " is available with warnings", href: sourcesHref(job.courseId, "pages"), action: "Review" });
+    if (s.warnings.length) {
+      const failed = courseWarnings(s.warnings).issues.length > 0;
+      showNotice({ tone: failed ? "error" : "done", message: change.title + (failed ? " is available with warnings" : " has notes to review"), href: sourcesHref(job.courseId, "pages"), action: "Review" });
+    }
   }
   cursors.set(job.id, delta.since);
 }

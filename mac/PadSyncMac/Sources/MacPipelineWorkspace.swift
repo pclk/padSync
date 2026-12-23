@@ -46,6 +46,7 @@ struct MacPipelineWorkspace: View {
     @State private var sheet: Detail?
     @State private var detail = JSONValue.null
     @State private var confirm = ""
+    @State private var deleting: (id: String, page: MacWeekPage)?
     @State private var note = ""
     @State private var week = 1
     @State private var instructions = ""
@@ -220,6 +221,13 @@ struct MacPipelineWorkspace: View {
             }
         }
         .padSheet(item: $sheet) { item in detailView(item) }
+        .padDialog("Delete \(deleting?.page.name ?? "notebook")?", isPresented: Binding(
+            get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+            message: "This notebook and its annotations move to Recently Deleted. Your course files and other notebooks stay in place. Publishing this week again can create a new copy.",
+            action: "Delete notebook", cancel: "Cancel", destructive: true) {
+                guard let deleting else { return }
+                deletePage(deleting.id, page: deleting.page)
+            }
         .padDialog(confirm, isPresented: Binding(get: { !confirm.isEmpty }, set: { if !$0 { confirm = "" } }),
                    action: confirm == "Cancel this run?" ? "Cancel run" : "Discard", cancel: "Keep", destructive: true) {
             if confirm == "Discard this proposed update?" { perform("discard", ["jobId": review]) }
@@ -710,7 +718,7 @@ struct MacPipelineWorkspace: View {
                 }
             }
             if !current.rows("warnings").isEmpty {
-                ScrollView { Text(current.rows("warnings").compactMap(\.string).joined(separator: "\n")).foregroundStyle(.orange).textSelection(.enabled) }.frame(maxHeight: 55)
+                ScrollView { MacCourseNotes(current) }.frame(maxHeight: 110)
             }
             if !current.rows("sections").isEmpty {
                 HStack {
@@ -809,9 +817,7 @@ struct MacPipelineWorkspace: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     PadSelect(selection: $review, options: data.rows("queue").map { ($0.rowID, $0.str("title")) }, title: "Proposal", expands: true).disabled(busy)
-                    if let warning = plan.rows("warnings").first?.string {
-                        Label(warning, systemImage: "exclamationmark.triangle").foregroundStyle(Pad.amber700)
-                    }
+                    if !plan.rows("scanWarnings").isEmpty || !plan.rows("warnings").isEmpty { MacCourseNotes(plan) }
                     ForEach(Array(plan.rows("pages").enumerated()), id: \.offset) { i, page in
                         let chosen = previewIndex == i
                         VStack(alignment: .leading, spacing: 12) {
@@ -833,7 +839,7 @@ struct MacPipelineWorkspace: View {
                             }
                         }.padding(14).background(chosen ? Pad.current : Pad.slate50, in: RoundedRectangle(cornerRadius: 10))
                     }
-                    ForEach(["annotations", "cards", "sources", "evidence", "scanWarnings", "warnings"], id: \.self) { name in
+                    ForEach(["annotations", "cards", "sources", "evidence"], id: \.self) { name in
                         let rows = plan.rows(name)
                         if !rows.isEmpty {
                             DisclosureGroup("\(name.capitalized) (\(rows.count))") {
@@ -1129,28 +1135,54 @@ private extension MacPipelineWorkspace {
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
+    private func deletePage(_ id: String, page: MacWeekPage) {
+        do {
+            guard model.currentMaterials.documents[id] == page, let row = try app.library.fetchEntity(id),
+                  row.kind == .notebook, !row.deleted, MacWeekPage(doc: row.data.str("doc")) == page else {
+                issue = "That notebook has changed. Check this week again."
+                return
+            }
+            try app.library.setDeleted(id: id, deleted: true)
+            receipt = "\(page.name) moved to Recently Deleted."
+        } catch { issue = error.localizedDescription }
+    }
+
     func pageLinks(_ n: Int) -> some View {
-        ForEach(["overview", "reference"], id: \.self) { kind in
-            let suffix = "/w\(n)/\(kind)"
-            let bookID = model.currentMaterials.documents.first { $0.value.hasSuffix(suffix) }?.key
-            let candidate = data.rows("pages").first { $0.rowID.hasSuffix(suffix) }
-            Button {
-                if let candidate { book = ""; doc = candidate.rowID; model.workspaceTab = "Activity"; compactDetail = true; step = "" }
-                else if let bookID { openNotebook(bookID) }
-            } label: {
-                HStack(spacing: 14) {
-                    Image(systemName: kind == "overview" ? "book" : "book.closed")
-                        .foregroundStyle(.white).font(Pad.baseMedium).frame(width: 34, height: 43)
-                        .background((kind == "overview" ? Pad.slate500 : Pad.brand600).gradient, in: RoundedRectangle(cornerRadius: 5))
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text(kind.capitalized).font(Pad.baseMedium)
-                        Text(candidate?.str("state").capitalized ?? (bookID == nil ? "No page yet" : "Published"))
-                            .font(Pad.xs).foregroundStyle(Pad.textMuted)
+        ForEach(MacWeekPage.Kind.allCases, id: \.self) { kind in
+            let published = model.currentMaterials.documents.first { $0.value.week == n && $0.value.kind == kind }
+            // A completed run can outlive its notebook. Keep those snapshots in Activity.
+            let previewing = live || data.rows("queue").contains { $0.rowID == data.str("jobId") }
+            let candidate = previewing ? data.rows("pages").first { row in
+                guard let page = MacWeekPage(doc: row.rowID) else { return false }
+                return page.week == n && page.kind == kind
+            } : nil
+            HStack(spacing: 8) {
+                Button {
+                    if let published { openNotebook(published.key) }
+                    else if let candidate {
+                        book = ""; doc = candidate.rowID; model.workspaceTab = "Activity"; compactDetail = true; step = ""
                     }
-                    Spacer()
-                    if candidate != nil || bookID != nil { Image(systemName: "chevron.right") }
-                }.contentShape(Rectangle())
-            }.buttonStyle(.plain).disabled(bookID == nil && candidate == nil)
+                } label: {
+                    HStack(spacing: 14) {
+                        Image(systemName: kind == .overview ? "book" : "book.closed")
+                            .foregroundStyle(.white).font(Pad.baseMedium).frame(width: 34, height: 43)
+                            .background((kind == .overview ? Pad.slate500 : Pad.brand600).gradient, in: RoundedRectangle(cornerRadius: 5))
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text(kind.label).font(Pad.baseMedium)
+                            Text(published != nil ? "Published" : candidate != nil ? "Run preview" : "No page yet")
+                                .font(Pad.xs).foregroundStyle(Pad.textMuted)
+                        }
+                        Spacer()
+                        if candidate != nil || published != nil { Image(systemName: "chevron.right") }
+                    }.contentShape(Rectangle())
+                }.buttonStyle(.plain).disabled(published == nil && candidate == nil)
+                if let published {
+                    Button { deleting = (published.key, published.value) } label: { Image(systemName: "trash") }
+                        .buttonStyle(.padIcon).help("Delete \(published.value.name)…")
+                        .accessibilityLabel("Delete \(published.value.name)")
+                        .disabled(busy || live || model.runningJob(courseId: course) != nil)
+                }
+            }
         }
     }
 

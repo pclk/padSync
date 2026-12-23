@@ -10,6 +10,7 @@ import {
 } from "@/lib/library";
 import { useLiveQuery } from "dexie-react-hooks";
 import { db, deviceId } from "@/lib/db";
+import { studyTitle } from "@/lib/weekly-pages";
 import {
   createFolder, createNotebook, deleteFolders, lastEditedTimes, listFolders, listNotebooks, moveItems, putEntities, restoreFolders, sectionCountsByNotebook,
   setDeleted as setEntitiesDeleted,
@@ -193,7 +194,11 @@ export default function Library() {
   }, [deletion]);
   // Clears stored PDFs of notebooks deleted on any device, including before this fix shipped.
   useEffect(() => { void sweepStoredPdfs(); }, []);
-  const notebooks = useLiveQuery(listNotebooks, []);
+  const rows = useLiveQuery(listNotebooks, []);
+  const notebooks = useMemo(() => rows?.map(n => {
+    const title = studyTitle(n.data);
+    return title === n.data.title ? n : { ...n, data: { ...n.data, title } };
+  }), [rows]);
   // Page counts from the index alone, not every section's body.
   const counts = useLiveQuery(sectionCountsByNotebook, []);
   const ipad = useLiveQuery(async () => {

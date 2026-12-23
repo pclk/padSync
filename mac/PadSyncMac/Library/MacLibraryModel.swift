@@ -196,7 +196,8 @@ final class MacLibraryModel {
 
         for row in try Row.fetchAll(db, sql: "SELECT id, data, deleted, hlc FROM entity WHERE kind = 'notebook'") {
             let data = (try? JSONValue.parse(row["data"] as Data)) ?? .null
-            let notebook = LibraryNotebook(id: row["id"], data: data)
+            var notebook = LibraryNotebook(id: row["id"], data: data)
+            notebook.title = MacWeekPage.title(data)
             if row["deleted"] as Bool {
                 let at = HLC.decode(row["hlc"] as String)?.0 ?? 0
                 if now - at < deletedRetention {

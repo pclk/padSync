@@ -1037,7 +1037,20 @@ Calculate impact before modifying existing work.
   maths retained as images, OCR pages and skipped textbook pages.
 - **Result.** A typical summary reads `3 processed, 1 failed · Week 5 Lesson: 2 new, 4 updated · calendar: 3 added`.
   Use **Render weeks …** for weeks omitted by the 2 MB result cap (pictures don't count towards it).
-  A week too large on its own omits pictures and reports the omission.
+  Older runs could leave out a week's pictures to fit that limit. **Read files again**
+  rebuilds the week with pictures sent separately.
+
+**Source notes** describe the pages a writer saw for one part of one topic. A definition
+or table it couldn't find may appear elsewhere in the finished Lesson. Check the Lesson
+before adding files. An answer the AI worked out itself may need checking against the
+lecturer's key. **View notes** shows the details. File failures stay visible separately.
+
+**Weekly notebooks** keep their original document IDs. For example, `w01/reference`
+appears as the Week 1 Lesson, even when its saved title still says Reference.
+On the Mac, use the trash button beside either notebook. In the browser, use
+**Pages**, choose the notebook and select **Delete published notebook**.
+The original files, other notebooks and run history stay in place. Publishing
+the week again can create a new notebook.
 
 **The semantic tree.** `bridge/page-tree.ts` and `bridge/pages.ts` distinguish
 quoted material, generated claims, solution sources, figures and folds. The same

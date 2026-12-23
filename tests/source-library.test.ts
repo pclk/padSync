@@ -244,7 +244,7 @@ it("writes a small overview in the same call and checks original teaching withou
         recall: [{ q: "How many?", a: "An unsupported answer", cite: ["p1"] }],
       },
       week: { summary: { text: "Halve the interval.", cite: ["C1"] } },
-      missing: [{ concept: "C1", reason: "No official key." }],
+      missing: [{ concept: "C1", reason: "No official key." }, { concept: "C1", reason: "No official key." }],
     };
   };
   const warnings: string[] = [];
@@ -256,7 +256,7 @@ it("writes a small overview in the same call and checks original teaching withou
     cacheDir: root,
     progress,
     warnings,
-    label: "w",
+    label: "Week 2",
     teaching: "balanced" as const,
   };
   const writing = await writeWeek(options);
@@ -276,7 +276,7 @@ it("writes a small overview in the same call and checks original teaching withou
   expect(page.html).toContain("AI derivation");
   expect(page.html).not.toMatch(/Never true|Unknown source/);
   expect(page.solutions).toEqual({});
-  expect(warnings.join(" ")).toContain("No official key");
+  expect(warnings.filter(w => w.includes("No official key"))).toEqual(["Week 2 · C1 · source note · No official key."]);
   expect(writing.week.summary?.text).toContain("Halve");
   await writeWeek(options);
   expect(stages).toHaveLength(4);

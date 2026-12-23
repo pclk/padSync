@@ -52,6 +52,8 @@ import { courseStudy, officeHours } from "./study";
 import { priorities } from "./priority";
 import { cardStates, liveCards } from "./cards";
 import { saveAssessment } from "./week-topics";
+import { courseWarnings } from "./course-warnings";
+import { studyTitle } from "./weekly-pages";
 import { courseStruggles, exportSignal, noteFor, setWritingNote, struggleLine } from "./struggle";
 import type { FolderEntity, HtmlSide } from "./types";
 
@@ -200,11 +202,11 @@ export async function nativeSources(r: NativeRequest) {
         if (r.op === "reviewPlan")
           return {
             ...plan,
-            warnings: entry.result.warnings,
+            warningSummary: courseWarnings(plan.scanWarnings),
             signature,
-            pages: plan.pages.map((p) => ({ title: p.title, sections: p.sections, change: p.change })),
+            pages: plan.pages.map((p) => ({ title: studyTitle(p), sections: p.sections, change: p.change })),
             preview: await Promise.all(entry.result.pages.map(async (p) => ({
-              title: p.title,
+              title: studyTitle(p),
               markup: parseHtmlPage(await withPictures(entry.result.picturesFrom ?? entry.jobId, p.html), p.title, MAX_COURSE_PAGE_CHARS)
                 .sections.map((s) => (s.html ? display(s.html).markup : ""))
                 .join(""),
@@ -340,6 +342,7 @@ export async function nativeSources(r: NativeRequest) {
     }
     if (r.op === "reloadModels") return liveModels(await processingCatalog(true));
     if (r.op !== "status") throw new Error("Unavailable course action.");
+    const warnings = r.book ? (run.pages.get(book?.data.doc ?? "")?.warnings ?? []) : s?.warnings;
     const catalog = await processingCatalog().catch(() => null);
     const models = catalog ? liveModels(catalog) : [];
     return {
@@ -365,11 +368,11 @@ export async function nativeSources(r: NativeRequest) {
       time: read(k.schedule, ""),
       manual: read(k.manual, false),
       assessment: c.assessment ?? "",
-      queue: queue.map((q) => ({ id: q.jobId, title: q.result.pages[0]?.title ?? "Course material" })),
-      books: books.map((b) => ({ id: b.id, title: b.data.title })),
+      queue: queue.map((q) => ({ id: q.jobId, title: q.result.pages[0] ? studyTitle(q.result.pages[0]) : "Course material" })),
+      books: books.map((b) => ({ id: b.id, title: studyTitle(b.data) })),
       pages: snapshots.map((v) => ({
         id: v.page.doc,
-        title: v.page.title,
+        title: studyTitle(v.page),
         week: v.page.week,
         state: v.state,
         flagged: !!v.warnings.length,
@@ -381,10 +384,11 @@ export async function nativeSources(r: NativeRequest) {
         citation: same ? undefined : firstCitation(r.book ? sections.map(s => s.markup).join("") : draft?.html),
         doc: r.book ? book?.data.doc : draft?.doc,
         book: book?.id,
-        title: r.book ? book?.data.title : draft?.title,
+        title: r.book && book ? studyTitle(book.data) : draft && studyTitle(draft),
         week: r.book ? Number(match?.[1]) : draft?.week,
         state: r.book ? "published" : s?.state,
-        warnings: r.book ? (run.pages.get(book?.data.doc ?? "")?.warnings ?? []) : s?.warnings,
+        warnings,
+        warningSummary: warnings?.length ? courseWarnings(warnings) : undefined,
         // Pictures that couldn't be fetched are asked for again next time.
         showing: whole ? showing : "",
         same,
