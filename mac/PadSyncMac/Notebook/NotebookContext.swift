@@ -89,14 +89,14 @@ extension MacNotebookModel {
     }
 
     func contextSections(_ scope: MacChatModel.ContextScope) -> [SectionBundle] {
-        let view = scope == .screen ? (remoteFollowTarget?.viewport ?? column?.viewport() ?? .init()) : .init()
+        let view = scope == .screen ? (iPadScreen?.viewport ?? column?.viewport() ?? .init()) : .init()
         return contextPages(scope, view: view)
     }
 
     func buildChatContext(scope: MacChatModel.ContextScope) async throws -> MacChatModel.Attachment {
         guard scope != .none else { return .init() }
         let options = contextOptions
-        let view = scope == .screen ? (remoteFollowTarget?.viewport ?? column?.viewport() ?? .init()) : .init()
+        let view = scope == .screen ? (iPadScreen?.viewport ?? column?.viewport() ?? .init()) : .init()
         let pages = contextPages(scope, view: view)
         guard !pages.isEmpty else {
             throw MacChatClient.Failure.server(scope == .screen ? "Screen unavailable. Scroll the notebook and try again." : "No matching pages. Check your context selection.")

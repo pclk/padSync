@@ -28,7 +28,6 @@ import { useContainScroll } from "./contain-scroll";
 import { ChatPanel } from "./chat/ChatPanel";
 import type { ContextTarget } from "./chat/ContextPicker";
 import { LecturePanel, usePageLinks } from "./lecture/LecturePanel";
-import { DESKTOP_BAR_H } from "@/lib/notebook-viewport";
 import { NotebookGlyph } from "./NotebookGlyph";
 import { Icon, type IconName } from "./Icons";
 import { MaterialPanel } from "./MaterialPanel";
@@ -47,6 +46,8 @@ const FidelityPreviewDialog = lazy(() => import("./FidelityPreviewDialog").then(
 
 interface Props {
   desktop?: boolean;
+  /** Where the panel starts: under the desktop's bar, or at the window's top while that is out of sight. */
+  top?: number;
   shown?: boolean;
   openPanel?(): void;
   otherNotebook?: NotebookEntity | null;
@@ -352,7 +353,7 @@ export function SidePanel(p: Props) {
   return (
     <aside
       ref={aside}
-      style={{ top: p.desktop ? DESKTOP_BAR_H : undefined, width: p.width ?? 360, display: p.shown !== false ? undefined : "none" }}
+      style={{ top: p.top, width: p.width ?? 360, display: p.shown !== false ? undefined : "none" }}
       className="side-panel fixed bottom-0 right-0 top-0 z-30 flex max-w-full max-[872px]:top-[72px] flex-col overflow-hidden border-l border-slate-200 bg-white text-sm transition-[width] duration-150 motion-reduce:transition-none"
     >
       <div

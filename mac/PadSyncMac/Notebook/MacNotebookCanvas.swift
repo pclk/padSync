@@ -77,6 +77,8 @@ struct MacNotebookCanvas: NSViewRepresentable {
     func makeNSView(context: Context) -> NSScrollView {
         let scroll = NSScrollView()
         scroll.contentView = NotebookClipView()
+        // The page runs to the top of the window: no room is kept for the title bar over it.
+        scroll.automaticallyAdjustsContentInsets = false
         scroll.hasVerticalScroller = true
         scroll.hasHorizontalScroller = true
         scroll.allowsMagnification = true
@@ -1120,7 +1122,7 @@ final class SectionCanvasView: NSView {
         updateShadowPath()
     }
 
-    // Preserve the iPad's exact crop. Only the labels move when the two outlines overlap.
+    // Shared edges stay orange: the iPad's outline is on top.
     func updateMarkers(ipad: CGRect?, context: CGRect?, visible: CGRect, zoom: CGFloat) {
         let screen = ipad?.intersection(bounds) ?? .null
         let area = context?.intersection(bounds) ?? .null
@@ -1130,21 +1132,12 @@ final class SectionCanvasView: NSView {
                 addSubview(mark, positioned: .below, relativeTo: ipadMarker)
                 contextMark = mark
             }
-            contextMark?.show(area, visible: visible, zoom: zoom, avoidingEdge: screen)
+            contextMark?.show(area, zoom: zoom)
         } else if contextMark?.isHidden == false {
             contextMark?.isHidden = true
         }
         if !screen.isEmpty {
-            let badge = contextMark?.badgeFrame
-            ipadMarker.show(screen, visible: visible, zoom: zoom, avoidingBadge: badge)
-            // Shared edges should stay orange. Only put the context badge on top when a
-            // moving edge would cross it, for example while scrolling through a page.
-            if let contextMark, let badge {
-                let crossesBadge = screen.intersects(badge) && !screen.contains(badge)
-                if (subviews.last === contextMark) != crossesBadge {
-                    addSubview(contextMark, positioned: crossesBadge ? .above : .below, relativeTo: ipadMarker)
-                }
-            }
+            ipadMarker.show(screen, zoom: zoom)
         } else if !ipadMarker.isHidden {
             ipadMarker.isHidden = true
         }
@@ -1208,39 +1201,26 @@ final class SectionCanvasView: NSView {
     }
 }
 
-/// Both markers use screen-space insets and type, independent of notebook zoom.
+/// An outline on the page, as thin at any zoom: orange around what the iPad shows, blue around what
+/// goes with the next message. Nothing is written on the page; the chat names both above its composer.
 @MainActor
 final class PageMarker: NSView {
     override var isFlipped: Bool { true }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
-    private let badge = NSView()
-    private let label: NSTextField
     private var lastZoom: CGFloat = 0
-
-    var badgeFrame: CGRect? {
-        guard !isHidden, !badge.isHidden else { return nil }
-        return badge.frame.offsetBy(dx: frame.minX, dy: frame.minY)
-    }
 
     enum Kind { case ipad, context }
 
     init(_ kind: Kind) {
-        let ipad = kind == .ipad
-        label = NSTextField(labelWithString: ipad ? "iPad" : "With next message")
         super.init(frame: .zero)
         isHidden = true
         wantsLayer = true
-        layer?.borderColor = ipad ? NSColor(hex: 0xEB852F).cgColor : NSColor(hex: 0x6875ED).withAlphaComponent(0.55).cgColor
-        badge.wantsLayer = true
-        badge.layer?.backgroundColor = NSColor(hex: ipad ? 0xFFF0DD : 0xEDF0FF).cgColor
-        label.textColor = NSColor(hex: ipad ? 0x994300 : 0x3745B7)
-        badge.addSubview(label)
-        addSubview(badge)
+        layer?.borderColor = kind == .ipad ? NSColor(hex: 0xEB852F).cgColor : NSColor(hex: 0x6875ED).withAlphaComponent(0.55).cgColor
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
-    func show(_ area: CGRect, visible: CGRect, zoom: CGFloat, avoidingEdge: CGRect = .null, avoidingBadge: CGRect? = nil) {
+    func show(_ area: CGRect, zoom: CGFloat) {
         guard zoom > 0 else { isHidden = true; return }
         if isHidden { isHidden = false }
         if frame != area { frame = area }
@@ -1248,26 +1228,7 @@ final class PageMarker: NSView {
             lastZoom = zoom
             layer?.borderWidth = 1 / zoom
             layer?.cornerRadius = min(6, 5 / zoom)
-            label.font = .systemFont(ofSize: 11 / zoom, weight: .medium)
-            label.sizeToFit()
-            label.setFrameOrigin(CGPoint(x: 7 / zoom, y: 3 / zoom))
-            badge.setFrameSize(CGSize(width: label.frame.maxX + 7 / zoom, height: label.frame.maxY + 3 / zoom))
-            badge.layer?.cornerRadius = badge.frame.height / 2
         }
-        let gap = 8 / zoom
-        var box = CGRect(origin: CGPoint(x: area.maxX - gap - badge.frame.width, y: area.minY + gap), size: badge.frame.size)
-        // Keep the context label inside the shared right edge when the iPad sees a narrower page.
-        if avoidingEdge.intersects(box.insetBy(dx: -gap, dy: 0)), avoidingEdge.maxX < area.maxX,
-           avoidingEdge.maxX - gap - box.width >= area.minX + gap {
-            box.origin.x = avoidingEdge.maxX - gap - box.width
-        }
-        if let other = avoidingBadge, other.intersects(box.insetBy(dx: -gap, dy: -gap)) {
-            box.origin.x = other.minX - gap - box.width
-        }
-        let fits = area.insetBy(dx: gap / 2, dy: gap / 2).contains(box) && visible.contains(box)
-        if badge.isHidden == fits { badge.isHidden = !fits }
-        let origin = CGPoint(x: box.minX - area.minX, y: box.minY - area.minY)
-        if fits && badge.frame.origin != origin { badge.setFrameOrigin(origin) }
     }
 }
 

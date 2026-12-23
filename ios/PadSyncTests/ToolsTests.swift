@@ -73,9 +73,17 @@ struct DeviceSettingsTests {
         #expect(RailLayout(json: s.rail.json) == s.rail)
     }
 
+    @Test func theRetiredVoiceMessageStarterLeavesSavedPrompts() {
+        #expect(!ChatPrompt.defaults.contains { $0.voice })
+        let s = DeviceSettings(backup: backup([
+            "padsync.prompts": #"[{"id":"check","label":"Check my work","text":"Check"},{"id":"voice","label":"Voice message","text":"","voice":true},{"id":"mine","label":"Voice message","text":"","voice":true}]"#,
+        ]))
+        #expect(s.prompts.map(\.id) == ["check", "mine"])
+    }
+
     @Test func missingSettingsAreTheWebsDefaults() {
         let s = DeviceSettings(backup: nil)
-        #expect(s.prompts.count == 8) // includes "Check against course" (FT-028)
+        #expect(s.prompts.count == 7) // includes "Check against course" (FT-028)
         #expect(s.gestures[.twoTap] == .undo && s.gestures[.fingerHold] == .lassoHold)
         #expect(s.rail.tools == [.pen, .highlighter, .eraser, .painter, .lasso, .text])
         #expect(s.tool.kind == .pen && s.tool.penSize == 3.4)

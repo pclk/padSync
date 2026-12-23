@@ -39,6 +39,7 @@ import {
   type ScreenView,
   type SectionSpan,
 } from "@/lib/section-span";
+import { deviceKind } from "@/lib/db";
 import { courseOf, studyContext } from "@/lib/study";
 import { conceptOf } from "@/lib/study-file";
 import { isGuest } from "@/lib/guest";
@@ -113,13 +114,18 @@ export const ContextPicker = forwardRef<ContextHandle, ContextProps>(
       p.notebookId,
     );
     const focusedId = focused.section?.id ?? "";
-    const [storedSpan, setSpan] = useStoredState<SectionSpan>(SECTION_SPAN_KEY, "section");
-    const span = isSectionSpan(storedSpan) ? storedSpan : "section";
+    // On the Mac every notebook starts with exactly what the iPad shows (this window while no iPad
+    // is here); another choice lasts until it is left. The iPad's own browser remembers its last one.
+    const desktop = deviceKind() === "desktop";
+    const [deskSpan, setDeskSpan] = useState<SectionSpan>("viewport");
+    const [storedSpan, setStoredSpan] = useStoredState<SectionSpan>(SECTION_SPAN_KEY, "section");
+    const [wantedSpan, setSpan] = desktop ? [deskSpan, setDeskSpan] : [storedSpan, setStoredSpan];
+    const span = isSectionSpan(wantedSpan) ? wantedSpan : "section";
     // What the followed screen shows: the iPad's when following it, else this one's.
     const screen = () =>
       focused.fromIpad
         ? readView(p.ipad?.data.view)
-        : viewFromRects(
+        : typeof window === "undefined" ? null : viewFromRects(
             p.sections.flatMap((s) => {
               const el = p.sectionEl(s.id);
               return el ? [{ id: s.id, rect: el.getBoundingClientRect() }] : [];

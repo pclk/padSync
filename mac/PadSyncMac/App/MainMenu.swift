@@ -48,7 +48,7 @@ enum MainMenu {
 
         let view = submenu(main, "View")
         view.addItem(item("Reload Page", "r", #selector(AppDelegate.reloadPage(_:)), target))
-        view.addItem(MacCommand.sidebar.menuItem(target))
+        for command in [MacCommand.sidebar, .chat] { view.addItem(command.menuItem(target)) }
         view.addItem(.separator())
         view.addItem(item("Actual Size", "0", #selector(AppDelegate.actualSize(_:)), target))
         view.addItem(item("Zoom In", "+", #selector(AppDelegate.zoomIn(_:)), target))
@@ -104,7 +104,7 @@ enum MainMenu {
 
 /// Shared by the native menus, command palette and keyboard reference.
 enum MacCommand: String, CaseIterable {
-    case importFiles, options, export, find, resume, sidebar
+    case importFiles, options, export, find, resume, sidebar, chat
 
     var title: String {
         switch self {
@@ -114,6 +114,7 @@ enum MacCommand: String, CaseIterable {
         case .find: "Find in notebook…"
         case .resume: "Resume iPad session"
         case .sidebar: "Show or hide sidebar"
+        case .chat: "Show or hide notebook chat"
         }
     }
     var key: String {
@@ -122,6 +123,7 @@ enum MacCommand: String, CaseIterable {
         case .export: "e"
         case .find: "f"
         case .sidebar: "s"
+        case .chat: "j"
         default: ""
         }
     }
@@ -138,7 +140,7 @@ enum MacCommand: String, CaseIterable {
     }
     @MainActor func enabled(_ app: MacAppModel) -> Bool {
         switch self {
-        case .find: app.currentNotebook != nil
+        case .find, .chat: app.currentNotebook != nil
         case .export: !app.exportIDs.isEmpty
         case .resume: app.canResume
         default: true
@@ -151,6 +153,7 @@ enum MacCommand: String, CaseIterable {
         case .export: app.exportNotebooksVectorPDF(app.exportIDs)
         case .find: app.currentNotebook?.findPages += 1
         case .resume: app.resumeSession()
+        case .chat: app.currentNotebook?.showChatPanel.toggle()
         case .sidebar:
             let d = UserDefaults.standard
             d.set(!(d.object(forKey: "padsync.sidebar.visible") as? Bool ?? true), forKey: "padsync.sidebar.visible")

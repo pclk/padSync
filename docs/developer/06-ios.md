@@ -176,6 +176,8 @@ synced device settings (`padsync.rail`, `prompts`, `gestures`, `lasso`, `tool`):
     and its colour are one stroke. Both show the same layout.
   - A quick flick picks from the first ring only, however far it goes. The second ring opens to the
     finger after 0.15 s on an item, so a flick to Ask AI opens the prompts and never sends one.
+  - Picking **Lasso** switches it between freehand and rectangle, and its icon shows which. It has no
+    second ring. A held finger draws the lasso, so the Pencil keeps the tool it had.
   - A coloured ring around the circle shows what dialogue mode is doing. While the AI speaks, the
     circle is a stop button.
   - The iPad's browser version keeps its separate circles (chapter 5).

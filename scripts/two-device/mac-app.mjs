@@ -203,17 +203,17 @@ async function nativeShell(notebook, bridge) {
 
   // Open Notebook (with native Chat panel), Settings, and Course Sources — WebKit must remain unloaded!
   await act("open", { path: `/notebook?id=${notebook}` });
-  // Opening Contents and Chat together used to pin a 1,052 pt minimum across every later screen.
+  // A sidebar once pinned a 1,052 pt minimum across every later screen. The page and the chat are the only panes.
   const initialLayout = await act("notebookLayout");
   try {
-    for (const [width, panes, chat] of [[1280, 3, true], [940, 2, true], [760, 2, true], [940, 2, false], [1280, 3, true]]) {
+    for (const [width, panes, chat] of [[1280, 2, true], [940, 2, true], [760, 2, true], [940, 1, false], [1280, 2, true]]) {
       let layout = await act("notebookLayout", { width, chat });
       const fits = await until(async () => {
         layout = await act("notebookLayout");
-        return layout.width === width && layout.panes === panes && layout.left === 0 && layout.right === width && layout.documentFits && layout.canvasWidth >= 320;
+        return layout.width === width && layout.panes === panes && layout.left === 0 && layout.right === width && layout.documentFits && layout.canvasWidth >= 320 && layout.canvasTop === 0;
       }, 5000);
       await snapshot(`notebook-${width}${chat ? "" : "-without-chat"}`);
-      check(!!fits, `Native notebook fits ${panes} panes at ${width} pt`, JSON.stringify(layout));
+      check(!!fits, `Native notebook fits ${panes} panes at ${width} pt, from the top of the window`, JSON.stringify(layout));
     }
   } finally {
     await act("notebookLayout", { width: initialLayout.width, chat: true });
@@ -471,7 +471,7 @@ try {
   PORT = socket.address().port;
   await new Promise((resolve) => socket.close(resolve));
   app = spawn(binary, ["-nativeShell", "-testControlPort", String(PORT), "-noBridgeMenu", "-ApplePersistenceIgnoreState", "YES",
-    "-padsync.notebook.outline", "YES", "-padsync.mac.showChat", "YES"], {
+    "-padsync.mac.showChat", "YES"], {
     // The bridge set-up below writes its config here, never to ~/.config/padsync.
     env: { ...process.env, PADSYNC_TEST_BASE_URL: BASE, PADSYNC_TEST_SESSION: sessionToken(), PADSYNC_TEST_HOME: work, PADSYNC_BRIDGE_CONFIG: path.join(work, "bridge.json") },
     stdio: ["ignore", "ignore", "pipe"],
