@@ -9,8 +9,10 @@ the Mac.
 On iPhone, sign in to the same account as the Mac. Open **Jobs → +**, choose
 a course and start **Scan folder** or **Process pending files**. The Mac app
 prepares the job by default. Choose **Desktop browser** if you manage that
-course in a tab. Open a job to see progress, pause or resume a course run,
-review pages or cancel work. Job controls require a connection.
+course in a tab. Check recent Mac activity and the synced pending file count.
+Open a job to pause or resume a run, review pages or cancel work. **Retry**
+prepares a new scan or processing request for you to confirm. Job controls
+require a connection.
 
 Start with [the iOS app chapter](../docs/developer/06-ios.md) for PencilKit,
 printed layouts, offline packs and recovery. The app uses WebKit in limited

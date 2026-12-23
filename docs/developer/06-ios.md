@@ -322,14 +322,24 @@ that holds your course settings. **Mac app** is the default. **Desktop browser**
 uses a signed-in desktop tab. The bridge runs on the Mac in either case.
 A request can wait for the desktop even after you put the phone away.
 
+Before you start, Jobs shows whether the Mac bridge has been active in the
+last two minutes. For processing, it counts new, changed and failed files
+in the phone’s synced copy. The desktop applies its own week and file filters,
+so the final count can differ. You can still start if the phone’s list is stale.
+
 | In Jobs | What you can do |
 | --- | --- |
 | Waiting, uploading or queued | Check which desktop is needed or cancel the request. |
-| Course run | Pause after current calls, resume, change the model or limits for this run, retry a blocked call or ask for one retry of failed files during reading. |
-| Upcoming pages | Choose a week to write next, skip or restore it, or change instructions for remaining weeks. Preview drafts and approve, hold or reject a checked revision. |
+| Course run | **Pause** below the progress bar lets active calls finish. Resume, change the model or limits for this run, retry a blocked call or ask for one retry of failed files during reading. |
+| Upcoming pages | Choose a week to write next, skip or restore it, or change instructions for remaining weeks. In the preview, use **Reject**, **Hold** or **Approve** at the bottom of a checked revision. |
 | Chat or AI task | Cancel the job. |
 | Helper in a chat or course run | **Stop helper** asks the bridge to stop just that helper. |
+| Failed scan or processing request | **Retry** opens a new request with the course, action and desktop filled in. Check the settings and tap Start. Processing uses files still pending. Jobs that need the original selection or attachments show where to restart them. |
 | Finished | Check the outcome. Open Sources on the submitting desktop for plans or changes that need review. |
+
+Expand **Model, usage & timing** for reported calls, tokens and timestamps.
+**Change model** marks the selection with a checkmark when the run identifies
+a single model and login. An override applies to upcoming calls.
 
 `PhoneJobs.swift` reads short summaries while Jobs is visible. It groups
 socket hints and refreshes after each command. Pull down to refresh manually.

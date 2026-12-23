@@ -123,6 +123,9 @@ photos and voice notes to the active page. Keep the notebook reader read-only.
 
 Let students start a course scan or process pending files on the way to class.
 In **Jobs**, show what the Mac is doing, what is waiting and what needs a decision.
+Show how many files are pending and when the Mac was last active before the
+student starts work. Put the next action beside progress and keep page decisions
+within thumb reach while the student reads.
 A student can pause a run, recover from a limit, change upcoming work or stop
 a job without returning to the desk. Keep these controls specific to the run.
 Course setup, saved model choices and review of edits to existing notebooks
