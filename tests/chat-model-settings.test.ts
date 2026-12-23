@@ -51,6 +51,9 @@ describe("antigravity bridge support", () => {
       ["gemini-4-neon", "Gemini 4 Neon", ["low", "high"]],
       ["gemini-pro-orchestrator-neon", "Orchestrator (Neon)", []],
     ]);
+    const [opus, fixed] = parseAgyModels("claude-opus-5-5-low\nclaude-opus-5-5-medium\ngemini-pro-orchestrator\n");
+    expect(opus).toMatchObject({ efforts: ["low", "medium"], defaultEffort: "medium" });
+    expect(fixed.efforts).toEqual([]);
 
     const cmd = agentCommand("antigravity", { antigravityBin: "/usr/local/bin/agy" }, false, {
       model: "gemini-4-neon",

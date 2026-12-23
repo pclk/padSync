@@ -238,8 +238,14 @@ default when unset (`src/lib/task-models.ts`).
   can run: Claude Code's logins and models (from Claude Code's local model cache), every Codex
   [[Codex home|codex-home]] with a login (`~/.codex`, `~/.codex_personal`, `~/.codex_work`…), and Antigravity
   profiles. It reads only labels, model information and the account's email and plan; tokens never
-  leave their files. The catalog is posted to `/api/bridge/catalog` when it changes, and the chat's
-  model picker shows it.
+  leave their files. The bridge posts changes to `/api/bridge/catalog`. Chat and Sources read the
+  same model list from `/api/chat/catalog`.
+- **Reasoning effort** comes from each login's model data. Claude Code can store the list of
+  available models and their details in separate files. The bridge matches them by model ID and
+  reads the runtime levels or thinking options. Codex lists reasoning levels in its model cache.
+  Antigravity lists model variants by effort. If the levels are missing, the bridge and the API
+  use the provider choices in `bridge/model-efforts.ts`. An explicit empty list means the model
+  chooses its own effort.
 - **Usage** (`bridge/usage.ts`): how much of each Claude and Codex login's 5-hour and weekly
   allowance is used, with reset times. Codex reports it through `codex app-server` without running a
   model; Claude reports it on every run, and the bridge makes a tiny probe run when it hasn't heard

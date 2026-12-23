@@ -18,6 +18,7 @@ struct MacWorkflowData: Decodable {
     struct Model: Decodable, Identifiable {
         let id, label, name, account, quota: String
         let effortOptions: [String]
+        var defaultEffort: String?
     }
     struct Plan: Decodable {
         struct Proposal: Decodable {
