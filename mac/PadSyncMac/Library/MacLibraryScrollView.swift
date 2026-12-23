@@ -658,7 +658,9 @@ final class LibraryDocumentView: NSView, NSDraggingSource {
     }
 
     func handleContainerWidth(_ width: CGFloat, visibleRect: CGRect) {
-        guard width > 0, abs(width - containerWidth) > 0.5 else { return }
+        guard width > 0 else { return }
+        // Taller at the same width: the layout holds, but more rows show.
+        guard abs(width - containerWidth) > 0.5 else { syncVisibleViews(visibleRect: visibleRect); return }
         containerWidth = width
         recomputeLayout(visibleRect: visibleRect)
     }

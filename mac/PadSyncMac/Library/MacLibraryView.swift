@@ -739,30 +739,36 @@ struct MacLibraryView: View {
                 }
                 .frame(maxWidth: 576)
             }
-            // A contextual bar only when two or more are selected (P-20); one item uses its menu.
-            if mode == .library && dialog == nil && !inPreview && selected.count >= 2 { selectionBar }
+            // The actions show from the first selected item. Preview has its own beside the page.
+            if mode == .library, dialog == nil, !inPreview, !selected.isEmpty {
+                let sel = selectedHere
+                if !sel.isEmpty { selectionBar(sel).modifier(PassesDoubleClick()) }
+            }
         }
         .padding(.horizontal, 16)
         .padding(.bottom, 24)
     }
 
-    private var selectionBar: some View {
+    /// The selection in the order shown, without items that aren't in this folder (an EPUB just imported to Books).
+    private var selectedHere: [String] {
         let order = recentOnly ? model.continueNotebooks(limit: model.snapshot.nonShelfCount).map(\.id) : model.folders(in: current).map(\.id) + model.notebooks(in: current, query: "", sort: sort).map(\.id)
-        let sel = order.filter(selected.contains)
-        let none = sel.isEmpty
+        return order.filter(selected.contains)
+    }
+
+    private func selectionBar(_ sel: [String]) -> some View {
         let canMoveUp = model.items(sel).contains { model.parentFolder($0) != nil }
         let canExport = model.items(sel).contains { !$0.isFolder }
         return HStack(spacing: 4) {
             Text("\(sel.count) selected").font(Pad.numbers(13, .medium)).foregroundStyle(Pad.text).padding(.horizontal, 8)
             Spacer(minLength: 8)
-            Button { dialog = .move(sel) } label: { Label("Move to…", systemImage: "folder") }.buttonStyle(.pad(.ghost, small: true)).disabled(none)
+            Button { dialog = .move(sel) } label: { Label("Move to…", systemImage: "folder") }.buttonStyle(.pad(.ghost, small: true))
             Button { if let r = model.moveUp(sel) { movedToast(r.moved, target: r.target, undo: r.undo) } } label: { Label("Move up", systemImage: "arrow.up") }
-                .buttonStyle(.pad(.ghost, small: true)).disabled(none || !canMoveUp).help("Move to the parent folder")
+                .buttonStyle(.pad(.ghost, small: true)).disabled(!canMoveUp).help("Move to the parent folder")
             Button { dialog = .folderName(under: current, group: sel) } label: { Label("Group", systemImage: "folder.badge.plus") }
-                .buttonStyle(.pad(.ghost, small: true)).disabled(none).help("Put the selection in a new folder")
+                .buttonStyle(.pad(.ghost, small: true)).help("Put the selection in a new folder")
             Button { app.exportNotebooksVectorPDF(model.items(sel).filter { !$0.isFolder }.map(\.id)) } label: { Label("Export PDF", systemImage: "arrow.down.doc") }
-                .buttonStyle(.pad(.ghost, small: true)).disabled(none || !canExport).help("Export the selected notebooks as one PDF")
-            Button { deleteNow(sel) } label: { Label("Delete", systemImage: "trash") }.buttonStyle(.pad(.danger, small: true)).disabled(none)
+                .buttonStyle(.pad(.ghost, small: true)).disabled(!canExport).help("Export the selected notebooks as one PDF")
+            Button { deleteNow(sel) } label: { Label("Delete", systemImage: "trash") }.buttonStyle(.pad(.danger, small: true))
             Button { clearSelection() } label: { Image(systemName: "xmark") }.buttonStyle(.padIcon(size: 32)).help("Clear selection (Esc)")
         }
         .padding(8)
@@ -972,6 +978,21 @@ private extension MacLibraryView {
                 .padding(.horizontal, 32).padding(.top, 32).padding(.bottom, 10)
                 .frame(maxWidth: .infinity).fixedSize(horizontal: false, vertical: true)
         }
+    }
+}
+
+/// Lets clicks through to the grid for one double-click interval after appearing. The bar shows on the first
+/// click, over the bottom row, and would otherwise take the second click meant to open the notebook under it.
+private struct PassesDoubleClick: ViewModifier {
+    @State private var ready = false
+
+    func body(content: Content) -> some View {
+        content
+            .allowsHitTesting(ready)
+            .task {
+                try? await Task.sleep(for: .seconds(NSEvent.doubleClickInterval))
+                ready = true
+            }
     }
 }
 
