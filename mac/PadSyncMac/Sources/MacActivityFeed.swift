@@ -89,19 +89,19 @@ struct MacActivityFeed: View {
                 Spacer()
                 Button { filtering.toggle(); if !filtering { search = "" } } label: { Image(systemName: "magnifyingglass") }
                     .buttonStyle(.padIcon).help("Search events")
-                Menu(stage) {
-                    Button("All stages") { stage = "All stages" }
-                    ForEach(MacRunStage.allCases.dropLast(), id: \.rawValue) { s in Button(s.rawValue) { stage = s.rawValue } }
-                }.menuStyle(.borderlessButton).fixedSize()
-                Menu {
+                PadSelect(selection: $stage, options: [("All stages", "All stages")] +
+                    MacRunStage.allCases.dropLast().map { ($0.rawValue, $0.rawValue) }, small: true)
+                    .accessibilityLabel("Stage")
+                PadMenu {
                     Button("Latest run") { run = ""; resume() }
                     ForEach(data.rows("jobs"), id: \.rowID) { job in
                         Button("\(job.str("time").prefix(16)) · \(job.str("status")) · \(job.str("title"))") {
                             run = job.rowID; resume()
                         }
                     }
-                } label: { Label(run.isEmpty ? "Latest" : "History", systemImage: "clock.arrow.circlepath") }
-                .fixedSize()
+                } label: { Image(systemName: "clock.arrow.circlepath") }
+                    .buttonStyle(.padIcon(size: 32, active: !run.isEmpty))
+                    .help("Run history").accessibilityLabel("Run history")
             }.padding(.horizontal, 14).frame(height: 58)
             if filtering { PadField(placeholder: "Find an event or source", text: $search, icon: "magnifyingglass").padding(12) }
             Divider()
@@ -202,7 +202,7 @@ struct MacEventInspector: View {
             HStack {
                 Label("Event details", systemImage: "clock.arrow.circlepath").font(Pad.baseMedium)
                 Spacer()
-                Button("View draft", action: showDraft).buttonStyle(.link)
+                Button("View draft", action: showDraft).buttonStyle(PadRowStyle(link: true))
             }.padding(.horizontal, 18).frame(height: 58)
             Divider()
             ScrollView {
@@ -226,7 +226,7 @@ struct MacEventInspector: View {
                         }
                     }
                     Divider()
-                    Button(action: inspect) { Label("Inspect model inputs…", systemImage: "curlybraces") }.buttonStyle(.link)
+                    Button(action: inspect) { Label("Inspect model inputs…", systemImage: "curlybraces") }.buttonStyle(PadRowStyle(link: true))
                 }.frame(maxWidth: .infinity, alignment: .leading).padding(24)
             }
         }.padCard(radius: 14)

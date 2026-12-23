@@ -438,6 +438,7 @@ final class NotebookColumnView: NSView, NSMenuItemValidation {
     }
 
     override func mouseDown(with event: NSEvent) {
+        if event.modifierFlags.contains(.control) { rightMouseDown(with: event); return }
         editor?.mouseDown(convert(event.locationInWindow, from: nil), double: event.clickCount == 2)
     }
 
@@ -467,41 +468,32 @@ final class NotebookColumnView: NSView, NSMenuItemValidation {
     @objc func paste(_ sender: Any?) { editor?.paste() }
     @objc func copy(_ sender: Any?) { editor?.copy() }
     @objc func cut(_ sender: Any?) { editor?.copy(cut: true) }
-    @objc private func addBox(_ sender: Any?) { editor?.addText() }
-    @objc private func insertPicture(_ sender: Any?) { editor?.choosePicture() }
-    @objc private func cropPicture(_ sender: Any?) { editor?.beginCrop() }
-    @objc private func editBox(_ sender: Any?) { editor?.editText() }
-    @objc private func duplicateItem(_ sender: Any?) { editor?.duplicate() }
-    @objc private func removeItem(_ sender: Any?) { editor?.deleteSelection() }
-
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         guard let editor, editor.available else { return false }
-        if item.action == #selector(paste(_:)) || item.action == #selector(addBox(_:)) || item.action == #selector(insertPicture(_:)) {
-            return pasteTarget() != nil
-        }
-        return editor.selection != nil
+        return item.action == #selector(paste(_:)) ? pasteTarget() != nil : editor.selection != nil
     }
 
-    override func menu(for event: NSEvent) -> NSMenu? {
-        guard let editor, editor.available else { return nil }
-        editor.mouseDown(convert(event.locationInWindow, from: nil), double: false, menu: true)
-        let menu = NSMenu()
-        func add(_ title: String, _ action: Selector) {
-            menu.addItem(withTitle: title, action: action, keyEquivalent: "").target = self
+    override func rightMouseDown(with event: NSEvent) {
+        guard let editor, editor.available else { return }
+        let point = convert(event.locationInWindow, from: nil)
+        editor.mouseDown(point, double: false, menu: true)
+        let canInsert = pasteTarget() != nil
+        PadContext.show(in: self, at: point) {
+            if let selected = editor.selection {
+                if selected.image != nil { Button("Crop Image") { editor.beginCrop() } }
+                else { Button("Edit Text…") { editor.editText() } }
+                Button("Cut") { editor.copy(cut: true) }
+                Button("Copy") { editor.copy() }
+                Button("Duplicate") { editor.duplicate() }
+                Button("Delete", role: .destructive) { editor.deleteSelection() }
+                Divider()
+            }
+            Group {
+                Button("Paste Here") { editor.paste() }
+                Button("Add Text Box…") { editor.addText() }
+                Button("Insert Image…") { editor.choosePicture() }
+            }.disabled(!canInsert)
         }
-        if let selected = editor.selection {
-            if selected.image != nil { add("Crop Image", #selector(cropPicture(_:))) }
-            else { add("Edit Text…", #selector(editBox(_:))) }
-            add("Cut", #selector(cut(_:)))
-            add("Copy", #selector(copy(_:)))
-            add("Duplicate", #selector(duplicateItem(_:)))
-            add("Delete", #selector(removeItem(_:)))
-            menu.addItem(.separator())
-        }
-        add("Paste Here", #selector(paste(_:)))
-        add("Add Text Box…", #selector(addBox(_:)))
-        add("Insert Image…", #selector(insertPicture(_:)))
-        return menu
     }
 
     override func keyDown(with event: NSEvent) {

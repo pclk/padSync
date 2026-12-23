@@ -46,7 +46,7 @@ struct MacSourcesView: View {
             if let folder = model.courseSetup {
                 VStack(alignment: .leading, spacing: 14) {
                     Text(folder.name).font(.title2)
-                    TextField("Course folder name", text: $folderCode)
+                    PadField(placeholder: "Course folder name", text: $folderCode)
                     Text("~/padSync/Courses/" + folderCode + "/").textSelection(.enabled)
                     Text("This links the course to that directory. Files already on disk stay where they are.").foregroundStyle(.secondary)
                     HStack {
@@ -119,7 +119,7 @@ struct MacSourcesView: View {
             panel = .chat
             Task { await model.chat.selectThread(id) }
         }
-        .sheet(item: $panel) { item in
+        .padSheet(item: $panel) { item in
             switch item {
             case .course:
                 NewCourseDialog(onCancel: { panel = nil }) { name, code in
@@ -155,9 +155,8 @@ struct MacSourcesView: View {
                 }.frame(minWidth: 460, idealWidth: 580, minHeight: 420, idealHeight: 650)
             }
         }
-        .alert("Course files", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
-            Button("OK") { message = nil }
-        } message: { Text(message ?? "") }
+        .padDialog("Course files", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } }),
+                   message: message ?? "")
     }
 
     private func sheetHeader(_ title: String) -> some View {
@@ -216,7 +215,7 @@ struct MacSourcesView: View {
         let assignments = fileWeeks
         let counts = Dictionary(grouping: files.filter(\.needsProcessing), by: { assignments[$0.id] ?? 0 }).mapValues(\.count)
         return VStack(alignment: .leading, spacing: 0) {
-            Menu {
+            PadMenu {
                 ForEach(model.courses) { c in
                     Button((c.courseCode ?? "") + " · " + c.name) { model.selectedCourseId = c.id; browse(nil) }
                 }
@@ -233,7 +232,7 @@ struct MacSourcesView: View {
                     Spacer()
                     Image(systemName: "chevron.up.chevron.down").font(Pad.xs)
                 }
-            }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).padding(18)
+            }.buttonStyle(.plain).padding(18)
             Divider().padding(.horizontal, 14)
             HStack {
                 Text("TEACHING WEEKS").font(Pad.font(11, .semibold)).tracking(1.2)
@@ -297,15 +296,14 @@ struct MacSourcesView: View {
                 PadSelect(selection: $model.stateFilter, options: filters.map { ($0.value, $0.label) }, small: true)
             }
             HStack(spacing: 12) {
-                Button {
-                    for item in eligible { selection.set(item, selected: !all) }
-                } label: {
-                    Image(systemName: all && !eligible.isEmpty ? "checkmark.square.fill" : "square")
-                }.disabled(eligible.isEmpty || processingFiles).buttonStyle(.plain).help("Toggle visible pending files")
+                Toggle("Select visible pending files", isOn: Binding(get: { all && !eligible.isEmpty }, set: { selected in
+                    for item in eligible { selection.set(item, selected: selected) }
+                })).toggleStyle(PadToggleStyle(iconOnly: true))
+                    .disabled(eligible.isEmpty || processingFiles).help("Toggle visible pending files")
                 Text("File").frame(maxWidth: .infinity, alignment: .leading)
                 Text("Status").frame(width: 90, alignment: .leading)
-                Color.clear.frame(width: 24, height: 1)
-            }.font(Pad.xs).foregroundStyle(Pad.textMuted).padding(12).background(Pad.surface, in: RoundedRectangle(cornerRadius: 8))
+                Color.clear.frame(width: 32, height: 1)
+            }.font(Pad.xs).foregroundStyle(Pad.textMuted).padding(.horizontal, 10).padding(.vertical, 5).background(Pad.surface, in: RoundedRectangle(cornerRadius: 8))
             ScrollView {
                 LazyVStack(spacing: 0) {
                     ForEach(shown) { file in
@@ -336,7 +334,7 @@ struct MacSourcesView: View {
         return Toggle((reread ? "Reprocess " : "Include ") + item.name, isOn: Binding(
             get: { selection.checked(item, row: materials?.inspection?.rows.first { $0.id == item.id }) },
             set: { selection.set(item, selected: $0) }
-        )).labelsHidden().toggleStyle(.checkbox)
+        )).toggleStyle(PadToggleStyle(iconOnly: true))
             .disabled(model.runningJob(courseId: model.selectedCourseId) != nil)
             .help(reread ? "Reprocess this file in the next update" : "Include this file in the next update")
     }
@@ -347,7 +345,7 @@ struct MacSourcesView: View {
         let label = item.noMatches ? "No matches" : item.state == "changed" ? "Revised" : item.state == "deleted" ? "Missing" : item.state.capitalized
         let color = item.state == "failed" ? Pad.rose700 : item.state == "processed" && !item.noMatches ? Pad.emerald700 : item.state == "new" ? Pad.brand500 : Pad.amber700
         return HStack(spacing: 12) {
-            if item.state == "deleted" { Image(systemName: "minus").frame(width: 16) }
+            if item.state == "deleted" { Image(systemName: "minus").frame(width: 30) }
             else { fileToggle(item) }
             Button { selectFile(item.id, inspect: false); panel = .preview } label: {
                 HStack(spacing: 12) {
@@ -366,7 +364,7 @@ struct MacSourcesView: View {
                 Circle().fill(color).frame(width: 7, height: 7)
                 Text(label).lineLimit(1)
             }.font(Pad.xs).frame(width: 90, alignment: .leading)
-            if startingFile == item.id { ProgressView().controlSize(.small) }
+            if startingFile == item.id { ProgressView() }
             MoreMenu {
                 if item.state != "deleted" {
                     Button(planOnly ? "Plan this file…" : item.state == "processed" ? "Reprocess this file" : "Process this file") {
@@ -413,10 +411,10 @@ struct MacSourcesView: View {
         HStack(spacing: 14) {
             LibraryArrows(app: app)
             Divider().frame(height: 18)
-            Button("Library") { app.currentFolderId = ""; app.route = .library }.buttonStyle(.plain)
+            Button("Library") { app.currentFolderId = ""; app.route = .library }.buttonStyle(PadRowStyle())
             if !code.isEmpty && model.courseSetup == nil {
                 Image(systemName: "chevron.right").font(Pad.xs)
-                Button(code) { app.showCourse(model.selectedCourseId, panel: "Overview") }.buttonStyle(.plain).lineLimit(1)
+                Button(code) { app.showCourse(model.selectedCourseId, panel: "Overview") }.buttonStyle(PadRowStyle()).lineLimit(1)
             }
 
             Spacer()
@@ -425,7 +423,7 @@ struct MacSourcesView: View {
                     Label(selectedWeek.map { "Week \($0)" } ?? "All weeks", systemImage: "calendar")
                 }.buttonStyle(.pad(.secondary, small: true))
                     .popover(isPresented: $showWeeks) { weekRail.frame(height: 440) }
-                Button { panel = .chat } label: { Label("Course chat", systemImage: "bubble.left") }.buttonStyle(.plain)
+                Button { panel = .chat } label: { Label("Course chat", systemImage: "bubble.left") }.buttonStyle(.pad(.ghost, small: true))
                 MoreMenu {
                     Button("Study notebooks…") { showStudyMenu = true }
                     Divider()
@@ -573,13 +571,13 @@ struct MacSourcesView: View {
                     Spacer()
                     Button("Select pending") { selection = MacSourceSelection() }
                     Button("Clear") { selection = MacSourceSelection(excluded: Set(pending.map(\.id))) }
-                }.buttonStyle(.link).disabled(model.runningJob(courseId: model.selectedCourseId) != nil)
+                }.buttonStyle(PadRowStyle(link: true)).disabled(model.runningJob(courseId: model.selectedCourseId) != nil)
                 let failed = pending.filter { $0.state == "failed" }
                 if !failed.isEmpty && model.runningJob(courseId: model.selectedCourseId) == nil {
                     Button("Select only failed files (\(failed.count))") {
                         selection = MacSourceSelection(excluded: Set(pending.filter { $0.state != "failed" }.map(\.id)))
                         showEstimate = true
-                    }.buttonStyle(.link)
+                    }.buttonStyle(PadRowStyle(link: true))
                 }
             }
             if files.isEmpty {
@@ -611,7 +609,7 @@ struct MacSourcesView: View {
                                 selectFile(item.id)
                             }
                         }
-                        .contextMenu {
+                        .padContextMenu {
                             Button("Open larger preview") {
                                 selectFile(item.id, inspect: false)
                                 panel = .preview
@@ -880,35 +878,27 @@ private struct NativeImageFilePreview: View {
     }
 }
 
-private struct NativeAVFilePreview: NSViewRepresentable {
+private struct NativeAVFilePreview: View {
     let url: URL
-
     let seconds: Double?
-    func makeNSView(context: Context) -> AVPlayerView {
-        let view = AVPlayerView()
-        view.controlsStyle = .inline
-        view.player = AVPlayer(url: url)
-        if let seconds { view.player?.seek(to: CMTime(seconds: seconds, preferredTimescale: 600)) }
-        context.coordinator.lastURL = url
-        context.coordinator.lastSeconds = seconds
-        return view
-    }
+    @State private var player: AVPlayer?
 
-    func updateNSView(_ view: AVPlayerView, context: Context) {
-        if context.coordinator.lastURL != url {
-            context.coordinator.lastURL = url
-            context.coordinator.lastSeconds = seconds
-            view.player?.pause()
-            view.player = AVPlayer(url: url)
-            if let seconds { view.player?.seek(to: CMTime(seconds: seconds, preferredTimescale: 600)) }
-        } else if context.coordinator.lastSeconds != seconds {
-            context.coordinator.lastSeconds = seconds
-            if let seconds { view.player?.seek(to: CMTime(seconds: seconds, preferredTimescale: 600)) }
+    var body: some View {
+        Group {
+            if let player { PadPlayer(player: player) }
         }
+        .onChange(of: url, initial: true) { _, url in
+            player?.pause()
+            player = AVPlayer(url: url)
+            seek()
+        }
+        .onChange(of: seconds) { seek() }
+        .onDisappear { player?.pause() }
     }
 
-    func makeCoordinator() -> Coordinator { Coordinator() }
-    final class Coordinator { var lastURL: URL?; var lastSeconds: Double? }
+    private func seek() {
+        if let seconds { player?.seek(to: CMTime(seconds: seconds, preferredTimescale: 600)) }
+    }
 }
 
 /// The folder is the course overview. Keep the same destinations when opening a tool.
@@ -935,13 +925,13 @@ struct CourseNavigation: View {
                 .init(value: "Review", label: reviews > 0 ? "Review (\(reviews))" : "Review", icon: "checklist", help: "Review proposed changes"),
                 .init(value: "Study", label: "Study", icon: "book", help: "Practice, print and offline tools")
             ])
-            Menu {
+            PadMenu {
                 ForEach(tools, id: \.self) { panel in
                     Button(panel == "Inspector" ? "Page and original inspector" : panel) { choose(panel) }
                 }
             } label: {
                 Label(tools.contains(selection) ? selection : "Tools", systemImage: "slider.horizontal.3")
-            }.menuStyle(.borderlessButton).fixedSize().foregroundStyle(tools.contains(selection) ? Pad.brand700 : Pad.textBody)
+            }.fixedSize().foregroundStyle(tools.contains(selection) ? Pad.brand700 : Pad.textBody)
         }.lineLimit(1)
     }
 }

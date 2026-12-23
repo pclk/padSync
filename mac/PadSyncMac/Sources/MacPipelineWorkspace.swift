@@ -119,11 +119,6 @@ struct MacPipelineWorkspace: View {
     var body: some View {
         VStack(spacing: 0) {
             weeklyHeader
-            if tab == "Inspector" {
-                toolbar
-                if live { recoveryBar }
-                Divider()
-            }
             if !issue.isEmpty {
                 HStack { PadInlineError(message: issue); Button("Dismiss") { issue = "" } }.padding(8)
             } else if !refreshIssue.isEmpty {
@@ -139,7 +134,9 @@ struct MacPipelineWorkspace: View {
             case "Activity":
                 if noRuns {
                     courseEmpty("waveform", "No activity yet", "Process files in Sources to see progress, generated pages and run history here.")
-                } else { activityWorkspace }
+                } else {
+                    workspacePanes(minHeight: singlePane ? 480 : 420) { activityWorkspace }
+                }
             case "Review": reviews
             case "Study": MacCourseTools(course: course, web: web, active: active, openNotebook: openNotebook)
             case "Run log":
@@ -148,11 +145,18 @@ struct MacPipelineWorkspace: View {
                 } else { logView }
             case "Topics": topics
             case "Settings": settings
-            default: inspector
+            default:
+                workspacePanes(minHeight: (activityExpanded ? 580 : 400) + (live ? 56 : 0)) {
+                    VStack(spacing: 0) {
+                        toolbar
+                        if live { recoveryBar }
+                        Divider()
+                        inspector
+                    }
+                }
             }
         }
         .padding(.horizontal, workspaceWidth > 960 ? 30 : 14).padding(.bottom, 22)
-        .controlSize(.small)
         .foregroundStyle(Pad.text)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { workspaceWidth = $0 }
         .onChange(of: needsAttention, initial: true) { _, shown in activityExpanded = shown }
@@ -198,7 +202,7 @@ struct MacPipelineWorkspace: View {
         .onChange(of: model.recoveryJob) { _, id in
             if let id, id != data.str("jobId") { run = id }
         }
-        .sheet(isPresented: Binding(get: { model.recoveryJob != nil }, set: { if !$0 { model.recoveryJob = nil } })) {
+        .padSheet(isPresented: Binding(get: { model.recoveryJob != nil }, set: { if !$0 { model.recoveryJob = nil } })) {
             if let id = model.recoveryJob, id == data.str("jobId"), live {
                 MacRunRecovery(data: data, reload: {
                     try await request("reloadModels").array ?? []
@@ -214,14 +218,11 @@ struct MacPipelineWorkspace: View {
                 }.padding(28)
             }
         }
-        .sheet(item: $sheet) { item in detailView(item) }
-        .confirmationDialog(confirm, isPresented: Binding(get: { !confirm.isEmpty }, set: { if !$0 { confirm = "" } }), titleVisibility: .visible) {
-            if confirm == "Discard this proposed update?" {
-                Button("Discard", role: .destructive) { perform("discard", ["jobId": review]) }
-            } else if confirm == "Cancel this run?" {
-                Button("Cancel run", role: .destructive) { perform("cancel") }
-            }
-            Button("Keep", role: .cancel) {}
+        .padSheet(item: $sheet) { item in detailView(item) }
+        .padDialog(confirm, isPresented: Binding(get: { !confirm.isEmpty }, set: { if !$0 { confirm = "" } }),
+                   action: confirm == "Cancel this run?" ? "Cancel run" : "Discard", cancel: "Keep", destructive: true) {
+            if confirm == "Discard this proposed update?" { perform("discard", ["jobId": review]) }
+            else if confirm == "Cancel this run?" { perform("cancel") }
         }
     }
 
@@ -334,6 +335,20 @@ struct MacPipelineWorkspace: View {
 
     private func patch(_ change: [String: Any]) { perform("control", ["control": change]) }
 
+    /// The split view needs room for both sets of controls. In a short window let the
+    /// panes scroll together below the course navigation instead of overlapping it.
+    private func workspacePanes(minHeight: CGFloat, @ViewBuilder content: () -> some View) -> some View {
+        let panes = content()
+        return GeometryReader { viewport in
+            ScrollView {
+                panes
+                    .frame(maxWidth: .infinity)
+                    .frame(height: max(minHeight, viewport.size.height), alignment: .top)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+        }
+    }
+
     private var recoveryBar: some View {
         HStack(spacing: 14) {
             if activity != .null {
@@ -357,7 +372,8 @@ struct MacPipelineWorkspace: View {
                 Circle().fill(status == "Running" ? Color.green : live ? Color.orange : Color.secondary).frame(width: 7, height: 7)
                 Text(status).font(Pad.smMedium)
             }
-            Button { Task { await refresh(); await reloadTab() } } label: { Image(systemName: "arrow.clockwise") }.help("Refresh")
+            Button { Task { await refresh(); await reloadTab() } } label: { Image(systemName: "arrow.clockwise") }
+                .buttonStyle(.padIcon).help("Refresh")
             Button(singlePane ? "Create…" : "Create page…") { note = ""; sheet = .create }.disabled(busy || !initialized)
         }.padding(.horizontal, 14).padding(.vertical, 9)
     }
@@ -376,15 +392,15 @@ struct MacPipelineWorkspace: View {
         VStack(spacing: 0) {
             HStack {
                 if singlePane {
-                    Picker("Preview", selection: $originalTab) {
-                        Text("Original").tag(true)
-                        Text("Page").tag(false)
-                    }.labelsHidden().pickerStyle(.segmented).frame(maxWidth: 180)
+                    PadSegmented(selection: $originalTab, items: [
+                        .init(value: true, label: "Original", icon: nil, help: "Original"),
+                        .init(value: false, label: "Page", icon: nil, help: "Page")
+                    ]).accessibilityLabel("Preview").frame(maxWidth: 180)
                 }
                 Spacer()
                 Button { activityExpanded.toggle() } label: {
                     Label(live ? "Live activity" : "Run details", systemImage: activityExpanded ? "chevron.up" : "chevron.down")
-                }.buttonStyle(.plain)
+                }.buttonStyle(PadRowStyle())
             }.padding(.horizontal, 12).padding(.vertical, 7)
             Divider()
             VSplitView {
@@ -411,18 +427,14 @@ struct MacPipelineWorkspace: View {
     private var runActivity: some View {
         VStack(alignment: .leading, spacing: 7) {
             HStack {
-                Picker("Run", selection: $run) {
-                    Text("Latest run").tag("")
-                    ForEach(data.rows("jobs"), id: \.rowID) { j in
-                        Text("\(j.str("time").prefix(16)) · \(j.str("status")) · \(j.str("title"))").tag(j.rowID)
-                    }
-                }.onChange(of: run) { _, _ in doc = ""; book = ""; step = "" }
-                Picker("Call", selection: $step) {
-                    Text("Live output").tag("")
-                    ForEach(data.rows("steps"), id: \.rowID) { s in
-                        Text("\(s.rowID) · \(s.str("status")) · \(s.str("title"))").tag(s.rowID)
-                    }
-                }
+                PadSelect(selection: $run,
+                    options: [("", "Latest run")] + data.rows("jobs").map { job in
+                        (job.rowID, "\(job.str("time").prefix(16)) · \(job.str("status")) · \(job.str("title"))")
+                    }, small: true, expands: true, menuWidth: 380).onChange(of: run) { _, _ in doc = ""; book = ""; step = "" }
+                PadSelect(selection: $step,
+                    options: [("", "Live output")] + data.rows("steps").map { call in
+                        (call.rowID, "\(call.str("status")) · \(call.str("title"))")
+                    }, small: true, expands: true, menuWidth: 380)
                 Button("Inputs…") { perform("inspect", ["step": step], show: .inputs) }.disabled(step.isEmpty || busy)
                 Toggle("Follow", isOn: $follow)
             }
@@ -444,13 +456,11 @@ struct MacPipelineWorkspace: View {
     private var originalPane: some View {
         VStack(spacing: 0) {
             HStack {
-                Picker("Original", selection: Binding(get: { model.selectedSourceId ?? "" }, set: { id in
+                PadSelect(selection: Binding(get: { model.selectedSourceId ?? "" }, set: { id in
                     model.followOriginal = false; highlightSource = id; cite(id, nil, nil)
-                })) {
-                    Text("Choose file").tag("")
-                    ForEach(files) { f in Text(f.name).tag(f.id) }
-                }
-                .labelsHidden().help(model.selectedSource?.name ?? "Choose original")
+                }),
+                    options: [("", "Choose file")] + files.map { ($0.id, $0.name) }, small: true, expands: true, menuWidth: 340)
+                .accessibilityLabel("Original").help(model.selectedSource?.name ?? "Choose original")
                 Toggle("Auto", isOn: $model.followOriginal).help("Follow the current file while reading and the first citation on each page")
                 Button("Details…") { perform("trace", ["file": model.selectedSourceId ?? ""], show: .file) }
                     .disabled(model.selectedSource == nil || busy)
@@ -481,7 +491,7 @@ struct MacPipelineWorkspace: View {
                     Button("Direct…") { run = data.str("jobId"); note = control.str("instructions"); sheet = .direct }
                     Button("Cancel…") { run = data.str("jobId"); confirm = "Cancel this run?" }
                 }
-                Stepper("Week \(week)", value: $week, in: 0...999)
+                PadStepper("Week \(week)", value: $week, in: 0...999)
                 if live {
                     let skip = control.rows("skip").compactMap { $0.int.map(Int.init) }
                     Button(control.num("priority") == week && control["priority"]?.int != nil ? "Clear priority" : "Write next") {
@@ -525,8 +535,8 @@ struct MacPipelineWorkspace: View {
     }
 
     private var logView: some View {
-        CoursePanels {
-            CoursePanel("Run summary") {
+        PadForm {
+            PadFormSection("Run summary") {
                 Text(data.str("output").isEmpty ? "Waiting for a summary" : data.str("output")).textSelection(.enabled)
                 if let usage = data["usage"], usage.num("calls") > 0 {
                     Text("\(usage.num("reported")) of \(usage.num("calls")) calls reported usage · \(usage.num("input").formatted()) input · \(usage.num("output").formatted()) output")
@@ -555,7 +565,7 @@ struct MacPipelineWorkspace: View {
                     }
                 }
             }
-            CoursePanel("Execution sequence") {
+            PadFormSection("Execution sequence") {
                 ForEach(data.rows("steps"), id: \.rowID) { s in
                     DisclosureGroup {
                         Button("Inspect inputs…") { perform("inspect", ["step": s.rowID], show: .inputs) }
@@ -590,48 +600,50 @@ struct MacPipelineWorkspace: View {
         follow = true
     }
 
+    private var pageOptions: [(String, String)] {
+        let drafts = visiblePages.map { ($0.rowID, pageLabel($0)) }
+        let published = data.rows("books").map { ("book:" + $0.rowID, $0.str("title") + " · Published") }
+        return [("", liveLabel)] + drafts + published
+    }
+
     private var studyPage: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
                 if !singlePane {
-                    Button { showOriginal.toggle() } label: { Image(systemName: "sidebar.left") }.help("Show or hide original")
+                    Button { showOriginal.toggle() } label: { Image(systemName: "sidebar.left") }.buttonStyle(.padIcon).help("Show or hide original")
                 }
-                Menu {
-                    Picker("Group by", selection: $grouping) {
-                        ForEach(["Week", "Run order", "Source", "Concept", "Warnings"], id: \.self) { Text($0) }
-                    }.pickerStyle(.inline)
+                PadOptions(title: grouping, width: 290) {
+                    PadSelect(selection: $grouping, options: ["Week", "Run order", "Source", "Concept", "Warnings"].map { ($0, $0) },
+                              title: "Group by", expands: true)
                     if grouping == "Source" || grouping == "Concept" {
-                        Divider()
-                        Picker("Filter", selection: $pageFilter) {
-                            Text("All").tag("")
-                            ForEach(groupValues, id: \.self) { value in
-                                Text(files.first { $0.id == value }?.name ?? value).tag(value)
-                            }
-                        }
+                        PadSelect(selection: $pageFilter, options: [("", "All")] + groupValues.map { value in
+                            (value, files.first { $0.id == value }?.name ?? value)
+                        }, title: "Filter", expands: true)
                     }
-                } label: { Label(grouping, systemImage: "line.3.horizontal.decrease.circle") }
-                    .fixedSize().onChange(of: grouping) { _, _ in pageFilter = "" }
-                Picker("Page", selection: Binding(get: { book.isEmpty ? doc : "book:" + book }, set: { id in
+                }.onChange(of: grouping) { _, _ in pageFilter = "" }
+                PadSelect(selection: Binding(get: { book.isEmpty ? doc : "book:" + book }, set: { id in
                     if id.isEmpty { followLive(); return }
                     book = id.hasPrefix("book:") ? String(id.dropFirst(5)) : ""
                     doc = book.isEmpty ? id : ""
-                })) {
-                    Text(liveLabel).tag("")
-                    ForEach(visiblePages, id: \.rowID) { p in
-                        Text(pageLabel(p)).tag(p.rowID)
-                    }
-                    Divider()
-                    ForEach(data.rows("books"), id: \.rowID) { b in Text(b.str("title") + " · Published").tag("book:" + b.rowID) }
-                }
-                if let early = data["early"], !early.str("doc").isEmpty {
-                    Button("Week \(early.num("week")) draft") { doc = early.str("doc") }
-                        .help("Read this week's verified excerpts while other files are processing")
-                }
-                if live && (!model.followOriginal || !book.isEmpty || !doc.isEmpty || compare) {
-                    Button("Follow live", action: followLive).help("Follow the current file and live preview")
-                }
-                if !current.rows("comparison").isEmpty { Toggle("Compare", isOn: $compare) }
+                }),
+                    options: pageOptions, small: true, expands: true, menuWidth: 340)
+                    .accessibilityLabel("Page")
             }.padding(10)
+            let early = data["early"].flatMap { $0.str("doc").isEmpty ? nil : $0 }
+            let canFollow = live && (!model.followOriginal || !book.isEmpty || !doc.isEmpty || compare)
+            let canCompare = !current.rows("comparison").isEmpty
+            if early != nil || canFollow || canCompare {
+                PadActions {
+                    if let early {
+                        Button("Week \(early.num("week")) draft") { doc = early.str("doc") }
+                            .help("Read this week's verified excerpts while other files are processing")
+                    }
+                    if canFollow {
+                        Button("Follow live", action: followLive).help("Follow the current file and live preview")
+                    }
+                    if canCompare { Toggle("Compare", isOn: $compare) }
+                }.padding(.horizontal, 10).padding(.bottom, 10)
+            }
             Divider()
             if current.str("title").isEmpty {
                 if reading != .null {
@@ -682,7 +694,7 @@ struct MacPipelineWorkspace: View {
                 if !current.str("book").isEmpty { Button("Open") { openNotebook(current.str("book")) } }
                 if live && book.isEmpty && !current.yes("provisional") {
                     let id = current.str("doc")
-                    Menu(control["reviews"]?[id]?.string?.capitalized ?? "Decision") {
+                    PadMenu(control["reviews"]?[id]?.string?.capitalized ?? "Decision") {
                         ForEach(["approve", "hold", "reject"], id: \.self) { decision in
                             Button(decision.capitalized) { patch(["reviews": [id: decision]]) }
                         }
@@ -694,13 +706,10 @@ struct MacPipelineWorkspace: View {
             }
             if !current.rows("sections").isEmpty {
                 HStack {
-                    Picker("Section", selection: Binding(get: { part.rowID }, set: { section = $0 })) {
-                        ForEach(current.rows("sections"), id: \.rowID) { s in
-                            Text(s.rowID + " · " + String(s.str("text").prefix(48))).tag(s.rowID)
-                        }
-                    }.labelsHidden()
+                    PadSelect(selection: Binding(get: { part.rowID }, set: { section = $0 }),
+                        options: current.rows("sections").map { ($0.rowID, $0.rowID + " · " + String($0.str("text").prefix(48))) }, small: true, expands: true, menuWidth: 340)
                     if !part.str("tool").isEmpty { Button("Activity") { detail = part; sheet = .activity } }
-                    Menu("Actions") {
+                    PadMenu("Actions") {
                         if current.str("state") == "ready" {
                             Button("Review this version") { perform("revision") }
                             Button("Edit text…") { pin(); note = part.str("text"); sheet = .edit }
@@ -764,11 +773,8 @@ struct MacPipelineWorkspace: View {
             HStack {
                 Label("Proposed", systemImage: "book.closed").font(Pad.baseMedium)
                 if !pages.isEmpty {
-                    Picker("Page", selection: $previewIndex) {
-                        ForEach(Array(pages.enumerated()), id: \.offset) { i, page in
-                            Text("\(i + 1) · \(page.str("title"))").tag(i)
-                        }
-                    }.labelsHidden()
+                    PadSelect(selection: $previewIndex,
+                        options: pages.enumerated().map { ($0.offset, "\($0.offset + 1) · \($0.element.str("title"))") }, expands: true)
                 }
                 Spacer()
                 if singlePane { Button("Review changes") { compactDetail = false } }
@@ -794,9 +800,7 @@ struct MacPipelineWorkspace: View {
             Divider()
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    Picker("Proposal", selection: $review) {
-                        ForEach(data.rows("queue"), id: \.rowID) { q in Text(q.str("title")).tag(q.rowID) }
-                    }.disabled(busy)
+                    PadSelect(selection: $review, options: data.rows("queue").map { ($0.rowID, $0.str("title")) }, title: "Proposal", expands: true).disabled(busy)
                     if let warning = plan.rows("warnings").first?.string {
                         Label(warning, systemImage: "exclamationmark.triangle").foregroundStyle(Pad.amber700)
                     }
@@ -839,39 +843,36 @@ struct MacPipelineWorkspace: View {
                 Button { perform("apply", ["jobId": review, "signature": plan.str("signature")]) } label: {
                     Label("Apply proposal", systemImage: "checkmark.circle").frame(maxWidth: .infinity)
                 }.buttonStyle(.padPrimary).disabled(loadedProposal != review || plan.str("signature").isEmpty)
-                Button("Discard proposal…") { confirm = "Discard this proposed update?" }.buttonStyle(.link)
+                Button("Discard proposal…") { confirm = "Discard this proposed update?" }.buttonStyle(PadRowStyle(link: true))
             }.padding(18).disabled(busy)
         }
     }
 
     private var settings: some View {
-        CoursePanels {
-            CoursePanel("Publication") {
+        PadForm {
+            PadFormSection("Publication") {
                 Toggle("Require my approval before publishing new pages", isOn: $manual)
                 Text("Existing work always gets an impact review. Checked new pages can open while the run continues.")
             }
-            CoursePanel("Workflow for new runs") {
+            PadFormSection("Workflow for new runs") {
                 Toggle("Let the model plan the order and add activities", isOn: $adaptive)
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Course instructions")
-                    TextField("Instructions for new runs", text: $instructions, axis: .vertical).lineLimit(3...8)
+                    TextField("Instructions for new runs", text: $instructions, axis: .vertical).padInput().lineLimit(3...8)
                 }
-                Picker("Parallel writers", selection: $writers) {
-                    Text("Automatic").tag(0)
-                    ForEach(1...4, id: \.self) { n in Text(String(n)).tag(n) }
-                }
+                PadSelect(selection: $writers, options: [(0, "Automatic")] + (1...4).map { ($0, String($0)) }, title: "Parallel writers")
                 LabeledContent("Model calls per job") {
-                    TextField("Model call limit", value: $budget, format: .number).frame(width: 150)
+                    TextField("Model call limit", value: $budget, format: .number).padInput().frame(width: 150)
                 }
                 LabeledContent("Tokens per job") {
-                    TextField("Token limit", value: $tokenBudget, format: .number).frame(width: 150)
+                    TextField("Token limit", value: $tokenBudget, format: .number).padInput().frame(width: 150)
                 }
                 Text("Use 0 for no limit.").foregroundStyle(Pad.textMuted)
                 Text("Pauses new calls when reported input and output reach the limit, including cached input. In-flight calls finish. Providers may omit usage.").foregroundStyle(.secondary)
             }
-            CoursePanel("Daily processing") {
+            PadFormSection("Daily processing") {
                 LabeledContent("Local time") {
-                    TextField("Time", text: $time, prompt: Text("08:30")).frame(width: 150)
+                    TextField("Time", text: $time, prompt: Text("08:30")).padInput().frame(width: 150)
                 }
                 Text("Use 24-hour time or leave blank to turn scheduling off. Keep this Mac signed in. Missed scans catch up on wake.")
                 Button("Save settings") {
@@ -885,9 +886,9 @@ struct MacPipelineWorkspace: View {
     }
 
     private var topics: some View {
-        CoursePanels {
+        PadForm {
             if !insights.rows("orphans").isEmpty {
-                CoursePanel("Orphan tray") {
+                PadFormSection("Orphan tray") {
                     ForEach(insights.rows("orphans"), id: \.rowID) { o in
                         HStack {
                             Text("\(o.str("title")) · \(o.str("book")) · \(o.str("source")) · \(o.num("ink")) ink strokes")
@@ -897,12 +898,12 @@ struct MacPipelineWorkspace: View {
                     }
                 }
             }
-            CoursePanel("Study priorities") {
+            PadFormSection("Study priorities") {
                 PadField(placeholder: "Search topics", text: $filter, icon: "magnifyingglass")
                 if insights.rows("priorities").isEmpty {
                     Text("Process course files to build a list of topics to study.").foregroundStyle(Pad.textMuted)
                 } else if !filter.isEmpty && !insights.rows("priorities").contains(where: { $0.str("label").localizedCaseInsensitiveContains(filter) }) {
-                    Button("No matches · Clear search") { filter = "" }.buttonStyle(.link)
+                    Button("No matches · Clear search") { filter = "" }.buttonStyle(PadRowStyle(link: true))
                 }
                 ForEach(insights.rows("priorities").filter { filter.isEmpty || $0.str("label").localizedCaseInsensitiveContains(filter) }, id: \.rowID) { p in
                     DisclosureGroup("\(p.str("label")) · \(p.str("level")) · \(p.num("cards")) cards · \(p.num("open")) open questions") {
@@ -918,7 +919,7 @@ struct MacPipelineWorkspace: View {
                 }
             }
             if !insights.rows("links").isEmpty {
-                CoursePanel("Suggested connections") {
+                PadFormSection("Suggested connections") {
                     ForEach(Array(insights.rows("links").enumerated()), id: \.offset) { _, l in
                         HStack {
                             let args = ["from": l.str("from"), "to": l.str("to")]
@@ -931,7 +932,7 @@ struct MacPipelineWorkspace: View {
                 }
             }
             if !insights.rows("struggles").isEmpty {
-                CoursePanel("Topics to revisit") {
+                PadFormSection("Topics to revisit") {
                     ForEach(Array(insights.rows("struggles").enumerated()), id: \.offset) { _, s in
                         HStack {
                             Text(s.str("label") + " · " + s.str("line"))
@@ -942,7 +943,7 @@ struct MacPipelineWorkspace: View {
                     }
                 }
             }
-            Menu("Export…") {
+            PadMenu("Export…") {
                 Button("Export study signals…") { export(insights.str("signal"), name: "study-signals.json") }
                 Button("Export office hours notes…") { export(insights.str("office"), name: "office-hours.md") }
             }
@@ -1004,25 +1005,27 @@ struct MacPipelineWorkspace: View {
                 Spacer()
                 Button("Remove…", role: .destructive) { removing = true }
             }.disabled(busy)
-        }.confirmationDialog("Remove from this course? \(detail.str("summary")) The disk file stays in place.", isPresented: $removing, titleVisibility: .visible) {
-            Button("Remove", role: .destructive) { perform("remove", ["file": detail.str("file"), "signature": detail.str("signature")]) }
+        }.padDialog("Remove from this course?", isPresented: $removing,
+                    message: "\(detail.str("summary")) The disk file stays in place.",
+                    action: "Remove", cancel: "Cancel", destructive: true) {
+            perform("remove", ["file": detail.str("file"), "signature": detail.str("signature")])
         }
     }
 
     private func editor(_ item: Detail) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            if item == .create { Stepper("Week \(week)", value: $week, in: 0...999) }
+            if item == .create { PadStepper("Week \(week)", value: $week, in: 0...999) }
             if item == .edit { Text("Plain text replaces this section’s formatting, answer and citations. Review the result before applying.") }
             if item == .direct {
-                TextField("Model call limit (0 for unlimited)", value: $limit, format: .number)
-                TextField("Token limit (0 for unlimited)", value: $tokenLimit, format: .number)
+                TextField("Model call limit (0 for unlimited)", value: $limit, format: .number).padInput()
+                TextField("Token limit (0 for unlimited)", value: $tokenLimit, format: .number).padInput()
                     .onAppear {
                         limit = Int(control["maxCalls"]?.int ?? data["usage"]?["maxCalls"]?.int ?? Int64(budget))
                         tokenLimit = Int(control["maxTokens"]?.int ?? data["usage"]?["maxTokens"]?.int ?? Int64(tokenBudget))
                     }
             }
             Text(item == .edit ? part.rowID : "Instructions").font(Pad.smMedium)
-            TextEditor(text: $note).font(.body).border(.secondary.opacity(0.25))
+            PadTextArea(placeholder: "Enter text…", text: $note)
             Button(item == .edit ? "Preview changes" : "Submit") {
                 switch item {
                 case .create: perform("create", ["week": week, "note": note])
@@ -1054,7 +1057,7 @@ private extension MacPipelineWorkspace {
                 if let selectedWeek { Text(selectedWeek.dates).font(Pad.sm).foregroundStyle(Pad.textMuted) }
                 if workspaceWidth > 1030 { SourceWave().frame(height: 32).layoutPriority(-1) }
                 Spacer(minLength: 0)
-                if busy { ProgressView().controlSize(.small) }
+                if busy { ProgressView() }
             }
         }.padding(.vertical, 14)
     }
@@ -1094,16 +1097,20 @@ private extension MacPipelineWorkspace {
                                 pageLinks(selectedWeek.id)
                                 Divider()
                             }
-                            Toggle("Review before publishing", isOn: Binding(get: { data.yes("manual") }, set: { enabled in
-                                guard let policy = data["policy"] else { return }
-                                perform("settings", ["policy": policy.any, "manual": enabled, "time": data.str("time")])
-                            })).toggleStyle(.switch).disabled(!initialized || busy)
+                            HStack {
+                                Text("Review before publishing").font(Pad.smMedium)
+                                Spacer()
+                                Toggle("Review before publishing", isOn: Binding(get: { data.yes("manual") }, set: { enabled in
+                                    guard let policy = data["policy"] else { return }
+                                    perform("settings", ["policy": policy.any, "manual": enabled, "time": data.str("time")])
+                                })).toggleStyle(PadToggleStyle(isSwitch: true, iconOnly: true))
+                            }.disabled(!initialized || busy)
                                 .help("Require approval before publishing new pages in this course")
                             updatePlan.disabled(busy)
                         }.padding(20).padCard(radius: 14)
                         recentActivity
                     }.padding(2)
-                }.frame(width: singlePane ? (compactPlan ? nil : 0) : min(395, max(320, workspaceWidth * 0.31)))
+                }.frame(width: singlePane ? (compactPlan ? nil : 0) : min(410, max(340, workspaceWidth * 0.32)))
                     .clipped().allowsHitTesting(!singlePane || compactPlan).accessibilityHidden(singlePane && !compactPlan)
             }
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1139,7 +1146,7 @@ private extension MacPipelineWorkspace {
             HStack {
                 Text("Recent activity").font(Pad.baseMedium)
                 Spacer()
-                Button("Full history ↗") { model.workspaceTab = "Activity" }.buttonStyle(.link)
+                Button("Full history ↗") { model.workspaceTab = "Activity" }.buttonStyle(PadRowStyle(link: true))
             }
             if data.rows("steps").isEmpty {
                 Text("No calls recorded for this run.").font(Pad.sm).foregroundStyle(Pad.textMuted)

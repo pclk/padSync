@@ -178,6 +178,18 @@ async function closeApp() {
 }
 
 async function nativeShell(notebook, bridge) {
+  async function snapshot(name, size) {
+    if (!process.env.SHOTS) return;
+    mkdirSync(process.env.SHOTS, { recursive: true });
+    const before = size && await act("notebookLayout");
+    try {
+      if (size) await act("notebookLayout", size);
+      await wait(350); // Let the native view update and finish its transition.
+      await act("snapshot", { path: path.resolve(process.env.SHOTS, `native-${name}.png`) });
+    } finally {
+      if (before) await act("notebookLayout", { width: before.width, height: before.height });
+    }
+  }
   const initial = await state();
   check(initial.shellMode === "native" && initial.webStarted === false, "starts in Native Shell with WebKit lazy/unloaded", JSON.stringify({ shellMode: initial.shellMode, webStarted: initial.webStarted }));
 
@@ -192,7 +204,6 @@ async function nativeShell(notebook, bridge) {
   // Open Notebook (with native Chat panel), Settings, and Course Sources — WebKit must remain unloaded!
   await act("open", { path: `/notebook?id=${notebook}` });
   // Opening Contents and Chat together used to pin a 1,052 pt minimum across every later screen.
-  if (process.env.SHOTS) mkdirSync(process.env.SHOTS, { recursive: true });
   const initialLayout = await act("notebookLayout");
   try {
     for (const [width, panes, chat] of [[1280, 3, true], [940, 2, true], [760, 2, true], [940, 2, false], [1280, 3, true]]) {
@@ -201,14 +212,22 @@ async function nativeShell(notebook, bridge) {
         layout = await act("notebookLayout");
         return layout.width === width && layout.panes === panes && layout.left === 0 && layout.right === width && layout.documentFits && layout.canvasWidth >= 320;
       }, 5000);
-      if (process.env.SHOTS) await act("snapshot", { path: path.resolve(process.env.SHOTS, `native-notebook-${width}.png`) });
+      await snapshot(`notebook-${width}${chat ? "" : "-without-chat"}`);
       check(!!fits, `Native notebook fits ${panes} panes at ${width} pt`, JSON.stringify(layout));
     }
   } finally {
     await act("notebookLayout", { width: initialLayout.width, chat: true });
   }
   await act("open", { path: "/settings" });
+  await snapshot("settings");
+  if (process.env.SHOTS) {
+    await act("settingsSection", { section: "notebook" });
+    await snapshot("settings-notebook");
+    await act("open", { path: "/cards?tab=approve" });
+    await snapshot("approve");
+  }
   const afterNativeNav = await act("open", { path: "/sources?course=gone" });
+  await snapshot("library");
   check(afterNativeNav.nativePath === "/", "A course page without its course opens the Library", afterNativeNav.nativePath);
   check(afterNativeNav.shellMode === "native" && afterNativeNav.webStarted === false, "Notebook + Native Chat, Settings, and Library open with zero WebKit boot", JSON.stringify({ shellMode: afterNativeNav.shellMode, webStarted: afterNativeNav.webStarted }));
 
@@ -299,6 +318,8 @@ async function nativeShell(notebook, bridge) {
       return s.shellMode === "native" && s.sourcesWorkspace === tab && s.workspaceReady && !s.hasSheet && !s.url?.includes("/sources");
     }, 15000);
     check(!!ready, "Native Sources opens " + tab + " without the web shell");
+    await snapshot("sources-" + tab.toLowerCase(), { width: 1280, height: 850 });
+    if (tab === "Pipeline") await snapshot("sources-compact", { width: 760, height: 680 });
   }
   await act("open", { path: "/sources?course=" + courseId + "&panel=workspace" });
   const jobId = await inApp("return await window.padsyncMaterials({action:'pages',courseId:" + JSON.stringify(courseId) + "})");
@@ -367,6 +388,14 @@ async function nativeShell(notebook, bridge) {
       return s.shellMode === "native" && !s.hasSheet && s.workspacePage === phase && !s.readingFile && s.originalPage === 2;
     }, 18000);
     check(!!live, "Native workspace follows " + phase + " content while the job is running");
+  }
+  if (process.env.SHOTS) {
+    for (const panel of ["Activity", "Inspector", "Run log", "Settings"]) {
+      await act("coursePanel", { panel });
+      await snapshot("sources-" + panel.toLowerCase().replace(" ", "-"), { width: 1280, height: 850 });
+      if (panel === "Inspector") await snapshot("sources-inspector-short", { width: 960, height: 448 });
+    }
+    await act("coursePanel", { panel: "Pipeline" });
   }
   await api("POST", "/api/jobs/" + jobId + "/cancel", {});
   await act("open", { path: "/sources?course=" + courseId });
@@ -621,10 +650,20 @@ try {
     check(!!parked,"schedule wake starts the signed-in workspace without showing the window", parked ? "" : JSON.stringify(wakeStatus));
     if(parked){
       const courseId = "course-"+notebook;
+      // A new nonpersistent profile can finish loading the document before the first
+      // sync has populated IndexedDB. The scheduler reads the folder from that store.
+      const synced = await until(() => appRows(courseId, "folder")
+        .then(rows => rows.some(row => row.id === courseId && !row.deleted)).catch(duringNavigation), 30000);
+      check(!!synced, "the parked workspace has the scheduled course before reload");
       const before = new Set((await api("GET","/api/jobs?notebookId="+courseId)).jobs.map(j=>j.id));
       await inApp(`localStorage.setItem(${JSON.stringify("padsync.pipeline.daily."+courseId)},JSON.stringify("00:00"));setTimeout(()=>location.reload(),50);return true`);
       const scan = await until(async()=> (await api("GET","/api/jobs?notebookId="+courseId)).jobs.find(j=>!before.has(j.id) && j.kind==="sources"),85000);
-      check(!!scan && (await state()).parked,"a parked wake submits the due course scan");
+      const stillParked = (await state()).parked;
+      check(!!scan && stillParked,"a parked wake submits the due course scan", scan ? "" : await inApp(`
+        const key = ${JSON.stringify("padsync.pipeline.daily."+courseId)};
+        return JSON.stringify({ time: localStorage.getItem(key), last: localStorage.getItem(key+".last"),
+          note: localStorage.getItem(${JSON.stringify("padsync.course.notes."+courseId)}) });
+      `));
       if(scan) await api("POST","/api/jobs/"+scan.value.id+"/cancel",{});
       await act("present");
       const opened = await state();

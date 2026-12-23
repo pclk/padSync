@@ -55,7 +55,7 @@ struct LibraryPagePreview: View {
             if failed || result?.complete == false {
                 HStack {
                     if result != nil { Text("Some page content is unavailable.").font(Pad.sm) }
-                    Button("Retry") { attempt += 1 }.buttonStyle(.link)
+                    Button("Retry") { attempt += 1 }.buttonStyle(PadRowStyle(link: true))
                 }.padding(.top, 6)
             }
             HStack(spacing: 10) {

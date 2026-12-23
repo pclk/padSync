@@ -43,16 +43,14 @@ enum LibraryDrag {
 struct MoreMenu<Items: View>: View {
     @ViewBuilder let items: () -> Items
     var body: some View {
-        Menu(content: items) {
+        PadMenu(content: items) {
             Image(systemName: "ellipsis")
                 .font(Pad.font(14, .semibold))
                 .foregroundStyle(Pad.textMuted)
                 .frame(width: 32, height: 32)
                 .contentShape(Rectangle())
         }
-        .menuStyle(.button)
         .buttonStyle(PadIconButtonStyle(size: 32))
-        .menuIndicator(.hidden)
         .fixedSize()
         .help("More actions")
     }

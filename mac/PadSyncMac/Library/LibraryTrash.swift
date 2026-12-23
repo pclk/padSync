@@ -94,7 +94,7 @@ struct LibraryTrash: View {
                 Text(date(item)).font(Pad.xs).foregroundStyle(Pad.textMuted)
             }.padding(10).background(active ? Pad.current : .clear, in: RoundedRectangle(cornerRadius: 12))
                 .contentShape(Rectangle())
-        }.buttonStyle(.plain).contextMenu { Button("Restore") { restore(item) } }
+        }.buttonStyle(.plain).padContextMenu { Button("Restore") { restore(item) } }
     }
 
     private func inspector(_ item: Item) -> some View {

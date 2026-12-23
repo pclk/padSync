@@ -456,10 +456,7 @@ final class MacNotebookModel {
     }
 
     static func exportError(_ message: String = "Some pages are unavailable. Retry loading them before exporting.") {
-        let alert = NSAlert()
-        alert.messageText = "Couldn’t export the complete document"
-        alert.informativeText = message
-        alert.runModal()
+        Task { await PadDialog.present("Couldn’t export the complete document", message: message, warning: true) }
     }
 
     // MARK: - Native Quartz Vector PDF Export & Section PNG Copy

@@ -94,20 +94,16 @@ struct MacChatView: View {
 
                 Spacer()
 
-                Menu {
-                    Picker("Text size", selection: $readingSize) {
-                        ForEach([14, 16, 18, 20], id: \.self) { size in Text("\(size) pt").tag(size) }
-                    }
-                    .pickerStyle(.inline)
-                } label: {
-                    Image(systemName: "textformat.size")
+                PadDropdown(items: [14, 16, 18, 20].map { size in
+                    PadDropdownItem(id: String(size), title: "\(size) pt", selected: readingSize == size) { readingSize = size }
+                }, width: 156) {
+                    Image(systemName: "textformat.size").frame(width: 32, height: 32)
                 }
-                .menuStyle(.button).buttonStyle(PadIconButtonStyle(size: 30)).menuIndicator(.hidden).fixedSize()
                 .help("Chat text size")
                 .accessibilityLabel("Chat text size")
 
                 if model.selectedThread != nil {
-                    Menu {
+                    PadMenu {
                         Button("Copy Conversation as Markdown") {
                             NSPasteboard.general.clearContents()
                             NSPasteboard.general.setString(model.exportTranscriptMarkdown(), forType: .string)
@@ -118,7 +114,7 @@ struct MacChatView: View {
                     } label: {
                         Image(systemName: "ellipsis").font(Pad.font(14, .semibold)).foregroundStyle(Pad.textMuted).frame(width: 30, height: 30).contentShape(Rectangle())
                     }
-                    .menuStyle(.button).buttonStyle(PadIconButtonStyle(size: 30)).menuIndicator(.hidden).fixedSize()
+                    .buttonStyle(PadIconButtonStyle(size: 30)).fixedSize()
                     .help("More")
                 }
                 Button { model.startNewThread() } label: { Image(systemName: "square.and.pencil") }
@@ -236,7 +232,7 @@ struct MacChatView: View {
                         VStack(alignment: .leading, spacing: 8) {
                             userBubble(out.question)
                             HStack(spacing: 8) {
-                                ProgressView().controlSize(.small)
+                                ProgressView()
                                 Text(out.stage).font(Pad.sm).foregroundStyle(Pad.textBody)
                                 Text(out.startedAt, style: .timer).font(Pad.sm).monospacedDigit()
                                     .multilineTextAlignment(.trailing).foregroundStyle(Pad.textMuted)
@@ -273,7 +269,7 @@ struct MacChatView: View {
                     } label: {
                         Label("Jump to latest", systemImage: "arrow.down")
                     }
-                    .buttonStyle(.borderedProminent).clipShape(Capsule()).padding(.bottom, 6)
+                    .buttonStyle(.padPrimary).clipShape(Capsule()).padding(.bottom, 6)
                 }
             }
         }
@@ -293,7 +289,7 @@ struct MacChatView: View {
         VStack(alignment: .leading, spacing: 10) {
             if !question.isEmpty {
                 if editingTurn == turnNum {
-                    TextEditor(text: $questionDraft).frame(minHeight: 76)
+                    PadTextArea(placeholder: "Question", text: $questionDraft, minHeight: 76)
                     HStack {
                         Button("Cancel") { editingTurn = nil }
                         Button("Send edited question") {
@@ -306,7 +302,7 @@ struct MacChatView: View {
                     userBubble(question)
                     if !live {
                         Button("Edit question") { editingTurn = turnNum; questionDraft = question }
-                            .buttonStyle(.borderless).font(Pad.xs).disabled(model.isStreaming)
+                            .buttonStyle(.pad(.ghost, small: true)).font(Pad.xs).disabled(model.isStreaming)
                     }
                 }
                 TurnReceipt(turn: turn)
@@ -329,7 +325,7 @@ struct MacChatView: View {
                 if let anchor = source.anchor {
                     Button { model.openCitation?(anchor) } label: {
                         Label(source.label, systemImage: "doc.text.magnifyingglass").multilineTextAlignment(.leading)
-                    }.buttonStyle(.borderless).help(anchor["quote"]?.string ?? "Open source")
+                    }.buttonStyle(.pad(.ghost, small: true)).help(anchor["quote"]?.string ?? "Open source")
                 } else {
                     Text("Source unavailable · the reply did not include a location.").font(Pad.sm)
                 }
@@ -363,7 +359,7 @@ struct MacChatView: View {
                         Image(systemName: copiedTurn == turnNum ? "checkmark" : "doc.on.doc")
                             .font(.caption)
                     }
-                    .buttonStyle(.borderless)
+                    .buttonStyle(.pad(.ghost, small: true))
                     .help("Copy answer")
 
                     if isLast && status == "done" {
@@ -372,7 +368,7 @@ struct MacChatView: View {
                         } label: {
                             Image(systemName: "arrow.clockwise").font(.caption)
                         }
-                        .buttonStyle(.borderless)
+                        .buttonStyle(.pad(.ghost, small: true))
                         .help("Regenerate")
                     }
 
@@ -381,7 +377,7 @@ struct MacChatView: View {
                     } label: {
                         Image(systemName: "arrow.triangle.branch").font(.caption)
                     }
-                    .buttonStyle(.borderless)
+                    .buttonStyle(.pad(.ghost, small: true))
                     .help("Start new chat from here")
 
                     Spacer()
@@ -474,19 +470,20 @@ struct MacChatView: View {
                 } label: {
                     Image(systemName: isDefault ? "star.fill" : "star")
                 }
-                .buttonStyle(.borderless)
+                .buttonStyle(.padIcon(size: 30))
                 .disabled(settings.loading || settings.saving)
                 .help(action)
                 .accessibilityLabel(action)
                 if let choice = model.catalog.first(where: { $0.agent == model.selectedAgent && $0.model == model.selectedModel && $0.account == model.selectedAccount }) {
-                    Menu {
-                        Text("Account · " + (choice.account.isEmpty ? choice.agent : choice.account))
-                        Picker("Effort", selection: $model.selectedEffort) {
-                            Text("Default").tag(String?.none)
-                            ForEach(choice.efforts, id: \.self) { Text($0.capitalized).tag(Optional($0)) }
+                    PadDropdown(items: ([""] + choice.efforts).map { effort in
+                        PadDropdownItem(id: effort, title: effort.isEmpty ? "Default" : effort.capitalized,
+                                        heading: effort.isEmpty ? "Account · " + (choice.account.isEmpty ? choice.agent : choice.account) : nil,
+                                        selected: (model.selectedEffort ?? "") == effort) {
+                            model.selectedEffort = effort.isEmpty ? nil : effort
                         }
-                    } label: { Image(systemName: "slider.horizontal.3") }
-                    .fixedSize().menuStyle(.borderlessButton).help("Account and effort")
+                    }, edge: .top) {
+                        Image(systemName: "slider.horizontal.3").frame(width: 32, height: 32)
+                    }.help("Account and effort").accessibilityLabel("Account and effort")
                 }
                 Spacer()
                 VoiceButton(dialogue: model.dialogue, toggle: model.toggleDialogue)
@@ -647,7 +644,7 @@ private struct ActivityLine: View {
                 open.toggle()
             } label: {
                 HStack(spacing: 8) {
-                    if live { ProgressView().controlSize(.small) }
+                    if live { ProgressView() }
                     Text(label).font(.system(size: 13, weight: .medium)).lineLimit(2)
                     if live {
                         let start = turn["createdAt"]?.string.flatMap { try? Date($0, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true)) }

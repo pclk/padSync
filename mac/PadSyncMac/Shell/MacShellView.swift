@@ -49,6 +49,7 @@ struct MacShellView: View {
             shell(height: bounds.size.height).frame(width: bounds.size.width, height: bounds.size.height, alignment: .topLeading)
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         }
+        .padControls()
         .environment(app.settings)
         .ignoresSafeArea(.container, edges: .top)
     }
@@ -114,12 +115,10 @@ struct MacShellView: View {
                 }
             }
         }
-        .alert("Resume study session", isPresented: Binding(get: { app.notice != nil }, set: { if !$0 { app.notice = nil } })) {
-            Button("OK") { app.notice = nil }
-            Button("Open Chats") { app.route = .chats }
-        } message: { Text(app.notice ?? "") }
-        .sheet(item: $app.tool) { tool in MacToolSheet(app: app, tool: tool) }
-        .sheet(isPresented: $app.shortcutsOpen) { MacShortcutsSheet(app: app) }
+        .padDialog("Resume study session", isPresented: Binding(get: { app.notice != nil }, set: { if !$0 { app.notice = nil } }),
+                   message: app.notice ?? "", action: "Open Chats", cancel: "OK") { app.route = .chats }
+        .padSheet(item: $app.tool) { tool in MacToolSheet(app: app, tool: tool) }
+        .padSheet(isPresented: $app.shortcutsOpen) { MacShortcutsSheet(app: app) }
         .overlay {
             if app.showSetup {
                 MacFirstRun(app: app, onSignIn: onSignIn, onSetUpAI: { NSApp.sendAction(#selector(AppDelegate.setUpBridge(_:)), to: nil, from: nil) })

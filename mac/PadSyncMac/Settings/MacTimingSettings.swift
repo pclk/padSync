@@ -79,7 +79,7 @@ struct MacTimingSettings: View {
                             Text(field.title)
                             Spacer()
                             Text("\(field.range.lowerBound)–\(field.range.upperBound)").foregroundStyle(Pad.textMuted)
-                            TextField(field.title, text: Binding(get: { drafts[field.id] ?? String(saved(field.id)) }, set: { drafts[field.id] = $0 }))
+                            TextField(field.title, text: Binding(get: { drafts[field.id] ?? String(saved(field.id)) }, set: { drafts[field.id] = $0 })).padInput()
                                 .frame(width: 86)
                         }
                     }

@@ -208,8 +208,8 @@ struct MacLibraryView: View {
             onSetDropTarget: { target in dropTarget = target },
             onFileDropTargeted: { active in fileDrop = active },
             onDragIds: { id in selected.contains(id) ? order.filter(selected.contains) : [id] },
-            onBuildItemMenu: { id in buildItemNSMenu(menuIds(id)) },
-            onBuildPageMenu: { buildPageNSMenu(order: order) },
+            onBuildItemMenu: { id in AnyView(itemMenu(menuIds(id))) },
+            onBuildPageMenu: { AnyView(pageMenu(order: order)) },
             onCreate: { group in
                 switch group {
                 case "courses": dialog = .newCourse(under: current)
@@ -413,12 +413,10 @@ struct MacLibraryView: View {
     }
 
     private func newMenu(makeCourse folder: LibraryFolder?) -> some View {
-        Menu {
+        PadMenu {
             Button { dialog = .newNotebook(under: current) } label: { Label("Notebook", systemImage: "book.closed") }
-                .keyboardShortcut("n", modifiers: .command)
             Button { dialog = .newCourse(under: current) } label: { Label("Course", systemImage: "graduationcap") }
             Button { dialog = .folderName(under: current, group: nil) } label: { Label("Folder", systemImage: "folder.badge.plus") }
-                .keyboardShortcut("n", modifiers: [.command, .shift])
             if let folder {
                 Divider()
                 Button { app.openSources(courseId: folder.id) } label: { Label("Make This Folder a Course…", systemImage: "graduationcap") }
@@ -430,10 +428,14 @@ struct MacLibraryView: View {
                 Image(systemName: "chevron.down").font(Pad.font(10, .semibold)).opacity(0.8)
             }
         }
-        .menuStyle(.button)
         .buttonStyle(LibraryPill(primary: true))
-        .menuIndicator(.hidden)
         .fixedSize()
+        .background {
+            Button("New notebook") { dialog = .newNotebook(under: current) }
+                .keyboardShortcut("n", modifiers: .command).hidden()
+            Button("New folder") { dialog = .folderName(under: current, group: nil) }
+                .keyboardShortcut("n", modifiers: [.command, .shift]).hidden()
+        }
     }
 
     // MARK: Banners
@@ -453,7 +455,7 @@ struct MacLibraryView: View {
     private var importRow: some View {
         if let status = model.importStatus {
             HStack(spacing: 8) {
-                ProgressView().controlSize(.small)
+                ProgressView()
                 Text(status).font(Pad.sm).foregroundStyle(Pad.textMuted)
             }
             .padding(.bottom, 16)
@@ -643,105 +645,19 @@ struct MacLibraryView: View {
         Button(role: .destructive) { deleteNow(ids) } label: { Label(one != nil ? "Delete" : "Delete \(plural(all.count, "Item"))", systemImage: "trash") }
     }
 
-    /// Lazily builds the AppKit NSMenu for an item only when clicked or right-clicked (zero scroll cost).
-    private func buildItemNSMenu(_ ids: [String]) -> NSMenu {
-        let menu = NSMenu()
-        let all = model.items(ids)
-        let one = all.count == 1 ? all.first : nil
-        let ups = all.compactMap(model.parentFolder)
-        let upLabel = !ups.isEmpty && Set(ups).count == 1 ? "Move Up to \(ups[0].isEmpty ? "the Top Level" : model.folderName(ups[0]))" : "Move Up a Level"
-
-        func add(_ title: String, symbol: String, action: @escaping @MainActor () -> Void) {
-            let item = NSMenuItem(title: title, action: #selector(LibraryMenuTarget.invoke(_:)), keyEquivalent: "")
-            let target = LibraryMenuTarget(action: action)
-            item.target = target
-            item.representedObject = target
-            item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
-            menu.addItem(item)
+    @ViewBuilder
+    private func pageMenu(order: [String]) -> some View {
+        DisclosureGroup("New") {
+            Button { dialog = .newNotebook(under: current) } label: { Label("Notebook…", systemImage: "book.closed") }
+            Button { dialog = .newCourse(under: current) } label: { Label("Course…", systemImage: "graduationcap") }
+            Button { dialog = .folderName(under: current, group: nil) } label: { Label("Folder…", systemImage: "folder.badge.plus") }
         }
-
-        if let one {
-            add("Open", symbol: one.isFolder ? "folder" : "book.closed") { open(one) }
-            if case .notebook(let nb) = one {
-                let pinned = model.presentation.pins.contains(nb.id)
-                add(pinned ? "Unpin" : "Pin to Library", symbol: pinned ? "pin.slash" : "pin") { model.presentation.togglePin(nb.id) }
-                let coverItem = NSMenuItem(title: "Notebook cover", action: nil, keyEquivalent: "")
-                let before = menu.items.count
-                for (index, name) in coverNames.enumerated() {
-                    add(name, symbol: index == 0 ? "doc" : "book.closed") { model.presentation.covers[nb.id] = index == 0 ? nil : index - 1 }
-                    menu.items.last?.state = (model.presentation.covers[nb.id] ?? -1) == index - 1 ? .on : .off
-                }
-                let choices = NSMenu()
-                for option in Array(menu.items.dropFirst(before)) { menu.removeItem(option); choices.addItem(option) }
-                coverItem.submenu = choices
-                menu.addItem(coverItem)
-                add("Open in Web Editor", symbol: "globe") { app.openWeb("/notebook?id=\(nb.id)", title: "Web Editor") }
-            }
-            if case .folder(let f) = one {
-                add(f.courseCode != nil ? "Open Sources" : "Make It a Course…", symbol: "graduationcap") { app.openSources(courseId: f.id) }
-            }
-        }
-        if !all.isEmpty, all.allSatisfy({ $0.notebook?.reading != nil }) {
-            add("Move to Books", symbol: "book") {
-                let undo = model.setShelf(all.map(\.id), true)
-                showToast(all.count == 1 ? "Moved “\(all[0].name)” to Books" : "Moved \(plural(all.count, "book")) to Books", undo: undo)
-            }
-        }
-        menu.addItem(.separator())
-        if one != nil {
-            add("Rename…", symbol: "pencil") { dialog = .rename(ids[0]) }
-        }
-        if all.contains(where: { !$0.isFolder }) {
-            add("Export as PDF…", symbol: "arrow.down.doc") { app.exportNotebooksVectorPDF(all.filter { !$0.isFolder }.map(\.id)) }
-        }
-        add("Move to…", symbol: "folder") { dialog = .move(ids) }
-        add("Cut to Move Elsewhere", symbol: "scissors") { cut = ids; clearSelection() }
-        if !ups.isEmpty {
-            add(upLabel, symbol: "arrow.up") { if let r = model.moveUp(ids) { movedToast(r.moved, target: r.target, undo: r.undo) } }
-        }
-        add(one != nil ? "New Folder with This" : "New Folder with \(plural(all.count, "Item"))", symbol: "folder.badge.plus") {
-            dialog = .folderName(under: current, group: ids)
-        }
-        menu.addItem(.separator())
-        add(one != nil ? "Delete" : "Delete \(plural(all.count, "Item"))", symbol: "trash") { deleteNow(ids) }
-        return menu
-    }
-
-    private func buildPageNSMenu(order: [String]) -> NSMenu {
-        let menu = NSMenu()
-        func add(_ title: String, symbol: String, action: @escaping @MainActor () -> Void) {
-            let item = NSMenuItem(title: title, action: #selector(LibraryMenuTarget.invoke(_:)), keyEquivalent: "")
-            let target = LibraryMenuTarget(action: action)
-            item.target = target
-            item.representedObject = target
-            item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
-            menu.addItem(item)
-        }
-        // One New submenu first (L-159).
-        let newItem = NSMenuItem(title: "New", action: nil, keyEquivalent: "")
-        newItem.image = NSImage(systemSymbolName: "plus", accessibilityDescription: nil)
-        let sub = NSMenu()
-        func addSub(_ title: String, _ symbol: String, _ act: @escaping @MainActor () -> Void) {
-            let item = NSMenuItem(title: title, action: #selector(LibraryMenuTarget.invoke(_:)), keyEquivalent: "")
-            let target = LibraryMenuTarget(action: act)
-            item.target = target
-            item.representedObject = target
-            item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
-            sub.addItem(item)
-        }
-        addSub("Notebook…", "book.closed") { dialog = .newNotebook(under: current) }
-        addSub("Course…", "graduationcap") { dialog = .newCourse(under: current) }
-        addSub("Folder…", "folder.badge.plus") { dialog = .folderName(under: current, group: nil) }
-        newItem.submenu = sub
-        menu.addItem(newItem)
-        menu.addItem(.separator())
         if let cut, !cut.isEmpty {
-            add("Paste \(plural(cut.count, "Item")) Here", symbol: "doc.on.clipboard") { paste() }
+            Button { paste() } label: { Label("Paste \(plural(cut.count, "Item")) Here", systemImage: "doc.on.clipboard") }
         }
         if !order.isEmpty {
-            add("Select All", symbol: "checkmark.circle") { selected = Set(order) }
+            Button { selected = Set(order) } label: { Label("Select All", systemImage: "checkmark.circle") }
         }
-        return menu
     }
 
     // MARK: - Actions
@@ -962,13 +878,6 @@ private struct CrumbStyle: ButtonStyle {
     }
 }
 
-@MainActor
-private final class LibraryMenuTarget: NSObject {
-    let action: @MainActor () -> Void
-    init(action: @escaping @MainActor () -> Void) { self.action = action }
-    @objc func invoke(_ sender: Any?) { action() }
-}
-
 func plural(_ n: Int, _ one: String, _ many: String? = nil) -> String { "\(n) \(n == 1 ? one : (many ?? one + "s"))" }
 
 // MARK: - Library home
@@ -977,7 +886,7 @@ private extension MacLibraryView {
     var coverNames: [String] { ["First page", "Indigo", "Pine", "Ochre", "Rust", "Ocean", "Merlot", "Sage", "Slate"] }
 
     func coverMenu(_ nb: LibraryNotebook) -> some View {
-        Menu("Notebook cover") {
+        DisclosureGroup("Notebook cover") {
             ForEach(coverNames.indices, id: \.self) { position in
                 Button {
                     model.presentation.covers[nb.id] = position == 0 ? nil : position - 1
@@ -1006,24 +915,28 @@ private extension MacLibraryView {
                         newCourse: { dialog = .newCourse(under: "") },
                         menu: { nb in itemMenu([nb.id]) }) {
             if !order.isEmpty {
-                Menu {
+                PadMenu {
                     sortMenuItems
                     Divider()
                     Button(selectMode ? "Done selecting" : "Select") {
                         if selectMode { clearSelection() } else { selectMode = true }
                     }
                 } label: { Image(systemName: "arrow.up.arrow.down") }
-                    .menuStyle(.borderlessButton).fixedSize().help("Sort and select")
+                    .buttonStyle(.padIcon).fixedSize().help("Sort and select")
             }
         }
     }
 
     @ViewBuilder var sortMenuItems: some View {
-        Picker("Sort notebooks", selection: $sortRaw) {
-            Text("Recently edited").tag("recent")
-            Text("Newest first").tag("newest")
-            Text("Oldest first").tag("oldest")
-            Text("Title A–Z").tag("title")
+        ForEach([("recent", "Recently edited"), ("newest", "Newest first"),
+                 ("oldest", "Oldest first"), ("title", "Title A–Z")], id: \.0) { value, label in
+            Button { sortRaw = value } label: {
+                HStack {
+                    Text(label)
+                    Spacer()
+                    if sortRaw == value { Image(systemName: "checkmark").foregroundStyle(Pad.brand700) }
+                }
+            }.accessibilityAddTraits(sortRaw == value ? .isSelected : [])
         }
     }
 
@@ -1048,7 +961,7 @@ private extension MacLibraryView {
                 .buttonStyle(.padIcon(size: 28)).help("Back to folder")
         }
         .padding(24).background(Pad.slate100, in: RoundedRectangle(cornerRadius: 18))
-        .contextMenu { itemMenu([book.id]) }.onDrag { LibraryDrag.provider([book.id]) }
+        .padContextMenu { itemMenu([book.id]) }.onDrag { LibraryDrag.provider([book.id]) }
     }
 
     @ViewBuilder
@@ -1079,8 +992,8 @@ private extension MacLibraryView {
                         Spacer(minLength: 0)
                         selectButton
                         if !recentOnly {
-                            Menu { sortMenuItems } label: { Image(systemName: "arrow.up.arrow.down") }
-                                .menuStyle(.borderlessButton).fixedSize().help("Sort notebooks")
+                            PadMenu { sortMenuItems } label: { Image(systemName: "arrow.up.arrow.down") }
+                                .buttonStyle(.padIcon).fixedSize().help("Sort notebooks")
                         }
                     }.padding(.horizontal, 9)
                     if searching {
@@ -1156,7 +1069,7 @@ private extension MacLibraryView {
             .padding(.horizontal, width < 820 ? 14 : 25).padding(.top, 23)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Pad.slate100, in: RoundedRectangle(cornerRadius: 21))
-            .contextMenu { Button("New notebook") { dialog = .newNotebook(under: current) } }
+            .padContextMenu { Button("New notebook") { dialog = .newNotebook(under: current) } }
         }
         .padding(.leading, 20).padding(.trailing, 12).padding(.bottom, 12)
         .onDrop(of: [.fileURL], isTargeted: $fileDrop) { providers in
@@ -1188,7 +1101,7 @@ private extension MacLibraryView {
                 click(f.id, order: order) {}
             } else { app.currentFolderId = f.id }
         }
-        .contextMenu { itemMenu(menuIds(f.id)) }
+        .padContextMenu { itemMenu(menuIds(f.id)) }
         .onDrag { LibraryDrag.provider(menuIds(f.id)) }
         .modifier(destination(f.id))
         .opacity(cut?.contains(f.id) == true ? 0.45 : 1)
@@ -1219,7 +1132,7 @@ private extension MacLibraryView {
             .opacity(cut?.contains(id) == true ? 0.45 : 1)
             .onTapGesture(count: 2) { app.openNotebook(id) }
             .onTapGesture { click(id, order: order) {} }
-            .contextMenu { itemMenu(menuIds(id)) }
+            .padContextMenu { itemMenu(menuIds(id)) }
             .onDrag { LibraryDrag.provider(menuIds(id)) }
             .id(id)
         }
@@ -1254,7 +1167,7 @@ private extension MacLibraryView {
                         .buttonStyle(LibraryPill()).help("Delete")
                     MoreMenu { itemMenu(ids) }
                 }
-                Button("Clear selection", action: clearSelection).buttonStyle(.link)
+                Button("Clear selection", action: clearSelection).buttonStyle(PadRowStyle(link: true))
             }
             .padding(.vertical, 45).frame(maxWidth: .infinity)
         }

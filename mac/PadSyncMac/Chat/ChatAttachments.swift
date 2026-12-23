@@ -86,20 +86,20 @@ struct AttachmentStrip: View {
     @Bindable var model: MacChatModel
     var body: some View {
         HStack {
-            Menu {
+            PadMenu {
                 Button("Choose images or PDFs…", action: model.chooseFiles)
                 Button("Paste image or PDF", action: model.pasteFiles)
                 Divider()
                 Text("Up to 64 files · 3.2 MB with pages")
             } label: { Image(systemName: "paperclip") }
-            .menuStyle(.borderlessButton).fixedSize().help("Attach an image or PDF")
+            .buttonStyle(.padIcon).fixedSize().help("Attach an image or PDF")
             if !model.attachments.isEmpty {
                 ScrollView(.horizontal) {
                     HStack {
                         ForEach(model.attachments, id: \.self) { file in
                             Button { model.attachments.removeAll { $0 == file } } label: {
                                 Label((file["path"]?.string ?? "").description.components(separatedBy: "/").last ?? "File", systemImage: "xmark.circle")
-                            }.buttonStyle(.borderless).help("Remove attachment")
+                            }.buttonStyle(.pad(.ghost, small: true)).help("Remove attachment")
                         }
                     }
                 }

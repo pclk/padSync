@@ -147,58 +147,49 @@ struct MacSourceInspection: View {
                 Text("Inspect sources").font(.title2.weight(.semibold))
                 Spacer()
                 Text("\(data.count) of \(data.rows.count) files included").monospacedDigit()
-                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction).disabled(busy)
+                Button("Done") { dismiss() }.buttonStyle(.padPrimary).keyboardShortcut(.defaultAction).disabled(busy)
             }
             HStack(spacing: 18) {
                 MacScopePicker(data: data, change: change)
                 Toggle("Treat lecture numbers as week numbers",
                        isOn: Binding(get: { data.lectures }, set: { change(["lectures": $0]) }))
                 Spacer()
-                if busy { ProgressView().controlSize(.small) }
+                if busy { ProgressView() }
             }.disabled(busy)
             if let quality = data.quality {
-                Menu("Source quality and reuse") {
-                    Picker("Reference writing", selection: Binding(get: { data.teaching ?? "balanced" },
-                        set: { change(["teaching": $0]) })) {
-                        Text("Learning-first · more original examples").tag("learning")
-                        Text("Balanced · read originals and solve").tag("balanced")
-                        Text("Source-faithful · transcribe and verify").tag("faithful")
-                    }
+                PadOptions(title: "Source quality and reuse", width: 420) {
+                    PadSelect(selection: Binding(get: { data.teaching ?? "balanced" },
+                        set: { change(["teaching": $0]) }),
+                        options: [("learning", "Learning-first · more original examples"),
+                                  ("balanced", "Balanced · read originals and solve"),
+                                  ("faithful", "Source-faithful · transcribe and verify")],
+                        title: "Reference writing", expands: true, menuWidth: 340)
                     Toggle("Require every eligible file in automatic plans", isOn: Binding(
                         get: { data.requireAll ?? false }, set: { change(["requireAll": $0]) }))
-                    Picker("Keep plan capacity free", selection: Binding(get: { data.reservePercent ?? 0 },
-                        set: { change(["reservePercent": $0]) })) {
-                        Text("Provider limits only").tag(0)
-                        ForEach([5, 10, 20, 30], id: \.self) { percent in
-                            Text("\(percent)% where usage is reported").tag(percent)
-                        }
-                    }
+                    PadSelect(selection: Binding(get: { data.reservePercent ?? 0 },
+                        set: { change(["reservePercent": $0]) }),
+                        options: [(0, "Provider limits only")] + [5, 10, 20, 30].map { ($0, "\($0)% where usage is reported") },
+                        title: "Keep plan capacity free", expands: true, menuWidth: 340)
                     if data.teaching == "faithful" {
-                        Picker("Handwriting detail", selection: Binding(get: { data.inkDetail ?? "" },
-                            set: { change(["inkDetail": $0.isEmpty ? NSNull() as Any : $0]) })) {
-                            Text("Automatic · complete for maths").tag("")
-                            Text("Answers only").tag("answers")
-                            Text("Standard · matching lines").tag("standard")
-                            Text("Complete working · check each step").tag("complete")
-                            Text("Archival · include notes and crossings-out").tag("archival")
-                        }
-                        Picker("Handwriting verification", selection: Binding(get: { data.handwriting ?? "balanced" },
-                            set: { change(["handwriting": $0]) })) {
-                            Text("Economy · one reading").tag("economy")
-                            Text("Balanced · independent readings").tag("balanced")
-                            Text("Strict · require symbolic verification").tag("strict")
-                            Text("Manual · approve every answer").tag("manual")
-                        }
-                        Picker("Extra readings per dispute", selection: Binding(get: { data.inkRetries ?? 2 },
-                            set: { change(["inkRetries": $0]) })) {
-                            Text("None").tag(0)
-                            Text("One").tag(1)
-                            Text("Two with escalation").tag(2)
-                        }.disabled(data.handwriting == "economy")
-                        Picker("Extra tokens per run · checked between calls", selection: Binding(get: { data.inkBudget ?? 48000 },
-                            set: { change(["inkBudget": $0]) })) {
-                            ForEach([16000,32000,48000,96000], id: \.self) { n in Text(n.formatted()).tag(n) }
-                        }.disabled(data.handwriting == "economy" || data.inkRetries == 0)
+                        PadSelect(selection: Binding(get: { data.inkDetail ?? "" },
+                            set: { change(["inkDetail": $0.isEmpty ? NSNull() as Any : $0]) }),
+                            options: [("", "Automatic · complete for maths"), ("answers", "Answers only"),
+                                      ("standard", "Standard · matching lines"), ("complete", "Complete working · check each step"),
+                                      ("archival", "Archival · include notes and crossings-out")],
+                            title: "Handwriting detail", expands: true, menuWidth: 340)
+                        PadSelect(selection: Binding(get: { data.handwriting ?? "balanced" },
+                            set: { change(["handwriting": $0]) }),
+                            options: [("economy", "Economy · one reading"), ("balanced", "Balanced · independent readings"),
+                                      ("strict", "Strict · require symbolic verification"), ("manual", "Manual · approve every answer")],
+                            title: "Handwriting verification", expands: true, menuWidth: 340)
+                        PadSelect(selection: Binding(get: { data.inkRetries ?? 2 },
+                            set: { change(["inkRetries": $0]) }),
+                            options: [(0, "None"), (1, "One"), (2, "Two with escalation")],
+                            title: "Extra readings per dispute", expands: true, menuWidth: 340).disabled(data.handwriting == "economy")
+                        PadSelect(selection: Binding(get: { data.inkBudget ?? 48000 },
+                            set: { change(["inkBudget": $0]) }),
+                            options: [16000, 32000, 48000, 96000].map { ($0, $0.formatted()) },
+                            title: "Extra tokens per run · checked between calls", expands: true, menuWidth: 340).disabled(data.handwriting == "economy" || data.inkRetries == 0)
                     }
                     Divider()
                     ForEach(quality, id: \.key) { option in
@@ -215,11 +206,9 @@ struct MacSourceInspection: View {
                 }.fixedSize().disabled(busy)
             }
             if let groups = data.groups, !groups.isEmpty {
-                Picker("Lecture group", selection: Binding(
-                    get: { data.lectureGroup ?? 0 }, set: { change(["lectureGroup": $0]) })) {
-                    Text("All groups").tag(0)
-                    ForEach(groups, id: \.self) { group in Text("L\(group) and shared").tag(group) }
-                }.fixedSize().disabled(busy)
+                PadSelect(selection: Binding(
+                    get: { data.lectureGroup ?? 0 }, set: { change(["lectureGroup": $0]) }),
+                    options: [(0, "All groups")] + groups.map { ($0, "L\($0) and shared") }, title: "Lecture group").fixedSize().disabled(busy)
             }
             if let count = data.candidates {
                 HStack(spacing: 18) {
@@ -234,12 +223,11 @@ struct MacSourceInspection: View {
             }
             if let error { PadInlineError(message: error) }
             HStack {
-                TextField("Find a file or folder", text: $search).textFieldStyle(.roundedBorder)
-                Picker("Show", selection: $filter) {
-                    ForEach(["All", "Included", "Waiting", "Unassigned", "AI assigned", "Warnings"], id: \.self) { Text($0) }
-                }.labelsHidden().frame(width: 138)
+                TextField("Find a file or folder", text: $search).padInput()
+                PadSelect(selection: $filter,
+                    options: ["All", "Included", "Waiting", "Unassigned", "AI assigned", "Warnings"].map { ($0, $0) }, expands: true).frame(width: 138).accessibilityLabel("Show")
                 if checkTask != nil {
-                    ProgressView().controlSize(.small)
+                    ProgressView()
                     Button("Stop checking") { checkTask?.cancel() }
                 } else {
                     Button("Check \(pdfs.count) included PDFs") { inspect(pdfs) }.disabled(pdfs.isEmpty || busy)
@@ -260,11 +248,11 @@ struct MacSourceInspection: View {
         }
         .padding(22).frame(width: 830, height: 615)
         .onDisappear { checkTask?.cancel() }
-        .sheet(item: $pageTarget) { row in
+        .padSheet(item: $pageTarget) { row in
             VStack(alignment: .leading, spacing: 12) {
                 Text("Choose PDF pages").font(.headline)
                 Text(row.path).lineLimit(2)
-                TextField("4-12, 17", text: $pages).textFieldStyle(.roundedBorder)
+                TextField("4-12, 17", text: $pages).padInput()
                 Text("Use original PDF page numbers. A range includes just this chapter even when books are excluded. You can assign more pages later. Clear the field for automatic selection or enter all to revisit a partial file.")
                     .fixedSize(horizontal: false, vertical: true).foregroundStyle(.secondary)
                 HStack {
@@ -273,7 +261,7 @@ struct MacSourceInspection: View {
                     Button("Save selection") {
                         change(row.edit(pages: pages.trimmingCharacters(in: .whitespacesAndNewlines)))
                         pageTarget = nil
-                    }.keyboardShortcut(.defaultAction).disabled(pages.count > 512)
+                    }.buttonStyle(.padPrimary).keyboardShortcut(.defaultAction).disabled(pages.count > 512)
                 }
             }.padding(20).frame(width: 450)
         }
@@ -289,17 +277,10 @@ struct MacSourceInspection: View {
             HStack {
                 Text(ByteCountFormatter.string(fromByteCount: row.size, countStyle: .file)).foregroundStyle(.secondary)
                     .frame(width: 72, alignment: .leading)
-                Picker("Week", selection: Binding(get: { row.choice.week ?? -1 }, set: { change(row.edit(week: $0)) })) {
-                    Text(row.inferred > 0 ? "Auto · Week \(row.inferred)" : "Auto · Unassigned").tag(-1)
-                    Text("Leave unassigned").tag(0)
-                    ForEach(data.available, id: \.self) { Text("Week \($0)").tag($0) }
-                }.labelsHidden().frame(width: 154)
-                Picker("Handling", selection: Binding(get: { row.choice.role ?? "" }, set: { change(row.edit(role: $0)) })) {
-                    Text("Use").tag("")
-                    Text("Reference only").tag("reference")
-                    Text("Hold").tag("hold")
-                    Text("Wait for replacement").tag("replace")
-                }.labelsHidden().frame(width: 170)
+                PadSelect(selection: Binding(get: { row.choice.week ?? -1 }, set: { change(row.edit(week: $0)) }),
+                    options: [(-1, row.inferred > 0 ? "Auto · Week \(row.inferred)" : "Auto · Unassigned"), (0, "Leave unassigned")] + data.available.map { ($0, "Week \($0)") }, small: true, expands: true).frame(width: 154).accessibilityLabel("Week")
+                PadSelect(selection: Binding(get: { row.choice.role ?? "" }, set: { change(row.edit(role: $0)) }),
+                    options: [("", "Use"), ("reference", "Reference only"), ("hold", "Hold"), ("replace", "Wait for replacement")], small: true, expands: true).frame(width: 170).accessibilityLabel("Handling")
                 if row.pdf {
                     Button(row.choice.pages.map { "Pages · " + $0 } ?? "Choose pages…") {
                         pages = row.choice.pages ?? ""
@@ -331,7 +312,7 @@ struct MacSourceInspection: View {
                 } label: {
                     Text(check.summary + " · " + (showing == row.key ? "Hide" : "Show") + " page \(check.sample)")
                         .multilineTextAlignment(.leading)
-                }.buttonStyle(.link)
+                }.buttonStyle(PadRowStyle(link: true))
                 if showing == row.key {
                     HStack(alignment: .top, spacing: 14) {
                         if let bytes = Data(base64Encoded: check.image), let image = NSImage(data: bytes) {

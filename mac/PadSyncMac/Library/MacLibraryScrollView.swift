@@ -196,8 +196,8 @@ struct LibraryGridCallbacks {
     let onSetDropTarget: (String?) -> Void
     let onFileDropTargeted: (Bool) -> Void
     let onDragIds: (String) -> [String]
-    let onBuildItemMenu: (String) -> NSMenu
-    let onBuildPageMenu: () -> NSMenu
+    let onBuildItemMenu: (String) -> AnyView
+    let onBuildPageMenu: () -> AnyView
     let onCreate: (String) -> Void
 }
 
@@ -398,10 +398,10 @@ final class MacLibraryScrollContainer: NSView {
     func updateHostedViews(header: AnyView, shelf: AnyView, empty: AnyView, showShelf: Bool, showEmpty: Bool) {
         self.showShelf = showShelf
         self.showEmpty = showEmpty
-        headerController.rootView = header
-        shelfController.rootView = shelf
+        headerController.rootView = AnyView(header.padControls())
+        shelfController.rootView = AnyView(shelf.padControls())
         shelfHost.isHidden = !showShelf
-        emptyController.rootView = empty
+        emptyController.rootView = AnyView(empty.padControls())
         emptyHost.isHidden = !showEmpty
     }
 
@@ -466,7 +466,7 @@ final class LibraryDocumentView: NSView, NSDraggingSource {
 
     // Marquee selection overlay layer
     private let marqueeLayer = CALayer()
-    private let addNotebookButton = NSButton(title: "＋  New notebook", target: nil, action: nil)
+    private let addNotebookButton = LibraryActionButton(title: "＋  New notebook", target: nil, action: nil)
     private let addNotebookBorder = CAShapeLayer()
     private var marqueeOrigin: CGPoint?
     private var marqueeBase: Set<String> = []
@@ -747,7 +747,7 @@ final class LibraryDocumentView: NSView, NSDraggingSource {
                 let nbCols = LibraryGridMetrics.columns(width: w, count: snap.notebooks.count, inFolder: snap.isPlainFolder)
                 let folderCols = LibraryGridMetrics.columns(width: w, count: max(3, snap.plainFolders.count))
                 let courseCols = min(3, max(1, Int((innerW + spacing) / (284 + spacing))))
-                let headingH: CGFloat = 22
+                let headingH: CGFloat = 32
 
                 if !snap.courses.isEmpty {
                     let hY = cursorY + 20
@@ -850,9 +850,9 @@ final class LibraryDocumentView: NSView, NSDraggingSource {
         var neededHeadings = Set<String>()
         let headingLayouts = [coursesLayout, foldersLayout, notebooksLayout].compactMap { $0 }
         for l in headingLayouts {
-            if l.headingY + 28 >= minY && l.headingY <= maxY {
+            if l.headingY + 32 >= minY && l.headingY <= maxY {
                 neededHeadings.insert(l.key)
-                let rect = CGRect(x: l.contentX, y: l.headingY, width: contentW, height: 22)
+                let rect = CGRect(x: l.contentX, y: l.headingY, width: contentW, height: 32)
                 if let existing = mountedHeadings[l.key] {
                     if existing.frame != rect { existing.frame = rect }
                     if forceReconfigure { existing.configure(label: l.label, count: l.count) }
@@ -1156,6 +1156,7 @@ final class LibraryDocumentView: NSView, NSDraggingSource {
     }
 
     override func mouseDown(with event: NSEvent) {
+        if event.modifierFlags.contains(.control) { rightMouseDown(with: event); return }
         let pt = convert(event.locationInWindow, from: nil)
         if pt.y < headerHeight || (pt.y >= shelfNaturalY && pt.y < shelfNaturalY + shelfHeight) {
             super.mouseDown(with: event)
@@ -1243,12 +1244,13 @@ final class LibraryDocumentView: NSView, NSDraggingSource {
         super.mouseUp(with: event)
     }
 
-    override func menu(for event: NSEvent) -> NSMenu? {
+    override func rightMouseDown(with event: NSEvent) {
         let pt = convert(event.locationInWindow, from: nil)
         if let hit = hitNotebook(at: pt) {
-            return callbacks?.onBuildItemMenu(hit.item.id)
+            showItemMenu(for: hit.item.id, relativeTo: self, at: pt)
+        } else if let callbacks {
+            PadContext.show(in: self, at: pt) { callbacks.onBuildPageMenu() }
         }
-        return callbacks?.onBuildPageMenu()
     }
 
     func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
@@ -1315,11 +1317,7 @@ final class LibraryDocumentView: NSView, NSDraggingSource {
     func showItemMenu(for id: String, relativeTo anchor: NSView, at point: NSPoint? = nil) {
         guard let menu = callbacks?.onBuildItemMenu(id) else { return }
         let pt = point ?? NSPoint(x: 0, y: anchor.bounds.height + 4)
-        menu.popUp(positioning: nil, at: pt, in: anchor)
-    }
-
-    func contextMenu(for id: String) -> NSMenu? {
-        callbacks?.onBuildItemMenu(id)
+        PadContext.show(in: anchor, at: pt) { menu }
     }
 }
 
@@ -1839,12 +1837,50 @@ private final class MoreNSButton: NSView {
     override func mouseDown(with event: NSEvent) { onPress?(self) }
 }
 
+/// Draw directly in the recycled views. NSButton supplies focus, keyboard and accessibility.
+@MainActor
+private final class LibraryActionButton: NSButton {
+    var filled = false
+    private var hovering = false
+    private var tracking: NSTrackingArea?
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let tracking { removeTrackingArea(tracking) }
+        let area = NSTrackingArea(rect: .zero, options: [.activeInKeyWindow, .mouseEnteredAndExited, .inVisibleRect],
+                                  owner: self, userInfo: nil)
+        addTrackingArea(area)
+        tracking = area
+    }
+
+    override func mouseEntered(with event: NSEvent) { hovering = true; needsDisplay = true }
+    override func mouseExited(with event: NSEvent) { hovering = false; needsDisplay = true }
+
+    override func draw(_ dirtyRect: NSRect) {
+        if filled || hovering || isHighlighted {
+            (isHighlighted ? PadNS.slate200 : hovering ? PadNS.brand50 : PadNS.surface).setFill()
+            let shape = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 9, yRadius: 9)
+            shape.fill()
+            if filled {
+                (hovering ? PadNS.brand500 : PadNS.borderStrong).setStroke()
+                shape.stroke()
+            }
+        }
+        let text = NSAttributedString(string: title, attributes: [
+            .font: font ?? NSFont.systemFont(ofSize: 13, weight: .medium),
+            .foregroundColor: hovering || filled ? PadNS.brand700 : contentTintColor ?? PadNS.slate700
+        ])
+        let size = text.size()
+        text.draw(at: CGPoint(x: (bounds.midX - size.width / 2).rounded(), y: (bounds.midY - size.height / 2).rounded()))
+    }
+}
+
 @MainActor
 private final class GroupHeadingNSView: NSView {
     override var isFlipped: Bool { true }
     private let titleLabel = NSTextField(labelWithString: "")
     var onCreate: (() -> Void)?
-    private let create = NSButton(title: "", target: nil, action: nil)
+    private let create = LibraryActionButton(title: "", target: nil, action: nil)
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -1877,8 +1913,8 @@ private final class GroupHeadingNSView: NSView {
     override func layout() {
         super.layout()
         titleLabel.font = .systemFont(ofSize: 19, weight: .semibold)
-        titleLabel.frame = CGRect(x: 0, y: 0, width: max(1, bounds.width - 140), height: 24)
-        create.frame = CGRect(x: bounds.width - 136, y: 0, width: 136, height: 22)
+        titleLabel.frame = CGRect(x: 0, y: 4, width: max(1, bounds.width - 140), height: 24)
+        create.frame = CGRect(x: bounds.width - 136, y: 0, width: 136, height: 32)
     }
 }
 
@@ -2058,6 +2094,7 @@ private class BaseCardNSView: NSView, NSDraggingSource {
     }
 
     override func mouseDown(with event: NSEvent) {
+        if event.modifierFlags.contains(.control) { rightMouseDown(with: event); return }
         dragDownPoint = convert(event.locationInWindow, from: nil)
         if event.clickCount == 2 {
             docView?.callbacks?.onDoubleClick(itemId)
@@ -2085,8 +2122,8 @@ private class BaseCardNSView: NSView, NSDraggingSource {
         }
     }
 
-    override func menu(for event: NSEvent) -> NSMenu? {
-        docView?.contextMenu(for: itemId)
+    override func rightMouseDown(with event: NSEvent) {
+        docView?.showItemMenu(for: itemId, relativeTo: self, at: convert(event.locationInWindow, from: nil))
     }
 
     func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
@@ -2471,7 +2508,7 @@ private final class ListRowNSView: NSView, NSDraggingSource {
     private let metaLabel = NSTextField(labelWithString: "")
     private let typeLabel = NSTextField(labelWithString: "")
     private let contentsLabel = NSTextField(labelWithString: "")
-    private let sourcesButton = NSButton(title: "Sources", target: nil, action: nil)
+    private let sourcesButton = LibraryActionButton(title: "Sources", target: nil, action: nil)
     private let moreButton = MoreNSButton()
     private let dividerLayer = CALayer()
 
@@ -2513,7 +2550,8 @@ private final class ListRowNSView: NSView, NSDraggingSource {
         metaLabel.lineBreakMode = .byTruncatingTail
         addSubview(metaLabel)
 
-        sourcesButton.bezelStyle = .accessoryBarAction
+        sourcesButton.isBordered = false
+        sourcesButton.filled = true
         sourcesButton.font = .systemFont(ofSize: 13, weight: .medium)
         sourcesButton.target = self
         sourcesButton.action = #selector(openSources)
@@ -2632,9 +2670,8 @@ private final class ListRowNSView: NSView, NSDraggingSource {
 
         var rightX = w - 48
         if !sourcesButton.isHidden {
-            sourcesButton.sizeToFit()
-            let sw = max(68, sourcesButton.frame.width)
-            sourcesButton.frame = CGRect(x: rightX - sw, y: (h - 26) / 2, width: sw, height: 26)
+            let sw: CGFloat = 86
+            sourcesButton.frame = CGRect(x: rightX - sw, y: (h - 32) / 2, width: sw, height: 32)
             rightX -= sw + 10
         }
         let wide = w >= 610
@@ -2702,6 +2739,7 @@ private final class ListRowNSView: NSView, NSDraggingSource {
     }
 
     override func mouseDown(with event: NSEvent) {
+        if event.modifierFlags.contains(.control) { rightMouseDown(with: event); return }
         dragDownPoint = convert(event.locationInWindow, from: nil)
         if event.clickCount == 2, let id = data?.id {
             docView?.callbacks?.onDoubleClick(id)
@@ -2729,9 +2767,9 @@ private final class ListRowNSView: NSView, NSDraggingSource {
         }
     }
 
-    override func menu(for event: NSEvent) -> NSMenu? {
-        guard let id = data?.id else { return nil }
-        return docView?.contextMenu(for: id)
+    override func rightMouseDown(with event: NSEvent) {
+        guard let id = data?.id else { return }
+        docView?.showItemMenu(for: id, relativeTo: self, at: convert(event.locationInWindow, from: nil))
     }
 
     func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {

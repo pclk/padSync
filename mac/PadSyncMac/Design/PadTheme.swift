@@ -66,7 +66,7 @@ enum Pad {
     static var textFaint: Color { slate400 }
     static var accent: Color { brand600 }
     /// The active segment: a clear elevated fill in dark mode (L-325).
-    static let segmentOn = dyn(0xFFFFFF, 0x2A2D36)
+    static let segmentOn = dyn(0xFFFFFF, 0x42485C)
 
     static func dyn(_ light: UInt32, _ dark: UInt32, lightAlpha: CGFloat = 1, darkAlpha: CGFloat = 1) -> Color {
         Color(nsColor: NSColor(name: nil) { appearance in
@@ -143,7 +143,7 @@ struct PadButtonStyle: ButtonStyle {
     var pressed = false
 
     func makeBody(configuration: Configuration) -> some View {
-        PadButtonBody(configuration: configuration, kind: kind, small: small, pressed: pressed)
+        PadButtonBody(configuration: configuration, kind: configuration.role == .destructive ? .dangerOutline : kind, small: small, pressed: pressed)
     }
 }
 
@@ -162,7 +162,7 @@ private struct PadButtonBody: View {
             .lineLimit(1)
             .foregroundStyle(foreground)
             .padding(.horizontal, small ? 9.5 : 13.5)
-            .frame(minHeight: small ? 30 : 36)
+            .frame(minHeight: small ? 32 : 36)
             .background(background, in: RoundedRectangle(cornerRadius: small ? 8 : 10, style: .continuous))
             .overlay {
                 if let stroke {
@@ -312,6 +312,15 @@ struct PadSegmented<Value: Hashable>: View {
     var iconOnly = false
 
     var body: some View {
+        ViewThatFits(in: .horizontal) {
+            segments.fixedSize()
+            if !iconOnly {
+                PadSelect(selection: $selection, options: items.map { ($0.value, $0.label ?? $0.help) })
+            }
+        }
+    }
+
+    private var segments: some View {
         HStack(spacing: 2) {
             ForEach(items.indices, id: \.self) { i in
                 let item = items[i]
@@ -322,9 +331,9 @@ struct PadSegmented<Value: Hashable>: View {
                         if let label = item.label { Text(label) }
                     }
                     .font(Pad.font(13, .medium))
-                    .foregroundStyle(on ? Pad.brand700 : Pad.textMuted)
+                    .foregroundStyle(on ? Pad.brand800 : Pad.textMuted)
                     .padding(.horizontal, iconOnly ? 8 : 10.5)
-                    .frame(height: 28)
+                    .frame(height: 30)
                     .background(on ? Pad.segmentOn : .clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                     .overlay { if on { RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Pad.cardBorder) } }
                     .shadow(color: on ? Pad.shadowStrong : .clear, radius: 1, y: 1)
@@ -439,28 +448,44 @@ struct PadSelect<Value: Hashable>: View {
     let options: [(value: Value, label: String)]
     var width: CGFloat?
     var small = false
+    var title: String?
+    var expands = false
+    var menuWidth: CGFloat = 260
+    @Environment(\.isEnabled) private var enabled
+
+    private var selectedTitle: String { options.first { $0.value == selection }?.label ?? title ?? "Choose…" }
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let title { Text(title).font(Pad.smMedium).foregroundStyle(Pad.textBody) }
+            trigger
+        }
+    }
+
+    private var trigger: some View {
         PadDropdown(items: options.enumerated().map { index, option in
             PadDropdownItem(id: String(index), title: option.label, selected: option.value == selection) {
                 selection = option.value
             }
-        }, width: max(width ?? 0, 210)) {
+        }, width: max(width ?? 0, menuWidth), radius: small ? 8 : 10) {
             HStack(spacing: 8) {
-                Text(options.first { $0.value == selection }?.label ?? "")
+                Text(selectedTitle)
                     .lineLimit(1)
-                    .frame(maxWidth: width == nil ? nil : .infinity, alignment: .leading)
+                    .frame(maxWidth: width == nil && !expands ? nil : .infinity, alignment: .leading)
                 Image(systemName: "chevron.down").font(Pad.font(10, .semibold)).foregroundStyle(Pad.textMuted)
             }
-            .font(small ? Pad.font(13) : Pad.sm)
+            .font(Pad.smMedium)
             .foregroundStyle(Pad.text)
             .padding(.horizontal, 12)
-            .frame(width: width, height: small ? 30 : 36)
+            .frame(width: width, height: small ? 32 : 36)
             .background(Pad.surface, in: RoundedRectangle(cornerRadius: small ? 8 : 10, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: small ? 8 : 10, style: .continuous).strokeBorder(Pad.borderStrong))
             .contentShape(Rectangle())
         }
-        .fixedSize()
+        .opacity(enabled && !options.isEmpty ? 1 : 0.55)
+        .help(selectedTitle)
+        .accessibilityLabel(title ?? selectedTitle)
+        .accessibilityValue(selectedTitle)
     }
 }
 
