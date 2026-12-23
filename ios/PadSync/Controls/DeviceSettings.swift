@@ -449,20 +449,18 @@ struct GestureTuning: Equatable, Sendable {
 
 // MARK: Lasso (src/lib/lasso-settings.ts)
 
+/// What the lasso circle offers. Fewer than the web's: the selection box's handles resize, the
+/// painter recolours, and Copy also makes the picture. The web's other names in a saved order or
+/// hidden list are skipped.
 enum LassoAction: String, CaseIterable, Sendable {
-    case delete, duplicate, copy, copyImage, crop, recolor, bigger, smaller, card, ask
+    case delete, duplicate, copy, crop, ask
 
     var label: String {
         switch self {
         case .delete: "Delete"
         case .duplicate: "Duplicate"
         case .copy: "Copy"
-        case .copyImage: "Copy image"
         case .crop: "Crop"
-        case .recolor: "Colour"
-        case .bigger: "Bigger"
-        case .smaller: "Smaller"
-        case .card: "Make card"
         case .ask: "Ask AI"
         }
     }
@@ -472,12 +470,7 @@ enum LassoAction: String, CaseIterable, Sendable {
         case .delete: "trash"
         case .duplicate: "plus.square.on.square"
         case .copy: "doc.on.doc"
-        case .copyImage: "photo.on.rectangle"
         case .crop: "crop"
-        case .recolor: "paintpalette"
-        case .bigger: "plus"
-        case .smaller: "minus"
-        case .card: "rectangle.on.rectangle.angled"
         case .ask: "bubble.left"
         }
     }
@@ -494,8 +487,6 @@ struct LassoSettings: Equatable, Sendable {
     var hidden: [LassoAction] = []
     /// The lasso circle's diameter.
     var size = 52.0
-    /// Bigger and Smaller scale by this percentage.
-    var step = 25.0
 
     var visible: [LassoAction] { order.filter { !hidden.contains($0) } }
 
@@ -519,7 +510,6 @@ struct LassoSettings: Equatable, Sendable {
         for v in o["hidden"]?.array ?? [] { if let a = v.string.flatMap(LassoAction.init(rawValue:)), !hidden.contains(a) { hidden.append(a) } }
         self.hidden = hidden
         size = num("size", 36...96, size)
-        step = num("step", 5...100, step)
     }
 }
 
