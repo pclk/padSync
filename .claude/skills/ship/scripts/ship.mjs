@@ -18,7 +18,7 @@ import path from "node:path";
 import { cap, config, emit, git, gitState, parseArgs, readState, REPO, run, until, writeState } from "../../_lib/padsync.mjs";
 import { copyLocalFiles, mainCheckout } from "../../_lib/worktree.mjs";
 import { installTo } from "./install.mjs";
-import { deployWillRun, remindersFor, targetsFor } from "./ship-lib.mjs";
+import { deployWillRun, lastShipped, remindersFor, targetsFor } from "./ship-lib.mjs";
 
 // ---------------------------------------------------------------------------------------------
 // Pure decisions (tested in tests/agent-skills.test.ts).
@@ -55,8 +55,7 @@ if (wanted.includes("auto")) {
   const worker = await changedSince(shipBase);
   if (deployWillRun(worker) && (since || st.aheadOfMain > 0)) { auto.add("worker"); reasons.worker = `${st.aheadOfMain} commits ahead of origin/main`; }
   for (const t of ["bridge", "ipad", "iphone", "mac"]) {
-    const lastInstall = Object.values(readState("installs.json", {})).filter((i) => i.kind === t).sort((x, y) => y.at.localeCompare(x.at))[0];
-    const base = shipped[t]?.sha ?? lastInstall?.sha?.replace(/\+dirty$/, "");
+    const base = lastShipped(t, shipped, readState("installs.json", {}));
     const files = base ? await changedSince(base) : null;
     if (files === null) { reasons[t] = "never shipped through this script; not included (name it to ship it)"; continue; }
     if (targetsFor(files).includes(t)) { auto.add(t); reasons[t] = `${files.filter((f) => targetsFor([f]).includes(t)).length} files changed since ${base.slice(0, 8)}`; }

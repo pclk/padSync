@@ -25,6 +25,20 @@ export function targetsFor(files) {
   return [...t];
 }
 
+/**
+ * The commit a target last got. An app installed by name (`device:iPhone 18 Pro Max`) or by install.mjs is only in
+ * the install records, so the newer of the two counts: otherwise `auto` rebuilds an app that is already current.
+ * @param {string} target
+ * @param {Record<string, { sha?: string, at?: string }>} shipped ~/.padsync/ship.json
+ * @param {Record<string, { kind?: string, sha?: string, at?: string }>} installs ~/.padsync/installs.json
+ * @returns {string | null}
+ */
+export function lastShipped(target, shipped, installs) {
+  const records = [shipped[target], ...Object.values(installs).filter((i) => i.kind === target)].filter((r) => r?.sha);
+  const newest = records.sort((x, y) => (y.at ?? "").localeCompare(x.at ?? ""))[0];
+  return newest?.sha.replace(/\+dirty$/, "") ?? null;
+}
+
 /** Things only you can do after this ship, from what changed. */
 export function remindersFor(files, diffText = "") {
   const r = [];
