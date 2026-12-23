@@ -104,6 +104,8 @@ final class MacSourcesModel {
     private(set) var courses: [LibraryFolder] = []
     private(set) var sourcesByCourse: [String: [SourceItem]] = [:]
     private(set) var statusError: String?
+    /// Updates waiting for review by course, as its workspace last reported them.
+    private(set) var reviewCounts: [String: Int] = [:]
 
     var selectedCourseId: String = "" {
         didSet {
@@ -262,6 +264,15 @@ final class MacSourcesModel {
     /// The running job on a course, for its card, sidebar row and banner.
     func runningJob(courseId: String) -> ActiveJob? {
         jobs.first { $0.courseId == courseId }
+    }
+
+    /// A run its AI activity shows as it happens. Scans have no activity of their own.
+    func liveRun(courseId: String) -> Bool {
+        jobs.contains { $0.courseId == courseId && $0.kind != "scan" }
+    }
+
+    func setReviews(_ count: Int, courseId: String) {
+        if reviewCounts[courseId] != count { reviewCounts[courseId] = count }
     }
 
     var selectedCourse: LibraryFolder? {
