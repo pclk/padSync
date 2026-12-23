@@ -30,7 +30,7 @@ enum MacTool: Identifiable {
 }
 
 extension MacAppModel {
-    /// Accept links from older builds without mounting the former web tool.
+    /// Links to a temporary task open its sheet over the current screen.
     func presentNativeTool(_ url: URLComponents) -> Bool {
         func param(_ name: String) -> String { url.queryItems?.first { $0.name == name }?.value ?? "" }
         switch url.path {
@@ -41,14 +41,6 @@ extension MacAppModel {
             tool = .settings("#" + fragment)
         case "/review":
             tool = .review(param("job"), param("notebook"), "")
-        case "/mac-tools":
-            if param("show") == "import" { tool = .imports(param("folder"), []); return true }
-            guard let hash = url.fragment, let data = Data(base64Encoded: hash), let value = try? JSONValue.parse(data) else {
-                notice = "This link is incomplete."
-                return true
-            }
-            if param("show") == "session" { resume(value, id: value.str("notebookId")) }
-            else { openCitation(value) }
         default: return false
         }
         return true

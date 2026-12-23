@@ -38,7 +38,6 @@ const screen = (path: string, load: () => Promise<ComponentType>) => {
 
 const appScreens = [
   screen("/", async () => (await import("@/components/Library")).default),
-  screen("/mac-tools", async () => (await import("@/components/MacReaderTools")).default),
   screen("/notebook", async () => (await import("@/components/NotebookEditor")).default),
   screen("/cards", async () => (await import("@/components/cards/CardsView")).default),
   screen("/sources", async () => (await import("@/components/sources/SourcesView")).default),

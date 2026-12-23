@@ -133,7 +133,10 @@ struct MacShellView: View {
         .onChange(of: app.route) { _, next in showNavigation = false; trackMounted(next) }
         .onChange(of: app.currentFolderId) { showNavigation = false }
         .onChange(of: app.paletteOpen) { if app.paletteOpen { showNavigation = false } }
-        .onChange(of: app.library.snapshot.loaded) { _, loaded in if loaded { app.restoreLastRoute() } }
+        .onChange(of: app.library.snapshot.loaded) { _, loaded in
+            if loaded { app.restoreLastRoute(); app.settleCourse() }
+        }
+        .onChange(of: app.library.snapshot.courses.map(\.id)) { app.settleCourse() }
     }
 
     private func trackMounted(_ route: MacRoute) {

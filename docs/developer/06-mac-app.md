@@ -233,7 +233,10 @@ preferences that belong to the optional writing editor.
 - **Links to other sites** open in the default browser.
 - **In a web view**, dialogue audio plays without a click (`mediaTypesRequiringUserActionForPlayback = []`), and
   the microphone is granted to padSync's own pages only; macOS asks once, for the app.
-- The **window's place** is remembered, and Safari → Develop → padSync inspects the page.
+- The **window's place** is remembered. A notebook or course that no longer exists opens the
+  Library instead (`restoreLastRoute` and `settleCourse` in `MacAppModel.swift`). Unit tests and
+  the Mac app check keep their places in a separate preferences suite, so running them never
+  changes where your installed app opens. Safari → Develop → padSync inspects the page.
 
 ## PDF rendering and printed layouts
 

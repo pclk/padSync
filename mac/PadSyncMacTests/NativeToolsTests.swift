@@ -15,9 +15,6 @@ final class NativeToolsTests: XCTestCase {
     }
 
     func testNativeDestinationsDoNotStartWebShell() throws {
-        let defaults = UserDefaults.standard, key = MacAppModel.lastRouteKey
-        let old = defaults.string(forKey: key)
-        defer { defaults.set(old, forKey: key) }
         let db = try AppDatabase.inMemory()
         let app = MacAppModel(store: MacStore(database: db, transport: Offline()), webController: WebController())
         app.navigate(to: "/cards?notebook=math&tab=cards&card=two&chat=1&thread=abc")

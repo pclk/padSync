@@ -21,7 +21,6 @@ enum LibraryDialog: Identifiable, Equatable {
     }
 }
 
-
 /// A labelled field in a dialog (`text-sm font-medium text-slate-800` over a `.field`).
 private struct DialogField<Content: View>: View {
     let label: String
@@ -235,7 +234,6 @@ struct NewNotebookDialog: View {
     }
 }
 
-
 private struct PaperPicker: View {
     @Binding var paper: MacPaper.Choice
     @Binding var pages: Int
@@ -296,54 +294,6 @@ private struct PaperPicker: View {
                     }.frame(height: 30)
                 }
             }
-        }
-    }
-}
-
-/// Wrapping chips (the presets).
-private struct FlowChips: View {
-    let items: [(String, Bool)]
-    let onPick: (Int) -> Void
-    var body: some View {
-        FlowLayout(spacing: 6) {
-            ForEach(items.indices, id: \.self) { i in
-                Button { onPick(i) } label: {
-                    Text(items[i].0)
-                        .font(Pad.font(12, .medium))
-                        .foregroundStyle(items[i].1 ? Pad.brand800 : Pad.textBody)
-                        .padding(.horizontal, 10)
-                        .frame(height: 26)
-                        .background(items[i].1 ? Pad.brand50 : Pad.surface, in: Capsule())
-                        .overlay(Capsule().strokeBorder(items[i].1 ? Pad.brand300 : Pad.borderStrong))
-                }
-                .buttonStyle(.plain)
-            }
-        }
-    }
-}
-
-/// Lays children out left to right, wrapping.
-struct FlowLayout: Layout {
-    var spacing: CGFloat = 6
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let width = proposal.width ?? 600
-        var x: CGFloat = 0, y: CGFloat = 0, row: CGFloat = 0
-        for s in subviews {
-            let size = s.sizeThatFits(.unspecified)
-            if x > 0, x + size.width > width { x = 0; y += row + spacing; row = 0 }
-            x += size.width + spacing
-            row = max(row, size.height)
-        }
-        return CGSize(width: width, height: y + row)
-    }
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        var x = bounds.minX, y = bounds.minY, row: CGFloat = 0
-        for s in subviews {
-            let size = s.sizeThatFits(.unspecified)
-            if x > bounds.minX, x + size.width > bounds.maxX { x = bounds.minX; y += row + spacing; row = 0 }
-            s.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
-            x += size.width + spacing
-            row = max(row, size.height)
         }
     }
 }

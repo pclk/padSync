@@ -3,9 +3,8 @@
 The browser runs a React [[single-page app|single-page-app]]. For drawing and
 gestures, see [Ink and the notebook editor](#md-ink-and-the-notebook-editor).
 
-Older Mac builds use `/mac-tools` (`MacReaderTools.tsx`) for imports, sources
-and session restore. Current builds use SwiftUI for those tasks and share editor
-preferences and the revision queue through `mac-tools.ts`.
+The Mac app uses SwiftUI for imports, sources and session restore. It shares editor
+preferences and the revision queue with this code through `src/lib/mac-tools.ts`.
 
 ## Built as static files
 
@@ -40,7 +39,6 @@ without a session.
 | `/cards?notebook=…` | `cards/CardsView.tsx` | Reviewing, approving and browsing flashcards, with the cards chat beside them. |
 | `/sources?course=…` | `sources/SourcesView.tsx` | Course files, processing and the orphan tray. Without a course it opens the library. |
 | `/review?job=…&notebook=…` | `ReviewView.tsx` | Inspect returned files and accept or reject proposed changes. |
-| `/mac-tools` | `MacReaderTools.tsx` | Compatibility route for earlier Mac clients. |
 | `/settings` | `SettingsView.tsx` | Device and account settings, AI models, device tokens, diagnostics. |
 | `/pencil-test`, `/pencil-lab` | `PencilTestView.tsx`, `PencilLab.tsx` | Recording raw Pencil input, and replaying it through the handwriting engine. |
 | `/doc` | `src/components/doc/` | This guide, rendered at build time from `docs/developer/`. |

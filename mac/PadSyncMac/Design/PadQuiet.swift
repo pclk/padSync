@@ -131,37 +131,6 @@ struct PadRelativeDate: View {
     }
 }
 
-// MARK: - Calm at rest (P-03)
-
-/// Shows its content only while the row is hovered, focused or selected; the space stays reserved
-/// so nothing shifts when it appears.
-struct RevealOnIntent: ViewModifier {
-    let visible: Bool
-    func body(content: Content) -> some View {
-        content.opacity(visible ? 1 : 0).allowsHitTesting(visible).accessibilityHidden(!visible)
-    }
-}
-
-extension View {
-    func revealOnIntent(_ visible: Bool) -> some View { modifier(RevealOnIntent(visible: visible)) }
-}
-
-/// The item menu affordance shown on hover or selection (L-016): the same actions as right-click.
-struct PadRowMenu<Items: View>: View {
-    let visible: Bool
-    @ViewBuilder let items: Items
-    var body: some View {
-        Menu { items } label: {
-            Image(systemName: "ellipsis").font(Pad.font(12, .semibold)).foregroundStyle(Pad.textMuted).frame(width: 24, height: 24)
-        }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
-        .fixedSize()
-        .help("More")
-        .revealOnIntent(visible)
-    }
-}
-
 // MARK: - Loading (M-076)
 
 /// A stable header's worth of muted placeholder rows while a collection first loads.

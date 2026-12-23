@@ -207,11 +207,11 @@ async function nativeShell(notebook, bridge) {
     await act("notebookLayout", { width: initialLayout.width, chat: true });
   }
   await act("open", { path: "/settings" });
-  await act("open", { path: "/sources" });
-  const afterNativeNav = await state();
-  check(afterNativeNav.shellMode === "native" && afterNativeNav.webStarted === false, "Notebook + Native Chat, Settings, and Course Sources open with zero WebKit boot", JSON.stringify({ shellMode: afterNativeNav.shellMode, webStarted: afterNativeNav.webStarted }));
+  const afterNativeNav = await act("open", { path: "/sources?course=gone" });
+  check(afterNativeNav.nativePath === "/", "A course page without its course opens the Library", afterNativeNav.nativePath);
+  check(afterNativeNav.shellMode === "native" && afterNativeNav.webStarted === false, "Notebook + Native Chat, Settings, and Library open with zero WebKit boot", JSON.stringify({ shellMode: afterNativeNav.shellMode, webStarted: afterNativeNav.webStarted }));
 
-  // The inline controls start the shared job service when a course arrives, before any button press.
+  // The inline controls start the shared job service when the course opens, before any button press.
   const courseId = "course-" + notebook;
   const now = Date.now();
   const row = (id, kind, data, n) => ({ id, kind, notebookId: courseId, parentId: "", deleted: 0, data, hlc: `${now}-000${n}-maccheck` });
@@ -222,7 +222,9 @@ async function nativeShell(notebook, bridge) {
     row("lab-" + notebook, "source", { name: "MATLAB Week 1.pdf", path: "MATLAB Week 1.pdf", size: 5000, state: "processed", class: "readable", origin: "folder", fingerprint: "lab", processed: { at: now, fingerprint: "lab", units: 0 }, modifiedAt: now, addedAt: now, seenAt: now }, 4),
   ] });
   const inline = await until(async () => {
-    const s = await state();
+    let s = await state();
+    // Until the course syncs, its page is the Library.
+    if (!s.nativePath.startsWith("/sources")) s = await act("open", { path: "/sources?course=" + courseId });
     return s.updatePagesCourse === courseId && s.sourcesWorkspace === "Pipeline" && s.workspaceReady && s.webStarted && s.shellMode === "native" && !s.hasSheet;
   }, 20000);
   check(!!inline, "Sources displays course processing and the live pipeline together without opening a sheet");

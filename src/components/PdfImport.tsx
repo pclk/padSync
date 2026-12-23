@@ -238,7 +238,7 @@ function report(files: ImportItem[], made: string[], errors: { name: string; err
 }
 
 /** `inline`: full dropzone card (shown when the library is empty); when false, only active import status/errors and the on-demand Import dialog render. */
-export default function PdfImport({ folderId, inline = true, books = false, ref, transfer }: { transfer?: string; folderId?: string; inline?: boolean; books?: boolean; ref?: Ref<PdfImportHandle> }) {
+export default function PdfImport({ folderId, inline = true, books = false, ref }: { folderId?: string; inline?: boolean; books?: boolean; ref?: Ref<PdfImportHandle> }) {
   const navigate = useNavigate();
   const { busy, status, problems, progress, preview: firstPage } = useSyncExternalStore(subscribe, () => state, () => state);
   const [local,setLocal] = useState(false), [offline,setOffline] = useState(false), [over,setOver] = useState(false);
@@ -246,16 +246,6 @@ export default function PdfImport({ folderId, inline = true, books = false, ref,
   const [sheetOpen, setSheetOpen] = useState(false);
   const [preview, setPreview] = useState(false);
   const [retry, setRetry] = useState<{ file: ImportItem; into: string; book: boolean }[]>([]);
-  const [queued, setQueued] = useState<File[]>([]);
-  useEffect(() => {
-    if (!transfer) return;
-    const receive = (event: Event) => {
-      const { id, file } = (event as CustomEvent<{ id: string; file: File }>).detail;
-      if (id === transfer && file instanceof File) setQueued(old => [...old, file]);
-    };
-    window.addEventListener("padsync-import", receive);
-    return () => window.removeEventListener("padsync-import", receive);
-  }, [transfer]);
   const [asking, setAsking] = useState<{ report: ConversionReport; answer: (ok: boolean) => void } | null>(null);
   useEffect(() => {
     let open: ((ok: boolean) => void) | null = null;
@@ -276,7 +266,6 @@ export default function PdfImport({ folderId, inline = true, books = false, ref,
       if (result.started) {
         const failures = result.results.flatMap((r, i) => !r.ok && items[i] && r.error !== "Not imported: cancelled at the preview." ? [{ file: items[i], into, book: asBook }] : []);
         setRetry(old => retrying ? [...old.filter(item => item.file !== items[0]), ...failures] : failures);
-        setQueued([]);
       }
       return result;
     });
@@ -359,7 +348,7 @@ export default function PdfImport({ folderId, inline = true, books = false, ref,
     </>;
   }
 
-  return <div id="pdf-import" data-transfer={transfer} data-over={over} className="dropzone flex flex-wrap items-center gap-x-4 gap-y-3 p-4 sm:p-5"
+  return <div id="pdf-import" data-over={over} className="dropzone flex flex-wrap items-center gap-x-4 gap-y-3 p-4 sm:p-5"
     onDragOver={e => { if (!dragHasFiles(e)) return; e.preventDefault(); e.stopPropagation(); if (!busy) setOver(true); }} onDragLeave={() => setOver(false)}
     onDrop={e => { if (!dragHasFiles(e)) return; e.preventDefault(); e.stopPropagation(); setOver(false); if (!busy) void run(e.dataTransfer.files); }}>
     <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-rose-50 text-lg text-rose-600"><Icon name="upload" /></span>
@@ -378,10 +367,6 @@ export default function PdfImport({ folderId, inline = true, books = false, ref,
       <input aria-label={`Import ${noun}`} type="file" accept={accept} multiple disabled={busy} className="sr-only" onChange={e => { void run(e.target.files && Array.from(e.target.files)); e.target.value = ''; }} />
     </label>
     {!books && <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => setSheetOpen(true)} title="Each question gets a page with room to work, its solution hidden until you reveal it">Import as problem sheet…</button>}
-    {!!queued.length && <div className="w-full space-y-2">
-      {queued.map((file, i) => <div className="truncate text-sm" key={i}>{file.name}</div>)}
-      <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void run(queued)}>Import selected files ({queued.length})</button>
-    </div>}
     {statusBlock}
     {previewDialog}
     {sheetOpen && <Suspense fallback={null}><ProblemSheetImport folderId={folderId || undefined} local={local || offline} onClose={() => setSheetOpen(false)} onOpen={(id) => navigate(`/notebook?id=${id}`)} /></Suspense>}

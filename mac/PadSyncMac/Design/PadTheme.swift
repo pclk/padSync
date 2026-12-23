@@ -110,46 +110,27 @@ extension NSColor {
 
 // MARK: - Card
 
-/// `.card`: 1px border, 16pt corners, the surface, a soft shadow; with `hover`, the lift the web
-/// cards get under the pointer (`hover:shadow-lift`); cards no longer move (P-10).
+/// `.card`: 1px border, 16pt corners, the surface and a soft shadow.
 struct PadCardModifier: ViewModifier {
     var radius: CGFloat = 16
-    var hover = false
-    var lift: CGFloat = 1
-    var selected = false
-    var dropTarget = false
-    @State private var hovering = false
 
     func body(content: Content) -> some View {
-        let up = hover && hovering
         content
             .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
             .background {
                 RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .fill(dropTarget ? Pad.brand50 : Pad.surface)
-                    .shadow(color: up ? Pad.shadowStrong : Pad.shadow, radius: up ? 6 : 1.5, y: up ? 4 : 1)
+                    .fill(Pad.surface)
+                    .shadow(color: Pad.shadow, radius: 1.5, y: 1)
             }
             .overlay {
                 RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .strokeBorder(selected ? Pad.brand500 : dropTarget ? Pad.brand500 : Pad.cardBorder, lineWidth: 1)
+                    .strokeBorder(Pad.cardBorder, lineWidth: 1)
             }
-            .overlay {
-                if selected {
-                    RoundedRectangle(cornerRadius: radius + 2, style: .continuous)
-                        .strokeBorder(Pad.brand500.opacity(0.4), lineWidth: 2)
-                        .padding(-2)
-                        .allowsHitTesting(false)
-                }
-            }
-            .animation(.easeOut(duration: 0.12), value: up)
-            .onHover { hovering = $0 }
     }
 }
 
 extension View {
-    func padCard(radius: CGFloat = 16, hover: Bool = false, lift: CGFloat = 1, selected: Bool = false, dropTarget: Bool = false) -> some View {
-        modifier(PadCardModifier(radius: radius, hover: hover, lift: lift, selected: selected, dropTarget: dropTarget))
-    }
+    func padCard(radius: CGFloat = 16) -> some View { modifier(PadCardModifier(radius: radius)) }
 }
 
 // MARK: - Buttons
@@ -394,56 +375,6 @@ struct PadIconTile: View {
     }
 }
 
-/// The padSync mark: the ink squiggle on a brand square (Icons.tsx `Logo`).
-struct PadLogo: View {
-    var size: CGFloat = 32
-    var body: some View {
-        Canvas { ctx, sz in
-            let s = sz.width / 24
-            var p = Path()
-            p.move(to: CGPoint(x: 4 * s, y: 17 * s))
-            p.addCurve(to: CGPoint(x: 11 * s, y: 9 * s), control1: CGPoint(x: 6.5 * s, y: 14 * s), control2: CGPoint(x: 8.5 * s, y: 9 * s))
-            p.addCurve(to: CGPoint(x: 15 * s, y: 15 * s), control1: CGPoint(x: 13.5 * s, y: 9 * s), control2: CGPoint(x: 12.5 * s, y: 15 * s))
-            p.addCurve(to: CGPoint(x: 20 * s, y: 10 * s), control1: CGPoint(x: 18 * s, y: 15 * s), control2: CGPoint(x: 18 * s, y: 12 * s))
-            ctx.stroke(p, with: .color(.white), style: StrokeStyle(lineWidth: 2 * s, lineCap: .round, lineJoin: .round))
-        }
-        .frame(width: size * 0.5625, height: size * 0.5625)
-        .frame(width: size, height: size)
-        .background(Pad.accent, in: RoundedRectangle(cornerRadius: size * 0.3125, style: .continuous))
-        .shadow(color: Pad.shadow, radius: 1, y: 1)
-    }
-}
-
-/// A modal in the window, as the web's `Dialog`: a dimmed backdrop and a card with a title.
-struct PadDialog<Content: View>: View {
-    let title: String
-    var width: CGFloat = 448
-    let onClose: () -> Void
-    @ViewBuilder let content: Content
-
-    var body: some View {
-        ZStack {
-            Pad.backdrop
-                .ignoresSafeArea()
-                .contentShape(Rectangle())
-                .onTapGesture(perform: onClose)
-            VStack(alignment: .leading, spacing: 0) {
-                Text(title)
-                    .font(Pad.font(16, .semibold))
-                    .foregroundStyle(Pad.text)
-                content
-            }
-            .padding(20)
-            .frame(width: width, alignment: .leading)
-            .padCard()
-            .shadow(color: Pad.shadowStrong, radius: 12, y: 6)
-            .padding(.vertical, 16)
-            .onExitCommand(perform: onClose)
-        }
-        .transition(.opacity.animation(.easeOut(duration: 0.12)))
-    }
-}
-
 /// `UndoToast` / status bars: a floating card at the foot of the window.
 struct PadToast<Trailing: View>: View {
     let message: String
@@ -499,18 +430,6 @@ struct PadTopBar<Content: View>: View {
             .background { WindowDragArea() }
             .background(Pad.surface)
             .overlay(alignment: .bottom) { Rectangle().fill(Pad.border).frame(height: 1) }
-    }
-}
-
-/// `<kbd>`: a key hint inside a button or a line of help.
-struct PadKbd: View {
-    let key: String
-    var body: some View {
-        Text(key)
-            .font(Pad.font(11, .medium).monospaced())
-            .padding(.horizontal, 4)
-            .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(.foreground.opacity(0.6), lineWidth: 1))
-            .opacity(0.7)
     }
 }
 

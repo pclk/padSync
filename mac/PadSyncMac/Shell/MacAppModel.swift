@@ -187,6 +187,7 @@ final class MacAppModel {
         }
         if target.route == .settings { settingsSection = target.settings }
         route = target.route
+        settleCourse()
     }
 
     func leaveSettings() { goBack() }
@@ -202,7 +203,7 @@ final class MacAppModel {
     }
     func persistRoute() {
         if case .web = route { return }
-        UserDefaults.standard.set(webPath, forKey: Self.lastRouteKey)
+        Self.places.set(webPath, forKey: Self.lastRouteKey)
     }
 
     var webPath: String {
@@ -236,6 +237,11 @@ final class MacAppModel {
     }
 
     static let lastRouteKey = "padsync.lastRoute"
+    /// Where this Mac keeps your place: the last screen and the notebooks you opened. The unit tests and
+    /// the Mac app check share the installed app's bundle id, so its preferences too. They keep their
+    /// places in a suite of their own, or the next launch would open on a test's course.
+    static let places: UserDefaults =
+        AppDelegate.underTest || Server.testBase != nil ? UserDefaults(suiteName: "com.weiheng.padsync.mac.check") ?? .standard : .standard
     /// ⌘K and the ⌘/ shortcuts sheet (P-12).
     var paletteOpen = false
     var shortcutsOpen = false
@@ -298,11 +304,12 @@ final class MacAppModel {
     }
 
     /// Puts the window back where it was last used (H-025). Called once the library has loaded, so a
-    /// notebook that was deleted meanwhile falls back to the library.
+    /// notebook or course that was deleted meanwhile falls back to the library.
     func restoreLastRoute() {
-        guard route == .library, let path = UserDefaults.standard.string(forKey: Self.lastRouteKey), path != "/" else { return }
+        guard route == .library, let path = Self.places.string(forKey: Self.lastRouteKey), path != "/" else { return }
         let next = MacRoute.from(path: path)
         if case .notebook(let id, _) = next, !library.snapshot.notebooks.contains(where: { $0.id == id }) { return }
+        if case .sources(let id) = next, course(for: id) == nil { return }
         if case .web = next { return }
         navigate(to: path)
     }
@@ -340,6 +347,28 @@ final class MacAppModel {
             }
         }
         route = next
+        settleCourse()
+    }
+
+    /// The course an address means: the one it names, or the first when it names none.
+    private func course(for id: String?) -> String? {
+        guard let id, !id.isEmpty else { return library.snapshot.courses.first?.id }
+        return library.snapshot.folderMap[id]?.courseCode == nil ? nil : id
+    }
+
+    /// A course page needs its course. Without one (a stale link, a course deleted on another device, no
+    /// courses yet) the Library opens instead, as `/sources` does on the web. Back skips the missing page.
+    func settleCourse() {
+        guard case .sources(let id) = route, library.snapshot.loaded, sources.courseSetup == nil else { return }
+        if let found = course(for: sources.selectedCourseId) ?? (id == nil ? course(for: nil) : nil) {
+            sources.selectedCourseId = found
+            return
+        }
+        let wasRestoring = restoring
+        restoring = true
+        defer { restoring = wasRestoring }
+        currentFolderId = ""
+        route = .library
     }
 
     func showCourse(_ id: String, panel: String) {
@@ -362,6 +391,7 @@ final class MacAppModel {
         }
         sources.workspaceTab = "Pipeline"
         route = .sources(courseId: courseId)
+        settleCourse()
     }
 
     func openNotebook(_ id: String, sectionId: String? = nil, offset: Double = 0) {
@@ -374,7 +404,7 @@ final class MacAppModel {
     func openChat(threadId: String, notebookId: String) {
         if notebookId == "sources" {
             openSources()
-            sources.requestedChat = threadId
+            if case .sources = route { sources.requestedChat = threadId }
             return
         }
         if notebookId.hasPrefix("cards:") {

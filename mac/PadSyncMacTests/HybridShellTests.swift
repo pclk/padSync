@@ -88,6 +88,59 @@ final class HybridShellTests: XCTestCase {
         XCTAssertEqual(app.sources.workspaceTab, "Pipeline")
     }
 
+    /// A course page without its course used to be a dead end ("Prepare your first course").
+    func testMissingCourseOpensTheLibrary() async throws {
+        let db = try AppDatabase.inMemory()
+        var course = Entity(id: "logic", kind: .folder, notebookId: "", parentId: "",
+                            data: .object(["name": .string("Logic"), "course": .object(["code": .string("CS1231S")])]),
+                            hlc: "", deleted: false, dirty: false)
+        try db.save([course])
+        let app = MacAppModel(store: MacStore(database: db, transport: StubTransport()), webController: WebController())
+        for _ in 0..<200 where app.library.snapshot.courses.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+
+        // Launch: a last place that's gone is the Library, with nothing to go Back to.
+        MacAppModel.places.set("/sources?course=gone", forKey: MacAppModel.lastRouteKey)
+        app.restoreLastRoute()
+        XCTAssertEqual(app.route, .library)
+        XCTAssertFalse(app.canGoBack)
+        MacAppModel.places.set("/sources?course=logic", forKey: MacAppModel.lastRouteKey)
+        app.restoreLastRoute()
+        XCTAssertEqual(app.route, .sources(courseId: "logic"))
+
+        // A stale link returns Back to where it was opened.
+        app.route = .chats
+        app.navigate(to: "/sources?course=gone")
+        XCTAssertEqual(app.route, .library)
+        app.goBack()
+        XCTAssertEqual(app.route, .chats)
+        // Sources without a course named is the first one.
+        app.openSources()
+        XCTAssertEqual(app.route, .sources(courseId: nil))
+        XCTAssertEqual(app.sources.selectedCourseId, "logic")
+
+        // The open course is deleted on another device, which leaves none.
+        app.openSources(courseId: "logic")
+        course.deleted = true
+        try db.save([course])
+        for _ in 0..<200 where !app.library.snapshot.courses.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        app.settleCourse()
+        XCTAssertEqual(app.route, .library)
+        app.openSources()
+        XCTAssertEqual(app.route, .library)
+    }
+
+    /// The tests run as the installed app's bundle id; its next launch must not open where they stopped.
+    func testTestsKeepTheirPlaceApartFromTheInstalledApp() throws {
+        let installed = UserDefaults.standard.string(forKey: MacAppModel.lastRouteKey)
+        let app = MacAppModel(store: MacStore(database: try AppDatabase.inMemory(), transport: StubTransport()), webController: WebController())
+        app.showCourse("only-in-this-test", panel: "Pipeline")
+        app.library.markOpened("only-in-this-test")
+        XCTAssertEqual(MacAppModel.places.string(forKey: MacAppModel.lastRouteKey), "/sources?course=only-in-this-test")
+        XCTAssertEqual(UserDefaults.standard.string(forKey: MacAppModel.lastRouteKey), installed)
+        XCTAssertNil(UserDefaults.standard.dictionary(forKey: MacLibraryModel.openedKey)?["only-in-this-test"])
+        MacAppModel.places.removeObject(forKey: MacLibraryModel.openedKey)
+    }
+
     func testFittedScaleIncludesMarginsAndScroller() {
         for width: CGFloat in [320, 360, 530, 760, 940, 1280, 1512] {
             for page: CGFloat in [1376, 1600] {
@@ -99,9 +152,6 @@ final class HybridShellTests: XCTestCase {
     }
 
     func testMacRoutesPreserveDeckAndReturnThroughTemporaryTools() throws {
-        let defaults = UserDefaults.standard
-        let saved = defaults.string(forKey: MacAppModel.lastRouteKey)
-        defer { defaults.set(saved, forKey: MacAppModel.lastRouteKey) }
         let db = try AppDatabase.inMemory()
         let app = MacAppModel(store: MacStore(database: db, transport: StubTransport()), webController: WebController())
         let url = try XCTUnwrap(URL(string: "padsync://cards?tab=cards&notebook=math&card=two"))

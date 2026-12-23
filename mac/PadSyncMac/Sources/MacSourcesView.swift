@@ -50,7 +50,10 @@ struct MacSourcesView: View {
                     Text("~/padSync/Courses/" + folderCode + "/").textSelection(.enabled)
                     Text("This links the course to that directory. Files already on disk stay where they are.").foregroundStyle(.secondary)
                     HStack {
-                        Button("Cancel") { model.courseSetup = nil }
+                        Button("Cancel") {
+                            model.courseSetup = nil
+                            if folder.courseCode == nil { app.goBack() } // not a course, so it has no page to show
+                        }
                         Button(folder.courseCode == nil ? "Make this a course" : "Save folder name") {
                             do {
                                 try setCourseCode(folderCode, folder.id)
@@ -62,10 +65,7 @@ struct MacSourcesView: View {
                 }.frame(maxWidth: 420).frame(maxWidth: .infinity, maxHeight: .infinity)
                     .onChange(of: folder.id, initial: true) { _, _ in folderCode = folder.courseCode ?? NewCourseDialog.suggestCode(folder.name) }
             } else if model.selectedCourse == nil {
-                PadEmpty(icon: "graduationcap", title: "Prepare your first course",
-                         message: "Create a course, add your syllabus and lectures, then make weekly study pages.") {
-                    Button("New course…") { panel = .course }.buttonStyle(.pad(.primary))
-                }.frame(maxWidth: .infinity, maxHeight: .infinity)
+                Spacer() // the course is still being read; one that's missing opens the Library (settleCourse)
             } else {
                 VStack(spacing: 0) {
                     header

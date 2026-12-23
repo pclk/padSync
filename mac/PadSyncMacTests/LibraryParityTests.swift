@@ -141,7 +141,7 @@ final class LibraryParityTests: XCTestCase {
         XCTAssertEqual(lib.continueNotebooks(limit: 1).first?.id, old)
         XCTAssertEqual(lib.continueNotebooks(limit: 1, excluding: [old]).map(\.id), [newer])
         XCTAssertTrue(lib.continueNotebooks(excluding: [old, newer]).isEmpty)
-        UserDefaults.standard.removeObject(forKey: MacLibraryModel.openedKey)
+        MacAppModel.places.removeObject(forKey: MacLibraryModel.openedKey)
     }
 
     func testPaperPatternsAndPreviewDrawing() throws {

@@ -132,8 +132,8 @@ final class MacLibraryModel {
 
     nonisolated static let openedKey = "padsync.library.opened"
 
-    nonisolated static func readOpened() -> [String: Int64] {
-        guard let raw = UserDefaults.standard.dictionary(forKey: openedKey) else { return [:] }
+    static func readOpened() -> [String: Int64] {
+        guard let raw = MacAppModel.places.dictionary(forKey: openedKey) else { return [:] }
         return raw.compactMapValues { ($0 as? NSNumber)?.int64Value }
     }
 
@@ -143,7 +143,7 @@ final class MacLibraryModel {
         next[id] = at
         let top = next.sorted { $0.value > $1.value }.prefix(24)
         opened = Dictionary(uniqueKeysWithValues: top.map { ($0.key, $0.value) })
-        UserDefaults.standard.set(opened.mapValues { NSNumber(value: $0) }, forKey: Self.openedKey)
+        MacAppModel.places.set(opened.mapValues { NSNumber(value: $0) }, forKey: Self.openedKey)
     }
 
     /// The notebooks opened or edited last across every folder (`continueNotebooks`).

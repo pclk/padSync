@@ -179,7 +179,7 @@ final class MacSourcesModel {
                     self.courses = courseList
                     self.sourcesByCourse = grouped
                     self.materials = materials
-                    if self.selectedCourse == nil { self.selectedCourseId = courseList.first?.id ?? "" }
+                    if self.selectedCourseId.isEmpty { self.selectedCourseId = courseList.first?.id ?? "" }
                     if self.selectedSource == nil { self.selectedSourceId = nil }
                 }
             } catch { self?.statusError = error.localizedDescription }

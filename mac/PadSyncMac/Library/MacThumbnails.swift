@@ -25,7 +25,7 @@ final class MacThumbnails {
         case cover
     }
 
-    /// One preview's image, observed by SwiftUI cards (`ContinueCard`, `MacBookshelfView`), so a
+    /// One preview's image, observed by SwiftUI cards (`LibraryPins`, `MacBookshelfView`), so a
     /// finished render redraws only that card.
     @MainActor @Observable
     final class Box {
@@ -181,7 +181,7 @@ final class MacThumbnails {
         disk.prefetchDisk(key: "\(kind.rawValue):\(notebookId)", notebookId: notebookId, stamp: stamp, kind: kind)
     }
 
-    /// The preview for `notebookId` at edit `stamp`, for SwiftUI cards (`ContinueCard`, `MacBookshelfView`).
+    /// The preview for `notebookId` at edit `stamp`, for SwiftUI cards (`LibraryPins`, `MacBookshelfView`).
     func box(_ notebookId: String, stamp: Int64, kind: Kind = .card) -> Box {
         let key = "\(kind.rawValue):\(notebookId)"
         let box = boxes[key] ?? Box()
