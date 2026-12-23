@@ -62,6 +62,48 @@ describe("a topic written in parts", () => {
     expect(String(summary.files["week.json"])).toContain("Preview 1. Preview 2. Preview 3.");
   });
 
+  it("deals a long lecture out in its own order, each topic only where it has slides", async () => {
+    // A real one (LinAlg week 2): the slide defining a linear equation went to the last of three calls, and
+    // the first two, asked about it from slides on row reduction, said the lecture never defined it.
+    const define = { id: "C2", label: "Linear equations", week: 1, parent: "C1" };
+    const deck = Array.from({ length: 26 }, (_, i) => slide(i + 1, i === 1 || i === 2 ? { concepts: ["C2"] } : {}));
+    const own = (id: string) => deck.filter((u) => u.concepts[0] === id);
+    const given: Record<string, { pages: string[]; part?: string; update?: boolean }>[] = [];
+    const agent: AgentTask = async (task) => {
+      if (task.phase !== "write") return {};
+      const names = Object.keys(task.files).filter((f) => f.endsWith(".jpg"));
+      const manifest = JSON.parse(String(task.files["pages.json"])) as { source: string }[];
+      expect(names).toHaveLength(manifest.length);
+      const rows = JSON.parse(String(task.files["concepts.json"])) as { concept: string; part?: string; update?: boolean; sources: { id: string; pageIndex: number }[] }[];
+      const page = (n: number) => manifest[n - 1].source.replace(/.*p\. /, "");
+      given.push(Object.fromEntries(rows.map((r) => [r.concept, { pages: r.sources.map((x) => page(x.pageIndex)), part: r.part, update: r.update }])));
+      return Object.fromEntries(rows.map((r) => [r.concept, { body: r.sources.map((x) => ({ t: "say", text: `Slide ${page(x.pageIndex)}.`, cite: [x.id] })) }]));
+    };
+    const all = new Map([[topic.id, topic], [define.id, define]]);
+    const o = { ...options(agent), concepts: [topic, define], tree: all, units: own, nearby: new Map([["C2", deck.slice(18, 22)]]) };
+    const w = await writeWeek(o);
+    expect(given.map((g) => Object.keys(g))).toEqual([["C1", "C2"], ["C1"], ["C1"]]);
+    expect(given[0].C2).toEqual({ pages: ["2", "3"], part: undefined, update: undefined });
+    expect(given.map((g) => g.C1.part)).toEqual(["1 of 3", "2 of 3", "3 of 3"]);
+    expect(given.flatMap((g) => g.C1.pages)).toEqual(own("C1").map((u) => String(u.page)));
+    // One joined out of order before this was fixed is written once more, and then kept.
+    for (const dir of ["compose", "sections"]) for (const f of await readdir(join(root, dir))) {
+      if (!f.endsWith(".json") || f.startsWith("week-")) continue;
+      const v = JSON.parse(await readFile(join(root, dir, f), "utf8"));
+      const c = (v.section ?? v) as Composed;
+      delete c.inOrder;
+      if (c.concept === "C1") c.body.reverse();
+      await writeFile(join(root, dir, f), JSON.stringify(v));
+    }
+    given.length = 0;
+    const again = (await writeWeek(o)).composed.get("C1");
+    // On its own it has 24 pages, so two calls.
+    expect(given.flatMap((g) => Object.keys(g))).toEqual(["C1", "C1"]);
+    expect(again?.body).toEqual(w.composed.get("C1")?.body);
+    await writeWeek(o);
+    expect(given).toHaveLength(2);
+  });
+
   it("writes a section that lost its earlier previews once more, but not in a run that only reads the cache", async () => {
     const agent = writer();
     await writeWeek(options(agent as AgentTask));

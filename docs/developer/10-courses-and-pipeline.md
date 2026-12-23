@@ -452,7 +452,9 @@ a preliminary maths reading or handwriting review. A short list of plausible top
 in one approved week can share an image. If the scope is wider, a reader can route
 unmatched images from short text hints. Files with unresolved pages stay pending.
 The bridge sends each original once per batch of up to twelve images and splits
-longer sheets into further batches. The selected writer must accept images.
+longer lectures into further batches, in the lecture's own order. A topic goes only to
+the batches that hold its own pages, so a definition is written before what uses it.
+The selected writer must accept images.
 For long books without explicit ranges, a complete match for
 every selected leaf topic can replace outline mapping. Balanced selects up to five
 matching pages per topic, Learning-first up to three. Explicit ranges and the
@@ -787,7 +789,8 @@ partial rewrites or missing summaries require a separate call.
 
    A concept with more than twelve page originals is written in even **parts**. `appendBlocks` joins
    them, so the preview, guesses, watch lines and *check yourself* questions cover every part. A
-   retained section that large with no part count is written once more. An explanation may use
+   retained section that large with no part count is written once more, and so is one whose parts
+   weren't in the lecture's order (`outOfOrder`). An explanation may use
    Markdown, including headings, lists, tables and code. If it runs over 3,000 characters,
    `wholeText` ends it at the last whole paragraph or sentence, never inside a formula.
 

@@ -294,7 +294,7 @@ const MAX_PICKS = 4;
 export function bookPrompt(file: string) {
   return [
     "You are adding a course textbook to a university student's weekly study page in padSync. The page already teaches each concept from the lecturer's own files; the book goes in separate blocks beside it. The student must never have to open the book: whatever is worth having is shown on the page, as a picture of the lines you choose.",
-    `\`${file}\` has \`concepts\` (what the page already says, covers and works through in \`taught\`, and what the course's files don't give in \`missing\`) and \`sections\` of the book: each page's printed lines with their numbers, and \`answers\`, the lines at the back of the book with the answers to that section's exercises. It is scanned text, so formulas may be garbled; the student sees the real page.`,
+    `\`${file}\` has \`concepts\` (what the page already says, covers and works through in \`taught\`, and what the writer found the course's files don't give in \`missing\`, unless \`taught\` shows it is there after all) and \`sections\` of the book: each page's printed lines with their numbers, and \`answers\`, the lines at the back of the book with the answers to that section's exercises. It is scanned text, so formulas may be garbled; the student sees the real page.`,
     "",
     "For each concept choose at most four parts that add something the page doesn't have, most useful first:",
     '- `definition`, `explanation`, `example`: fills something in `missing`, which comes first, or explains what the page only states. Not a repeat of what is already there.',
