@@ -77,7 +77,7 @@ export function PipelinePanel({ course, sources, onError, picked = [], onPicked 
         <button className="btn btn-secondary btn-sm" disabled={busy} onClick={() => void start("concepts")}>
           {concepts.length ? "Look for new concepts" : "Propose concepts from the syllabus"}
         </button>
-        <CourseModelPicker key={course.id} courseId={course.id} code={course.data.course?.code} />
+        <CourseModelPicker panel running={busy} key={course.id} courseId={course.id} code={course.data.course?.code} />
         <button
           className="btn btn-primary btn-sm"
           disabled={busy || !!pendingPlan || !!proposal || !!refresh || !concepts.length || !todo.length}

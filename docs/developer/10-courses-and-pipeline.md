@@ -161,7 +161,7 @@ ranges. A held file, reuse, retry or missing usage report can change the result.
 
 ### Choosing weeks and checking files
 
-For optional controls on the Mac, open **Sources → Source scope and inspections → Inspect sources**.
+On the Mac, open **Source scope** to choose weeks or **Inspect sources** to review individual files.
 In the browser use **Study pages → Inspect sources**. Select **Only Week 1** to read that week's files. **Through Week 3** also collects
 late additions from weeks 1 and 2. **All weeks** is the initial setting. These choices stay
 with the course on this device, including scheduled updates. Ticking files narrows one update.
@@ -326,11 +326,17 @@ or the browser’s **Controls** to resume.
 **Assisted** requires approval before reading. **Autonomous** (default) runs
 immediately. All three use the same course model settings.
 
-Choose one model for all tasks or **Automatic** for the assignments below.
-**Customize by task** lets you change the course default without losing exceptions.
-For example, choose a model for **Transcribe maths** and leave the other tasks
-on the course default. Remove an exception to follow that default again.
-**Advanced** shows effort, login usage, fallbacks and retries.
+Open **Course model** to search by model or account. Choose a model, select
+**Reasoning effort** and save. **Auto** uses the model's own effort setting.
+The effort buttons on the update panel save immediately for this course.
+**Automatic** uses the task assignments below.
+
+Open **Model & effort by task** to change one task, such as **Transcribe maths**.
+Pinned tasks keep their own model and effort when you change the course default.
+Choose **Use course default** to remove one override or **Use for all tasks**
+to remove all task overrides and their fallbacks. Use **Fallback** for
+that task's backup or **Course fallbacks** to set an ordered list and retry options.
+**Restore automatic** clears all overrides and fallbacks in the draft.
 
 **Orchestrator (concepts and plans)** drafts the concept tree, plans reading
 and checks coverage. A single model selected for all tasks also takes over

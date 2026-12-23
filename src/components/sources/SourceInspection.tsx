@@ -44,28 +44,17 @@ const keyOf = (r: SelectionRow) => r.id + "-" + r.fingerprint + "-" + (r.choice.
 function Scope({ review: r }: { review: Review }) {
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <select
-        className="rounded-lg border border-slate-200 p-1.5"
-        aria-label="Weeks to update"
-        value={r.plan.mode}
-        onChange={(e) =>
-          r.edit({
-            mode: e.target.value as SourcePlan["mode"],
-            week: r.available.includes(r.plan.week) ? r.plan.week : (r.available[0] ?? 1),
-          })
-        }
-      >
-        <option value="all">All weeks</option>
-        <option disabled={!r.available.length} value="only">
-          Only
-        </option>
-        <option disabled={!r.available.length} value="through">
-          Through
-        </option>
-      </select>
+      <div role="group" aria-label="Weeks to update" className="flex max-w-full flex-wrap gap-1.5">
+        {(["all", "only", "through"] as const).map(mode =>
+          <button key={mode} type="button" className="btn btn-secondary !px-3 capitalize"
+            aria-pressed={r.plan.mode === mode} disabled={mode !== "all" && !r.available.length}
+            onClick={() => r.edit({ mode, week: r.available.includes(r.plan.week) ? r.plan.week : (r.available[0] ?? 1) })}>
+            {mode === "all" ? "All weeks" : mode}
+          </button>)}
+      </div>
       {r.plan.mode !== "all" && (
         <select
-          className="rounded-lg border border-slate-200 p-1.5"
+          className="field min-h-10 min-w-32 flex-1"
           aria-label="Teaching week"
           value={r.plan.week}
           onChange={(e) => r.edit({ week: +e.target.value })}

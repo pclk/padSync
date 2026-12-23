@@ -169,6 +169,7 @@ struct MacMaterialsView: View {
     @State private var error: String?
     @State private var submitting = false
     @State private var revision = 0
+    @State private var showScope = false
     @State private var inspecting = false
     @State private var handwriting = false
     @State private var planning = false
@@ -268,22 +269,27 @@ struct MacMaterialsView: View {
                 }
             }
             if let review, let flow = review.orchestration {
-                DisclosureGroup("Course model") {
-                    CourseModelMenu(route: review.courseModels, flow: flow, code: model.selectedCourse?.courseCode ?? "",
-                                    busy: busy) { edit in
-                        guard !busy else { throw CocoaError(.userCancelled) }
-                        submitting = true
-                        defer { submitting = false }
-                        let id = course
-                        let json = try await web.materials(["action": "models", "courseId": id, "modelEdit": edit, "picked": picked])
-                        guard id == model.selectedCourseId else { return }
-                        self.review = try JSONDecoder().decode(MaterialsReview.self, from: Data(json.utf8))
-                    }.id(course)
-                }
+                CourseModelPanel(route: review.courseModels, flow: flow, code: model.selectedCourse?.courseCode ?? "",
+                                busy: busy, running: job != nil) { edit in
+                    guard !busy else { throw CocoaError(.userCancelled) }
+                    submitting = true
+                    defer { submitting = false }
+                    let id = course
+                    let json = try await web.materials(["action": "models", "courseId": id, "modelEdit": edit, "picked": picked])
+                    guard id == model.selectedCourseId else { return }
+                    self.review = try JSONDecoder().decode(MaterialsReview.self, from: Data(json.utf8))
+                }.id(course)
             }
             if let inspection = review?.inspection, job == nil {
-                DisclosureGroup("Source scope and inspections") {
-                    MacScopePicker(data: inspection, change: planEdit)
+                VStack(alignment: .leading, spacing: 10) {
+                    Button { showScope.toggle() } label: {
+                        settingsRow("Source scope", detail: inspection.label, icon: "calendar",
+                                    arrow: showScope ? "chevron.up" : "chevron.down")
+                    }.buttonStyle(.plain).accessibilityValue(showScope ? "Expanded" : "Collapsed")
+                    if showScope {
+                        MacScopePicker(data: inspection, change: planEdit)
+                        Text("Applies to scheduled updates too.").font(Pad.xs).foregroundStyle(Pad.textMuted)
+                    }
                     HStack {
                         Button("Inspect sources…") { inspecting = true }.buttonStyle(.link)
                         Button("Review handwriting…") { handwriting = true }.buttonStyle(.link)
@@ -296,7 +302,6 @@ struct MacMaterialsView: View {
                             _ = try await web.materials(["action":"decideInk","courseId":course,"decision":d,"stamp":row.stamp])
                         }, render: { send("renderInk") })
                     }
-                    Text("Applies to scheduled updates too.").font(Pad.xs).foregroundStyle(.secondary)
                 }.disabled(busy).sheet(isPresented: $inspecting) {
                     if let data = review?.inspection {
                         MacSourceInspection(data: data, model: model, web: web, course: course, busy: busy, error: error, change: planEdit) {
@@ -307,10 +312,9 @@ struct MacMaterialsView: View {
                 }
             }
             if let flow = review?.orchestration, job == nil {
-                DisclosureGroup("Strategy · " + flow.config.modeLabel) {
-                    Button("Edit strategy…") { planning = true }.buttonStyle(.link)
-
-                }.disabled(busy).sheet(isPresented: $planning) {
+                Button { planning = true } label: {
+                    settingsRow("Edit strategy", detail: flow.config.modeLabel, icon: "list.bullet.clipboard")
+                }.buttonStyle(.plain).disabled(busy).sheet(isPresented: $planning) {
                     MacCourseWorkflow(data: flow, config: flow.config) { value in
                         planning = false
                         send("workflow", ["workflow": value, "picked": picked])
@@ -385,6 +389,16 @@ struct MacMaterialsView: View {
         .onChange(of: pending.map(\.id)) { _, _ in revision += 1 }
         .onChange(of: selection) { _, _ in revision += 1 }
         .onChange(of: model.currentMaterials.topics.map(\.id)) { _, _ in revision += 1 }
+    }
+
+    private func settingsRow(_ title: String, detail: String, icon: String, arrow: String = "chevron.right") -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: icon).foregroundStyle(Pad.brand700).frame(width: 20)
+            Text(title).font(Pad.smMedium)
+            Spacer(minLength: 0)
+            Text(detail).font(Pad.sm).foregroundStyle(Pad.textMuted).multilineTextAlignment(.trailing)
+            Image(systemName: arrow).font(Pad.xs).foregroundStyle(Pad.textMuted)
+        }.frame(minHeight: 36).contentShape(Rectangle())
     }
 
     @ViewBuilder private func controls(_ data: MaterialsReview) -> some View {
