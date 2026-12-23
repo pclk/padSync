@@ -28,7 +28,7 @@ struct MacAccountTool: View {
     var body: some View {
         VStack(spacing: 0) {
             if !error.isEmpty { PadInlineError(message: error, fixTitle: "Retry") { Task { await load() } }.padding() }
-            Form {
+            PadForm {
                 switch item {
                 case "#devices": devices
                 case "#models": usage
@@ -37,9 +37,9 @@ struct MacAccountTool: View {
                     Text("Applies to the writing editor on this Mac. Other devices keep their own settings.").foregroundStyle(.secondary)
                     if item == "#gestures" { gestures } else { lasso }
                 }
-            }.formStyle(.grouped)
+            }.padding(.horizontal, 18)
             HStack {
-                if loading { ProgressView().controlSize(.small) }
+                if loading { ProgressView() }
                 if saved { Text("Saved").foregroundStyle(.secondary) }
                 Spacer()
                 if item == "#gestures" || item == "#lasso" {
@@ -49,13 +49,13 @@ struct MacAccountTool: View {
             }.padding()
         }
         .disabled(loading).task { await load() }
-        .alert("Sign out \(revoke?.str("label") ?? "device")?", isPresented: Binding(get: { revoke != nil }, set: { if !$0 { revoke = nil } })) {
-            Button("Cancel", role: .cancel) {}
-            Button("Sign out", role: .destructive) {
-                guard let id = revoke?.rowID, !id.isEmpty else { return }
-                Task { await load(revoking: id) }
-            }
-        } message: { Text("Its notebooks stay on the device. Sync stops until it signs in again.") }
+        .padDialog("Sign out \(revoke?.str("label") ?? "device")?",
+                   isPresented: Binding(get: { revoke != nil }, set: { if !$0 { revoke = nil } }),
+                   message: "Its notebooks stay on the device. Sync stops until it signs in again.",
+                   action: "Sign out", cancel: "Cancel", destructive: true) {
+            guard let id = revoke?.rowID, !id.isEmpty else { return }
+            Task { await load(revoking: id) }
+        }
     }
 
     func load(_ input: JSONValue? = nil, revoking: String? = nil) async {
@@ -121,7 +121,7 @@ struct MacAccountTool: View {
         let accounts = data["accounts"]?.array ?? []
         if accounts.isEmpty && !loading && error.isEmpty { Text("No usage readings yet. Check the bridge on your Mac.") }
         ForEach(accounts, id: \.accountKey) { account in
-            Section(account.str("account") + "  " + account.str("plan")) {
+            PadFormSection(account.str("account") + "  " + account.str("plan")) {
                 ForEach(account["windows"]?.array ?? [], id: \.rowID) { line in
                     usageLine(line)
                 }
@@ -141,12 +141,12 @@ struct MacAccountTool: View {
 
     private var performance: some View {
         Group {
-            Section("Estimated monthly plan usage") {
+            PadFormSection("Estimated monthly plan usage") {
                 ForEach(data["resources"]?.array ?? [], id: \.settingKey) { row in
                     LabeledContent(row.str("label"), value: (row["share"]?.jsNumber ?? 0).formatted(.percent.precision(.fractionLength(1))))
                 }
             }
-            Section("Web editor · last 24 hours") {
+            PadFormSection("Web editor · last 24 hours") {
                 ForEach(data["samples"]?.array ?? [], id: \.rowID) { row in
                     LabeledContent(row.rowID.capitalized, value: row["n"] == nil ? "No samples" : "\(row.num("median")) ms median · \(row.num("p95")) ms p95")
                 }
@@ -159,15 +159,14 @@ struct MacAccountTool: View {
     }
     private func number(_ key: String, _ label: String, _ range: ClosedRange<Int>, _ step: Int) -> some View {
         let n = field(key, get: { Int($0.jsNumber ?? Double(range.lowerBound)) }, set: { .int(Int64($0)) })
-        return Stepper("\(label) · \(n.wrappedValue)", value: n, in: range, step: step)
+        return PadStepper("\(label) · \(n.wrappedValue)", value: n, in: range, step: step)
     }
     private func toggle(_ key: String, _ label: String) -> some View {
         Toggle(label, isOn: field(key, get: { $0.bool ?? false }, set: JSONValue.bool))
     }
     private func choice(_ key: String, _ label: String, _ options: [(String, String)]) -> some View {
-        Picker(label, selection: field(key, get: { $0.string ?? options.first?.0 ?? "" }, set: JSONValue.string)) {
-            ForEach(options, id: \.0) { Text($0.1).tag($0.0) }
-        }
+        PadSelect(selection: field(key, get: { $0.string ?? options.first?.0 ?? "" }, set: JSONValue.string),
+                  options: options, title: label)
     }
     private var gestures: some View {
         Group {

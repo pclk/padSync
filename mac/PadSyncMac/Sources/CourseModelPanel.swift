@@ -103,7 +103,7 @@ struct CourseModelPanel: View {
             if let error { PadInlineError(message: error) }
         }.padding(12).background(Pad.slate50, in: RoundedRectangle(cornerRadius: 13))
             .disabled(busy)
-            .sheet(item: $editor) { target in
+            .padSheet(item: $editor) { target in
                 CourseModelEditor(flow: flow, code: code, route: route, draft: route.config, role: target.task, save: save)
             }
     }
@@ -244,11 +244,11 @@ struct CourseModelEditor: View {
                 Text(role?.label ?? "Course default").font(Pad.baseMedium)
                 Spacer()
                 if role == nil && !draft.roles.isEmpty && draft.base.model?.hasPrefix("antigravity:") != true {
-                    Button("Use for all tasks") { draft.roles = [:] }.buttonStyle(.link)
+                    Button("Use for all tasks") { draft.roles = [:] }.buttonStyle(PadRowStyle(link: true))
                         .help("Remove task overrides and their fallbacks from this draft")
                 }
                 if let role, draft.roles[role.id] != nil {
-                    Button("Use course default") { draft.roles[role.id] = nil; taskBackup = false }.buttonStyle(.link)
+                    Button("Use course default") { draft.roles[role.id] = nil; taskBackup = false }.buttonStyle(PadRowStyle(link: true))
                 }
             }
             if let role {

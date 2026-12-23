@@ -181,7 +181,7 @@ final class TestControlServer {
                 window.setContentSize(NSSize(width: width, height: height))
             }
             content.layoutSubtreeIfNeeded()
-            var result: [String: Any] = ["width": content.bounds.width]
+            var result: [String: Any] = ["width": content.bounds.width, "height": content.bounds.height]
             let column = app.appModel.currentNotebook?.column
             if let column, let scroll = column.enclosingScrollView {
                 let viewport = scroll.contentView.bounds

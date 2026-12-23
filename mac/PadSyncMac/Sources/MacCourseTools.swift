@@ -45,7 +45,7 @@ struct MacCourseTools: View {
                     .init(value: "Offline", label: "Offline", icon: "arrow.down.circle", help: "Download course PDFs")
                 ])
                 Spacer()
-                if busy { ProgressView().controlSize(.small) }
+                if busy { ProgressView() }
                 if ["workbook", "pdf"].contains(operation) {
                     Button("Cancel export") { Task { _ = try? await request("cancel") } }
                 }
@@ -54,7 +54,7 @@ struct MacCourseTools: View {
             if !error.isEmpty { PadInlineError(message: error).padding(.horizontal) }
             if !status.isEmpty { Text(status).textSelection(.enabled) }
             if !pending.isEmpty { Text("Processing · " + pending).foregroundStyle(.secondary) }
-            CoursePanels {
+            PadForm {
                 switch section {
                 case "Print": printing
                 case "Offline": offline
@@ -150,12 +150,13 @@ struct MacCourseTools: View {
 
     @ViewBuilder private var practice: some View {
         if let plan = diagnostic["diagnostic"] {
-            CoursePanel("Diagnostic · " + diagnostic.str("concept")) {
+            PadFormSection("Diagnostic · " + diagnostic.str("concept")) {
                 let id = diagnostic.str("jobId")
                 if choose {
                     Text("The result is inconclusive. Choose a gap to practise.")
                     ForEach(plan.rows("hypotheses"), id: \.rowID) { h in
                         Button(h.str("label")) { run("answer", ["answers": answers, "checkId": id, "section": h.rowID]) }
+                            .buttonStyle(PadRowStyle(link: true))
                     }
                 } else if !plan.str("singleCause").isEmpty {
                     Text(plan.str("singleCause"))
@@ -168,19 +169,17 @@ struct MacCourseTools: View {
                             next[q.rowID] = option.rowID
                             if next.count == plan.rows("questions").count { run("answer", ["checkId": id, "answers": next]) }
                             else { answers = next }
-                        }
+                        }.buttonStyle(PadRowStyle(link: true))
                     }
                 }
                 Button("Dismiss diagnostic") { run("close", ["checkId": id]) }
             }
         }
-        CoursePanel("Practice") {
+        PadFormSection("Practice") {
             Button("Practise weak spots from conversations") { run("practice") }
             if !data.rows("topics").isEmpty {
-                Picker("Topic", selection: $topic) {
-                    ForEach(data.rows("topics"), id: \.rowID) { t in Text(t.str("label")).tag(t.rowID) }
-                }
-                HStack {
+                PadSelect(selection: $topic, options: data.rows("topics").map { ($0.rowID, $0.str("label")) }, title: "Topic")
+                PadActions {
                     Button("Try a problem") { run("own", ["section": topic]) }
                     Button("Run diagnostic") { run("diagnostic", ["section": topic]) }
                     Button("Try a new setting") { run("transfer", ["section": topic]) }
@@ -188,9 +187,10 @@ struct MacCourseTools: View {
             }
             ForEach(data.rows("due"), id: \.rowID) { d in
                 Button("Follow-up check · " + d.str("concept")) { run("followup", ["section": d.str("concept"), "checkId": d.rowID]) }
+                    .buttonStyle(PadRowStyle(link: true))
             }
         }
-        CoursePanel("Review worksheet") {
+        PadFormSection("Review worksheet") {
             if data.rows("mistakes").isEmpty { Text("After you practise, choose mistakes here to build a worksheet.").foregroundStyle(.secondary) }
             ForEach(data.rows("mistakes"), id: \.rowID) { m in
                 Toggle(m.str("title") + " · " + String(m.str("prompt").prefix(130)), isOn: Binding(get: { chosen.contains(m.rowID) }, set: { on in
@@ -201,11 +201,11 @@ struct MacCourseTools: View {
                 Button("Build worksheet (\(chosen.count))") { run("worksheet", ["picked": Array(chosen)]) }.disabled(chosen.isEmpty)
             }
         }
-        CoursePanel("Course exam") {
-            Stepper("\(duration) minutes", value: $duration, in: 5...600, step: 5)
-            Stepper("\(count) questions", value: $count, in: 1...30)
-            TextField("Permitted formula sheet", text: $formulaSheet, axis: .vertical).lineLimit(2...8)
-            HStack {
+        PadFormSection("Course exam") {
+            PadStepper("\(duration) minutes", value: $duration, in: 5...600, step: 5)
+            PadStepper("\(count) questions", value: $count, in: 1...30)
+            TextField("Permitted formula sheet", text: $formulaSheet, axis: .vertical).padInput().lineLimit(2...8)
+            PadActions {
                 Button("Save format") { run("format", ["minutes": duration, "count": count, "note": formulaSheet]) }
                 Button("Practice exam") { run("exam", ["mode": "practice"]) }
                 Button("Timed mock exam") { run("exam", ["mode": "timed-mock"]) }.disabled(data["format"] == nil)
@@ -214,26 +214,25 @@ struct MacCourseTools: View {
     }
 
     private func paperPicker(_ value: Binding<String>) -> some View {
-        Picker("Paper", selection: value) { Text("A4").tag("a4"); Text("US Letter").tag("letter") }
+        PadSelect(selection: value, options: [("a4", "A4"), ("letter", "US Letter")], title: "Paper")
     }
 
     @ViewBuilder private var printing: some View {
-        CoursePanel("Printable workbook") {
+        PadFormSection("Printable workbook") {
             paperPicker($paper)
-            Picker("Writing space", selection: $template) {
-                ForEach(["plain", "lines", "grid", "dots"], id: \.self) { Text($0.capitalized).tag($0) }
-            }
-            Stepper("Up to \(questions) questions", value: $questions, in: 1...100)
+            PadSelect(selection: $template,
+                options: ["plain", "lines", "grid", "dots"].map { ($0, $0.capitalized) }, title: "Writing space")
+            PadStepper("Up to \(questions) questions", value: $questions, in: 1...100)
             Toggle("Include answer key", isOn: $answerKey)
             Button("Export workbook PDF…") {
                 let options: [String: Any] = ["maxQuestions": questions, "paper": paper, "template": template, "includeAnswerKey": answerKey]
                 run("workbook", ["workbook": options])
             }
         }
-        CoursePanel("Reference sheet") {
+        PadFormSection("Reference sheet") {
             paperPicker($sheetPaper)
-            Picker("Orientation", selection: $orientation) { Text("Portrait").tag("portrait"); Text("Landscape").tag("landscape") }
-            Stepper("Maximum \(pages) pages", value: $pages, in: 1...8)
+            PadSelect(selection: $orientation, options: [("portrait", "Portrait"), ("landscape", "Landscape")], title: "Orientation")
+            PadStepper("Maximum \(pages) pages", value: $pages, in: 1...8)
             Button("Apply layout") { run("sheetFormat", ["pages": pages, "paper": sheetPaper, "orientation": orientation]) }
             Text("\(sheet.num("columns")) columns · \(sheet["fontSizePt"]?.pretty ?? "") pt · \(sheet.rows("overflow").count) items over the limit")
             ForEach(sheet.rows("items"), id: \.rowID) { i in
@@ -245,8 +244,8 @@ struct MacCourseTools: View {
                     Button("Remove") { run("sheetRemove", ["section": i.rowID]) }
                 }
             }
-            TextField("Markdown note or LaTeX formula", text: $entry, axis: .vertical).lineLimit(2...6)
-            HStack {
+            TextField("Markdown note or LaTeX formula", text: $entry, axis: .vertical).padInput().lineLimit(2...6)
+            PadActions {
                 Button("Add note") { run("sheetText", ["note": entry]) }.disabled(entry.isEmpty)
                 Button("Add formula") { run("sheetFormula", ["note": entry]) }.disabled(entry.isEmpty)
                 Button("Add figure…") { addImage() }
@@ -272,7 +271,7 @@ struct MacCourseTools: View {
     }
 
     private var offline: some View {
-        CoursePanel("Notebook PDFs on this Mac") {
+        PadFormSection("Notebook PDFs on this Mac") {
             Text("\(data.rows("pdfs").count - missing.count) of \(data.rows("pdfs").count) downloaded")
             ForEach(Array(missing.enumerated()), id: \.offset) { _, file in Text(file.str("name") + " · " + file.str("notebookTitle")) }
             if download != nil { Button("Cancel download") { download?.cancel() } }
@@ -295,33 +294,3 @@ struct MacCourseTools: View {
 }
 
 /// Use the same inset surfaces as the course dashboard without the system form background.
-struct CoursePanels<Content: View>: View {
-    @ViewBuilder var content: Content
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) { content }
-                .frame(maxWidth: 900).padding(.vertical, 6)
-                .frame(maxWidth: .infinity)
-        }
-    }
-}
-
-struct CoursePanel<Content: View>: View {
-    let title: String
-    let content: Content
-
-    init(_ title: String, @ViewBuilder content: () -> Content) {
-        self.title = title
-        self.content = content()
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(title).font(Pad.baseMedium).accessibilityAddTraits(.isHeader)
-            content
-                .font(Pad.sm).foregroundStyle(Pad.textBody)
-                .controlSize(.regular).textFieldStyle(.roundedBorder)
-        }.frame(maxWidth: .infinity, alignment: .leading).padding(20).padCard(radius: 14)
-    }
-}

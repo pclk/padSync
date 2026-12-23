@@ -111,13 +111,11 @@ struct MacProcessingView: View {
                         Text("The writer reads original pages directly. Switch to Source-faithful to transcribe and verify.")
                             .foregroundStyle(Pad.textMuted).fixedSize(horizontal: false, vertical: true)
                     } else {
-                        Picker("New maths pages per PDF", selection: Binding(
+                        PadSelect(selection: Binding(
                             get: { preset.maxMathsPages ?? -1 },
                             set: { configure(preset.id, ["maxMathsPages": $0]) }
-                        )) {
-                            Text("No limit").tag(-1)
-                            ForEach(limits, id: \.self) { n in Text(String(n)).tag(n) }
-                        }
+                        ),
+                            options: [(-1, "No limit")] + limits.map { ($0, String($0)) }, title: "New maths pages per PDF")
                         Text("Held PDFs stay pending. The maths limit applies after textbook mapping and skips cached pages. Each new page can take up to three readings.")
                             .foregroundStyle(Pad.textMuted).fixedSize(horizontal: false, vertical: true)
                     }

@@ -8,14 +8,14 @@ struct NotebookEditControls: View {
         ZStack {
             if editor.processing {
                 bar {
-                    ProgressView().controlSize(.small)
+                    ProgressView()
                     Text("Preparing image…")
                 }
             } else if editor.crop != nil {
                 bar {
                     Button("Reset") { editor.beginCrop() }
                     Button("Cancel") { editor.setCrop(nil) }
-                    Button("Apply Crop") { editor.applyCrop() }.buttonStyle(.borderedProminent)
+                    Button("Apply Crop") { editor.applyCrop() }.buttonStyle(.padPrimary)
                 }
             } else if let item = editor.selection {
                 bar {
@@ -35,24 +35,21 @@ struct NotebookEditControls: View {
             }
         }
         .padding(.bottom, 14)
-        .sheet(item: $editor.draft, onDismiss: {
+        .padSheet(item: $editor.draft, onDismiss: {
             editor.error = nil
             editor.column?.window?.makeFirstResponder(editor.column)
         }) { draft in
             NotebookTextSheet(editor: editor, draft: draft)
         }
-        .alert("Notebook edit", isPresented: Binding(
+        .padDialog("Notebook edit", isPresented: Binding(
             get: { editor.error != nil && editor.draft == nil },
             set: { if !$0 { editor.error = nil } }
-        )) {
-            Button("OK") { editor.error = nil }
-        } message: { Text(editor.error ?? "") }
+        ), message: editor.error ?? "")
     }
 
     private func bar<Content: View>(@ViewBuilder content: () -> Content) -> some View {
         HStack(spacing: 8, content: content)
-            .buttonStyle(.borderless)
-            .controlSize(.small)
+            .buttonStyle(.pad(.ghost, small: true))
             .padding(.horizontal, 14).padding(.vertical, 9)
             .background(Pad.surface, in: Capsule())
             .overlay(Capsule().strokeBorder(Pad.cardBorder))
@@ -79,21 +76,22 @@ private struct NotebookTextSheet: View {
             HStack {
                 Text(draft.original.hlc.isEmpty ? "Add text box" : "Edit text").font(.headline)
                 Spacer()
-                Stepper("Size \(Int(size))", value: $size, in: 8...96)
+                PadStepper("Size \(Int(size))", value: $size, in: 8...96)
                     .monospacedDigit().fixedSize()
             }
             TextEditor(text: $text)
+                .scrollContentBackground(.hidden)
                 .font(.system(size: min(32, max(12, size))))
                 .focused($focused)
-                .padding(6)
-                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Pad.cardBorder))
+                .padding(9).background(Pad.surface, in: RoundedRectangle(cornerRadius: 10))
+                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(focused ? Pad.brand500 : Pad.borderStrong))
             if let error = editor.error { Text(error).foregroundStyle(.red) }
             HStack {
                 Spacer()
                 Button("Cancel") { editor.draft = nil }.keyboardShortcut(.cancelAction)
                 Button("Save") { editor.finishText(draft.original, text: text, size: size) }
                     .keyboardShortcut(.return, modifiers: .command)
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.padPrimary)
                     .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }

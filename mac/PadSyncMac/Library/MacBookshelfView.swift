@@ -44,7 +44,7 @@ struct MacBookshelfView: View {
                     .buttonStyle(LibraryPill(primary: true))
             }
             .padding(.horizontal, 22).frame(height: 72).background(WindowDragArea())
-            if let status = model.importStatus { HStack { ProgressView().controlSize(.small); Text(status) } }
+            if let status = model.importStatus { HStack { ProgressView(); Text(status) } }
             if let error = model.importError {
                 PadInlineError(message: error, fixTitle: "Choose again", fix: importBook).padding(.horizontal, 30)
             }
@@ -133,13 +133,13 @@ struct MacBookshelfView: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text(b.title).font(.system(size: 17, weight: .semibold)).lineLimit(2)
                 if let a = author(b) { Text(a).foregroundStyle(Pad.slate500).lineLimit(1) }
-                Button("Start reading  →") { app.openNotebook(b.id) }.buttonStyle(.link).padding(.top, 10)
+                Button("Start reading  →") { app.openNotebook(b.id) }.buttonStyle(PadRowStyle(link: true)).padding(.top, 10)
             }.frame(maxWidth: .infinity, alignment: .leading)
             MoreMenu { bookMenu(b) }
         }
         .padding(22)
         .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(Pad.border) }
-        .contextMenu { bookMenu(b) }
+        .padContextMenu { bookMenu(b) }
     }
 
     private func bookDetail(_ b: LibraryNotebook) -> some View {
@@ -155,7 +155,7 @@ struct MacBookshelfView: View {
                                     LibraryBrowserRow(title: item.title, subtitle: status(item), active: b.id == item.id) {
                                         cover(item).frame(width: 34, height: 48).clipShape(RoundedRectangle(cornerRadius: 4))
                                     } trailing: { EmptyView() }
-                                }.buttonStyle(.plain).contextMenu { bookMenu(item) }
+                                }.buttonStyle(.plain).padContextMenu { bookMenu(item) }
                             }
                         }
                     }
@@ -175,7 +175,7 @@ struct MacBookshelfView: View {
                         }.buttonStyle(LibraryPill(primary: true))
                         MoreMenu { bookMenu(b) }
                     }
-                    Button("Back to Books") { detailID = nil }.buttonStyle(.link)
+                    Button("Back to Books") { detailID = nil }.buttonStyle(PadRowStyle(link: true))
                 }.frame(maxWidth: .infinity).padding(38)
             }.background(Pad.slate100, in: RoundedRectangle(cornerRadius: 20))
         }.padding(.leading, 20).padding(.trailing, 12).padding(.bottom, 12)
@@ -197,7 +197,7 @@ struct MacBookshelfView: View {
             }
             .padding(.top, 6)
         }
-        .contextMenu { bookMenu(b) }
+        .padContextMenu { bookMenu(b) }
     }
 
     @ViewBuilder

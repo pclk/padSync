@@ -205,8 +205,8 @@ struct MacImportSheet: View {
                     ForEach(drafts.indices, id: \.self) { i in
                         let matching = drafts[i].str("matchedBy")
                         Text("Question " + drafts[i].str("label") + (matching == "none" ? " · No solution paired" : " · Matched by " + matching)).font(.caption)
-                        TextField("Question", text: edit(i, "prompt"), axis: .vertical)
-                        TextField("Solution (optional)", text: edit(i, "solution"), axis: .vertical)
+                        TextField("Question", text: edit(i, "prompt"), axis: .vertical).padInput()
+                        TextField("Solution (optional)", text: edit(i, "solution"), axis: .vertical).padInput()
                         Divider()
                     }
                 }.padding(8)
