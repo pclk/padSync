@@ -20,7 +20,7 @@ export function courseWarnings(lines: readonly string[]) {
       details.push(line);
     } else if (line) issues.push(line);
   }
-  if (omitted.size) advice.push([...omitted].join(", ") + " · Pictures were left out to fit an older size limit. Use Read files again for the affected week to include them.");
+  if (omitted.size) advice.push([...omitted].join(", ") + " · Pictures were left out to fit an older size limit. Select that week's files and reprocess them to include the pictures.");
   else if (pictures) advice.push("A page refers to a picture it may not show. Check the original slide before using that example.");
   if (topics.size) advice.push("Source notes for " + topics.size + (topics.size === 1 ? " topic" : " topics") +
     ". Each note covers the pages the AI saw for that part. Check the finished Lesson before adding files. AI working may differ from the lecturer’s answer.");

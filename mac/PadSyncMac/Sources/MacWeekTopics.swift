@@ -1,34 +1,6 @@
 import SwiftUI
 
-// A week at a time (src/lib/week-topics.ts): its topics worked out again from what its files teach,
-// and its files read and written again.
-
-/// The weeks that have topics, and what can be done again for each.
-struct MacWeekList: View {
-    let weeks: [MaterialsReview.WeekTopics]
-    let disabled: Bool
-    let send: (String, [String: Any]) -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            ForEach(weeks) { week in
-                VStack(alignment: .leading, spacing: 6) {
-                    DisclosureGroup("Week \(week.week) · \(week.topics.count) \(week.topics.count == 1 ? "topic" : "topics")") {
-                        VStack(alignment: .leading, spacing: 3) {
-                            ForEach(week.topics) { Text($0.label).font(Pad.sm).foregroundStyle(Pad.textMuted) }
-                        }.frame(maxWidth: .infinity, alignment: .leading).padding(.top, 4)
-                    }
-                    HStack {
-                        Button("Work out topics again") { send("weekTopics", ["week": week.week]) }
-                            .help("The Mac reads how every slide of this week begins and proposes its topics again. You review them first.")
-                        Button("Read files again") { send("rereadWeek", ["week": week.week]) }
-                            .help("Reads this week's files again and writes its Overview and Lesson again")
-                    }.disabled(disabled)
-                }
-            }
-        }.padding(16).frame(maxWidth: .infinity, alignment: .leading).padCard()
-    }
-}
+// One week's topics worked out again from what its files teach (src/lib/week-topics.ts).
 
 /// A week's proposed topics in teaching order. Nothing changes until you approve.
 struct MacWeekProposal: View {
