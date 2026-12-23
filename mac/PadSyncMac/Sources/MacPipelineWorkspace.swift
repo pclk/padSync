@@ -391,14 +391,19 @@ struct MacPipelineWorkspace: View {
                 if activityExpanded { runActivity }
                 Group {
                     if singlePane {
-                        if originalTab { originalPane } else { studyPage }
+                        Group { if originalTab { originalPane } else { studyPage } }
+                            .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
                     } else {
                         HSplitView {
-                            if showOriginal { originalPane.frame(minWidth: 320) }
-                            studyPage.frame(minWidth: 335)
+                            if showOriginal { originalPane.frame(minWidth: 320, minHeight: 0, maxHeight: .infinity, alignment: .top) }
+                            studyPage.frame(minWidth: 335, minHeight: 0, maxHeight: .infinity, alignment: .top)
                         }
                     }
-                }.frame(maxWidth: .infinity, minHeight: 195, maxHeight: .infinity)
+                }
+                // The panes keep their share under the run's activity. On their own they take what the
+                // window leaves, so a short one trims their foot and not their controls.
+                .frame(maxWidth: .infinity, minHeight: activityExpanded ? 195 : 0, maxHeight: .infinity, alignment: .top)
+                .clipped()
             }
         }
     }

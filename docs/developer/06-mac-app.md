@@ -182,6 +182,9 @@ device's work. See `mac/PadSyncMacTests/NotebookEditingTests.swift`.
   with the site deployment.
 - **Navigate** with ⌘K to find notebooks, conversations and commands. ⌃⌘S toggles the sidebar.
   ⌘[ and ⌘] step through history, including folder and deck selections.
+  Drag the gap beside the sidebar to resize it on any screen, or double-click the gap for the
+  standard width. In a short window Library, Cards, Chats and Books scroll with the collections.
+  Settings stays in reach below them. `ShellResizeTests` checks both in a real window.
 - **Library** keeps top-level notebooks in the grid. **Continue** shows shortcuts into
   other folders, skipping pinned notebooks. **All recent** includes the whole library.
   Blank notebooks use a title cover until content arrives. A cover you choose stays in place.

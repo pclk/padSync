@@ -2,8 +2,10 @@ import PadData
 import PadModel
 import SwiftUI
 
-/// Primary routes stay above the scrolling notebook shortcuts and collection tree.
-/// Recovery and settings stay available even when the tree is long.
+/// Primary routes stay above the scrolling notebook shortcuts and collection tree, and join them in
+/// the scroll when the window is too short for both. Recovery and settings stay available even when
+/// the tree is long. The sidebar takes the height it is offered: it never asks for more, which would
+/// push its top above the window.
 struct MacSidebar: View {
     @Bindable var app: MacAppModel
     let onSignIn: () -> Void
@@ -12,6 +14,9 @@ struct MacSidebar: View {
     @State private var dropTarget: String?
     @State private var showActivity = false
     @State private var todayOpen = false
+    @State private var hidden = HiddenEdges()
+    /// Below this height, pinned routes would leave the tree fewer than about three rows.
+    private static let pinnedRoutesHeight: CGFloat = 640
     @AppStorage("padsync.sidebar.visible") private var sidebarVisible = true
     @Environment(\.colorScheme) private var scheme
     private var onHome: Bool { app.route == .library && app.currentFolderId.isEmpty }
@@ -19,7 +24,47 @@ struct MacSidebar: View {
     private var model: MacLibraryModel { app.library }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        GeometryReader { space in
+            let pinned = space.size.height >= Self.pinnedRoutesHeight
+            VStack(alignment: .leading, spacing: 0) {
+                header
+                if pinned { routes }
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        if !pinned { routes }
+                        shortcuts
+                    }
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .onScrollGeometryChange(for: HiddenEdges.self) { scroll in
+                    HiddenEdges(top: scroll.visibleRect.minY > 1, bottom: scroll.visibleRect.maxY < scroll.contentSize.height - 1)
+                } action: { _, edges in hidden = edges }
+                .overlay(alignment: .top) { fade(from: .top).opacity(hidden.top ? 1 : 0) }
+                .overlay(alignment: .bottom) { fade(from: .bottom).opacity(hidden.bottom ? 1 : 0) }
+                if app.today.loaded && !app.today.activities.isEmpty {
+                    todayShortcut.padding(.horizontal, 12).padding(.vertical, 4)
+                }
+                SyncBadge(store: app.store).padding(.horizontal, 10)
+                VStack(spacing: 2) {
+                    row("Recently deleted", icon: "trash", here: app.route == .deleted) { app.route = .deleted }
+                    row("Settings", icon: "gearshape", here: app.route == .settings) { app.route = .settings }
+                }
+                .padding(.horizontal, 12).padding(.top, 8)
+                .overlay(alignment: .top) { Rectangle().fill(Pad.border).frame(height: 1).padding(.horizontal, 18) }
+                footer
+            }
+            .frame(width: space.size.width, height: space.size.height, alignment: .top)
+            .background(Pad.rail, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .overlay { RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Pad.cardBorder) }
+        }
+        .padding(8)
+    }
+
+    // MARK: Pieces
+
+    /// The window's controls sit over the first row, so both rows stay put while the rest scrolls.
+    private var header: some View {
+        VStack(spacing: 0) {
             HStack(spacing: 8) {
                 Spacer()
                 Button { sidebarVisible.toggle() } label: { Image(systemName: "sidebar.left") }
@@ -39,67 +84,67 @@ struct MacSidebar: View {
                     .accessibilityLabel("Search and commands")
             }
             .padding(.horizontal, 18).padding(.vertical, 10).padding(.bottom, 8)
-            VStack(spacing: 2) {
-                row("Library", icon: "books.vertical", here: app.route == .library && app.currentFolderId.isEmpty, drop: "") {
-                    app.currentFolderId = ""
-                    app.libraryHomeRequest = UUID()
-                    app.route = .library
-                }
-                let counts = app.cards.queueResult.counts
-                row("Cards", icon: "rectangle.on.rectangle.angled", here: isCards, count: counts.due + counts.fresh + app.store.pendingCardsCount) {
-                    app.cardsTab = .review
-                    app.route = .cards(.review)
-                }
-                .help("\(counts.due) due · \(counts.fresh) new · \(app.store.pendingCardsCount) to approve")
-                .accessibilityValue("\(counts.due) due, \(counts.fresh) new, \(app.store.pendingCardsCount) to approve")
-                row("Chats", icon: "bubble.left.and.bubble.right", here: app.route == .chats) { app.route = .chats }
-                row("Books", icon: "book", here: app.route == .books) { app.route = .books }
-                if let id = model.ipadNotebookId, let nb = model.snapshot.notebookMap[id] {
-                    // With a session left on it, this row resumes it (its page), so the home
-                    // strip needn't show the notebook again (H-095).
-                    row(nb.title, icon: "ipad.landscape", here: isNotebook(nb.id), hint: "On your iPad") {
-                        guard app.today.remote?["notebookId"]?.string == nb.id else { return app.openNotebook(nb.id) }
-                        app.resumeSession()
-                    }
-                }
-            }
-            .padding(.horizontal, 12)
-            .padding(.bottom, 20)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 22) {
-                    collections
-                    let recent = model.continueNotebooks().filter { $0.id != model.ipadNotebookId }
-                    if !onHome && !recent.isEmpty && (!model.opened.isEmpty || !model.snapshot.folders.isEmpty || model.snapshot.nonShelfCount > 3) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            groupTitle("Continue").padding(.horizontal, 10).padding(.bottom, 6)
-                            ForEach(recent) { nb in
-                                row(nb.title, icon: "clock", here: false) { app.openNotebook(nb.id) }
-                            }
-                        }
-                    }
-                }
-                .padding(.horizontal, 12)
-                .padding(.bottom, 16)
-            }
-            if app.today.loaded && !app.today.activities.isEmpty {
-                todayShortcut.padding(.horizontal, 12).padding(.vertical, 4)
-            }
-            SyncBadge(store: app.store).padding(.horizontal, 10)
-            VStack(spacing: 2) {
-                row("Recently deleted", icon: "trash", here: app.route == .deleted) { app.route = .deleted }
-                row("Settings", icon: "gearshape", here: app.route == .settings) { app.route = .settings }
-            }
-            .padding(.horizontal, 12).padding(.top, 8)
-            .overlay(alignment: .top) { Rectangle().fill(Pad.border).frame(height: 1).padding(.horizontal, 18) }
-            footer
         }
-        .frame(maxHeight: .infinity, alignment: .top)
-        .background(Pad.rail, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .overlay { RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Pad.cardBorder) }
-        .padding(8)
     }
 
-    // MARK: Pieces
+    private var routes: some View {
+        VStack(spacing: 2) {
+            row("Library", icon: "books.vertical", here: app.route == .library && app.currentFolderId.isEmpty, drop: "") {
+                app.currentFolderId = ""
+                app.libraryHomeRequest = UUID()
+                app.route = .library
+            }
+            let counts = app.cards.queueResult.counts
+            row("Cards", icon: "rectangle.on.rectangle.angled", here: isCards, count: counts.due + counts.fresh + app.store.pendingCardsCount) {
+                app.cardsTab = .review
+                app.route = .cards(.review)
+            }
+            .help("\(counts.due) due · \(counts.fresh) new · \(app.store.pendingCardsCount) to approve")
+            .accessibilityValue("\(counts.due) due, \(counts.fresh) new, \(app.store.pendingCardsCount) to approve")
+            row("Chats", icon: "bubble.left.and.bubble.right", here: app.route == .chats) { app.route = .chats }
+            row("Books", icon: "book", here: app.route == .books) { app.route = .books }
+            if let id = model.ipadNotebookId, let nb = model.snapshot.notebookMap[id] {
+                // With a session left on it, this row resumes it (its page), so the home
+                // strip needn't show the notebook again (H-095).
+                row(nb.title, icon: "ipad.landscape", here: isNotebook(nb.id), hint: "On your iPad") {
+                    guard app.today.remote?["notebookId"]?.string == nb.id else { return app.openNotebook(nb.id) }
+                    app.resumeSession()
+                }
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.bottom, 20)
+    }
+
+    private var shortcuts: some View {
+        VStack(alignment: .leading, spacing: 22) {
+            collections
+            let recent = model.continueNotebooks().filter { $0.id != model.ipadNotebookId }
+            if !onHome && !recent.isEmpty && (!model.opened.isEmpty || !model.snapshot.folders.isEmpty || model.snapshot.nonShelfCount > 3) {
+                VStack(alignment: .leading, spacing: 2) {
+                    groupTitle("Continue").padding(.horizontal, 10).padding(.bottom, 6)
+                    ForEach(recent) { nb in
+                        row(nb.title, icon: "clock", here: false) { app.openNotebook(nb.id) }
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.bottom, 16)
+    }
+
+    /// Which ends of the scroll have more rows past them.
+    private struct HiddenEdges: Equatable {
+        var top = false
+        var bottom = false
+    }
+
+    /// Rows dissolve into the rail where the list continues, instead of being cut mid-row.
+    private func fade(from edge: UnitPoint) -> some View {
+        LinearGradient(colors: [Pad.rail, Pad.rail.opacity(0)], startPoint: edge, endPoint: edge == .top ? .bottom : .top)
+            .frame(height: 24)
+            .allowsHitTesting(false)
+    }
 
     private var todayShortcut: some View {
         let remaining = app.today.left.count
