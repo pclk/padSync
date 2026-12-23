@@ -95,6 +95,11 @@ describe("a topic written in parts", () => {
       if (c.concept === "C1") c.body.reverse();
       await writeFile(join(root, dir, f), JSON.stringify(v));
     }
+    // Until that succeeds, what was there stays on the page.
+    const failed: string[] = [];
+    const kept = await writeWeek({ ...o, warnings: failed, agent: async (task) => { if (/C1/.test(task.label)) throw new Error("usage limit"); return {}; } });
+    expect(kept.composed.get("C1")?.body).toEqual(w.composed.get("C1")?.body.toReversed());
+    expect(failed.join()).toMatch(/usage limit\); the earlier writing is kept/);
     given.length = 0;
     const again = (await writeWeek(o)).composed.get("C1");
     // On its own it has 24 pages, so two calls.

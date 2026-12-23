@@ -830,6 +830,7 @@ export async function writeWeek(o: {
   const evs = new Map<string, Evidence>();
   const why = new Map<string, string>();
   const cachedIds = new Set<string>();
+  const earlier = new Set<string>();
   const staleIds: string[] = [];
   const missing: string[] = [];
   for (const c of o.concepts) {
@@ -858,6 +859,12 @@ export async function writeWeek(o: {
       composed.set(c.id, cached);
       cachedIds.add(c.id);
       continue;
+    }
+    // Shown until its replacement is written and checked, so a run that stops short loses nothing.
+    if (cached) {
+      earlier.add(c.id);
+      composed.set(c.id, cached);
+      cachedIds.add(c.id);
     }
     if (legacy) {
       const oldKey = sectionKeys(ev, legacy).key;
@@ -1083,7 +1090,7 @@ export async function writeWeek(o: {
     } catch (e) {
       for (const t of batch) incomplete.add(t.c.id);
       for (const t of batch) why.set(t.c.id, `the writing failed (${(e as Error).message})`);
-      o.warnings.push(`${ids}: not written (${(e as Error).message}); the sources are shown as they are`);
+      o.warnings.push(`${ids}: not written (${(e as Error).message}); ${batch.every(t => earlier.has(t.c.id)) ? "the earlier writing is kept" : "the sources are shown as they are"}`);
     } finally {
       for (const t of batch) provisional.delete(t.c.id);
     }
@@ -1111,7 +1118,7 @@ export async function writeWeek(o: {
   }
   // Another batch may have supplied the actual lesson after the outline.
   for (const c of o.concepts) {
-    const section = composed.get(c.id) ?? fresh.find(f => f.c.id === c.id)?.composed;
+    const section = fresh.find(f => f.c.id === c.id)?.composed ?? composed.get(c.id);
     const outline = section ? byId.get(section.report?.outlineOnly ?? "")
       : slots.find(s => s.outlines.has(c.id))?.outlines.get(c.id);
     if (outline && !incomplete.has(c.id)) {
@@ -1226,7 +1233,9 @@ export async function writeWeek(o: {
     }
   }
   for (const f of fresh) {
+    if (incomplete.has(f.c.id) && earlier.has(f.c.id)) continue;
     composed.set(f.c.id, f.composed);
+    cachedIds.delete(f.c.id);
     if (incomplete.has(f.c.id)) continue;
     const { key, stamps, slot } = sectionKeys(evs.get(f.c.id)!, o.reviewer);
     await writeCache(join(o.cacheDir, "sections", slot + ".json"), { key, stamps, section: f.composed });
