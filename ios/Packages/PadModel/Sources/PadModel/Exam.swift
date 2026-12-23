@@ -28,7 +28,7 @@ public enum Exam {
 
     /// Everything that answers or helps (plan 7.4): one policy every entry point asks.
     public enum Action: String, Sendable, CaseIterable {
-        case solution, packAnswer, gatedBlock, hint, lassoAsk, voiceAsk, prompt, dialogue, reply, citation, mistakeCard
+        case solution, packAnswer, gatedBlock, hint, lassoAsk, voiceAsk, prompt, dialogue, reply, citation
     }
 
     /// nil when allowed; else why not, in words.

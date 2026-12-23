@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { UPDATE_WANTED } from "@/lib/newer-build";
 
 // A deploy installs a new service worker (public/sw.js) that waits while any padSync tab is open,
 // so open notebooks keep the build they started with. This bar offers to switch now: the waiting
@@ -35,6 +36,9 @@ export function UpdatePrompt() {
       else if (hadController) setReady({ worker: null });
     };
     sw.addEventListener("controllerchange", onController);
+    // A course run was about to start on this older build (src/lib/newer-build.ts).
+    const wanted = () => offer(reg?.waiting ?? null);
+    window.addEventListener(UPDATE_WANTED, wanted);
     // The app navigates without page loads, so ask for new deploys when it comes back and now and then.
     const check = () => {
       if (document.visibilityState === "visible") reg?.update().catch(() => {});
@@ -43,6 +47,7 @@ export function UpdatePrompt() {
     const timer = setInterval(check, CHECK_MS);
     return () => {
       sw.removeEventListener("controllerchange", onController);
+      window.removeEventListener(UPDATE_WANTED, wanted);
       document.removeEventListener("visibilitychange", check);
       clearInterval(timer);
     };

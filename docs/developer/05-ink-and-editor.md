@@ -53,9 +53,11 @@ text boxes and pictures.
 
 The tools are pen, highlighter, eraser, lasso and text (`P`, `H`, `E`, `L`, `T` on a keyboard).
 
-- **On the desktop**, `Toolbar.tsx` docks the drawing tools on the left. Expand tools
-  exposes colours, sizes and the full tool list. The compact strip can show just the
-  active tool. The backslash key toggles the sidebar.
+- **On the desktop** with a mouse or trackpad, only the page and the side panel show. The bar and
+  the tools (`Toolbar.tsx`) wait past the window's top and left edges until the pointer rests there
+  (`quietControls` in `notebook-viewport.ts`). **Expand tools** or the backslash key docks the tools
+  with their colours and sizes until you leave the notebook. Tab reaches both. With a touch screen
+  they stay docked.
 - **On the iPad** (in the browser), a rail plus two floating circles: the **tool circle** and the
   **prompt circle** (`ToolCircle.tsx`, `RadialFan.tsx`, `src/lib/tool-circle.ts`). Press and hold a
   circle and its items fan out around your finger; move towards one and lift to pick it. The geometry

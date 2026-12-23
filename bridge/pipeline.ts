@@ -2463,7 +2463,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
         book = await books.week({
           week, label, agent: deps.agent, cacheOnly: !writeNow || cacheOnly, progress: deps.progress, outcome: deps.outcome,
           texts: await weekTexts(week), add: (data, mime) => pictures.add(data, mime),
-          concepts: concepts.map((c) => ({ id: c.id, label: c.label, missing: reports.get(c.id)?.missing ?? [], taught: taught(writing?.composed.get(c.id), primary(c.id)) })),
+          concepts: concepts.map((c) => ({ id: c.id, label: c.label, missing: [...(reports.get(c.id)?.missing ?? []), ...(reports.get(c.id)?.lacks ?? [])], taught: taught(writing?.composed.get(c.id), primary(c.id)) })),
         });
       } catch (e) {
         aborted();
@@ -2545,11 +2545,18 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
   return result;
 }
 
-/** What a concept's section already says, briefly, so the book's parts add to it instead of repeating it. */
-function taught(writing: Composed | undefined, units: PageUnit[]) {
-  const said = writing?.body.flatMap((b) => ("text" in b && b.text ? [b.text] : [])).join(" ");
+/**
+ * What a concept's section already says, briefly, so the book's parts add to it instead of repeating
+ * it. A long section doesn't fit, so its headings and the questions it works through stand for the rest.
+ */
+export function taught(writing: Composed | undefined, units: PageUnit[]) {
+  const flat = (s: string, n: number) => s.replace(/\s+/g, " ").trim().slice(0, n);
+  const texts = writing?.body.flatMap((b) => ("text" in b && b.text ? [b.text] : []));
+  const said = texts?.join(" ") ?? units.filter((u) => u.kind === "passage").map((u) => u.quote).join(" ");
+  const covers = texts?.flatMap((t) => [...t.matchAll(/^#{2,4} +(.+)$/gm)].map((m) => flat(m[1], 80))).slice(0, 24).join("; ");
+  const works = writing?.body.flatMap((b) => ("question" in b && b.question ? [flat(b.question, 110)] : [])).slice(0, 16).join("; ");
   const shown = units.flatMap((u) => (u.title ? [u.title] : [])).slice(0, 12).join("; ");
-  return `${(said ?? units.filter((u) => u.kind === "passage").map((u) => u.quote).join(" ")).replace(/\s+/g, " ").slice(0, 900)}${shown ? ` [Shows: ${shown}]` : ""}`.trim();
+  return [flat(said, 900), covers && `[Covers: ${covers}]`, works && `[Works through: ${works}]`, shown && `[Shows: ${shown}]`].filter(Boolean).join(" ");
 }
 
 /** What the quote check kept of a breakdown, for its step's card (bridge/steps.ts). */

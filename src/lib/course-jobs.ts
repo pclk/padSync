@@ -22,7 +22,8 @@ import type { FolderEntity } from "./types";
 import { planCourseRefresh } from "./course-refresh";
 import { putEntities } from "./store";
 import { saveCourseWake, canUseMacNative } from "./mac-native";
-import { keepAwake } from "./mac-app";
+import { inMacApp, keepAwake } from "./mac-app";
+import { requireNewestBuild } from "./newer-build";
 import { onRoomFrame, roomSocketOpen } from "./sync-socket";
 import { clearNotices, currentNotices, dismissNotice, showNotice, useCourseNotices, type CourseNotice, type NoticeLink } from "./course-notices";
 export { clearNotices, currentNotices, dismissNotice, showNotice, useCourseNotices, type CourseNotice, type NoticeLink };
@@ -419,7 +420,7 @@ async function processScheduled(job: CourseJob, folder: FolderEntity) {
     // A scan with only the same deferred files cannot improve this plan.
     if (context === report.deferredContext) return;
   }
-  await startPipeline(folder, "process", { plainFirst: false });
+  await startPipeline(folder, "process", { plainFirst: false }, { background: true });
 }
 
 // Both Sources UIs submit the exact files visible at click time. Keep
@@ -433,8 +434,13 @@ export async function processFilesNow(folder: FolderEntity, files: Record<string
   return startPipeline(folder,"process",{only:Object.keys(files),reusePending:true},{direct:files});
 }
 
-/** A pipeline step for a course, on the Mac. Proposing concepts clears the proposal waiting to be reviewed. */
-export async function startPipeline(folder: FolderEntity, step: PipelineStep, extra: Parameters<typeof requestPipeline>[2] = {}, opts: { chain?: number; processing?: Processing; workflow?: Workflow; approved?: ReadingPlan; direct?: Record<string,string> } = {}) {
+/**
+ * A pipeline step for a course, on the Mac. Proposing concepts clears the proposal waiting to be reviewed.
+ * `background`: nobody pressed anything (a schedule, a refresh), so it doesn't wait for a reload.
+ */
+export async function startPipeline(folder: FolderEntity, step: PipelineStep, extra: Parameters<typeof requestPipeline>[2] = {}, opts: { background?: boolean; chain?: number; processing?: Processing; workflow?: Workflow; approved?: ReadingPlan; direct?: Record<string,string> } = {}) {
+  // The Mac app updates its hidden page itself before it asks (mac/PadSyncMac/Sources/MacMaterialsView.swift).
+  if (!opts.background && !opts.chain && !inMacApp()) await requireNewestBuild();
   if (step === "assign") {
     const id = await queueAssignments(folder, extra.only);
     if (!id) throw new Error("No unassigned files to match. Check the approved topics and file selection.");

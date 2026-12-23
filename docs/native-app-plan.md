@@ -59,7 +59,7 @@ arguing for the hybrid.
 | Sync | `Sync/SyncEngine`, `SyncSocket` | Port of `src/lib/sync.ts`: socket, batches, snapshots, generations, quarantine. Session cookie copied from the web view. |
 | Editor (iPad) | `Notebook/*`, `Controls/*` | PencilKit pages, PDF pages, text boxes, sections, layers, page history, contents, reading position, live ink, handwriting OCR, tool and prompt circles, gestures, lasso, paper. |
 | Reader (iPhone) | same editor, `EditorContext.readOnly` | Read-only notebooks. |
-| Ask AI | `Chat/AskBundle`, `AskOutbox`, `ChatClient`, `MacChat`, `MistakeCard` | Prompts, offline outbox, hand-off to the Mac's chat, mistake cards. |
+| Ask AI | `Chat/AskBundle`, `AskOutbox`, `ChatClient`, `MacChat` | Prompts, offline outbox, hand-off to the Mac's chat. |
 | Cards | `Cards/CardReminders` | Reminders and badge only. |
 | Extensions | `PadSyncShare`, `PadSyncWidget`, `Shared` | Share-sheet PDF inbox, recent-notebooks widget. |
 | Debug | `Debug/*` | Test control server, latency probe, workload profiler, Pencil outcome recorder. |
@@ -250,7 +250,7 @@ nothing); **—** = not applicable. "Today" = how the feature reaches the device
 | Offline ask outbox | N (exists) | N | native | |
 | Reply viewer (read-only chat thread) | N | n (latest answer, folded thinking, "open on Mac") | — | D8; only needed when the bridge is up and no Mac browser is open |
 | Dialogue subtitles on iPad | N | — | partly | `dialogue.ts` frames |
-| Mistake card from lasso | N (exists) | — | native | |
+| Mistake card from lasso | — (removed 23 Dec 2026 at the owner's request) | — | web | |
 | Cards: review (keyboard-less, gestures) | — (big screen for the iPhone remote only) | N | web | `PhoneCards.tsx`, `useReview.ts`, FSRS. iPad: browse and edit only (§11, decision 5) |
 | Cards: approval queue | — | N | web | `ApprovalQueue.tsx`; iPhone review and approval only |
 | Cards: change request to AI, re-check with "before the change", warnings, presets, batch "Send requests" | — | N | web | `ApprovalQueue.tsx`, `concept-cards.ts`; part of approving |

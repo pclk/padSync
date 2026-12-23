@@ -7,7 +7,7 @@ import UIKit
 
 /// What picking something in the dial does.
 enum DialAction: Equatable {
-    case tool(ToolKind), color(String), size(Double), lassoRectangle(Bool)
+    case tool(ToolKind), color(String), size(Double)
     case ask, prompt(String), dialogue
     case more, undo, redo, page, contents, library, move
 }
@@ -636,7 +636,7 @@ final class DialButton: UIButton {
         }
         setImage(glyph ?? UIImage(systemName: item.symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 19, weight: .medium)), for: .normal)
         backgroundColor = look == .hot ? accent : look == .chosen ? UIColor(hex: "#e8ebff") : .clear
-        let tint = look == .hot ? .white : look == .chosen || item.action == .ask ? chosen : UIColor(hex: "#475569")!
+        let tint = look == .hot ? .white : look == .chosen ? chosen : UIColor(hex: "#475569")!
         tintColor = tint.withAlphaComponent(item.enabled ? 1 : 0.35)
     }
 }

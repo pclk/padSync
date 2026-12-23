@@ -88,6 +88,18 @@ extension WebController {
                     // Check before dispatch so a submission is never replayed.
                     if ((request.action === "processFiles" || request.action === "review") &&
                         !window.padsyncMaterials.courseModels) return {outdated: "yes"};
+                    // The previous build is still served until something activates the new one, and its
+                    // runs come out as that build knew how to show them. Once: a slow download can't block it.
+                    const sw = navigator.serviceWorker;
+                    if (startsRun && !refreshed && sw?.controller) {
+                      const newer = async () => {
+                        const reg = await sw.getRegistration();
+                        if (reg && !reg.waiting && !reg.installing) await reg.update();
+                        return !!(reg?.waiting || reg?.installing);
+                      };
+                      if (await Promise.race([newer().catch(() => false), new Promise(done => setTimeout(() => done(false), 6000))]))
+                        return {outdated: "yes"};
+                    }
                     const duration = request.action === "inspect" || request.op === "revise" || ["tool:pdf", "tool:workbook"].includes(request.op) ? 300000 : 20000;
                     const timeout = new Promise((_, reject) => setTimeout(() =>
                       reject(new Error("No response. Reload to check the job before trying again.")), duration));
@@ -95,7 +107,7 @@ extension WebController {
                       const data = await Promise.race([window.padsyncMaterials(request), timeout]);
                       return {json: JSON.stringify(data ?? null)};
                     } catch (error) { return {error: String(error.message || error)}; }
-                    """, arguments: ["request": request], in: nil, contentWorld: .page) as? [String: String]
+                    """, arguments: ["request": request, "refreshed": refreshed, "startsRun": Self.startsRun(request)], in: nil, contentWorld: .page) as? [String: String]
                 if let json = result?["json"] { return json }
                 // The old offline page only accepts pending IDs. Native Sources can't see
                 // its web update banner. Replay only this read, never a submission.
@@ -114,6 +126,15 @@ extension WebController {
             try await Task.sleep(for: .milliseconds(25))
         }
         throw MaterialsError(message: "Course jobs are unavailable. Check your connection and sign-in, then retry.")
+    }
+
+    /// Requests that send the Mac a course run (src/lib/mac-materials.ts, src/lib/mac-sources.ts).
+    static func startsRun(_ request: [String: Any]) -> Bool {
+        let action = request["action"] as? String ?? ""
+        if action == "workspace" {
+            return ["processFile", "render", "create", "rewrite", "improve"].contains(request["op"] as? String ?? "")
+        }
+        return ["processFiles", "process", "pages", "renderInk", "concepts", "assign", "approveReading", "command"].contains(action)
     }
 
     /// A plain reload can still be served by the old worker. Use the same activation

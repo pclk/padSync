@@ -45,7 +45,7 @@ struct DeviceSettingsTests {
             "padsync.prompts": #"[{"id":"a","label":"","text":"Hi","icon":"bulb","context":"selection"},{"id":"a","text":"dupe"},{"id":"v","text":"","voice":true,"send":false}]"#,
             "padsync.gestures": #"{"twoTap":"redo","threeTap":"lassoHold","fingerDoubleTap":"tool:eraser"}"#,
             "padsync.gestureTuning": #"{"holdMs":100,"showNote":false}"#,
-            "padsync.lasso": #"{"mode":"enclose","hidden":["ask"],"step":10}"#,
+            "padsync.lasso": #"{"mode":"enclose","order":["copyImage","crop","bigger","copy"],"hidden":["ask","recolor"],"step":10}"#,
             "padsync.tool": ##"{"kind":"highlighter","hlColor":"#4ade80","pen":{"thinning":0.5}}"##,
         ]))
         // Unknown and repeated items go, missing ones come back in their place; the pen can't hide.
@@ -66,16 +66,25 @@ struct DeviceSettingsTests {
         #expect(s.gestures[.fingerDoubleTap] == .tool(.eraser))
         #expect(s.gestures[.fingerHold] == .lassoHold)
         #expect(s.tuning.holdMs == 200 && !s.tuning.showNote)
-        #expect(s.lasso.mode == .enclose && s.lasso.visible == [.delete, .duplicate, .copy, .copyImage, .crop, .recolor, .bigger, .smaller, .card] && s.lasso.step == 10)
+        // The web's actions the iPad leaves out (resizing, colour, Copy image, Make card) are skipped.
+        #expect(s.lasso.mode == .enclose && s.lasso.order == [.crop, .copy, .delete, .duplicate, .ask] && s.lasso.visible == [.crop, .copy, .delete, .duplicate])
         #expect(s.tool.kind == .highlighter && s.tool.hlColor == "#4ade80")
         // Fields the app doesn't use survive a write back.
         #expect(s.tool.json["pen"]?["thinning"]?.double == 0.5)
         #expect(RailLayout(json: s.rail.json) == s.rail)
     }
 
+    @Test func theRetiredVoiceMessageStarterLeavesSavedPrompts() {
+        #expect(!ChatPrompt.defaults.contains { $0.voice })
+        let s = DeviceSettings(backup: backup([
+            "padsync.prompts": #"[{"id":"check","label":"Check my work","text":"Check"},{"id":"voice","label":"Voice message","text":"","voice":true},{"id":"mine","label":"Voice message","text":"","voice":true}]"#,
+        ]))
+        #expect(s.prompts.map(\.id) == ["check", "mine"])
+    }
+
     @Test func missingSettingsAreTheWebsDefaults() {
         let s = DeviceSettings(backup: nil)
-        #expect(s.prompts.count == 8) // includes "Check against course" (FT-028)
+        #expect(s.prompts.count == 7) // includes "Check against course" (FT-028)
         #expect(s.gestures[.twoTap] == .undo && s.gestures[.fingerHold] == .lassoHold)
         #expect(s.rail.tools == [.pen, .highlighter, .eraser, .painter, .lasso, .text])
         #expect(s.tool.kind == .pen && s.tool.penSize == 3.4)

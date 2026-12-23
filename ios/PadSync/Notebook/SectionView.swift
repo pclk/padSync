@@ -1627,9 +1627,10 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
     }
 
     /// The section as shown (paper, PDF, blocks, text boxes and ink, no selection box) at `scale`
-    /// pixels per page unit. Composed from its parts so it works off screen too.
-    func snapshot(scale: CGFloat) -> UIImage {
-        let size = bounds.size
+    /// pixels per page unit, or only the part in `area`. Composed from its parts so it works off
+    /// screen too.
+    func snapshot(scale: CGFloat, area: CGRect? = nil) -> UIImage {
+        let shown = area ?? CGRect(origin: .zero, size: bounds.size)
         let format = UIGraphicsImageRendererFormat()
         format.scale = scale
         format.opaque = true
@@ -1640,12 +1641,13 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
             canvas.isHidden = false
             selectionView.isHidden = hidden
         }
-        let ink = canvas.drawing.image(from: CGRect(origin: .zero, size: size), scale: scale)
-        return UIGraphicsImageRenderer(size: size, format: format).image { ctx in
+        let ink = canvas.drawing.image(from: shown, scale: scale)
+        return UIGraphicsImageRenderer(size: shown.size, format: format).image { ctx in
+            ctx.cgContext.translateBy(x: -shown.minX, y: -shown.minY)
             UIColor.white.setFill()
-            ctx.fill(CGRect(origin: .zero, size: size))
+            ctx.fill(shown)
             layer.render(in: ctx.cgContext)
-            ink.draw(in: CGRect(origin: .zero, size: size))
+            ink.draw(in: shown)
         }
     }
 
