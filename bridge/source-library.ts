@@ -47,6 +47,50 @@ export function indexText(pages: string[]) {
 }
 
 type Topic = Pick<Concept, "id" | "label">;
+
+// Only the writer gets these extra references. Never change the filing of a
+// passage, the placement of a topic or the owner of a practice question.
+export function nearbySources(
+  concepts: Concept[], units: PageUnit[], weekOf: (id: string) => number,
+  hints: Map<string, string>,
+) {
+  const byOwner = new Map<string, PageUnit[]>();
+  for (const u of units) {
+    if (u.originalPage || u.solution || u.solutionFrom || u.pastYear || u.marks ||
+        (u.sourceClass !== "readable" && u.sourceClass !== "video") || protectedSource(u.sourcePath) ||
+        (u.kind !== "passage" && u.kind !== "figure") || (u.visual && u.visual !== "page")) continue;
+    const owner = u.concepts[0];
+    if (!byOwner.has(owner)) byOwner.set(owner, []);
+    byOwner.get(owner)!.push(u);
+  }
+  // Index a family's material once, even for a long list of subtopics.
+  const families = new Map<string, Concept[]>();
+  for (const c of concepts) {
+    if (!c.parent) continue;
+    const key = c.parent + "/" + weekOf(c.id);
+    if (!families.has(key)) families.set(key, []);
+    families.get(key)!.push(c);
+  }
+  const result = new Map<string, PageUnit[]>();
+  for (const siblings of families.values()) {
+    const parent = siblings[0].parent!;
+    const owners = siblings.map(c => c.id);
+    if (weekOf(parent) === weekOf(owners[0])) owners.unshift(parent);
+    const pool = owners.flatMap(id => byOwner.get(id) ?? []);
+    // Prefer slide headings to incidental mentions in the body. Extracted
+    // image text is a routing hint only. The writer still sees the original.
+    const bodies = pool.map(u => u.visual ? hints.get(u.id) ?? "" : u.quote);
+    const search = indexText(bodies);
+    const headings = indexText(bodies.map((s, i) => pool[i].title || s.split("\n", 1)[0].slice(0, 100)));
+    for (const c of siblings) {
+      const ranked = new Set([...headings(c.label), ...search(c.label)]);
+      const matches = [...ranked].map(i => pool[i]).filter(u => !u.concepts.includes(c.id));
+      result.set(c.id, matches.slice(0, 6));
+    }
+  }
+  return result;
+}
+
 export function mapPassages(pages: string[], topics: Topic[], perTopic?: number) {
   const search = indexText(pages);
   const selected = new Map<number, string[]>();
