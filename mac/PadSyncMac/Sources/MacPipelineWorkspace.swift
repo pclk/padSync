@@ -120,7 +120,7 @@ struct MacPipelineWorkspace: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            weeklyHeader
+            courseHeader
             if !issue.isEmpty {
                 HStack { PadInlineError(message: issue); Button("Dismiss") { issue = "" } }.padding(8)
             } else if !refreshIssue.isEmpty {
@@ -158,7 +158,7 @@ struct MacPipelineWorkspace: View {
                 }
             }
         }
-        .padding(.horizontal, workspaceWidth > 960 ? 30 : 14).padding(.bottom, 22)
+        .padding(.horizontal, LibraryGridMetrics.courseInset(workspaceWidth)).padding(.bottom, 22)
         .foregroundStyle(Pad.text)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { workspaceWidth = $0 }
         .onChange(of: needsAttention, initial: true) { _, shown in activityExpanded = shown }
@@ -266,6 +266,7 @@ struct MacPipelineWorkspace: View {
             refreshIssue = ""
             data = result
             model.workspaceReady = true
+            model.setReviews(result.rows("queue").count, courseId: course)
             if !initialized {
                 let policy = data["policy"] ?? .null
                 adaptive = policy.yes("adaptive")
@@ -1061,24 +1062,15 @@ struct MacPipelineWorkspace: View {
 }
 
 private extension MacPipelineWorkspace {
-    var weeklyHeader: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            CourseNavigation(app: app, course: course, selection: tab, reviews: data.rows("queue").count, live: live) { id in
+    @ViewBuilder var courseHeader: some View {
+        if let folder = model.selectedCourse {
+            CourseHeader(app: app, course: folder, width: workspaceWidth, selection: tab, week: selectedWeek, onSelect: { id in
                 compactDetail = false
                 if id == "Activity" || id == "Pipeline" { run = ""; followLive() }
-            }
-            HStack(spacing: 12) {
-                if let selectedWeek {
-                    Text("Week \(selectedWeek.id)").font(Pad.smMedium).foregroundStyle(Pad.brand700)
-                }
-                Text(selectedWeek?.label ?? model.selectedCourse?.name ?? "Course files")
-                    .font(Pad.font(singlePane ? 21 : 26, .semibold)).tracking(-0.6).lineLimit(1)
-                if let selectedWeek { Text(selectedWeek.dates).font(Pad.sm).foregroundStyle(Pad.textMuted) }
-                if workspaceWidth > 1030 { SourceWave().frame(height: 32).layoutPriority(-1) }
-                Spacer(minLength: 0)
+            }) {
                 if busy { ProgressView() }
             }
-        }.padding(.vertical, 14)
+        }
     }
 
     var dashboard: some View {
