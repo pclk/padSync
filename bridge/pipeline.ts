@@ -21,6 +21,7 @@ import { addressedParts, resolveSpan, spanPrompt, type Span } from "./source-spa
 import { changedPassages, type ChangedPassage } from "./evidence.ts";
 import { slideTitle } from "./parts.ts";
 import { lectureClips, mapPassages, nearbySources, topicLeaves, visualTopics, protectedSource, protectedText, type Inspect, type ReadPage } from "./source-library.ts";
+import { lectureDecks } from "./lecture-decks.ts";
 import { teachingReviewer, cachedComposed, writeForYou, writeWeek, type Composed, type ForYou, type StudyOpen, type WeekWriting } from "./compose.ts";
 import { pageEntry, pageKeys, prosePrefix, type PageEntry, type PageLayout } from "./page-reuse.ts";
 import { batchReadings } from "./reading-batches.ts";
@@ -2484,7 +2485,11 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     const notes = direction ? Object.fromEntries(concepts.map(c => [c.id, [req.notes?.[c.id], direction].filter(Boolean).join("\n")])) : req.notes;
     if (writeNow) {
       try {
-        writing = await writeWeek({ teaching, inspect, readPage, pageTitle: titleOf, ink: deps.ink, concepts, tree: byId, nearby, units: (id) => byConcept.get(id) ?? [], agent: deps.agent, cacheDir: work, reviewer: deps.reviewer ?? JSON.stringify(req.roles?.reviewer), progress: deps.progress, warnings: result.warnings, label, outcome: deps.outcome, cacheOnly, reviewOnly, preview, notes, assessment, ...(writers ? { writers } : {}) });
+        const lectures = teaching ? await lectureDecks(req.course, concepts, [...unitById.values()].filter(u =>
+          u.visual === "page" && admitted(u) && weekOf(u.concepts[0]) === week &&
+          (!u.sourceWeek || u.sourceWeek === week) && (!req.sourceWeeks?.[u.sourceId] || req.sourceWeeks[u.sourceId] === week)
+        ), titleOf) : [];
+        writing = await writeWeek({ lectures, teaching, inspect, readPage, pageTitle: titleOf, ink: deps.ink, concepts, tree: byId, nearby, units: (id) => byConcept.get(id) ?? [], agent: deps.agent, cacheDir: work, reviewer: deps.reviewer ?? JSON.stringify(req.roles?.reviewer), progress: deps.progress, warnings: result.warnings, label, outcome: deps.outcome, cacheOnly, reviewOnly, preview, notes, assessment, ...(writers ? { writers } : {}) });
         missing.push(...(writing.missing ?? []));
       } catch (e) {
         aborted();

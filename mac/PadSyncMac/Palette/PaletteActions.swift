@@ -38,6 +38,13 @@ extension PaletteModel {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(item.name, forType: .string)
         }))
+        if case .folder(let folder) = item {
+            if folder.archivedAt != nil {
+                out.append(action("unarchive", "Unarchive", "archivebox", words: "bring back restore", .quiet { app.archive([item], false) }))
+            } else if !app.library.snapshot.archivedIds.contains(id) {
+                out.append(action("archive", "Archive", "archivebox", words: "hide finished semester", .quiet { app.archive([item], true) }))
+            }
+        }
         out.append(action("delete", "Delete", "trash", words: "remove bin", destructive: true, .quiet { app.deleteItems([id]) }))
         return out
     }
@@ -53,6 +60,9 @@ extension PaletteModel {
             })
         }))
         if !books.isEmpty { out.append(PaletteItem("export", "Export as one PDF…", icon: "arrow.down.doc", group: .commands, effect: .run { app.exportNotebooksVectorPDF(books) })) }
+        if items.allSatisfy(\.isFolder), items.allSatisfy({ !app.library.snapshot.archivedIds.contains($0.id) }) {
+            out.append(PaletteItem("archive", "Archive", icon: "archivebox", group: .commands, words: "hide finished semester", effect: .quiet { app.archive(items, true) }))
+        }
         out.append(PaletteItem("delete", "Delete", icon: "trash", group: .commands, destructive: true, effect: .quiet { app.deleteItems(ids) }))
         return out
     }
@@ -66,8 +76,8 @@ extension PaletteModel {
 
     func pushMove(_ ids: [String]) {
         let app = app
-        push("Move to", prompt: "Which folder?", typed: { name in
-            guard !app.library.snapshot.folders.contains(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame }) else { return [] }
+        push("Move to", prompt: "Which folder?", typed: { [weak self] name in
+            guard self?.liveFolders.contains(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame }) != true else { return [] }
             return [PaletteItem("typed-folder", "New folder “\(name)”", subtitle: "Makes it here and moves in", icon: "folder.badge.plus", group: .commands, words: name, weight: -30, effect: .quiet {
                 if let made = app.library.group(ids, name: name, under: app.library.items(ids).first.map(app.library.parentOf) ?? "") { app.tell("Moved to the new folder “\(name)”", undo: made.undo) }
             })]
@@ -80,7 +90,7 @@ extension PaletteModel {
         if !app.library.movable(items, to: "").isEmpty {
             out.append(PaletteItem("to-top", "Top level of Library", icon: "books.vertical", group: .commands, words: "root none home", effect: .quiet { app.moveItems(ids, to: "") }))
         }
-        return out + app.library.snapshot.folders.filter { !app.library.movable(items, to: $0.id).isEmpty }.map { folder in
+        return out + liveFolders.filter { !app.library.movable(items, to: $0.id).isEmpty }.map { folder in
             PaletteItem("to-\(folder.id)", folder.name, subtitle: folder.courseCode ?? app.library.location(.folder(folder)), icon: folder.courseCode == nil ? "folder" : "graduationcap", group: .commands,
                         effect: .quiet { app.moveItems(ids, to: folder.id) })
         }
@@ -127,7 +137,7 @@ extension PaletteModel {
         if ["library", "top level", "the library", "top"].contains(place.lowercased()) { return [("", "the top level")] }
         let words = PaletteMatcher.Query(place)
         guard !words.isEmpty else { return [] }
-        return app.library.snapshot.folders.compactMap { folder in
+        return liveFolders.compactMap { folder in
             PaletteMatcher.score(words, .init(folder.name, extra: folder.courseCode ?? "")).map { (folder, $0) }
         }.sorted { $0.1 > $1.1 }.map { ($0.0.id, $0.0.name) }
     }
@@ -172,7 +182,7 @@ extension PaletteModel {
 
     private func deck(named name: String) -> LibraryNotebook? {
         let words = PaletteMatcher.Query(name)
-        let best = app.library.snapshot.notebooks.compactMap { book in PaletteMatcher.score(words, .init(book.title, extra: app.library.location(.notebook(book)))).map { (book, $0) } }
+        let best = liveBooks.compactMap { book in PaletteMatcher.score(words, .init(book.title, extra: app.library.location(.notebook(book)))).map { (book, $0) } }
         return best.max { $0.1 < $1.1 }?.0
     }
 
@@ -343,6 +353,11 @@ extension MacAppModel {
             try rename(name)
             tell("Renamed “\(old)” to “\(name)”", undo: { try? rename(old) })
         }
+    }
+
+    func archive(_ items: [MacLibraryModel.Item], _ on: Bool) {
+        guard let undo = setArchived(items.map(\.id), on) else { return }
+        tell((on ? "Archived " : "Unarchived ") + (items.count == 1 ? "“\(items[0].name)”" : "\(items.count) folders"), undo: undo)
     }
 
     func restoreDeleted(_ item: MacLibraryModel.DeletedItem) {

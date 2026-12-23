@@ -23,6 +23,7 @@ final class PalettePlan {
             case move(id: String, to: String)
             case rename(id: String, name: String)
             case delete(id: String)
+            case archive(id: String)
             case open(id: String)
             case review(deck: String)
             case command(id: String)
@@ -169,6 +170,7 @@ final class PalettePlan {
         {"do":"notebook","name":"…","in":"<folder id, key or empty>"}
         {"do":"move","id":"<notebook or folder id>","to":"<folder id, key or empty>"}
         {"do":"rename","id":"<notebook or folder id>","name":"…"}
+        {"do":"archive","id":"<folder id>"}  hides a finished folder and everything in it
         {"do":"delete","id":"<notebook or folder id>"}  only if I asked to delete or remove
         {"do":"open","id":"<notebook id>"}
         {"do":"review","id":"<deck id>"}
@@ -206,6 +208,8 @@ final class PalettePlan {
                 }
             case "rename":
                 if let what = named(id), !name.isEmpty, name != what { made = (.rename(id: id, name: name), "Rename “\(what)” to “\(name)”", "pencil") }
+            case "archive":
+                if let what = known.folders[id] { made = (.archive(id: id), "Archive “\(what)”", "archivebox") }
             case "delete":
                 if let what = named(id) { made = (.delete(id: id), "Delete “\(what)”", "trash") }
             case "open":
@@ -226,9 +230,9 @@ extension PaletteModel {
     /// Opens the step that says what will be sent, before the AI is asked.
     func startPlan(_ request: String) {
         let snapshot = app.library.snapshot, settings = app.settings
-        let books = app.library.byRecency().prefix(1500)
+        let books = liveBooks.prefix(1500), folders = liveFolders
         var known = PalettePlan.Known()
-        for folder in snapshot.folders { known.folders[folder.id] = folder.name }
+        for folder in folders { known.folders[folder.id] = folder.name }
         for book in books { known.notebooks[book.id] = book.title }
         for item in decks(everything: true) { known.decks[String(item.id.dropFirst(5))] = item.title }
         let commands = rootItems().filter { $0.step && ($0.id.hasPrefix("go-") || $0.id.hasPrefix("do-")) }
@@ -242,7 +246,7 @@ extension PaletteModel {
             "today": .string(day.string(from: .now)),
             "here": .string(app.currentNotebook?.notebookId ?? app.currentFolderId),
             "selected": .array(app.librarySelection.sorted().map(JSONValue.string)),
-            "folders": .array(snapshot.folders.map { folder in
+            "folders": .array(folders.map { folder in
                 var row: [String: JSONValue] = ["id": .string(folder.id), "name": .string(folder.name), "in": .string(folder.folderId ?? "")]
                 if let code = folder.courseCode { row["course"] = .string(code) }
                 return .object(row)
@@ -289,6 +293,9 @@ extension MacAppModel {
                     undos.append { [library] in if folder { try? library.renameFolder(id: id, name: old) } else { try? library.renameNotebook(id: id, title: old) } }
                 case .delete(let id):
                     guard let undo = library.delete([id]) else { failed += 1; continue }
+                    undos.append(undo)
+                case .archive(let id):
+                    guard let undo = setArchived([id], true) else { failed += 1; continue }
                     undos.append(undo)
                 case .open(let id): openNotebook(id)
                 case .review(let deck): reviewDeck(deck)

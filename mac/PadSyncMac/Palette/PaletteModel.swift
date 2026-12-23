@@ -460,7 +460,7 @@ extension MacAppModel {
     /// Screens that are lists of things themselves: ⌘K then starts with what you used last.
     var showsListScreen: Bool {
         switch route {
-        case .library, .books, .deleted, .chats, .settings, .guide, .web: true
+        case .library, .books, .archive, .deleted, .chats, .settings, .guide, .web: true
         case .cards, .notebook, .sources: false
         }
     }

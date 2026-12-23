@@ -9,13 +9,15 @@ extension PaletteModel {
     func lookUp(_ words: String, inside: PaletteItem.Inside?, show: @escaping @MainActor ([PaletteItem]) -> Void) async {
         let scope = inside?.notebooks ?? []
         let everywhere = inside == nil
+        // Archived notebooks are found only from inside their folder.
+        let archived = archivedBooks
         var out: [PaletteItem] = []
         if everywhere || !scope.isEmpty {
-            out += await pageItems((try? await search.pages(words, in: scope)) ?? [])
+            out += await pageItems((try? await search.pages(words, in: scope, except: scope.isEmpty ? archived : [])) ?? [])
             guard !Task.isCancelled else { return }
         }
         if everywhere || inside?.cards == true {
-            let cards = app.cards.snapshot.reviewCards.filter { scope.isEmpty || scope.contains($0.notebookId) }
+            let cards = app.cards.snapshot.reviewCards.filter { scope.isEmpty ? !archived.contains($0.notebookId) : scope.contains($0.notebookId) }
             let hits = await Task.detached(priority: .userInitiated) { Self.cards(cards, matching: words) }.value
             guard !Task.isCancelled else { return }
             out += hits.map(cardItem)
@@ -143,7 +145,7 @@ extension PaletteModel {
     // MARK: Chats
 
     func chatItem(_ json: JSONValue) -> PaletteItem? {
-        guard let row = MacChatModel.ThreadRow(json: json), !row.archived, let scope = row.notebookId, let place = app.chatPlace(scope) else { return nil }
+        guard let row = MacChatModel.ThreadRow(json: json), !row.archived, let scope = row.notebookId, let place = app.chatPlace(scope), !archivedScope(scope) else { return nil }
         let app = app
         return PaletteItem("thread-\(row.id)", row.title, subtitle: place, line: json["match"]?.string.flatMap { PaletteMatcher.line(in: $0, matching: text) ?? $0 },
                            icon: row.pinned ? "pin" : "bubble.left", group: .chats, actions: { [
@@ -151,6 +153,12 @@ extension PaletteModel {
             PaletteItem("pin", row.pinned ? "Unpin" : "Pin", icon: "pin", group: .commands, effect: .quiet { app.updateChat(row.id, ["pinned": .bool(!row.pinned)], done: row.pinned ? "Unpinned" : "Pinned", title: row.title) }),
             PaletteItem("archive", "Archive", icon: "archivebox", group: .commands, effect: .quiet { app.updateChat(row.id, ["archived": .bool(true)], done: "Archived", title: row.title, back: ["archived": .bool(false)]) }),
         ] }, effect: .run { app.openChat(threadId: row.id, notebookId: scope) })
+    }
+
+    /// A chat about an archived notebook, or its cards.
+    private func archivedScope(_ scope: String) -> Bool {
+        let id = scope.hasPrefix("cards:") ? String(scope.dropFirst(6)) : scope
+        return app.library.snapshot.archivedIds.contains(id) || app.library.snapshot.notebookMap[id].map(app.library.isArchived) == true
     }
 
     // MARK: Help

@@ -45,7 +45,7 @@ export function draftFor(entry: unknown, faults: string[]) {
   return { fix: faults, ...e, body: list(e.body).map((b, n) => ({ n, ...row(b) })) };
 }
 
-export function secondLookPrompt(file: string, draft: string) {
+export function secondLookPrompt(file: string, draft: string, flexible=false) {
   return [
     "",
     `This is a second look at sections you already wrote. \`${draft}\` has each one, its blocks numbered with \`n\`, and in \`fix\` what it still lacks. \`${file}\` has the same evidence as before.`,
@@ -53,7 +53,7 @@ export function secondLookPrompt(file: string, draft: string) {
     "- `body`: the new blocks. Each has `at`, the `n` of the block it goes before (leave `at` out for the end), and `instead: true` when it takes that block's place.",
     "- `preview`, `prequestion`, `watch`, `recall`: only when `fix` is about them.",
     "If something in `fix` has no place in this topic, or its sources can't support it, leave it. A section with nothing to add has an empty `body`.",
-    'Write `out/composed.json`: `{ "C5.1": { "body": [ {"at":3,"t":"say","text":"…","cite":["s1"]} ] }, … }`, one entry per section in the draft.',
+    'Write `out/composed.json`: `{ "' + (flexible ? "R1" : "C5.1") + '": { "body": [ {"at":3,"t":"say","text":"…","cite":["s1"]} ] }, … }`, one entry per section in the draft.',
   ].join("\n");
 }
 

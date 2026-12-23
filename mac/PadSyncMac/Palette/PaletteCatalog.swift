@@ -19,7 +19,7 @@ extension PaletteModel {
         case .cards: out += cardItems()
         case .sources: if let course = app.sources.selectedCourse { out += courseCommands(course, group: .here) }
         case .library, .books: out += selectionItems()
-        case .chats, .deleted, .settings, .guide, .web: break
+        case .chats, .archive, .deleted, .settings, .guide, .web: break
         }
         return out
     }
@@ -202,12 +202,12 @@ extension PaletteModel {
                 answer("approve", "\(waiting) card\(waiting == 1 ? "" : "s") to approve", "tray", words: "cards approve pending waiting", effect: .run { app.navigate(to: "/cards?tab=approve") })
             }
         }
-        let exams = app.sources.nextExams(from: .now)
+        let exams = nextExams
         if let exam = exams.first {
             answer("exam", exam.countdown(from: .now), "calendar", subtitle: [app.library.snapshot.folderMap[exam.courseId]?.name, exam.when].compactMap { $0 }.joined(separator: " · "),
                    words: "next exam test quiz midterm final when date", hidden: exam.date.timeIntervalSinceNow > 21 * 86_400, effect: .stay { model in
                        model.push("Exams and quizzes") {
-                           app.sources.nextExams(from: .now).map { exam in
+                           model.nextExams.map { exam in
                                PaletteItem("exam-\(exam.courseId)-\(exam.title)", exam.countdown(from: .now), subtitle: [app.library.snapshot.folderMap[exam.courseId]?.name, exam.when].compactMap { $0 }.joined(separator: " · "),
                                            icon: "calendar", group: .answers, effect: .run { app.showCourse(exam.courseId, panel: "Overview") })
                            }
@@ -216,7 +216,7 @@ extension PaletteModel {
         } else {
             answer("exam-none", "No exam dates known", "calendar", subtitle: "They come from each course's files", words: "next exam test quiz midterm final when date", hidden: true, effect: .run { app.openSources() })
         }
-        if let id = app.library.ipadNotebookId, let book = app.library.snapshot.notebookMap[id], app.currentNotebook?.notebookId != id {
+        if let id = app.library.ipadNotebookId, let book = app.library.snapshot.notebookMap[id], !app.library.isArchived(book), app.currentNotebook?.notebookId != id {
             // Its name finds the notebook itself; "ipad" finds this.
             let same = bookItem(book)
             out.append(PaletteItem("now-ipad", book.title, subtitle: "Open on your iPad", icon: "ipad.landscape", group: .answers, matching: "Open on iPad", words: "ipad now current", weight: 14,
@@ -253,6 +253,11 @@ extension PaletteModel {
             go("deleted", "Recently deleted", "trash", words: "bin restore", inside: .init(title: "Recently deleted") { [weak self] in self?.deletedItems() ?? [] }) { app.route = .deleted },
             go("help", "Help and developer documentation", "questionmark.circle", words: "guide docs", inside: nil) { app.navigate(to: "/doc") },
         ]
+        if !app.library.snapshot.archived.isEmpty {
+            out.append(go("archive", "Archive", "archivebox", words: "archived old finished semester", inside: .init(title: "Archive", notebooks: archivedBooks) { [weak self] in
+                self.map { model in model.app.library.snapshot.archived.map(model.folderItem) } ?? []
+            }) { app.route = .archive })
+        }
         if app.canGoBack { out.append(go("back", "Back", "chevron.left", shortcut: "⌘[", words: "previous", hidden: true) { app.goBack() }) }
         if app.canGoForward { out.append(go("forward", "Forward", "chevron.right", shortcut: "⌘]", words: "next", hidden: true) { app.goForward() }) }
         return out
@@ -304,12 +309,29 @@ extension PaletteModel {
 
     // MARK: - Library
 
+    /// Archived folders and what's inside them stay out of ⌘K. Tab on the Archive looks in there.
+    var liveFolders: [LibraryFolder] {
+        let archived = app.library.snapshot.archivedIds
+        return app.library.snapshot.folders.filter { !archived.contains($0.id) }
+    }
+    var liveBooks: [LibraryNotebook] { app.library.byRecency().filter { !app.library.isArchived($0) } }
+    private var nextExams: [MacSourcesModel.Exam] {
+        let archived = app.library.snapshot.archivedIds
+        return app.sources.nextExams(from: .now).filter { !archived.contains($0.courseId) }
+    }
+    var archivedBooks: Set<String> { Set(app.library.snapshot.notebooks.filter(app.library.isArchived).map(\.id)) }
+
+    /// The notebooks Tab searches in a folder: without the archived ones, unless the folder is archived itself.
+    private func inside(_ folder: String) -> Set<String> {
+        let all = app.library.notebooks(within: folder)
+        return app.library.snapshot.archivedIds.contains(folder) ? all : all.subtracting(archivedBooks)
+    }
+
     private func libraryItems() -> [PaletteItem] {
-        let snapshot = app.library.snapshot
         let documents = app.sources.weekDocuments
         var out = app.library.continueNotebooks(limit: 5).map { bookItem($0, documents: documents).moved(to: .recent) }
-        out += snapshot.folders.filter { $0.courseCode == nil }.map(folderItem)
-        out += app.library.byRecency().map { bookItem($0, documents: documents, hidden: true) }
+        out += liveFolders.filter { $0.courseCode == nil }.map(folderItem)
+        out += liveBooks.map { bookItem($0, documents: documents, hidden: true) }
         return out
     }
 
@@ -340,14 +362,15 @@ extension PaletteModel {
     private func folderItem(_ folder: LibraryFolder) -> PaletteItem {
         let app = app, item = MacLibraryModel.Item.folder(folder)
         return PaletteItem("f-\(folder.id)", folder.name, subtitle: app.library.location(item), icon: "folder", group: .notebooks, words: "folder", hidden: true, step: true,
-                           inside: .init(title: folder.name, notebooks: app.library.notebooks(within: folder.id)) { [weak self] in self?.contents(of: folder.id) ?? [] },
+                           inside: .init(title: folder.name, notebooks: inside(folder.id)) { [weak self] in self?.contents(of: folder.id) ?? [] },
                            actions: { [weak self] in self?.itemActions(item) ?? [] }, effect: .run { app.currentFolderId = folder.id; app.route = .library })
     }
 
     private func contents(of folder: String) -> [PaletteItem] {
-        let documents = app.sources.weekDocuments
-        return app.library.folders(in: folder).filter { $0.courseCode == nil }.map(folderItem)
-            + app.library.snapshot.notebooks.filter { app.library.notebooks(within: folder).contains($0.id) }.map { bookItem($0, documents: documents) }
+        let documents = app.sources.weekDocuments, books = inside(folder), archived = app.library.snapshot.archivedIds.contains(folder)
+        // A course in the Archive is one more folder there: its own rows are for courses in use.
+        return app.library.folders(in: folder).filter { $0.courseCode == nil || archived }.map(folderItem)
+            + app.library.snapshot.notebooks.filter { books.contains($0.id) }.map { bookItem($0, documents: documents) }
     }
 
     func deletedItems() -> [PaletteItem] {
@@ -369,7 +392,7 @@ extension PaletteModel {
     private func courseItem(_ course: LibraryFolder) -> PaletteItem {
         let app = app, id = course.id
         return PaletteItem("f-\(id)", course.name, subtitle: course.courseCode, icon: "graduationcap", group: .courses, words: "course module", weight: 8, hidden: true, step: true,
-                           inside: .init(title: course.name, notebooks: app.library.notebooks(within: id), cards: true) { [weak self] in
+                           inside: .init(title: course.name, notebooks: inside(id), cards: true) { [weak self] in
                                guard let self else { return [] }
                                return self.courseParts(course) + self.contents(of: id) + self.courseCommands(course, group: .commands)
                            },
@@ -529,7 +552,7 @@ extension PaletteModel {
             let count = app.library.notebooks(within: course.id).reduce(0) { $0 + (counts[$1] ?? 0) }
             if count > 0 { out.append(deck(course.id, course.name, count, course.courseCode ?? "", icon: "graduationcap")) }
         }
-        for book in app.library.byRecency() {
+        for book in liveBooks {
             if let count = counts[book.id] { out.append(deck(book.id, book.title, count, "", icon: "rectangle.on.rectangle.angled")) }
         }
         return out

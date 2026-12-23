@@ -5,19 +5,41 @@ struct PhoneJobDetail: View {
     @Environment(AppModel.self) private var app
     let board: PhoneJobs
     let id: String
+    let visible: Bool
     let started: (String) -> Void
+    @State private var activity: PhoneJobActivity?
+    @State private var activityError = false
+    @State private var showingFiles = false
     @State private var retrying = false
     @State private var preview = false
     @State private var stop = false
     @State private var issue: String?
 
+    private struct ActivityKey: Equatable {
+        let status: String
+        let updatedAt: Date
+    }
+
     var body: some View {
+        let current = board.jobs.first { $0.id == id }
         List {
             JobConnection(board: board)
-            if let job = board.jobs.first(where: { $0.id == id }) {
+            if let job = current {
                 summary(job)
                 if let issue { Text(issue).foregroundStyle(.red) }
                 if board.sending { ProgressView("Sending…") }
+                if job.course {
+                    if activityError {
+                        Button("Reload file and activity details", systemImage: "arrow.clockwise") {
+                            Task { await loadActivity(job) }
+                        }
+                    }
+                    if let activity, activity.status == job.status {
+                        JobActivitySections(job: job, activity: activity, showingFiles: $showingFiles)
+                    } else if !activityError {
+                        ProgressView("Loading activity…")
+                    }
+                }
                 if job.canDirect {
                     RunControls(job: job, board: board, update: { post("workspace", $0) })
                         .disabled(!board.available)
@@ -52,6 +74,34 @@ struct PhoneJobDetail: View {
         }
         .refreshable { await board.refresh() }
         .navigationTitle("Job details").navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: $showingFiles) {
+            NavigationStack {
+                if let job = current, let files = activity?.files {
+                    JobFilesView(job: job, files: files)
+                        .toolbar { Button("Done") { showingFiles = false } }
+                } else {
+                    ContentUnavailableView("Job no longer available", systemImage: "clock")
+                }
+            }
+        }
+        .task(id: current.flatMap { visible && $0.course ? ActivityKey(status: $0.status, updatedAt: $0.updatedAt) : nil }) {
+            guard visible, let job = current, job.course else { return }
+            await loadActivity(job)
+        }
+    }
+
+    private func loadActivity(_ job: PhoneJob) async {
+        do {
+            var detail = try await board.activity(id: job.id, includeFiles: activity?.status != job.status)
+            guard !Task.isCancelled else { return }
+            // A transition during the two reads needs the next overview and its new file snapshot.
+            guard detail.status == job.status else { board.hinted = true; return }
+            if detail.files == nil { detail.files = activity?.files }
+            activity = detail
+            activityError = false
+        } catch {
+            if !Task.isCancelled { activityError = true }
+        }
     }
 
     private func post(_ action: String, _ body: [String: Any] = [:]) {
@@ -94,9 +144,10 @@ struct PhoneJobDetail: View {
                                 Text("Retry").fontWeight(.semibold)
                             }.frame(maxWidth: .infinity).foregroundStyle(Color(uiColor: .systemBackground))
                         }
-                        .buttonStyle(.borderedProminent).controlSize(.large).disabled(!board.available)
+                        .buttonStyle(.borderedProminent).controlSize(.large)
+                        .disabled(!board.available || (job.selectedCount != nil && activity == nil && !activityError))
                         .sheet(isPresented: $retrying) {
-                            NewCourseJob(board: board, retrying: job) { newID in
+                            NewCourseJob(board: board, retrying: job, selection: job.selectedCount == nil ? [:] : activity?.selection ?? [:]) { newID in
                                 retrying = false
                                 started(newID)
                             }

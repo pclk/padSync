@@ -329,7 +329,8 @@ The following modules implement practice and assessment.
 `daily-session.ts` builds the **Daily session** offline from local courses,
 notebooks, assessment dates, study records and card data. Priority is importance ×
 urgency × (1 − mastery). Mastery blends recall and dialogue evidence. Unknown
-mastery counts as zero for ranking.
+mastery counts as zero for ranking. Archived courses are left out. Their cards
+stay due in **Cards**.
 
 1. List due misconception checks.
 2. Pick at most one diagnostic across courses. Take the highest-priority concept

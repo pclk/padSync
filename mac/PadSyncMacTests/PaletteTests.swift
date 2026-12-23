@@ -159,6 +159,41 @@ final class PaletteTests: XCTestCase {
         XCTAssertNil(app.receipt)
     }
 
+    /// Archived folders stay out of every list and lookup. Tab on the Archive looks in there.
+    func testAnArchivedFolderIsFoundOnlyInTheArchive() async throws {
+        let app = try await library()
+        let palette = app.palette
+        try await palette.search.update()
+        app.paletteOpen = true
+        palette.query = "linear algebra"
+        palette.press(.actions)
+        palette.query = "archive"
+        palette.press(.submit)
+        XCTAssertEqual(app.receipt?.message, "Archived “Linear Algebra”")
+        try await settle { app.library.snapshot.archivedIds == ["la"] }
+
+        app.paletteOpen = true
+        palette.query = "week 3 lesson"
+        XCTAssertFalse(palette.rows.contains { $0.id == "n-w3" })
+        palette.query = "bases"
+        try await settle { !palette.searching }
+        XCTAssertFalse(palette.rows.contains { $0.id == "p-w3-p1" }, "nor its pages")
+        XCTAssertTrue(palette.folders(matching: "linear").isEmpty, "nor as somewhere to move to")
+
+        palette.query = "archive"
+        palette.selected = "go-archive"
+        palette.press(.enter)
+        XCTAssertEqual(palette.rows.map(\.id), ["f-la"])
+        palette.query = "bases"
+        try await settle { palette.rows.contains { $0.id == "p-w3-p1" } }
+        palette.query = ""
+        palette.press(.actions)
+        palette.query = "unarchive"
+        palette.press(.submit)
+        try await settle { app.library.snapshot.archivedIds.isEmpty }
+        XCTAssertTrue(palette.rootItems().contains { $0.id == "n-w3" })
+    }
+
     // MARK: Words that say everything
 
     func testOneLineCommands() {
@@ -328,9 +363,9 @@ final class PaletteTests: XCTestCase {
         func step(_ id: Int, _ action: PalettePlan.Step.Action) -> PalettePlan.Step { .init(id: id, action: action, title: "", icon: "") }
         app.carryOut([
             step(0, .folder(key: "k", name: "Old weeks", under: "la")), step(1, .move(id: "w3", to: "k")),
-            step(2, .rename(id: "w5", name: "Week five")), step(3, .delete(id: "notes")), step(4, .move(id: "gone", to: "k")),
+            step(2, .rename(id: "w5", name: "Week five")), step(3, .delete(id: "notes")), step(4, .move(id: "gone", to: "k")), step(5, .archive(id: "archive")),
         ], commands: [])
-        XCTAssertEqual(app.receipt?.message, "Did 4 steps. 1 couldn't be done")
+        XCTAssertEqual(app.receipt?.message, "Did 5 steps. 1 couldn't be done")
         let made = try XCTUnwrap(app.library.fetchEntity("w3")?.data["folderId"]?.string)
         XCTAssertEqual(try app.library.fetchEntity(made)?.data["name"]?.string, "Old weeks")
         XCTAssertEqual(try app.library.fetchEntity(made)?.data["folderId"]?.string, "la")
@@ -340,6 +375,7 @@ final class PaletteTests: XCTestCase {
         XCTAssertEqual(try app.library.fetchEntity("w3")?.data["folderId"]?.string, "la")
         XCTAssertEqual(try app.library.fetchEntity("w5")?.data["title"]?.string, "Week 5 Lesson")
         XCTAssertEqual(try app.library.fetchEntity("notes")?.deleted, false)
+        XCTAssertNil(try app.library.fetchEntity("archive")?.data["archivedAt"])
         XCTAssertEqual(try app.library.fetchEntity(made)?.deleted, true)
     }
 
@@ -357,7 +393,7 @@ final class PaletteTests: XCTestCase {
         XCTAssertTrue(palette.rootItems().contains { $0.id == "go-chats" && $0.step }, "the routine's other step exists")
         palette.start(routine)
         try await settle { app.route == .chats && app.receipt != nil }
-        XCTAssertEqual(app.receipt?.message, "1 step of “Evening” no longer exists")
+        XCTAssertEqual(app.receipt?.message, "Skipped 1 step of “Evening” that isn't available now")
     }
 
     func testACourseIsADeckOfAllItsNotebooks() async throws {

@@ -163,7 +163,7 @@ describe("a topic written in parts", () => {
   it("takes questions from the whole of a very long section, not only its end", () => {
     const part = (n: number) => written([], { recall: [1, 2].map((k) => ({ q: `${n}.${k}`, ...said("a", "u1") })), prequestion: { q: `g${n}`, ...said("a", "u1") } });
     const c = [2, 3, 4, 5, 6].reduce((keep, n) => appendBlocks(keep, part(n)), part(1));
-    expect(c.recall).toHaveLength(8);
+    expect(c.recall).toHaveLength(12);
     expect(c.recall[0].q).toBe("1.1");
     expect(c.recall.some((r) => r.q.startsWith("6."))).toBe(true);
     expect([c.prequestion, ...c.guesses!]).toHaveLength(3);
@@ -411,9 +411,14 @@ it("cuts a heavy deck's drawings out sharply once, and keeps them on the page", 
     await writeJson(join(work, "units", `${fingerprint}.json`), { version: BREAKDOWN_VERSION, fingerprint, units, events: [], dropped: [], at: 1 });
     const agent = (async (task) => {
       if (task.phase === "summary") return { summary: { text: "The week.", cite: ["C1"] } };
-      const [row] = JSON.parse(String(task.files["concepts.json"]));
-      const id = row.sources[1].id;
-      return { C1: { body: [{ t: "say", text: "Follow v, then w.", cite: [id] }, { t: "show", id, crop: [0.3, 0.7, 0.7, 0.9] }], preview: { text: `Part ${row.part}.`, cite: [id] } } };
+      const pages = JSON.parse(String(task.files["pages.json"]));
+      expect(task.images).toHaveLength(25);
+      return Object.fromEntries([2, 10, 19].map((page,i)=>{
+        const id = pages[page-1].id;
+        return ["R"+(i+1), { title: "Drawing "+page, concepts:["C1"],
+          body: [{ t: "say", text: "Follow v, then w.", cite: [id] }, { t: "show", id, crop: [0.3, 0.7, 0.7, 0.9] }],
+          preview: { text: "Vectors on slide "+page+".", cite: [id] } }];
+      }));
     }) as AgentTask;
     const pdfPages = vi.fn(async (_file: string, pages: number[]) => Object.fromEntries(pages.map((n) => [`page-${n}.jpg`, Buffer.from(`sharp ${n}`)])));
     const ink = vi.fn(async (data: object) => (data as { crops: { image: string; rect: number[] }[] }).crops.map((c) => {
@@ -435,7 +440,7 @@ it("cuts a heavy deck's drawings out sharply once, and keeps them on the page", 
       expect(new Set(shown(reference.html)).size).toBe(28);
       expect(shown(overview.html)[0]).toBe("\u0002".repeat(100_000));
       expect(shown(overview.html)).toContain(cuts[0]);
-      expect(overview.html).toContain("Part 1 of 3. Part 2 of 3. Part 3 of 3.");
+      for (const page of [2,10,19]) expect(overview.html).toContain("Vectors on slide "+page+".");
     }
     // An app that needs the pictures in the page keeps the drawings, and says what it left out.
     const older = await runPipeline({ ...request, pictures: undefined }, deps);

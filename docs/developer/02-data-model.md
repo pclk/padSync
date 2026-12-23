@@ -52,7 +52,7 @@ or `1` in place of `true`/`false`. Only the client stores `dirty`.
 | Kind | Payload (`data`) | Parent | What it's for |
 | --- | --- | --- | --- |
 | `notebook` | `NotebookData`: title, description, folder, source, `reading`, `layers`, `paper`, generated page `doc` id | — | Notebook or book. Regeneration matches the page id to update it in place. |
-| `folder` | `FolderData`: name, parent folder, optional `CourseData` (concept tree, weeks, assessments, statistics) | — | A course code turns a library folder into a course. |
+| `folder` | `FolderData`: name, parent folder, optional `archivedAt`, optional `CourseData` (concept tree, weeks, assessments, statistics) | — | A course code turns a library folder into a course. |
 | `section` | `SectionData`: `order`, `title`, `blocks`, `template`, `minHeight`, and optional `solution`, `pdf`, `html`, `margin`, `sources`, `marks`, `timeLimitMinutes`, … | — | One page. `order` sorts a notebook's pages. |
 | `stroke` | `StrokeData`: tool, colour, size, the points, start time, input type, device, pen settings, layer, and for iPad strokes the PencilKit original | section | One line of handwriting. |
 | `textbox` | `TextBoxData`: position, width, text, font size, colour, optional voice note | section | Typed notes on a page. |
@@ -180,6 +180,9 @@ restoring the deleted row.
   `entity_revisions` via `GET /api/notebooks/:id/history`. Restore rewrites
   only the selected row under its original id with a fresh stamp.
 - **Recently deleted** in the library lists deleted notebooks and folders.
+- **Archiving** isn't deleting. It stamps `archivedAt` on one folder row. Clients work out
+  what's inside it with `archivedFolders` in `src/lib/library.ts` and `Library.archivedFolders`
+  in PadModel, so notebooks aren't rewritten and unarchiving restores the folder as it was.
 
 An empty database skips deleted ink but downloads deleted notebooks and
 folders for *Recently deleted*.

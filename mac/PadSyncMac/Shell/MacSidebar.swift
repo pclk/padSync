@@ -46,6 +46,9 @@ struct MacSidebar: View {
                 }
                 SyncBadge(store: app.store).padding(.horizontal, 10)
                 VStack(spacing: 2) {
+                    if !model.snapshot.archived.isEmpty || app.route == .archive {
+                        row("Archive", icon: "archivebox", here: app.route == .archive || app.route == .library && model.snapshot.archivedIds.contains(app.currentFolderId)) { app.route = .archive }
+                    }
                     row("Recently deleted", icon: "trash", here: app.route == .deleted) { app.route = .deleted }
                     row("Settings", icon: "gearshape", here: app.route == .settings) { app.route = .settings }
                 }
@@ -244,7 +247,7 @@ struct MacSidebar: View {
 
     /// A folder's row, with its subfolders unfolded when the open folder is inside it. A course also
     /// counts its new, changed and failed files (its spinner replaces that while a job runs), and
-    /// right-click opens its Sources.
+    /// right-click opens its Sources. Any folder's right-click archives it.
     private func folderRows(_ f: LibraryFolder, depth: Int) -> AnyView {
         let folder = browsingSources ? app.sources.selectedCourseId : app.currentFolderId
         let path = folder.isEmpty ? [] : model.breadcrumb(for: folder)
@@ -262,8 +265,9 @@ struct MacSidebar: View {
             }
             .help(files.isEmpty ? f.name : "\(f.name)\n\(files)")
             .accessibilityValue(files)
-            .padContextMenu(enabled: course) {
+            .padContextMenu {
                 if course { Button("Open Sources") { app.openSources(courseId: f.id) } }
+                Button("Archive") { _ = app.setArchived([f.id], true) }
             }
             if onPath && depth < path.count {
                 ForEach(model.folders(in: f.id)) { folderRows($0, depth: depth + 1) }

@@ -149,7 +149,7 @@ actor PaletteSearch {
     }
 
     /// Pages with every word of `query` somewhere in them: titles first, `notebooks` alone if given.
-    func pages(_ query: String, in notebooks: Set<String> = [], limit: Int = 40) async throws -> [Page] {
+    func pages(_ query: String, in notebooks: Set<String> = [], except hidden: Set<String> = [], limit: Int = 40) async throws -> [Page] {
         let words = query.split(whereSeparator: \.isWhitespace).map(String.init).filter { !$0.isEmpty }
         guard !words.isEmpty else { return [] }
         let index = try index()
@@ -168,6 +168,10 @@ actor PaletteSearch {
         if !notebooks.isEmpty {
             clauses.append("p.notebook IN (\(databaseQuestionMarks(count: notebooks.count)))")
             arguments += notebooks.sorted()
+        }
+        if !hidden.isEmpty {
+            clauses.append("p.notebook NOT IN (\(databaseQuestionMarks(count: hidden.count)))")
+            arguments += hidden.sorted()
         }
         let sql = """
             SELECT p.id, p.notebook, w.title, w.body, w.ink FROM words w JOIN page p ON p.row = w.rowid

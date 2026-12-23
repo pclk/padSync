@@ -33,12 +33,19 @@ final class TodayModel {
     nonisolated static func inputs(_ db: Database) throws -> DailyInputs {
         var courses: [DailyInputs.Course] = []
         var parents: [String: String] = [:]
+        var folders: [String: LibraryFolder] = [:]
         for row in try Row.fetchAll(db, sql: "SELECT id, data, deleted FROM entity WHERE kind = 'folder'") {
             let data = (try? JSONValue.parse(row["data"] as Data)) ?? .null
             let deleted: Bool = row["deleted"]
-            if !deleted { parents[row["id"]] = data["folderId"]?.string ?? "" }
+            if !deleted {
+                parents[row["id"]] = data["folderId"]?.string ?? ""
+                folders[row["id"]] = LibraryFolder(id: row["id"], data: data)
+            }
             if data["course"]?.object != nil { courses.append(.init(id: row["id"], deleted: deleted, data: data)) }
         }
+        // An archived course is over: nothing from it is suggested.
+        let archived = Library.archivedFolders(folders)
+        courses.removeAll { archived.contains($0.id) }
         // Notebooks inside each course folder (any depth), books aside (`courseNotebooks`).
         var notebooks: [String: [String]] = [:]
         let courseIds = Set(courses.filter { !$0.deleted }.map(\.id))

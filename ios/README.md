@@ -7,7 +7,10 @@ app, store changes locally and sync when connected. The shared packages
 the Mac.
 
 On iPhone, sign in to the same account as the Mac. Open **Jobs → +**, choose
-a course and start **Scan folder** or **Process pending files**. The Mac app
+a course and start **Scan folder** or **Process pending files**. To choose
+individual files, use **Process selected files → Choose files**, review the
+selection and confirm the count. Open the job for the file list, live steps
+and per-file results. The Mac app
 prepares the job by default. Choose **Desktop browser** if you manage that
 course in a tab. Check recent Mac activity and the synced pending file count.
 Open a job to pause or resume a run, review pages or cancel work. **Retry**

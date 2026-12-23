@@ -42,14 +42,16 @@ public struct LibraryFolder: Sendable, Hashable, Identifiable {
     public var folderId: String?
     /// The course code, when the folder is a course.
     public var courseCode: String?
+    /// When it was archived: it and everything inside are out of the library, search and Today.
+    public var archivedAt: Int64?
 
-    public init(id: String, name: String, folderId: String?, courseCode: String? = nil) {
-        (self.id, self.name, self.folderId, self.courseCode) = (id, name, folderId, courseCode)
+    public init(id: String, name: String, folderId: String?, courseCode: String? = nil, archivedAt: Int64? = nil) {
+        (self.id, self.name, self.folderId, self.courseCode, self.archivedAt) = (id, name, folderId, courseCode, archivedAt)
     }
 
     public init(id: String, data: JSONValue) {
         self.init(id: id, name: data["name"]?.string ?? "Untitled folder", folderId: data["folderId"]?.string,
-                  courseCode: data["course"]?["code"]?.string)
+                  courseCode: data["course"]?["code"]?.string, archivedAt: data["archivedAt"]?.int)
     }
 }
 
@@ -117,6 +119,18 @@ public enum Library {
     /// Whether `id` is `ancestor` or inside it (a folder can't move into these).
     public static func isWithin(_ id: String, _ ancestor: String, folders: [String: LibraryFolder]) -> Bool {
         id == ancestor || folderPath(id, folders: folders).contains { $0.id == ancestor }
+    }
+
+    /// The archived folders: the ones you archived and every folder inside them.
+    public static func archivedFolders(_ folders: [String: LibraryFolder]) -> Set<String> {
+        guard folders.values.contains(where: { $0.archivedAt != nil }) else { return [] }
+        return Set(folders.keys.filter { folderPath($0, folders: folders).contains { $0.archivedAt != nil } })
+    }
+
+    /// Whether what sits in folder `id` stays out of a list or search made from folder `open`: it is
+    /// archived, and `open` isn't an archived folder around it (what's in there shows once you're inside).
+    public static func isHidden(_ id: String, from open: String = "", archived: Set<String>, folders: [String: LibraryFolder]) -> Bool {
+        archived.contains(id) && !(archived.contains(open) && isWithin(id, open, folders: folders))
     }
 
     public static func sortFolders(_ folders: [LibraryFolder]) -> [LibraryFolder] {

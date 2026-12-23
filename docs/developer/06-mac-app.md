@@ -24,8 +24,9 @@ views to limit throttling. *Keeping the page awake*, below,
 has the timings.
 
 When **Jobs** on iPhone requests work from **Mac app**, `MacAppModel`
-starts the background web service if needed. The native window stays on
-the current screen. The service prepares the course inputs, collects the
+starts the background web service if needed. If the cached service predates
+file selection, the Mac updates it before checking for requests. The native
+window stays on the current screen. The service prepares the course inputs, collects the
 result and keeps the desktop’s usual review rules. The shared web view uses
 `inactiveSchedulingPolicy = .none` so its job and sync timers can run even
 before the view is attached to a window. Document previews keep their own settings.
@@ -208,8 +209,12 @@ device's work. See `mac/PadSyncMacTests/NotebookEditingTests.swift`.
 - **Library** keeps top-level notebooks in the grid. **Continue** shows shortcuts into
   other folders, skipping pinned notebooks. **All recent** includes the whole library.
   Blank notebooks use a title cover until content arrives. A cover you choose stays in place.
+- **Archive** a folder by right-clicking it in the Library or the sidebar. Select several to archive a
+  semester at once. `LibraryArchive.swift` lists them with **Unarchive**.
 - **Courses** open on **Overview**, with the course notebooks and the usual Library sidebar.
   Switch to **Sources**, **AI activity**, **Review** or **Study** above the course title.
+  The path, tabs and title stay in place as you switch: both screens use `LibraryBar` and
+  `CourseHeader` (`CourseHeader.swift`). Only the buttons on the right change.
   **Tools** opens Topics, the inspector, the run log and settings. Choose **All weeks**
   to browse teaching weeks. Right-click a course in the sidebar to open **Sources**
   directly. ⌘K → **Sources** returns to the last
@@ -277,6 +282,9 @@ due, the next exam, running jobs), your routines and the places to go. As you ty
 | ⌥↑ and ⌥↓ | Move between groups |
 | Esc | Goes back one step, then closes |
 
+Archived folders, their notebooks and pages, and those notebooks' chats and cards stay out. Press Tab on
+**Archive** to look in there, and → on a folder to archive it or bring it back.
+
 You can also type the whole thing: `page 12`, `new notebook Week 7 in Linear Algebra`,
 `new card What is a basis? | An independent spanning set`, `move to Archive`. Changes happen at once
 and offer **Undo**. Anything that uses the AI first says what it sends or runs.
@@ -289,7 +297,7 @@ waits, because you're probably still writing. The file is a cache: delete it and
 
 **Do this with AI.** Type an instruction such as `file all week 3 notebooks in Archive`. The app sends
 the names of your folders and notebooks, not their contents, as an `ask` job. The AI answers with a list
-of steps from a fixed set: make, move, rename, delete, open, review, or run a listed command.
+of steps from a fixed set: make, move, rename, archive, delete, open, review, or run a listed command.
 `PalettePlan.read` drops every step that names something it wasn't given. You choose which steps to keep,
 the app carries them out itself, and one Undo takes them all back.
 

@@ -47,7 +47,7 @@ struct LibraryContinue<MenuContent: View, Actions: View>: View {
                     }
                 }
             }
-            if model.snapshot.courses.isEmpty && model.snapshot.loaded {
+            if model.snapshot.loaded && !model.snapshot.folders.contains(where: { $0.courseCode != nil }) {
                 HStack(spacing: 14) {
                     LibraryFolderIcon(code: "").frame(width: 56, height: 50)
                     VStack(alignment: .leading, spacing: 4) {
@@ -68,7 +68,7 @@ struct LibraryContinue<MenuContent: View, Actions: View>: View {
         var items = model.continueNotebooks(limit: 3, excluding: visible)
         let handoff = app.today.remoteKey == resumeDismissed ? nil : app.today.remote?["notebookId"]?.string
         for id in [model.ipadNotebookId, handoff].compactMap({ $0 }) {
-            guard !visible.contains(id), let nb = model.snapshot.notebookMap[id], !nb.onShelf else { continue }
+            guard !visible.contains(id), let nb = model.snapshot.notebookMap[id], !nb.onShelf, !model.isArchived(nb) else { continue }
             items.removeAll { $0.id == id }
             items.insert(nb, at: 0)
         }

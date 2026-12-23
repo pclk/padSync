@@ -99,7 +99,7 @@ extension PaletteModel {
                 }
                 try? await Task.sleep(for: .milliseconds(180))
             }
-            if missing > 0 { app.tell("\(missing) step\(missing == 1 ? "" : "s") of “\(routine.name)” no longer exist\(missing == 1 ? "s" : "")") }
+            if missing > 0 { app.tell("Skipped \(missing) step\(missing == 1 ? "" : "s") of “\(routine.name)” that \(missing == 1 ? "isn't" : "aren't") available now") }
         }
     }
 }

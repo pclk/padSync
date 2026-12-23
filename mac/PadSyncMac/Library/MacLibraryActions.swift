@@ -187,6 +187,28 @@ extension MacLibraryModel {
         }
     }
 
+    /// Archives folders with everything inside them, or brings them back (`setArchived`); returns how to undo it.
+    func setArchived(_ ids: [String], _ on: Bool) -> Undo? {
+        let changing = ids.filter { id in snapshot.folderMap[id].map { ($0.archivedAt != nil) != on } ?? false }
+        guard !changing.isEmpty, writeArchived(changing, on) else { return nil }
+        return { [weak self] in _ = self?.writeArchived(changing, !on) }
+    }
+
+    private func writeArchived(_ ids: [String], _ on: Bool) -> Bool {
+        guard let fetched = try? fetchEntities(ids) else { return false }
+        let now = Int64(Date.now.timeIntervalSince1970 * 1000)
+        let rows = ids.compactMap { id -> Entity? in
+            guard var e = fetched[id], !e.deleted, var obj = e.data.object else { return nil }
+            if on { obj["archivedAt"] = .int(now) } else { obj.removeValue(forKey: "archivedAt") }
+            e.data = .object(obj)
+            return e
+        }
+        guard !rows.isEmpty, (try? database.save(rows)) != nil else { return false }
+        noteLocalWrite()
+        sync.requestEditSync()
+        return true
+    }
+
     /// A folder set up as a course (`newCourse`): its files live in ~/padSync/Courses/<code>/ on the Mac.
     func setCourseCode(_ code: String, folder id: String) throws {
         guard NewCourseDialog.codeOK(code), var e = try fetchEntity(id), e.kind == .folder,

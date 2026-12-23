@@ -40,7 +40,7 @@ top left, {"36": [{"t", "x0", "y0", "x1", "y1"}, …]}, so a proof or an exercis
 lines and shown as the page printed it. A page without text is read by OCR.
 
 Clips: pages, or boxes on them, as pictures `<n>.jpg` or `<n>.webp` (in the order asked) for a study
-page. Shrink: pictures already made, the same way, no wider than asked.
+page. The blank over and under what's printed in a box is trimmed; its width stays, for one scale. Shrink: pictures already made, the same way, no wider than asked.
 
 Figure: renders the drawings and pictures on one PDF page (their bounding box, or the whole page
 when it is a slide or has none), or a PPTX slide's largest picture, as a JPEG at most 900 px wide.
@@ -322,6 +322,41 @@ def trim_white_margins(image):
                        min(image.width, right + 16), min(image.height, bottom + 16)))
 
 
+def clear_of_ink(page, top, bottom, left, right):
+    """Move a clip's edges out past print they would slice, to the next blank row: a scan's text often
+    gives a matrix or a fraction a box that is too short. Only print joined to what's inside, or the
+    last pixels of a line, and never far; a neighbour's stray edge does less harm than a lost row."""
+    reach, gap = round(page.height * 0.016), max(2, round(page.height * 0.0015))
+    low, high = max(0, top - 3 * reach), min(page.height, bottom + 3 * reach)
+    dark = page.crop((left, low, right, high)).convert("L").point(lambda v: 1 if v < 128 else 0)
+    width, data = dark.width, dark.tobytes()
+    inked = [data.count(1, y * width, (y + 1) * width) > 1 for y in range(high - low)]
+    at = lambda y: 0 <= y - low < len(inked) and inked[y - low]
+
+    def rows(edge, step):  # from the edge to the first blank gap that way
+        n = 0
+        while n <= reach and any(at(edge + step * (n + k)) for k in range(gap)):
+            n += 1
+        return n
+
+    def settle(edge, out):  # `edge` is the first row outside, `out` the way there
+        if not at(edge) or not at(edge - out):
+            return edge
+        more = rows(edge, out)
+        return edge + out * more if more <= (reach if rows(edge, -out) > reach else 2 * gap) else edge
+
+    return max(0, settle(top - 1, -1) + 1), min(page.height, settle(bottom, 1))
+
+
+def trim_blank_rows(image):
+    """Drop the blank over and under what's printed, a scan's specks not counted as print."""
+    small = image.convert("L").reduce(8)
+    box = small.point(lambda v: 255 if v < 225 else 0).getbbox()
+    if not box:
+        return image
+    return image.crop((0, max(0, box[1] * 8 - 16), image.width, min(image.height, box[3] * 8 + 16)))
+
+
 def inspect_page(path, number):
     """Show one suspect page. Compare edge strength at two scales as a blur warning."""
     import base64, io, pypdfium2
@@ -482,7 +517,9 @@ def clips(path, out, kind, width, quality, specs):
             x0, y0, x1, y1 = (min(1.0, max(0.0, float(v))) for v in box)
             if x1 - x0 < 0.01 or y1 - y0 < 0.004:
                 raise ValueError("empty box")
-            image = image.crop((round(x0 * image.width), round(y0 * image.height), round(x1 * image.width), round(y1 * image.height)))
+            left, right = round(x0 * image.width), round(x1 * image.width)
+            top, bottom = clear_of_ink(image, round(y0 * image.height), round(y1 * image.height), left, right)
+            image = trim_blank_rows(image.crop((left, top, right, bottom)))
         else:
             image = trim_white_margins(image)
         save_picture(image, out, i, kind, quality)

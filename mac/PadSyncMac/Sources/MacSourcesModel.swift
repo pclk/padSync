@@ -133,6 +133,8 @@ final class MacSourcesModel {
     private(set) var courses: [LibraryFolder] = []
     private(set) var sourcesByCourse: [String: [SourceItem]] = [:]
     private(set) var statusError: String?
+    /// Updates waiting for review by course, as its workspace last reported them.
+    private(set) var reviewCounts: [String: Int] = [:]
 
     var selectedCourseId: String = "" {
         didSet {
@@ -222,9 +224,11 @@ final class MacSourcesModel {
 
     nonisolated static func read(_ db: Database) throws -> ([LibraryFolder], [String: [SourceItem]], [String: Materials]) {
         let folderRows = try Entity.fetchAll(db, sql: "SELECT * FROM entity WHERE kind = 'folder' AND deleted = 0")
-        let courses = Library.sortFolders(
-            folderRows.map { LibraryFolder(id: $0.id, data: $0.data) }.filter { $0.courseCode != nil }
-        )
+        let folders = Dictionary(folderRows.map { ($0.id, LibraryFolder(id: $0.id, data: $0.data)) }, uniquingKeysWith: { a, _ in a })
+        // Archived courses go last, so the first course is one in use.
+        let archived = Library.archivedFolders(folders)
+        let all = Library.sortFolders(folders.values.filter { $0.courseCode != nil })
+        let courses = all.filter { !archived.contains($0.id) } + all.filter { archived.contains($0.id) }
 
         let sourceRows = try Entity.fetchAll(db, sql: "SELECT * FROM entity WHERE kind = 'source' AND deleted = 0")
         var grouped: [String: [SourceItem]] = [:]
@@ -298,6 +302,15 @@ final class MacSourcesModel {
     /// The running job on a course, for its card, sidebar row and banner.
     func runningJob(courseId: String) -> ActiveJob? {
         jobs.first { $0.courseId == courseId }
+    }
+
+    /// A run its AI activity shows as it happens. Scans have no activity of their own.
+    func liveRun(courseId: String) -> Bool {
+        jobs.contains { $0.courseId == courseId && $0.kind != "scan" }
+    }
+
+    func setReviews(_ count: Int, courseId: String) {
+        if reviewCounts[courseId] != count { reviewCounts[courseId] = count }
     }
 
     var selectedCourse: LibraryFolder? {

@@ -35,6 +35,7 @@ struct MacSourcesView: View {
     @State private var needsScan = Set<String>()
     @State private var showTopics = false
     @State private var showAllPages = false
+    @State private var width: CGFloat = 1100
 
     private var files: [MacSourcesModel.SourceItem] { model.sourcesByCourse[model.selectedCourseId] ?? [] }
     private var code: String { model.selectedCourse?.courseCode ?? "" }
@@ -85,6 +86,7 @@ struct MacSourcesView: View {
             }
         }
         .background(Pad.chrome)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .onChange(of: model.selectedCourseId) { _, _ in
             selectedWeek = nil
             materials = nil
@@ -228,7 +230,7 @@ struct MacSourcesView: View {
         let counts = Dictionary(grouping: files.filter(\.needsProcessing), by: { assignments[$0.id] ?? 0 }).mapValues(\.count)
         return VStack(alignment: .leading, spacing: 0) {
             PadMenu {
-                ForEach(model.courses) { c in
+                ForEach(app.library.snapshot.courses) { c in
                     Button((c.courseCode ?? "") + " · " + c.name) { model.selectedCourseId = c.id; browse(nil) }
                 }
                 Divider()
@@ -420,22 +422,19 @@ struct MacSourcesView: View {
     }
 
     private var header: some View {
-        HStack(spacing: 14) {
-            LibraryArrows(app: app)
-            Divider().frame(height: 18)
-            Button("Library") { app.currentFolderId = ""; app.route = .library }.buttonStyle(PadRowStyle())
-            if !code.isEmpty && model.courseSetup == nil {
-                Image(systemName: "chevron.right").font(Pad.xs)
-                Button(code) { app.showCourse(model.selectedCourseId, panel: "Overview") }.buttonStyle(PadRowStyle()).lineLimit(1)
-            }
-
-            Spacer()
-            if model.selectedCourse != nil && model.courseSetup == nil {
+        let course = model.courseSetup == nil ? model.selectedCourse : nil
+        let compact = LibraryGridMetrics.compactBar(width)
+        return LibraryBar(app: app, compact: compact, path: course.map { app.library.breadcrumb(for: $0.id) } ?? [],
+                          openCurrent: { app.showCourse(model.selectedCourseId, panel: "Overview") }) { id, name in
+            Button(name) { app.currentFolderId = id; app.route = .library }.buttonStyle(CrumbStyle(drop: false))
+        } actions: {
+            if course != nil {
                 Button { showWeeks.toggle() } label: {
                     Label(selectedWeek.map { "Week \($0)" } ?? "All weeks", systemImage: "calendar")
-                }.buttonStyle(.pad(.secondary, small: true))
+                }.buttonStyle(LibraryPill()).fixedSize()
                     .popover(isPresented: $showWeeks) { weekRail.frame(height: 440) }
-                Button { panel = .chat } label: { Label("Course chat", systemImage: "bubble.left") }.buttonStyle(.pad(.ghost, small: true))
+                Button { panel = .chat } label: { Label("Course chat", systemImage: "bubble.left") }
+                    .buttonStyle(LibraryPill()).fixedSize()
                 MoreMenu {
                     Button("Study notebooks…") { showStudyMenu = true }
                     Divider()
@@ -448,8 +447,7 @@ struct MacSourcesView: View {
                     ScrollView { VStack(spacing: 14) { courseHeading; fileList }.padding() }.frame(width: 442, height: 540)
                 }
             }
-        }.foregroundStyle(Pad.textBody).padding(.leading, 22)
-            .padding(.trailing, 22).frame(height: 62).background(WindowDragArea()).overlay(alignment: .bottom) { Divider() }
+        }
     }
 
     private var courseHeading: some View {
@@ -910,40 +908,5 @@ private struct NativeAVFilePreview: View {
 
     private func seek() {
         if let seconds { player?.seek(to: CMTime(seconds: seconds, preferredTimescale: 600)) }
-    }
-}
-
-/// The folder is the course overview. Keep the same destinations when opening a tool.
-struct CourseNavigation: View {
-    let app: MacAppModel
-    let course: String
-    var selection = "Overview"
-    var reviews = 0
-    var live = false
-    var onSelect: ((String) -> Void)?
-
-    private func choose(_ panel: String) {
-        app.showCourse(course, panel: panel)
-        onSelect?(panel)
-    }
-
-    var body: some View {
-        let tools = ["Topics", "Inspector", "Run log", "Settings"]
-        HStack(spacing: 10) {
-            PadSegmented(selection: Binding(get: { selection }, set: choose), items: [
-                .init(value: "Overview", label: "Overview", icon: "square.grid.2x2", help: "Course notebooks and folders"),
-                .init(value: "Pipeline", label: "Sources", icon: "doc.on.doc", help: "Files and course updates"),
-                .init(value: "Activity", label: live ? "Live activity" : "AI activity", icon: "waveform", help: "Processing history"),
-                .init(value: "Review", label: reviews > 0 ? "Review (\(reviews))" : "Review", icon: "checklist", help: "Review proposed changes"),
-                .init(value: "Study", label: "Study", icon: "book", help: "Practice, print and offline tools")
-            ])
-            PadMenu {
-                ForEach(tools, id: \.self) { panel in
-                    Button(panel == "Inspector" ? "Page and original inspector" : panel) { choose(panel) }
-                }
-            } label: {
-                Label(tools.contains(selection) ? selection : "Tools", systemImage: "slider.horizontal.3")
-            }.fixedSize().foregroundStyle(tools.contains(selection) ? Pad.brand700 : Pad.textBody)
-        }.lineLimit(1)
     }
 }

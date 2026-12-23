@@ -549,7 +549,7 @@ function block(b: Block, ctx: PageContext, st?: Shown): PageNode {
   const u = (id: string) => ctx.byId?.get(id);
   switch (b.t) {
     case "say":
-      if (b.question && b.origin==="derived") return recall(b.question, b, ctx, st, "say", { tag: "AI practice" });
+      if (b.question && b.origin) return recall(b.question, b, ctx, st, "say", { tag: "AI practice" });
       return written(b, ctx.byId, "ai", "say", undefined, st);
     case "pitfall":
       return written(b, ctx.byId, "ai pitfall", "pitfall", label("Watch out"), st);
@@ -657,6 +657,31 @@ function bookNode(concept: string, ctx: PageContext): Child[] {
   return [h3("From the book"), "\n", joined([...parts.map(bookPart), ...pages.map(bookPagesFold)], "\n")];
 }
 
+/** Keep one pad per stable ID. Order the flexible pads by the first heading they carry. */
+function orderedTopics(ctx: PageContext): ConceptNode[] {
+  const flexible = new Set<string>();
+  for (const w of ctx.writing?.composed.values() ?? []) {
+    if (w.readings?.some(r=>r.flexible)) flexible.add(w.concept);
+  }
+  if (!flexible.size) return ctx.concepts;
+  const topics = new Map(ctx.concepts.map(c=>[c.id,c]));
+  const ordered = [...flexible].flatMap(id=>topics.get(id)??[]);
+  let next = 0;
+  return ctx.concepts.map(c=>flexible.has(c.id) ? ordered[next++] : c);
+}
+
+function readingHeading(title: string, topics: string[]) {
+  return mark(h("h3", { "data-frame":true, "data-topics":topics.join(" ") }, esc(title)),
+    {k:"heading",level:3,text:title});
+}
+
+function sharedHeadings(w: Composed) {
+  return (w.coveredBy??[]).map(({title,owner})=>{
+    const line = "Also covered in " + owner + " · " + title;
+    return frame("p",{class:"crumbs","data-frame":true},line,esc(line));
+  });
+}
+
 /** A concept's section as the model wrote it: the explanation, the questions to check yourself, the problems, and what's left. */
 function writtenSection(c: ConceptNode, w: Composed, ctx: PageContext): Child[] {
   const pictures = ctx.pictures !== false;
@@ -671,25 +696,34 @@ function writtenSection(c: ConceptNode, w: Composed, ctx: PageContext): Child[] 
   const problems = w.problems.map((id) => ctx.byId?.get(id)).filter((x): x is PageUnit => !!x && x.concepts[0] === c.id);
   for (const p of problems) st.placed.add(p.id);
   // In the order they're read, so each source is shown where it's first needed.
-  const body = w.body.map((b) => block(b, ctx, st));
+  const body: Child[] = w.readings ? w.readings.flatMap(r=>[
+    ...(r.flexible ? [readingHeading(r.title,r.topics)] : []),
+    ...r.body.map(b=>block(b,ctx,st)),
+  ]) : w.body.map((b) => block(b, ctx, st));
+  if (!body.length && w.coveredBy && w.preview) body.push(written(w.preview,ctx.byId,"ai lead","lead",undefined,st));
   const report = ctx.report?.concepts.find((r) => r.concept === c.id);
   const { node: gap, units: gapUnits } = gapNode(report, ctx, new Set([...st.placed, ...st.seen]));
   // What the model wasn't shown, and what it chose not to show: nothing is lost, it's folded away.
   const folded = new Set([...(ctx.writing?.alsoIn.values() ?? [])].flat().map((a) => a.id));
-  // The same answer asked for twice is one question.
+  // Skip a replay of an Overview answer, but two distinct recall prompts may both answer “false”.
   const answers = new Set<string>();
+  const questions = new Set<string>();
   const checks = [
     ...guessesOf(w).map((g) => ({ q: g.q, a: g as Said, tag: "From the Overview" })),
     ...w.recall.map((r) => ({ q: r.q, a: r as Said, tag: "" })),
-  ].filter(({ a }) => {
+  ].filter(({ q, a, tag }) => {
     const answer = a.text.toLowerCase().replace(/[\s.]+/g, " ").trim();
-    return !answers.has(answer) && !!answers.add(answer);
+    if (tag) answers.add(answer);
+    else if (answers.has(answer)) return false;
+    const pair = JSON.stringify([q, a.text]);
+    return !questions.has(pair) && !!questions.add(pair);
   }).map((r) => recall(r.q, r.a, ctx, st, "answer", { tag: r.tag }));
   const more = (ctx.writing?.rest.get(c.id) ?? []).concat(units.filter((u) => (u.kind === "passage" || u.kind === "figure") && u.concepts[0] === c.id && !st.placed.has(u.id) && !folded.has(u.id)))
     .filter((u, i, all) => (!u.visual || u.concepts[0]===c.id) && all.findIndex((x) => x.id === u.id) === i && !st.placed.has(u.id) && !st.seen.has(u.id) && !gapUnits.has(u.id))
     .sort(byPriority);
   return [
     joined(body, "\n"),
+    "\n", sharedHeadings(w),
     "\n", gap,
     "\n", bookNode(c.id, ctx),
     "\n",
@@ -747,7 +781,7 @@ const sectionsOf = (trees: PageEl[]): PageSection[] =>
  */
 export function referencePage(ctx: PageContext & { review?: boolean }) {
   const solutions: Record<string, string> = {};
-  const trees = ctx.concepts.map((c) => {
+  const trees = orderedTopics(ctx).map((c) => {
     const units = ctx.units.get(c.id) ?? [];
     const problems = units.filter((u) => u.kind === "problem" && u.concepts[0] === c.id).sort(byPastYear);
     const sol = problems.filter((u) => u.solution && !u.originalPage).map((u) => `**${u.title ?? "Problem"}** (${plainCite(u)})\n\n${u.solution!.split(/\n\s*\n/).map((p) => `> ${p.replace(/\s+/g, " ").trim()}`).join("\n>\n")}`);
@@ -1060,9 +1094,9 @@ export function overviewPage(ctx: PageContext) {
   const glanceTitle = `${weekTitle(ctx)} at a glance`;
   const headingNote = "A past exam question on this week. Don't try it yet: just notice what it asks. By the end of the week you should be able to do it.";
   // Most important first, when padSync sent its priorities (a concept it didn't rank keeps its place after them).
-  const order = ctx.priority
+  const order = ctx.priority && ![...ctx.writing?.composed.values()??[]].some(w=>w.readings?.some(r=>r.flexible))
     ? [...ctx.concepts].sort((a, b) => (ctx.priority!.get(a.id)?.rank ?? Infinity) - (ctx.priority!.get(b.id)?.rank ?? Infinity))
-    : ctx.concepts;
+    : orderedTopics(ctx);
   const glance = ctx.concepts.length && (wk?.summary || wk?.why || ex?.heading || refresh.length || ctx.concepts.length > 1)
     ? section(`survey-w${String(ctx.week).padStart(2, "0")}`, glanceTitle,
       "\n", mark(h("h2", { "data-frame": true }, esc(glanceTitle)), { k: "heading", level: 2, text: glanceTitle }),
@@ -1092,18 +1126,23 @@ export function overviewPage(ctx: PageContext) {
           frameUnit.watch ? [" · ", h("span", { class: "watch", "data-watch": frameUnit.watch }, `▶ ${clock(frameUnit.t!)}`)] : "")),
       { k: "figure", unit: frameUnit.id, source: frameUnit.sourceId, cite: plainCite(frameUnit), caption: frameUnit.title ?? `The lecture at ${clock(frameUnit.t!)}` })
       : "";
-    if (w && (w.preview || w.prequestion || w.watch)) {
+    if (w && (w.preview || w.prequestion || w.watch || w.coveredBy || w.readings?.some(r=>r.watch))) {
       // Without a figure of its own, the first drawing its explanation uses.
       const drawn = !pictures || figs.length || frameUnit ? undefined : w.body.find((b) => b.t === "show" && !!ctx.byId?.get(b.id)?.visual && !!ctx.byId.get(b.id)!.image);
       const from = drawn?.t === "show" ? ctx.byId?.get(drawn.id) : undefined;
       for (const u of [...figs, ...(frameUnit ? [frameUnit] : [])]) st.placed.add(u.id);
       if (drawn && from) (cutout(drawn, ctx) ? st.cut : st.placed).add(from.id);
+      const pieces = (w.readings ?? [w]).map((r,i) => [
+        w.readings?.[i]?.flexible ? readingHeading(w.readings[i].title,w.readings[i].topics) : "",
+        r.preview ? written(r.preview, ctx.byId, "ai lead", "lead", undefined, st) : "",
+        !i ? [joined(figs.map((u) => picture(u)), "\n"), keyFrame] : "",
+        drawn && from && r.body.includes(drawn) ? drawing(from, drawn, ctx) : "",
+        joined(guessesOf(r).map((g) => predict(g, ctx, st)), "\n"),
+        r.watch ? written(r.watch, ctx.byId, "ai watchfor", "watchfor", label("Watch for in the lecture"), st) : "",
+      ]);
       return section(c.id, `${c.id} ${c.label}`,
         "\n", crumbs(c, ctx.tree), heading(c),
-        "\n", flag, w.preview ? written(w.preview, ctx.byId, "ai lead", "lead", undefined, st) : "",
-        "\n", joined(figs.map((u) => picture(u)), "\n"), keyFrame, drawn && from ? drawing(from, drawn, ctx) : "",
-        "\n", joined(guessesOf(w).map((g) => predict(g, ctx, st)), "\n"),
-        "\n", w.watch ? written(w.watch, ctx.byId, "ai watchfor", "watchfor", label("Watch for in the lecture"), st) : "",
+        "\n", flag, joined(pieces, "\n"), sharedHeadings(w),
         "\n", h3("Your questions"),
         "\n", questionSlotNode(c.id, "What do you want to find out? Ask in the Survey dialogue, or write them on the pad."),
         "\n");

@@ -74,6 +74,44 @@ final class LibraryParityTests: XCTestCase {
         XCTAssertEqual(lib.snapshot.notebooks.map(\.id), [nb])
     }
 
+    /// Archiving a semester takes it, and everything inside, out of the library, search and ⌘K.
+    func testArchivedFoldersLeaveTheLibrarySearchAndCommandPalette() async throws {
+        let db = try AppDatabase.inMemory()
+        let app = MacAppModel(store: MacStore(database: db, transport: StubTransport()), webController: WebController())
+        let lib = app.library
+        let year = try lib.createFolder(name: "Year 1")
+        let old = try lib.createCourse(name: "Discrete Structures", code: "CS1231S", under: year)
+        let live = try lib.createCourse(name: "Algorithms", code: "CS2040S", under: "")
+        let proofs = try lib.createNotebook(title: "Lecture proofs", folderId: old)
+        let graphs = try lib.createNotebook(title: "Lecture graphs", folderId: live)
+        try await settle(lib) { $0.folders.count == 3 && $0.notebooks.count == 2 }
+        func palette() -> Set<String> { Set(app.palette.rootItems().map(\.id)) }
+        XCTAssertTrue(palette().isSuperset(of: ["f-\(year)", "f-\(old)", "f-\(live)", "n-\(proofs)", "n-\(graphs)"]))
+        XCTAssertFalse(palette().contains("go-archive"))
+
+        app.currentFolderId = old
+        let undo = try XCTUnwrap(app.setArchived([year], true))
+        XCTAssertEqual(app.currentFolderId, "", "an open folder that goes away gives way to the one above it")
+        try await settle(lib) { $0.archivedIds == [year, old] }
+        XCTAssertEqual(lib.snapshot.archived.map(\.id), [year])
+        XCTAssertEqual(lib.folders(in: "").map(\.id), [live])
+        XCTAssertEqual(lib.snapshot.courses.map(\.id), [live])
+        XCTAssertEqual(lib.notebooks(in: "", query: "lecture").map(\.id), [graphs])
+        XCTAssertEqual(lib.continueNotebooks().map(\.id), [graphs])
+        XCTAssertTrue(palette().isDisjoint(with: ["f-\(year)", "f-\(old)", "n-\(proofs)"]))
+        XCTAssertTrue(palette().isSuperset(of: ["f-\(live)", "n-\(graphs)", "go-archive"]))
+
+        // Still whole inside, where its own search finds it.
+        XCTAssertEqual(lib.folders(in: year).map(\.id), [old])
+        XCTAssertEqual(lib.notebooks(in: old).map(\.id), [proofs])
+        XCTAssertEqual(Set(lib.notebooks(in: year, query: "lecture").map(\.id)), [proofs, graphs])
+
+        undo()
+        try await settle(lib) { $0.archivedIds.isEmpty }
+        XCTAssertTrue(palette().isSuperset(of: ["f-\(year)", "f-\(old)", "n-\(proofs)"]))
+        XCTAssertNil(try lib.fetchEntity(year)?.data["archivedAt"])
+    }
+
     func testNewCourseAndPaperNotebook() async throws {
         let (db, lib) = try make()
         let course = try lib.createCourse(name: "CS2040S Data Structures", code: "CS2040S", under: "")

@@ -170,7 +170,8 @@ export function validExtraction(value: unknown, phase?: RunPhase, images?: strin
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   if (phase === "plan") return ("files" in value && Array.isArray(value.files)) || ("weeks" in value && Array.isArray(value.weeks));
   if (phase === "write") return ("requests" in value && Array.isArray(value.requests)) ||
-    Object.entries(value).some(([id,section])=>/^C\d+(?:\.\d+)*$/.test(id) && Array.isArray(section?.body));
+    Object.entries(value).some(([id,section])=>Array.isArray(section?.body) && (/^C\d+(?:\.\d+)*$/.test(id) ||
+      /^R[1-9]\d*$/.test(id)));
   if (phase === "summary") return ["summary","why","oneIdea"].some(k=>Object.hasOwn(value,k));
   if (phase === "check") return "reject" in value && Array.isArray(value.reject);
   if (phase === "coverage") return "gaps" in value && Array.isArray(value.gaps);

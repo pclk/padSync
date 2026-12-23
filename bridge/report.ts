@@ -79,7 +79,7 @@ const words = (s: string) => (s.match(/\S+/g) ?? []).length;
 /** A concept's coverage, from its own units (primary concept) and its writing. */
 export function coverageOf(units: PageUnit[], writing?: Composed): Record<CoverageRole, boolean> {
   const own = units;
-  const practice = !!writing?.body.some(b=>b.t==="say" && b.origin==="derived" && b.question);
+  const practice = !!writing?.body.some(b=>b.t==="say" && b.origin && b.question);
   const roles = new Set(own.filter((u) => u.kind === "passage").map((u) => u.role));
   return {
     definition: roles.has("definition") || roles.has("theorem"),
