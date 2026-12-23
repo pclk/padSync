@@ -163,10 +163,6 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
     private let lassoEdit = FanPress()
     private let lassoColors = FanPress()
     private let recorder = VoiceRecorder()
-    /// The last prompt's reply (plan 8.2): a pill under the notes says where it is, and opens it.
-    private var reply: ReplyModel?
-    private let replyPill = UIButton(configuration: .filled())
-    private var replyWatch: Task<Void, Never>?
     private var recorderBar: RecorderBar?
     private let pencilFan = FanPress()
     private let gestureFan = FanPress()
@@ -304,8 +300,6 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        // An explicit shadow path keeps the pill's shadow out of an offscreen pass.
-        replyPill.layer.shadowPath = UIBezierPath(roundedRect: replyPill.bounds, cornerRadius: replyPill.bounds.height / 2).cgPath
         // Fit the page width; 1:1 on the 13" in landscape, smaller in portrait or a narrow window.
         let width = view.bounds.width
         if width > 0, !fitted {
@@ -965,7 +959,7 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
 
     private func updateLocator() {
         // The exam timer owns the top edge. Contents remains available on the dial.
-        locator?.isHidden = !context.readOnly && (notebookExam()?.object != nil || context.pasting || crop != nil || !replyPill.isHidden)
+        locator?.isHidden = !context.readOnly && (notebookExam()?.object != nil || context.pasting || crop != nil)
         locator?.update(title: notebookTitle(), index: position.index, count: position.count, canReturn: previousPlace != nil)
     }
 
@@ -1134,7 +1128,6 @@ extension NotebookViewController {
         overlay.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         view.addSubview(overlay)
         self.overlay = overlay
-        setUpReplyPill()
         shareRefusal()
         overlay.onRailChange = { [weak self] in self?.settings.setRail($0) }
         // The circle dims while the Pencil writes and comes back the moment it lifts (L-419).
@@ -1294,71 +1287,6 @@ extension NotebookViewController {
         t.kind = k
         setTool(t)
         note(k.label)
-    }
-
-    // MARK: Reply
-
-    private func setUpReplyPill() {
-        var c = UIButton.Configuration.filled()
-        c.cornerStyle = .capsule
-        c.baseBackgroundColor = UIColor.systemBackground.withAlphaComponent(0.95)
-        c.baseForegroundColor = .label
-        c.image = UIImage(systemName: "text.bubble")
-        c.imagePadding = 6
-        c.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 8)
-        replyPill.configuration = c
-        replyPill.layer.shadowColor = UIColor.black.cgColor
-        replyPill.layer.shadowOpacity = 0.15
-        replyPill.layer.shadowRadius = 8
-        replyPill.layer.shadowOffset = CGSize(width: 0, height: 2)
-        replyPill.isHidden = true
-        updateLocator()
-        replyPill.accessibilityIdentifier = "reply.pill"
-        replyPill.addAction(UIAction { [weak self] _ in self?.openReply() }, for: .primaryActionTriggered)
-        replyPill.menu = UIMenu(children: [UIAction(title: "Dismiss", image: UIImage(systemName: "xmark")) { [weak self] _ in self?.dismissReply() }])
-        replyPill.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(replyPill)
-        NSLayoutConstraint.activate([
-            replyPill.centerXAnchor.constraint(equalTo: view.centerXAnchor),
-            replyPill.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 66),
-        ])
-    }
-
-    /// Shows the pill for a reply and keeps its line current while it streams (polling slowly
-    /// until the answer is in; the sheet polls fast while open).
-    private func showReply(_ r: ReplyModel) {
-        reply?.stop()
-        reply = r
-        r.start(fast: false)
-        replyPill.isHidden = false
-        updateLocator()
-        replyWatch?.cancel()
-        replyWatch = Task { [weak self] in
-            while !Task.isCancelled {
-                guard let self, let r = self.reply else { return }
-                var c = self.replyPill.configuration
-                c?.title = r.summary
-                c?.subtitle = r.status == "done" ? "View answer" : nil
-                self.replyPill.configuration = c
-                try? await Task.sleep(for: .seconds(0.7))
-            }
-        }
-    }
-
-    private func openReply() {
-        guard let reply else { return }
-        let host = UIHostingController(rootView: ReplyViewer(reply: reply, database: context.database,
-                                                             followUpByVoice: dialogue.on ? nil : { [weak self] in self?.pressDialogue() }))
-        host.modalPresentationStyle = .formSheet
-        present(host, animated: true)
-    }
-
-    private func dismissReply() {
-        reply?.stop()
-        reply = nil
-        replyWatch?.cancel()
-        replyPill.isHidden = true
-        updateLocator()
     }
 
     private func note(_ text: String, seconds: TimeInterval = 0.9) {
@@ -2337,15 +2265,11 @@ extension NotebookViewController {
                                   render: { [weak self] s, i, scale in await self?.renderSection(s, index: i, scale: scale) },
                                   handwriting: { [weak self] scope in await self?.handwritingNote(scope) },
                                   span: settings.settings.sectionSpan, view: screenView(), reading: notebookReading())
-        note("Sending: \(p.label)…", seconds: 30)
-        // Where the reply will be: the Mac's panel if it has this notebook's chat open.
-        let macOpen = macChatOpen()
         Task {
             do {
                 let sent = try await sender.send(p, text: text, selection: selection, audio: audio)
                 context.sync.requestSync(reason: "chat")
-                if let thread = sent.threadId, let turn = sent.turn { showReply(ReplyModel(threadId: thread, turn: turn, label: p.label, chat: sent.chat)) }
-                note(sent.turn == nil ? sent.note : MacChat.receipt(p.label, macOpen: macOpen, chat: sent.chat), seconds: macOpen ? 2.5 : 4)
+                if sent.turn == nil { note(sent.note, seconds: 4) }
             } catch {
                 note(error.localizedDescription, seconds: 3)
             }

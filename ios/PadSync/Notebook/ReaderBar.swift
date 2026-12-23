@@ -120,7 +120,7 @@ final class ReaderBar: UIView {
     static func topPadding(width: CGFloat) -> CGFloat { width < 460 ? 56 : 8 }
 
     func place(in area: CGRect, avoiding circle: CGRect) {
-        // Reserve both corners for the connection badge and either tool dock.
+        // Keep the centered locator clear of either tool dock.
         let available = area.width - 200
         let width = folded ? 44 : min(area.width - 16, min(342, max(260, available)))
         let y = area.minY + (folded ? 8 : Self.topPadding(width: area.width))

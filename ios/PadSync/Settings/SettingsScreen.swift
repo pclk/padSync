@@ -6,7 +6,6 @@ import SwiftUI
 struct SettingsScreen: View {
     @Environment(AppModel.self) private var model
     @AppStorage(Appearance.key) private var theme = Appearance.system
-    @AppStorage(NotebookConnection.showButtonKey) private var showConnection = true
 
     var body: some View {
         Form {
@@ -23,9 +22,6 @@ struct SettingsScreen: View {
                         Form {
                             NotebookConnectionSettings(connection: model.notebookConnection, sync: model.sync)
                                 .padding(.vertical, 4)
-                            Toggle(isOn: $showConnection) {
-                                Text("Show in notebooks").font(.body).fixedSize(horizontal: false, vertical: true)
-                            }
                         }
                         .navigationTitle("Notebook connection")
                     } label: {
