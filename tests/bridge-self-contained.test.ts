@@ -6,7 +6,7 @@ import { text } from "../bridge/compose";
 import { sendPictures } from "../bridge/lib";
 import { missingLine, type PageContext } from "../bridge/pages";
 import { inlinePictures, PICTURE_REF, RunPictures, type SentPicture } from "../bridge/pictures";
-import { selfContained, sendsElsewhere } from "../bridge/self-contained";
+import { needsPicture, selfContained, sendsElsewhere } from "../bridge/self-contained";
 
 // A study page holds what it talks about (docs/developer/10-courses-and-pipeline.md, "Nothing to look up"): its
 // words never send the student elsewhere, and its pictures are never left out to fit.
@@ -28,6 +28,11 @@ describe("words that send the student elsewhere", () => {
     // A sentence with maths is never thrown away.
     expect(selfContained("Refer to page 3 where \\(x = 1. Then\\) holds.")).toBe("Refer to page 3 where \\(x = 1. Then\\) holds.");
   });
+});
+
+it("knows when words need a picture, and when they bring what they show", () => {
+  for (const s of ["The next questions use this picture.", "The vector drawn below is u.", "The angle labelled here is 30 degrees.", "As shown below, the lines meet."]) expect(needsPicture(s)).toBe(true);
+  for (const s of ["Each operation can be undone, as shown below.\n\n| Operation | Undone by |\n|---|---|\n| swap | swap |", "The rows shown here:\n\n\\[ 0=1 \\]", "The image of f is a line."]) expect(needsPicture(s)).toBe(false);
 });
 
 it("a long question ends with a sentence or a word, never inside a formula", () => {

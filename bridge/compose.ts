@@ -18,6 +18,7 @@ import { formulaTokens } from "./math-pages.ts";
 import { shingleCache, shingleOverlap } from "./pairs.ts";
 import { byPriority, type PageUnit } from "./pages.ts";
 import { SELF_CONTAINED } from "./self-contained.ts";
+import { cutParts, headings } from "./parts.ts";
 import { better, draftFor, mergeSecondLook, secondLookPrompt, sectionFaults } from "./second-look.ts";
 import type { AgentTask, Concept, StepOutcome } from "./pipeline.ts";
 
@@ -73,6 +74,8 @@ export interface Composed {
   watch?: Said;
   /** Written in this many parts, joined (appendBlocks): more page originals than one call may take. */
   parts?: number;
+  /** Its parts followed the lecture's order. Absent from sections written before they did (outOfOrder). */
+  inOrder?: true;
 }
 
 export interface WeekComposed {
@@ -214,7 +217,7 @@ export function composePrompt(file: string, mode?: TeachingMode, summary=false, 
       ...(originals ? [
         "The attached originals are listed in image order in pages.json. pageIndex is the 1-based position in that list. Each image is shared, with local citation IDs under each concept. Read them directly, using course notes and textbooks as context. Choose the best concept for each idea. Omit unrelated concepts. Each one you cite opens under the sentence that cites it.",
         `When an idea rests on a drawing, graph, diagram, table or screenshot on one, or your words are about it, put it in sight just before those words with {"t":"show","id":"s1","crop":[left,top,right,bottom]}, the crop as fractions of the page tight around the whole drawing and its labels, with none of the text beside it. At most ${MAX_DRAWINGS} per concept. Never describe a picture without showing it, and never show a page for its text, or an answer sheet.`,
-        'A long concept arrives in parts ("part":"2 of 3") that are written separately and joined in order. Cover only the pages you are given. The student never sees the parts, so never number, name or introduce one, or the whole concept. Give this part its own one-sentence preview, prequestion and watch.',
+        'A long concept arrives in parts ("part":"2 of 3") that are written separately and joined in lecture order. Cover only the pages you are given, and never report as missing what another part may hold. `before` and `after` list the headings of the pages the other parts teach. The student has just read what is under `before`: use it by name, and never define, prove or work it again, except in the sentence a step here rests on. Leave what is under `after` for then. The student never sees the parts, so never number, name or introduce one, or the whole concept. Give this part its own one-sentence preview, prequestion and watch.',
         'For every distinct exercise on a page whose material is "question", once across this batch, use {"t":"say","origin":"derived","question":"number if given and exact problem with givens","text":"your complete working and result","cite":["s1"]}. Cite the question page first. Solve it yourself, including intermediate steps and domain restrictions. Cover each part, even when the key is missing.',
         "An answer sheet is context only. Match by actual problem, expression and conditions, never by number alone. If versions differ, solve the question as printed, flag the difference in missing and do not use that answer. Do not transcribe handwriting or treat it as authoritative.",
       ] : []),
@@ -357,8 +360,14 @@ export function checkComposed(raw: unknown, concept: string, ev: Evidence, dropp
   const body: Block[] = [];
   const shown = new Set<string>();
   let drawings = 0;
-  for (const b of Array.isArray(r.body) ? r.body : []) {
-    const x = (b ?? {}) as Record<string, unknown>;
+  const blocks = (Array.isArray(r.body) ? r.body : []).map((b) => (b ?? {}) as Record<string, unknown>);
+  for (const [i, b] of blocks.entries()) {
+    let x = b;
+    // A heading claims nothing, so one without a citation of its own goes with what it introduces.
+    if (flexible && x.t === "say" && typeof x.text === "string" && /^#{1,6} [^\n]+$/.test(x.text.trim()) && !cites(x.cite, isSource).length) {
+      const under = blocks.slice(i + 1).map((n) => cites(n.cite ?? [n.id], (id) => ev.ids.has(id) && (isSource(id) || !!unit(id)?.solution))).find((c) => c.length);
+      if (under) x = { t: "say", text: x.text, cite: under.slice(0, 1) };
+    }
     if (x.t === "show" && typeof x.id === "string" && unit(x.id)?.visual) {
       const u = unit(x.id)!;
       const crop = cropOf(x.crop);
@@ -716,7 +725,24 @@ export function appendBlocks(keep: Composed | undefined, fresh: Composed): Compo
     ...(report ? { report: { ...report, ...(lacks.length ? { lacks } : {}) } } : {}),
     ...(preview ? { preview } : {}), ...(watch ? { watch } : {}),
     ...(prequestion ? { prequestion } : {}), ...(guesses.length ? { guesses } : {}),
-    ...(keep.parts ? { parts: keep.parts } : {}) };
+    ...(keep.parts ? { parts: keep.parts } : {}), ...(keep.inOrder ? { inOrder: true as const } : {}) };
+}
+
+/**
+ * Whether a section gets to its earliest page only after using later ones of the same file: its parts
+ * were once dealt out by topic, so a definition could come after everything built on it.
+ */
+export function outOfOrder(c: Composed, page: (id: string) => PageUnit | undefined) {
+  if (c.inOrder) return false;
+  const files = new Map<string, number[]>();
+  for (const b of c.body) {
+    const u = page("cite" in b ? b.cite[0] : b.id);
+    if (u?.visual && u.page) files.set(u.sourceId, [...(files.get(u.sourceId) ?? []), u.page]);
+  }
+  return [...files.values()].some(pages => {
+    const first = Math.min(...pages);
+    return pages.slice(0, pages.indexOf(first)).some(p => p >= first + 3);
+  });
 }
 
 /** How many parts a concept's page originals take, when one call can't hold them all. */
@@ -790,6 +816,8 @@ export async function writeWeek(o: {
   teaching?:TeachingMode;
   inspect?:Inspect;
   readPage?:ReadPage;
+  /** A page's heading, for cutting a long lecture between ideas (bridge/parts.ts). */
+  pageTitle?:(unit: PageUnit) => Promise<string | undefined>;
   ink?:InkRun;
   preview?: (writing: Pick<WeekWriting, "composed" | "week" | "rest" | "alsoIn">) => Promise<void>;
   concepts: Concept[];
@@ -832,6 +860,7 @@ export async function writeWeek(o: {
   const evs = new Map<string, Evidence>();
   const why = new Map<string, string>();
   const cachedIds = new Set<string>();
+  const earlier = new Set<string>();
   const staleIds: string[] = [];
   const missing: string[] = [];
   for (const c of o.concepts) {
@@ -853,12 +882,19 @@ export async function writeWeek(o: {
     // A section joined from parts before every part's preview was kept describes only its last pages.
     // It is written once more, except in a run that may only read the cache.
     const parts = partsOf(ev);
-    const whole = (c?: Composed | null) => !parts || !!c?.parts || !!o.cacheOnly || !!o.reviewOnly;
+    // So is one whose parts weren't in the lecture's order.
+    const whole = (c?: Composed | null) => !!o.cacheOnly || !!o.reviewOnly || !!c && (!parts || !!c.parts) && !outOfOrder(c, id => byId.get(id));
     const cached = await readCache<Composed>(join(o.cacheDir, "compose", `${key}.json`));
     if (cached && whole(cached)) {
       composed.set(c.id, cached);
       cachedIds.add(c.id);
       continue;
+    }
+    // Shown until its replacement is written and checked, so a run that stops short loses nothing.
+    if (cached) {
+      earlier.add(c.id);
+      composed.set(c.id, cached);
+      cachedIds.add(c.id);
     }
     if (legacy) {
       const oldKey = sectionKeys(ev, legacy).key;
@@ -899,39 +935,58 @@ export async function writeWeek(o: {
   // The model's writing, a few concepts per call.
   const dropped: string[] = [];
   const groups: (typeof todo)[] = [];
+  // In the lecture's order, whatever topics the pages were filed under.
   const originals = (batch: typeof todo) => [...new Map(batch.flatMap(t=>[...t.ev.ids.values()])
-    .filter(u=>u.visual).map(u=>[imageName(u),u])).entries()];
+    .filter(u=>u.visual).sort(byPriority).map(u=>[imageName(u),u])).entries()];
   const textSize = (t: typeof todo[number]) => JSON.stringify(t.ev.json,
     (_,value)=>value?.image ? undefined : value).length;
+  const fits = (batch: typeof todo) => originals(batch).length <= MAX_IMAGES;
   for (const t of todo) {
     const last = groups.at(-1);
-    // Whole topics share a call while their pages fit in it: a topic cut across two calls is taught
-    // twice from half its pages.
-    if (last && last.length < (o.teaching ? 7 : 4) && originals([...last, t]).length <= MAX_IMAGES &&
+    // Topics that fit in a call stay whole: one cut across two calls is taught from half its pages.
+    // Beside a topic too long for any call, they join it and are dealt out in the lecture's order below.
+    if (last && last.length < (o.teaching ? 7 : 4) && (fits([...last, t]) || !fits(last) || !fits([t])) &&
         last.reduce((n,x)=>n+textSize(x),textSize(t)) <= BATCH_CHARS) last.push(t);
     else groups.push([t]);
   }
   // Deduplicate originals across concepts. Each part may only cite its own
   // attachments. A long worksheet should never silently lose its last pages.
-  const batches = groups.flatMap(group => {
+  // Parts are stretches of the lecture, so a definition comes before what uses it,
+  // and a topic is only in the parts that have pages of its own.
+  const batches = (await Promise.all(groups.map(async group => {
     const images = originals(group);
     if (images.length <= MAX_IMAGES) return [group];
-    const parts: (typeof todo)[] = [];
+    const titles = await Promise.all(images.map(async ([,u]) => o.pageTitle?.(u)));
     // Even parts: a last one with a single page would teach that page again from the start.
-    const count = Math.ceil(images.length/MAX_IMAGES);
-    for (let i=0; i<count; i++) {
-      const names = new Set(images.slice(Math.round(i*images.length/count),Math.round((i+1)*images.length/count)).map(([name])=>name));
-      parts.push(group.flatMap(t=>{
-        const ids = new Map([...t.ev.ids].filter(([,u])=>u.visual ? names.has(imageName(u)) : !i));
-        if(!ids.size)return [];
-        const data = t.ev.json as {sources:{id:string}[]; problems:unknown[]};
-        const json = {...data, sources:data.sources.filter(s=>ids.has(s.id)), problems:i ? [] : data.problems,
-          part:`${i+1} of ${count}`, ...(i ? {update:true} : {})};
-        return [{...t, keep:i ? undefined : t.keep, ev:{ids,json,rest:[]}}];
-      }));
+    const partOf = new Map<string, number>();
+    const around: {before?:string[]; after?:string[]}[] = [];
+    let from = 0;
+    for (const [i,size] of cutParts(titles, MAX_IMAGES).entries()) {
+      for (const [name] of images.slice(from,from+size)) partOf.set(name, i);
+      // What the other parts teach, so that this one builds on it and doesn't teach it again.
+      // Each section numbers its examples from 1, so a heading of its own never counts as theirs.
+      const own = headings(titles.slice(from,from+size),titles);
+      const [before,after] = [titles.slice(0,from),titles.slice(from+size)].map(t=>headings(t,titles).filter(h=>!own.includes(h)));
+      around.push({...(before.length ? {before} : {}), ...(after.length ? {after} : {})});
+      from += size;
     }
-    return parts;
-  });
+    const parts: (typeof todo)[] = around.map(() => []);
+    for (const t of group) {
+      const seen = [...t.ev.ids.values()].filter(u=>u.visual);
+      const own = seen.filter(u=>u.concepts.includes(t.c.id));
+      const at = [...new Set((own.length ? own : seen).map(u=>partOf.get(imageName(u))!))].sort((a,b)=>a-b);
+      if (!at.length) at.push(0);
+      const data = t.ev.json as {sources:{id:string}[]; problems:unknown[]};
+      for (const [k,i] of at.entries()) {
+        // Its text and problems go with its first pages.
+        const ids = new Map([...t.ev.ids].filter(([,u])=>u.visual ? partOf.get(imageName(u))===i : !k));
+        const json = {...data, sources:data.sources.filter(s=>ids.has(s.id)), problems:k ? [] : data.problems,
+          ...(at.length>1 ? {part:`${k+1} of ${at.length}`} : {}), ...(k ? {update:true} : {}), ...around[i]};
+        parts[i].push({...t, keep:k ? undefined : t.keep, ev:{ids,json,rest:[]}});
+      }
+    }
+    return parts.filter(p=>p.length);
+  }))).flat();
   // A few batches at once (plan 3.3). Each batch's outcome lands in its own slot, and they're read
   // back in batch order, so the result, the check's input and the cache never depend on which
   // finished first.
@@ -1077,7 +1132,7 @@ export async function writeWeek(o: {
     } catch (e) {
       for (const t of batch) incomplete.add(t.c.id);
       for (const t of batch) why.set(t.c.id, `the writing failed (${(e as Error).message})`);
-      o.warnings.push(`${ids}: not written (${(e as Error).message}); the sources are shown as they are`);
+      o.warnings.push(`${ids}: not written (${(e as Error).message}); ${batch.every(t => earlier.has(t.c.id)) ? "the earlier writing is kept" : "the sources are shown as they are"}`);
     } finally {
       for (const t of batch) provisional.delete(t.c.id);
     }
@@ -1101,10 +1156,11 @@ export async function writeWeek(o: {
   for (const f of fresh) {
     const parts = partsOf(evs.get(f.c.id)!);
     if (parts) f.composed.parts = parts;
+    if (o.teaching) f.composed.inOrder = true;
   }
   // Another batch may have supplied the actual lesson after the outline.
   for (const c of o.concepts) {
-    const section = composed.get(c.id) ?? fresh.find(f => f.c.id === c.id)?.composed;
+    const section = fresh.find(f => f.c.id === c.id)?.composed ?? composed.get(c.id);
     const outline = section ? byId.get(section.report?.outlineOnly ?? "")
       : slots.find(s => s.outlines.has(c.id))?.outlines.get(c.id);
     if (outline && !incomplete.has(c.id)) {
@@ -1219,7 +1275,9 @@ export async function writeWeek(o: {
     }
   }
   for (const f of fresh) {
+    if (incomplete.has(f.c.id) && earlier.has(f.c.id)) continue;
     composed.set(f.c.id, f.composed);
+    cachedIds.delete(f.c.id);
     if (incomplete.has(f.c.id)) continue;
     const { key, stamps, slot } = sectionKeys(evs.get(f.c.id)!, o.reviewer);
     await writeCache(join(o.cacheDir, "sections", slot + ".json"), { key, stamps, section: f.composed });

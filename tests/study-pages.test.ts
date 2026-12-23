@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { appendBlocks, checkComposed, composePrompt, evidenceFor, wholeText, writeWeek, type Composed } from "../bridge/compose";
+import { cutParts, headings, slideTitle } from "../bridge/parts";
 import { cutKey, inline, markdown, overviewPage, referencePage, type PageContext, type PageUnit } from "../bridge/pages";
 import { conceptReport } from "../bridge/report";
 import { BREAKDOWN_VERSION, runPipeline, writeJson, type AgentTask, type PipelineSource } from "../bridge/pipeline";
@@ -60,6 +61,82 @@ describe("a topic written in parts", () => {
     // The week's summary is written from the previews, so it hears about all three.
     const summary = agent.mock.calls.map(([t]) => t).find((t) => t.phase === "summary")!;
     expect(String(summary.files["week.json"])).toContain("Preview 1. Preview 2. Preview 3.");
+  });
+
+  it("deals a long lecture out in its own order, each topic only where it has slides", async () => {
+    // A real one (LinAlg week 2): the slide defining a linear equation went to the last of three calls, and
+    // the first two, asked about it from slides on row reduction, said the lecture never defined it.
+    const define = { id: "C2", label: "Linear equations", week: 1, parent: "C1" };
+    const deck = Array.from({ length: 26 }, (_, i) => slide(i + 1, i === 1 || i === 2 ? { concepts: ["C2"] } : {}));
+    const own = (id: string) => deck.filter((u) => u.concepts[0] === id);
+    const given: Record<string, { pages: string[]; part?: string; update?: boolean }>[] = [];
+    const agent: AgentTask = async (task) => {
+      if (task.phase !== "write") return {};
+      const names = Object.keys(task.files).filter((f) => f.endsWith(".jpg"));
+      const manifest = JSON.parse(String(task.files["pages.json"])) as { source: string }[];
+      expect(names).toHaveLength(manifest.length);
+      const rows = JSON.parse(String(task.files["concepts.json"])) as { concept: string; part?: string; update?: boolean; sources: { id: string; pageIndex: number }[] }[];
+      const page = (n: number) => manifest[n - 1].source.replace(/.*p\. /, "");
+      given.push(Object.fromEntries(rows.map((r) => [r.concept, { pages: r.sources.map((x) => page(x.pageIndex)), part: r.part, update: r.update }])));
+      return Object.fromEntries(rows.map((r) => [r.concept, { body: r.sources.map((x) => ({ t: "say", text: `Slide ${page(x.pageIndex)}.`, cite: [x.id] })) }]));
+    };
+    const all = new Map([[topic.id, topic], [define.id, define]]);
+    const o = { ...options(agent), concepts: [topic, define], tree: all, units: own, nearby: new Map([["C2", deck.slice(18, 22)]]) };
+    const w = await writeWeek(o);
+    expect(given.map((g) => Object.keys(g))).toEqual([["C1", "C2"], ["C1"], ["C1"]]);
+    expect(given[0].C2).toEqual({ pages: ["2", "3"], part: undefined, update: undefined });
+    expect(given.map((g) => g.C1.part)).toEqual(["1 of 3", "2 of 3", "3 of 3"]);
+    expect(given.flatMap((g) => g.C1.pages)).toEqual(own("C1").map((u) => String(u.page)));
+    // One joined out of order before this was fixed is written once more, and then kept.
+    for (const dir of ["compose", "sections"]) for (const f of await readdir(join(root, dir))) {
+      if (!f.endsWith(".json") || f.startsWith("week-")) continue;
+      const v = JSON.parse(await readFile(join(root, dir, f), "utf8"));
+      const c = (v.section ?? v) as Composed;
+      delete c.inOrder;
+      if (c.concept === "C1") c.body.reverse();
+      await writeFile(join(root, dir, f), JSON.stringify(v));
+    }
+    // Until that succeeds, what was there stays on the page.
+    const failed: string[] = [];
+    const kept = await writeWeek({ ...o, warnings: failed, agent: async (task) => { if (/C1/.test(task.label)) throw new Error("usage limit"); return {}; } });
+    expect(kept.composed.get("C1")?.body).toEqual(w.composed.get("C1")?.body.toReversed());
+    expect(failed.join()).toMatch(/usage limit\); the earlier writing is kept/);
+    given.length = 0;
+    const again = (await writeWeek(o)).composed.get("C1");
+    // On its own it has 24 pages, so two calls.
+    expect(given.flatMap((g) => Object.keys(g))).toEqual(["C1", "C1"]);
+    expect(again?.body).toEqual(w.composed.get("C1")?.body);
+    await writeWeek(o);
+    expect(given).toHaveLength(2);
+  });
+
+  it("cuts a long lecture between ideas, and tells each part what the others teach", async () => {
+    const titles = ["2.1 Linear Systems", "Two Unknowns", "Three Unknowns", "Number of Solutions", "Augmented Matrix", "Elementary Row Operations", "Example 6 (continued)", "Example 6 (continued)", "Example 6 (continued)", "Discussion",
+      "2.2 Row Reduction", "Reduced Row Echelon Form", "Example 1", "Example 4", "Why It Works", "Steps", "Gauss–Jordan", "Two Facts", "Example 5", "Example 5 (continued)", "Example 5 (continued)", "Example 5 (continued)", "Back Substitution", "Example 6 (continued)", "Example 6 (continued)"];
+    // Even parts would be 8, 9 and 8, the first ending inside Example 6.
+    expect(cutParts(titles, 12)).toEqual([10, 7, 8]);
+    expect(cutParts(titles.map(() => undefined), 12)).toEqual([8, 9, 8]);
+    // 24 pages fill two parts exactly. One more is used only when they would split an example.
+    const ideas = Array.from({ length: 24 }, (_, i) => `Idea ${"abcdefghijklmnopqrstuvwx"[i]}`);
+    expect(cutParts(ideas, 12)).toEqual([12, 12]);
+    const split = ideas.with(11, "Example 5").with(12, "Example 5 (continued)");
+    const parts = cutParts(split, 12);
+    expect(parts).toHaveLength(3);
+    expect([parts[0], parts[0] + parts[1]]).not.toContain(12);
+    const agent = writer();
+    await writeWeek({ ...options(agent as AgentTask), pageTitle: async (u) => titles[u.page! - 1] });
+    const rows = agent.mock.calls.map(([t]) => t).filter((t) => t.phase === "write").map((t) => JSON.parse(String(t.files["concepts.json"]))[0]);
+    expect(rows.map((r) => r.sources.length)).toEqual([10, 7, 8]);
+    expect(rows[0]).not.toHaveProperty("before");
+    expect(rows[1].before).toEqual(["2.1 Linear Systems", "Two Unknowns", "Three Unknowns", "Number of Solutions", "Augmented Matrix", "Elementary Row Operations", "Example 6", "Discussion"]);
+    expect(rows[1].after).toEqual(["Two Facts", "Example 5", "Back Substitution", "Example 6"]);
+    // 2.2 has an Example 6 of its own: the last part isn't told that it was done before.
+    expect(rows[2].before).toContain("Elementary Row Operations");
+    expect(rows[2].before).not.toContain("Example 6");
+    expect(slideTitle("  \n2.1  Linear Systems\nWe define")).toBe("2.1 Linear Systems");
+    expect(slideTitle("x1 + 3x2 = 0\nand")).toBeUndefined();
+    // A line on every slide is the deck's own header.
+    expect(headings(["LinAlg", "LinAlg", "Lines", "LinAlg", "LinAlg"])).toEqual(["Lines"]);
   });
 
   it("writes a section that lost its earlier previews once more, but not in a run that only reads the cache", async () => {

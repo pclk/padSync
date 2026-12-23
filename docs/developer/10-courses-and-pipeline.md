@@ -468,7 +468,9 @@ a preliminary maths reading or handwriting review. A short list of plausible top
 in one approved week can share an image. If the scope is wider, a reader can route
 unmatched images from short text hints. Files with unresolved pages stay pending.
 The bridge sends each original once per batch of up to twelve images and splits
-longer sheets into further batches. The selected writer must accept images.
+longer lectures into further batches, in the lecture's own order. A topic goes only to
+the batches that hold its own pages, so a definition is written before what uses it.
+The selected writer must accept images.
 For long books without explicit ranges, a complete match for
 every selected leaf topic can replace outline mapping. Balanced selects up to five
 matching pages per topic, Learning-first up to three. Explicit ranges and the
@@ -802,9 +804,14 @@ partial rewrites or missing summaries require a separate call.
    easiest first. For the Overview: a two-sentence **preview**, a **question to guess** before the
    lecture (answered in the Lesson) and what to **watch for**.
 
-   A concept with more than twelve page originals is written in even **parts**. `appendBlocks` joins
+   A concept with more than twelve page originals is written in **parts** of about the same length.
+   `bridge/parts.ts` moves each cut a page or two, using the slide titles, so that a new idea opens a
+   part and a worked example isn't split, with one part more if there is no other way. Each part's writer gets the headings the other parts teach,
+   so it builds on them and doesn't explain them again. `appendBlocks` joins
    them, so the preview, guesses, watch lines and *check yourself* questions cover every part. A
-   retained section that large with no part count is written once more. An explanation may use
+   retained section that large with no part count is written once more, and so is one whose parts
+   weren't in the lecture's order (`outOfOrder`). Its earlier writing stays on the page until the new
+   one is written and checked, for example when a usage limit stops the run. An explanation may use
    Markdown, including headings, lists, tables and code. If it runs over 3,000 characters,
    `wholeText` ends it at the last whole paragraph or sentence, never inside a formula.
 
@@ -826,7 +833,8 @@ partial rewrites or missing summaries require a separate call.
    In Balanced and Learning-first, the writer can also place up to five **drawings**. Each is a
    tight crop of a supplied page, set beside the sentence that explains it. Answer pages are never
    cropped. `cutDrawings` in `bridge/pipeline.ts` cuts them from the PDF and keeps them in the
-   course's `.padsync/figures` folder.
+   course's `.padsync/figures` folder. Each box gets a little room so that no label is cut in half, and
+   `without_scraps` in `bridge/ink_math.py` then removes any edge of a neighbouring drawing that it caught.
 2. **The week**: a summary, why it matters, and the week's one idea.
 3. **Checks** match citations to the supplied material locally. Balanced and
    Learning-first also run supported symbolic checks on derivations. A detected
@@ -872,7 +880,7 @@ fixes a section that has any of these faults:
 
 - a sentence or exercise left out because its citation was wrong
 - a sentence that sends you somewhere else, or says "this part"
-- a picture talked about but not shown
+- a picture talked about but not shown (a table or formula in the same block counts as shown)
 - 400 characters or more with no worked example, or nothing to try
 
 The model sends only the missing blocks and where they go. Code keeps them if the section then has

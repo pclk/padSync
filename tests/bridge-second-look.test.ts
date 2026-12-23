@@ -38,6 +38,12 @@ describe("a second look at a section", () => {
     expect(calls).toHaveLength(1);
   });
 
+  it("keeps a heading without a citation, with what it introduces", async () => {
+    const { calls, body } = await write({ C1: { body: [{ t: "say", text: "### The idea" }, good, { t: "say", text: "### Try it" }, exercise], ...extras } });
+    expect(calls).toHaveLength(1);
+    expect(body.map((b) => b.question ?? b.text)).toEqual(["### The idea", good.text.trim(), "### Try it", "Find (1,2)·(3,4)."]);
+  });
+
   it("asks only for what is missing, and puts it where it belongs", async () => {
     const lost = { t: "say", text: "The order doesn't matter.", cite: ["s9"] };
     const { calls, body } = await write({ C1: { body: [good, lost], ...extras } },

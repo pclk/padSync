@@ -174,6 +174,34 @@ def bands(layer, seam):
     return result[:32]
 
 
+def without_scraps(im, reach, gap):
+    """Drop what a box a little too wide caught of its neighbours: ink at an edge, no further in
+    than `reach`, with a clear gap before the drawing. Sizes are pixels across and down."""
+    from PIL import Image, ImageChops
+    mask = ImageChops.difference(im, Image.new("RGB", im.size, "white")).convert("L").point(lambda v: 255 if v > 24 else 0)
+    box = [0, 0, *im.size]
+
+    def scrap(line, far, space):
+        if not any(line[:3]):
+            return 0
+        clear = 0
+        for i, ink in enumerate(line[:far + space]):
+            clear = 0 if ink else clear + 1
+            if clear == space:
+                return i + 1 - space
+        return 0
+
+    # Top and bottom first and again last: a strip of the row above can bridge the gaps at the sides.
+    for axis in (1, 0, 1):
+        line = list(mask.crop(tuple(box)).getprojection()[axis])
+        far = min(reach[axis], len(line) // 4)
+        before, after = scrap(line, far, gap[axis]), scrap(line[::-1], far, gap[axis])
+        if any(line[before:len(line) - after]):
+            box[axis] += before
+            box[axis + 2] -= after
+    return im.crop(tuple(box))
+
+
 def crop(request):
     from PIL import Image
     im = Image.open(io.BytesIO(base64.b64decode(request["image"]))).convert("RGB")
@@ -196,7 +224,10 @@ def crop(request):
         x,y,r,b = request["rect"]
         if not (0 <= x < r <= 1 and 0 <= y < b <= 1):
             raise ValueError("Invalid crop")
+        page = im.size
         im = im.crop((int(x*im.width),int(y*im.height),max(int(x*im.width)+1,round(r*im.width)),max(int(y*im.height)+1,round(b*im.height))))
+        if request.get("drawing"):
+            im = without_scraps(im, [round(.04*n) for n in page], [max(3, round(.004*n)) for n in page])
     if request.get("zoom") and max(im.size)<1200:
         factor = min(2.5,1200/max(im.size))
         im = im.resize((max(1,round(im.width*factor)),max(1,round(im.height*factor))),Image.Resampling.LANCZOS)

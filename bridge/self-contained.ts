@@ -38,10 +38,13 @@ export function selfContained(text: string): string {
 /** Words about a picture the student should be looking at. */
 export const POINTS_AT_PICTURE = /\b(?:diagrams?|figures?|pictures?|pictured|screenshots?|sketch(?:es)?|drawings?|drawn|illustrations?|images?|photos?|panels?|(?:the|this|that) (?:graph|plot|chart|slide|table|map)|(?:shown|labelled|plotted|graphed|highlighted) (?:above|below|here|on|in|beside))\b/i;
 /** Only the plain claims: "the image of f" is maths, and "the slide" may be named as where a rule comes from. */
-const NEEDS_PICTURE = /\b(?:(?:the|this|these) (?:diagrams?|pictures?|screenshots?|sketch(?:es)?|drawings?|illustrations?|photos?)|(?:shown|labelled|plotted|graphed|pictured|drawn|highlighted) (?:above|below|here|beside))\b/i;
+const NEEDS_PICTURE = /\b(?:(?:the|this|these) (?:diagrams?|pictures?|screenshots?|sketch(?:es)?|drawings?|illustrations?|photos?)|(?:plotted|graphed|pictured|drawn) (?:above|below|here|beside))\b/i;
+/** Unless the same words bring a table or a formula on its own line, which is then what is shown. */
+const SHOWN = /\b(?:shown|labelled|highlighted) (?:above|below|here|beside)\b/i;
+const SHOWS_ITSELF = /^\s*\||\\\[/m;
 
 /** Whether these words only make sense beside a picture. */
-export const needsPicture = (text: string) => NEEDS_PICTURE.test(text);
+export const needsPicture = (text: string) => NEEDS_PICTURE.test(text) || (SHOWN.test(text) && !SHOWS_ITSELF.test(text));
 
 /** What a page would still make the student go and find, for the run's notes: normally nothing. */
 export function selfContainedGaps(sections: { semantic: PageSemantic; html: string }[]): string[] {

@@ -19,6 +19,7 @@
 import { callPool, readSources } from "./source-queue.ts";
 import { addressedParts, resolveSpan, spanPrompt, type Span } from "./source-spans.ts";
 import { changedPassages, type ChangedPassage } from "./evidence.ts";
+import { slideTitle } from "./parts.ts";
 import { lectureClips, mapPassages, nearbySources, topicLeaves, visualTopics, protectedSource, protectedText, type Inspect, type ReadPage } from "./source-library.ts";
 import { teachingReviewer, cachedComposed, writeForYou, writeWeek, type Composed, type ForYou, type StudyOpen, type WeekWriting } from "./compose.ts";
 import { pageEntry, pageKeys, prosePrefix, type PageEntry, type PageLayout } from "./page-reuse.ts";
@@ -2305,6 +2306,12 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     const at=body.indexOf(u.quote);
     if(at>=0)return body.slice(Math.max(0,at-450),at+u.quote.length+450);
   };
+  // The writer sees the page itself, so its heading gives nothing away.
+  const titleOf = async (u: PageUnit) => {
+    const s = admitted(u);
+    if (!s || u.visual !== "page" || !u.page || protectedSource(s.path)) return;
+    return slideTitle((await cachedText(s))?.pages[u.page - 1]);
+  };
   const inspect:Inspect = async (u,region) => {
     const s=admitted(u);
     if(!s)return;
@@ -2334,7 +2341,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
       const s = u && admitted(u);
       if (b.t !== "show" || !b.crop || !u?.image || !u.page || !s) continue;
       const key = cutKey(u.id, b.crop);
-      const name = `${s.fingerprint.slice(0, 16)}-c${u.page}-${createHash("sha256").update(b.crop.join(",")).digest("hex").slice(0, 8)}.jpg`;
+      const name = `${s.fingerprint.slice(0, 16)}-c${u.page}-${createHash("sha256").update(`2 ${b.crop.join(",")}`).digest("hex").slice(0, 8)}.jpg`;
       const file = join(work, "figures", name);
       const have = await readFile(file).catch(() => null);
       if (have) out.set(key, `data:image/jpeg;base64,${have.toString("base64")}`);
@@ -2347,7 +2354,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
           ? await deps.pdfPages(await fileOf(s), [...new Set(cuts.map((c) => c.page))], 2400) : {};
         const images = await deps.ink<string[]>({ crops: cuts.map((c) => {
           const page = sharp[`page-${c.page}.jpg`];
-          return { image: page ? Buffer.from(page).toString("base64") : c.image, rect: c.crop, side: 1000 };
+          return { image: page ? Buffer.from(page).toString("base64") : c.image, rect: c.crop, side: 1000, drawing: true };
         }) });
         await mkdir(join(work, "figures"), { recursive: true });
         for (const [i, c] of cuts.entries()) {
@@ -2477,7 +2484,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     const notes = direction ? Object.fromEntries(concepts.map(c => [c.id, [req.notes?.[c.id], direction].filter(Boolean).join("\n")])) : req.notes;
     if (writeNow) {
       try {
-        writing = await writeWeek({ teaching, inspect, readPage, ink: deps.ink, concepts, tree: byId, nearby, units: (id) => byConcept.get(id) ?? [], agent: deps.agent, cacheDir: work, reviewer: deps.reviewer ?? JSON.stringify(req.roles?.reviewer), progress: deps.progress, warnings: result.warnings, label, outcome: deps.outcome, cacheOnly, reviewOnly, preview, notes, assessment, ...(writers ? { writers } : {}) });
+        writing = await writeWeek({ teaching, inspect, readPage, pageTitle: titleOf, ink: deps.ink, concepts, tree: byId, nearby, units: (id) => byConcept.get(id) ?? [], agent: deps.agent, cacheDir: work, reviewer: deps.reviewer ?? JSON.stringify(req.roles?.reviewer), progress: deps.progress, warnings: result.warnings, label, outcome: deps.outcome, cacheOnly, reviewOnly, preview, notes, assessment, ...(writers ? { writers } : {}) });
         missing.push(...(writing.missing ?? []));
       } catch (e) {
         aborted();
