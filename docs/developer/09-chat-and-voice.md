@@ -57,6 +57,19 @@ and effort for the next question. After sending, the message details show the co
 actually sent. Open a citation to jump to its notebook page, inspect a highlighted PDF region
 or open a recording at the cited time. Close the source to return to the conversation. The activity line expands to show helper progress, timing and cost when available.
 
+### Reading math
+
+Notebook chat and the iPad reply viewer share the browser’s Markdown and [[KaTeX|katex]]
+formatting. Matrix dividers, aligned equations, coloured steps and math in tables work in
+saved conversations and new answers. Scroll a long equation sideways to see both ends.
+Use **Copy TeX** on a displayed equation to copy its source.
+
+The native apps bundle the fonts and reader at build time (`scripts/build-chat-reader.mjs`).
+The reader only loads local resources. It reports its height as text arrives, fonts load or
+the panel changes width. The surrounding chat owns vertical scrolling and citation navigation.
+
+### Web controls
+
 In the web client, look for these controls.
 
 - **Thread list**: new chat, search, filters (*This notebook*, *All*, *Archived*), and threads grouped

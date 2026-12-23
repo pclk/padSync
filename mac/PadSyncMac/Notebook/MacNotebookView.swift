@@ -3,8 +3,8 @@ import WebKit
 
 /// Native macOS Notebook split screen:
 /// - Left: 120 Hz `MacNotebookCanvas` (serialized `MacPDFPageCache` + deep-zoom settle + CoreGraphics ink + live iPad follow)
-/// - Right (collapsible): 100% Native `MacChatView` (SwiftUI + `MacRichTextView` + `SwiftMath` + `MacDialogueEngine`)
-///   so opening a notebook requires zero WebKit boot and zero duplicate `NotebookEditor`.
+/// - Right (collapsible): SwiftUI chat with an offline reader for rich replies.
+///   The panel never creates a second notebook editor.
 struct MacNotebookView: View {
     @Bindable var model: MacNotebookModel
     let store: MacStore

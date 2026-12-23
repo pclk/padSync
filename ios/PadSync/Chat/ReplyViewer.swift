@@ -204,13 +204,13 @@ struct ReplyViewer: View {
         }
         if hint {
             let split = ChatTurns.splitHintLadder(output, streaming: reply.running)
-            if !split.text.isEmpty { RichText(markdown: split.text) }
+            if !split.text.isEmpty { ChatAnswer(markdown: split.text, streaming: reply.running) }
             if let ladder = split.ladder {
                 if !ladder.groundedIn.isEmpty { Text("About \(ladder.groundedIn)").font(.subheadline).foregroundStyle(.secondary) }
                 ForEach(ladder.steps.prefix(rungs), id: \.level) { step in
                     HStack(alignment: .top, spacing: 10) {
                         Text("\(step.level)").font(.caption.bold()).foregroundStyle(.white).frame(width: 22, height: 22).background(Color.brand, in: .circle)
-                        RichText(markdown: step.prompt)
+                        ChatAnswer(markdown: step.prompt)
                     }
                 }
                 if rungs < ladder.steps.count {
@@ -220,7 +220,7 @@ struct ReplyViewer: View {
                 ProgressView()
             }
         } else if !output.isEmpty {
-            RichText(markdown: output).textSelection(.enabled)
+            ChatAnswer(markdown: output, streaming: reply.running)
         } else if reply.running {
             Text(reply.bridgeAsleep ? "Waiting for your Mac. It answers when it's awake." : "Answering…")
                 .foregroundStyle(.secondary)
