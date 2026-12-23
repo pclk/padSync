@@ -18,6 +18,7 @@ import { formulaTokens } from "./math-pages.ts";
 import { shingleCache, shingleOverlap } from "./pairs.ts";
 import { byPriority, type PageUnit } from "./pages.ts";
 import { SELF_CONTAINED } from "./self-contained.ts";
+import { cutParts, headings } from "./parts.ts";
 import { better, draftFor, mergeSecondLook, secondLookPrompt, sectionFaults } from "./second-look.ts";
 import type { AgentTask, Concept, StepOutcome } from "./pipeline.ts";
 
@@ -210,7 +211,7 @@ export function composePrompt(file: string, mode?: TeachingMode, summary=false, 
       ...(originals ? [
         "The attached originals are listed in image order in pages.json. pageIndex is the 1-based position in that list. Each image is shared, with local citation IDs under each concept. Read them directly, using course notes and textbooks as context. Choose the best concept for each idea. Omit unrelated concepts. Each one you cite opens under the sentence that cites it.",
         `When an idea rests on a drawing, graph, diagram, table or screenshot on one, or your words are about it, put it in sight just before those words with {"t":"show","id":"s1","crop":[left,top,right,bottom]}, the crop as fractions of the page tight around the whole drawing and its labels, with none of the text beside it. At most ${MAX_DRAWINGS} per concept. Never describe a picture without showing it, and never show a page for its text, or an answer sheet.`,
-        'A long concept arrives in parts ("part":"2 of 3") that are written separately and joined in lecture order. Cover only the pages you are given, and never report as missing what another part may hold. The student never sees the parts, so never number, name or introduce one, or the whole concept. Give this part its own one-sentence preview, prequestion and watch.',
+        'A long concept arrives in parts ("part":"2 of 3") that are written separately and joined in lecture order. Cover only the pages you are given, and never report as missing what another part may hold. `before` and `after` list the headings of the pages the other parts teach. The student has just read what is under `before`: use it by name, and never define, prove or work it again, except in the sentence a step here rests on. Leave what is under `after` for then. The student never sees the parts, so never number, name or introduce one, or the whole concept. Give this part its own one-sentence preview, prequestion and watch.',
         'For every distinct exercise on a question sheet, once across this batch, use {"t":"say","origin":"derived","question":"number if given and exact problem with givens","text":"your complete working and result","cite":["s1"]}. Cite the question page first. Solve it yourself, including intermediate steps and domain restrictions. Cover each part, even when the key is missing.',
         "An answer sheet is context only. Match by actual problem, expression and conditions, never by number alone. If versions differ, solve the question as printed, flag the difference in missing and do not use that answer. Do not transcribe handwriting or treat it as authoritative.",
       ] : []),
@@ -790,6 +791,8 @@ export async function writeWeek(o: {
   teaching?:TeachingMode;
   inspect?:Inspect;
   readPage?:ReadPage;
+  /** A page's heading, for cutting a long lecture between ideas (bridge/parts.ts). */
+  pageTitle?:(unit: PageUnit) => Promise<string | undefined>;
   ink?:InkRun;
   preview?: (writing: Pick<WeekWriting, "composed" | "week" | "rest" | "alsoIn">) => Promise<void>;
   concepts: Concept[];
@@ -920,15 +923,24 @@ export async function writeWeek(o: {
   // attachments. A long worksheet should never silently lose its last pages.
   // Parts are stretches of the lecture, so a definition comes before what uses it,
   // and a topic is only in the parts that have pages of its own.
-  const batches = groups.flatMap(group => {
+  const batches = (await Promise.all(groups.map(async group => {
     const images = originals(group);
     if (images.length <= MAX_IMAGES) return [group];
+    const titles = await Promise.all(images.map(async ([,u]) => o.pageTitle?.(u)));
     // Even parts: a last one with a single page would teach that page again from the start.
-    const count = Math.ceil(images.length/MAX_IMAGES);
     const partOf = new Map<string, number>();
-    for (let i=0; i<count; i++)
-      for (const [name] of images.slice(Math.round(i*images.length/count),Math.round((i+1)*images.length/count))) partOf.set(name, i);
-    const parts: (typeof todo)[] = Array.from({length:count}, () => []);
+    const around: {before?:string[]; after?:string[]}[] = [];
+    let from = 0;
+    for (const [i,size] of cutParts(titles, MAX_IMAGES).entries()) {
+      for (const [name] of images.slice(from,from+size)) partOf.set(name, i);
+      // What the other parts teach, so that this one builds on it and doesn't teach it again.
+      // Each section numbers its examples from 1, so a heading of its own never counts as theirs.
+      const own = headings(titles.slice(from,from+size),titles);
+      const [before,after] = [titles.slice(0,from),titles.slice(from+size)].map(t=>headings(t,titles).filter(h=>!own.includes(h)));
+      around.push({...(before.length ? {before} : {}), ...(after.length ? {after} : {})});
+      from += size;
+    }
+    const parts: (typeof todo)[] = around.map(() => []);
     for (const t of group) {
       const seen = [...t.ev.ids.values()].filter(u=>u.visual);
       const own = seen.filter(u=>u.concepts.includes(t.c.id));
@@ -939,12 +951,12 @@ export async function writeWeek(o: {
         // Its text and problems go with its first pages.
         const ids = new Map([...t.ev.ids].filter(([,u])=>u.visual ? partOf.get(imageName(u))===i : !k));
         const json = {...data, sources:data.sources.filter(s=>ids.has(s.id)), problems:k ? [] : data.problems,
-          ...(at.length>1 ? {part:`${k+1} of ${at.length}`} : {}), ...(k ? {update:true} : {})};
+          ...(at.length>1 ? {part:`${k+1} of ${at.length}`} : {}), ...(k ? {update:true} : {}), ...around[i]};
         parts[i].push({...t, keep:k ? undefined : t.keep, ev:{ids,json,rest:[]}});
       }
     }
     return parts.filter(p=>p.length);
-  });
+  }))).flat();
   // A few batches at once (plan 3.3). Each batch's outcome lands in its own slot, and they're read
   // back in batch order, so the result, the check's input and the cache never depend on which
   // finished first.

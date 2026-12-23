@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { appendBlocks, checkComposed, composePrompt, evidenceFor, wholeText, writeWeek, type Composed } from "../bridge/compose";
+import { cutParts, headings, slideTitle } from "../bridge/parts";
 import { cutKey, inline, markdown, overviewPage, referencePage, type PageContext, type PageUnit } from "../bridge/pages";
 import { conceptReport } from "../bridge/report";
 import { BREAKDOWN_VERSION, runPipeline, writeJson, type AgentTask, type PipelineSource } from "../bridge/pipeline";
@@ -107,6 +108,35 @@ describe("a topic written in parts", () => {
     expect(again?.body).toEqual(w.composed.get("C1")?.body);
     await writeWeek(o);
     expect(given).toHaveLength(2);
+  });
+
+  it("cuts a long lecture between ideas, and tells each part what the others teach", async () => {
+    const titles = ["2.1 Linear Systems", "Two Unknowns", "Three Unknowns", "Number of Solutions", "Augmented Matrix", "Elementary Row Operations", "Example 6 (continued)", "Example 6 (continued)", "Example 6 (continued)", "Discussion",
+      "2.2 Row Reduction", "Reduced Row Echelon Form", "Example 1", "Example 4", "Why It Works", "Steps", "Gauss–Jordan", "Two Facts", "Example 5", "Example 5 (continued)", "Example 5 (continued)", "Example 5 (continued)", "Back Substitution", "Example 6 (continued)", "Example 6 (continued)"];
+    // Even parts would be 8, 9 and 8, the first ending inside Example 6.
+    expect(cutParts(titles, 12)).toEqual([10, 7, 8]);
+    expect(cutParts(titles.map(() => undefined), 12)).toEqual([8, 9, 8]);
+    // 24 pages fill two parts exactly. One more is used only when they would split an example.
+    const ideas = Array.from({ length: 24 }, (_, i) => `Idea ${"abcdefghijklmnopqrstuvwx"[i]}`);
+    expect(cutParts(ideas, 12)).toEqual([12, 12]);
+    const split = ideas.with(11, "Example 5").with(12, "Example 5 (continued)");
+    const parts = cutParts(split, 12);
+    expect(parts).toHaveLength(3);
+    expect([parts[0], parts[0] + parts[1]]).not.toContain(12);
+    const agent = writer();
+    await writeWeek({ ...options(agent as AgentTask), pageTitle: async (u) => titles[u.page! - 1] });
+    const rows = agent.mock.calls.map(([t]) => t).filter((t) => t.phase === "write").map((t) => JSON.parse(String(t.files["concepts.json"]))[0]);
+    expect(rows.map((r) => r.sources.length)).toEqual([10, 7, 8]);
+    expect(rows[0]).not.toHaveProperty("before");
+    expect(rows[1].before).toEqual(["2.1 Linear Systems", "Two Unknowns", "Three Unknowns", "Number of Solutions", "Augmented Matrix", "Elementary Row Operations", "Example 6", "Discussion"]);
+    expect(rows[1].after).toEqual(["Two Facts", "Example 5", "Back Substitution", "Example 6"]);
+    // 2.2 has an Example 6 of its own: the last part isn't told that it was done before.
+    expect(rows[2].before).toContain("Elementary Row Operations");
+    expect(rows[2].before).not.toContain("Example 6");
+    expect(slideTitle("  \n2.1  Linear Systems\nWe define")).toBe("2.1 Linear Systems");
+    expect(slideTitle("x1 + 3x2 = 0\nand")).toBeUndefined();
+    // A line on every slide is the deck's own header.
+    expect(headings(["LinAlg", "LinAlg", "Lines", "LinAlg", "LinAlg"])).toEqual(["Lines"]);
   });
 
   it("writes a section that lost its earlier previews once more, but not in a run that only reads the cache", async () => {
