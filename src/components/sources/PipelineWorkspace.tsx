@@ -35,7 +35,7 @@ import {
   type Controls,
   type Snapshot,
 } from "@/lib/pipeline-workspace";
-import { sourcesBundle } from "@/lib/source-files";
+import { sourcePdfId, sourcesBundle } from "@/lib/source-files";
 import { CourseTool } from "../CourseTool";
 import { inMacApp } from "@/lib/mac-app";
 import { RunRecovery } from "./RunRecovery";
@@ -634,10 +634,10 @@ function Run({ course, sources, run, live, queued, output, ...board }: Props & {
                     </select>
                   </header>
                   <div className="min-h-0 flex-1">
-                    {host.status === "ready" && file ? (
+                    {file && (host.status === "ready" || sourcePdfId(file)) ? (
                       <SourcePreview
                         key={file.id}
-                        host={host.host}
+                        host={host.status === "ready" ? host.host : null}
                         course={code}
                         source={file}
                         location={fileId ? location : autoLocation}

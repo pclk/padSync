@@ -142,6 +142,7 @@ final class MacSourcesModel {
     @ObservationIgnored private let database: AppDatabase
     @ObservationIgnored private let client: MacChatClient
     @ObservationIgnored private var observation: Task<Void, Never>?
+    @ObservationIgnored var onFilesChanged: (() -> Void)?
 
     init(database: AppDatabase, client: MacChatClient = MacChatClient()) {
         self.database = database
@@ -176,6 +177,7 @@ final class MacSourcesModel {
                 for try await _ in stamps {
                     let (courseList, grouped, materials) = try await db.writer.read { try Self.read($0) }
                     guard let self else { break }
+                    if self.courses != courseList || self.sourcesByCourse != grouped { self.onFilesChanged?() }
                     self.courses = courseList
                     self.sourcesByCourse = grouped
                     self.materials = materials

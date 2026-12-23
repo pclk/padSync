@@ -287,6 +287,7 @@ final class AppModel {
     /// A place the native shell should show (a reminder's Review, the reader's Cards button).
     enum ShellRequest: Equatable { case cards, capture, today, library }
     var shellRequest: ShellRequest?
+    var sourceCourse: CourseOffline?
     /// A shortcut asked capture to start recording a voice note (CaptureScreen takes it once).
     var voiceRequested = false
     /// Why a link can't open here (a Mac-only page): shown once, then cleared.
@@ -306,6 +307,7 @@ final class AppModel {
             case "notebook" where parts.count > 1:
                 let target = query["section"].map { RouteTarget(sectionId: $0, offsetY: Double(query["offset"] ?? "") ?? 0) }
                 return open(notebook: parts[1], at: target)
+            case "sources" where parts.count > 1: return route("/sources?course=\(parts[1])")
             case "cards": return route("/cards" + (query["notebook"].map { "?notebook=\($0)" } ?? ""))
             case "capture":
                 if query["mode"] == "voice" { voiceRequested = true }
@@ -321,6 +323,10 @@ final class AppModel {
             guard let id = query["id"] else { return }
             let section = url.fragment.flatMap { $0.hasPrefix("section-") ? String($0.dropFirst("section-".count)) : nil }
             open(notebook: id, at: section.map { RouteTarget(sectionId: $0) })
+        case "/sources" where query["tool"] == nil:
+            guard let id = query["course"], !id.isEmpty else { routeNotice = "Choose a course in Library to open Sources."; return }
+            setNotebook(nil)
+            sourceCourse = CourseOffline(courseId: id, database: database, sync: sync)
         case "/cards":
             if let deck = query["notebook"] { cards.deck = deck }
             setNotebook(nil)
@@ -335,7 +341,7 @@ final class AppModel {
             setNotebook(nil)
             shellRequest = .library
         default:
-            // Course sources, the chat, settings for the AI: the Mac's (plan §2.3).
+            // Course processing tools, the chat, settings for the AI: the Mac's (plan §2.3).
             routeNotice = "That opens on your Mac."
         }
     }
@@ -576,7 +582,9 @@ struct RootView: View {
                     .id(route.id)
             }
             .preferredColorScheme(theme.scheme)
-            // The widget's padsync://notebook/<id> links.
+            .fullScreenCover(item: $model.sourceCourse) { course in
+                CourseSourcesView(course: course)
+            }
             .onOpenURL { url in
                 // Files opened in padSync (document types, plan 6.3) import; links route (plan 5.3).
                 if url.isFileURL {

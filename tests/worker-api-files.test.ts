@@ -179,6 +179,32 @@ it("stores a PDF first kept on one device under the id its pages already use", a
   expect(r2.objects.size).toBe(1);
 });
 
+it("keeps one version of a scanned course PDF while any course still uses its fingerprint", async () => {
+  const { t } = setup();
+  const store = new SyncStore(t.room.sql, t.room.transaction);
+  const id = `source-${meta.sha256}`, bytes = pdfBytes(1000);
+  const start = (over = {}) => post(t, { ...meta, action: "create", id, name: "Week 1.PDF", size: bytes.length, ...over });
+  for (const patch of [{ size: 50_000_000 }, { name: "Recording.mp4" }, { sha256: "b".repeat(64) }]) {
+    expect((await start(patch)).status).toBe(400);
+  }
+  const { urls } = await (await start()).json<{ urls: string[] }>();
+  expect((await t.fetch(urls[0], { method: "PUT", body: bytes })).status).toBe(200);
+  expect((await post(t, { action: "complete", id })).status).toBe(200);
+  expect(await (await start({ notebookId: "other" })).json()).toEqual({ id, urls: [], ready: true });
+  await Promise.all(t.pending);
+  const now = Date.now();
+  t.setNow(now + 31 * 86_400_000);
+  const sync = (state: string, hlc: string) => store.sync({ since: 0, events: [], changes: [
+    { id: "other", kind: "folder", notebookId: "other", parentId: "", data: { course: { code: "CS" } }, hlc, deleted: 0 },
+    { id: "slides", kind: "source", notebookId: "other", parentId: "", data: { state, fingerprint: meta.sha256 }, hlc, deleted: 0 },
+  ] });
+  notebooks(t, [["live", 0]]);
+  sync("processed", `${now}-0001-test`);
+  expect(await t.op("files", "unreachable", { limit: 20 })).toEqual([]);
+  sync("deleted", `${now}-0002-test`);
+  expect(await t.op("files", "unreachable", { limit: 20 })).toMatchObject([{ id }]);
+});
+
 it("doesn't restart a kept PDF's upload while a sweep is deleting it", async () => {
   const { t, r2 } = setup();
   const id = "local-swept";

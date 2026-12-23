@@ -199,6 +199,14 @@ difference between hiding an attempt and deleting its strokes.
 
 ## Courses on the iPad
 
+Open a course in **Library** and tap **Sources**. Search by file or folder,
+or choose **PDFs**. Quick Look opens the whole document. The first time
+you open a shared PDF, the app saves it for offline use. **Requires Mac**
+marks files that need the bridge, including recordings and larger PDFs.
+See `ios/PadSync/Library/CourseSourcesView.swift`.
+
+**Download for offline** includes each scanned PDF under 50 MB, even if the
+whole course exceeds 50 MB. Identical files download once.
 `ios/PadSync/Library/CourseOffline.swift` inspects local rows, PDF files and
 layout revisions. Download syncs first and fetches missing files. Cancelling
 keeps completed downloads. Inspect the named missing items before retrying.

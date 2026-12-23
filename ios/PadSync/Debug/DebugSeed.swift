@@ -1,6 +1,8 @@
 #if DEBUG
 import Foundation
 import GRDB
+import CryptoKit
+import UIKit
 
 /// Sample library content for the simulator (`-seedLibrary`), only into an empty store.
 @MainActor
@@ -12,6 +14,9 @@ enum DebugSeed {
         guard empty,
               let course = try? library.createFolder(name: "CS1231S", parent: nil),
               let week = try? library.createFolder(name: "Week 5", parent: course) else { return }
+        if ProcessInfo.processInfo.arguments.contains("-seedCoursePDF") {
+            try? coursePDF(course, database: database)
+        }
         _ = try? library.createFolder(name: "Personal", parent: nil)
         let papers: [(String, String?, JSONValue?)] = [
             ("Equivalence relations", week, .object(["template": .string("college"), "color": .string("ivory")])),
@@ -22,6 +27,23 @@ enum DebugSeed {
             ("Problem set 3", nil, .object(["template": .string("graph"), "color": .string("green")])),
         ]
         for (title, folder, paper) in papers { _ = try? library.createNotebook(title: title, folder: folder, paper: paper) }
+    }
+
+    /// A scanned PDF already on this device. The UI test opens it without a network.
+    private static func coursePDF(_ id: String, database: AppDatabase) throws {
+        let pdf = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 612, height: 792)).pdfData { context in
+            context.beginPage()
+            ("Equivalence relations" as NSString).draw(at: CGPoint(x: 72, y: 72), withAttributes: nil)
+        }
+        let hash = SHA256.hash(data: pdf).map { String(format: "%02x", $0) }.joined()
+        try pdf.write(to: PDFFiles.localURL("source-" + hash), options: .atomic)
+        let course = Entity(id: id, kind: .folder, notebookId: id, parentId: "",
+                            data: .object(["name": "CS1231S", "course": .object(["code": "CS1231S"])]),
+                            hlc: "", deleted: false, dirty: true)
+        let source = Entity(id: "seed-slides", kind: .source, notebookId: id, parentId: "",
+                            data: .object(["path": "Week 5/Slides.pdf", "size": .int(Int64(pdf.count)), "fingerprint": .string(hash),
+                                           "state": "new", "origin": "folder"]), hlc: "", deleted: false, dirty: true)
+        try database.save([course, source])
     }
 
     /// `-seedCards`: a deck of three cards to review (one with maths, one cloze) and two waiting

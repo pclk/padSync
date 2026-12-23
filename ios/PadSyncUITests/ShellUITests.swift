@@ -72,6 +72,25 @@ final class ShellUITests: XCTestCase {
     }
 
     @MainActor
+    func testCourseOpensOriginalPDF() throws {
+        try XCTSkipUnless(isPad, "Course study on iPad")
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiTesting", "-noResume", "-seedLibrary", "-seedCoursePDF"]
+        app.launch()
+        let folder = app.descendants(matching: .any).matching(identifier: "folder:CS1231S").firstMatch
+        XCTAssertTrue(folder.waitForExistence(timeout: 10))
+        folder.tap()
+        let sources = app.buttons["course-sources"]
+        XCTAssertTrue(sources.waitForExistence(timeout: 10))
+        sources.tap()
+        let slide = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Slides.pdf' AND label CONTAINS 'Available offline'")).firstMatch
+        XCTAssertTrue(slide.waitForExistence(timeout: 10))
+        slide.tap()
+        XCTAssertTrue(app.navigationBars["Slides.pdf"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.descendants(matching: .any)["source-preview"].waitForExistence(timeout: 10))
+    }
+
+    @MainActor
     func testNotebookConnectionPanel() throws {
         try XCTSkipUnless(isPad, "The iPad publishes live ink and scrolling")
         let app = XCUIApplication()

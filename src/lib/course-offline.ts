@@ -1,10 +1,11 @@
 import { db, getMeta, setMeta } from "./db";
 import { downloadPdf, storedPdfs } from "./pdf";
+import { sourcePdfId } from "./source-files";
 import { onShelf } from "./reading";
-import type { Entity, FolderEntity, NotebookEntity, SectionEntity } from "./types";
+import type { Entity, FolderEntity, NotebookEntity, SectionEntity, SourceEntity } from "./types";
 
 // A course downloaded for offline study (FT-015), on this device only: its notebooks, pages,
-// cards and the PDFs its pages are drawn on. Readiness is worked out from what this device holds
+// cards and the PDFs its pages are drawn on, plus small source PDFs. Readiness is worked out from what this device holds
 // (rows in its store, PDFs in its cache — the app's own folder in the iPad app), so a PDF added to
 // the course after the download, or one a download couldn't get, shows as missing by name. Nothing
 // here syncs: downloaded on the iPad isn't downloaded on the Mac.
@@ -83,24 +84,30 @@ async function courseContents(courseId: string, source: RowSource) {
   };
   const nbs = (notebooks.filter((n) => !n.deleted) as NotebookEntity[]).filter((n) => !onShelf(n.data) && inside(n.data.folderId));
   const ids = new Set(nbs.map((n) => n.id));
-  const [sections, cards, states] = await Promise.all([source.rows("section"), source.rows("card"), source.rows("cardstate")]);
+  const [sections, cards, states, sources] = await Promise.all([source.rows("section"), source.rows("card"), source.rows("cardstate"), source.rows("source")]);
   const inCourse = (r: Entity) => !r.deleted && (ids.has(r.notebookId) || r.notebookId === courseId);
   return {
     notebooks: nbs,
+    sources: (sources as SourceEntity[]).filter(s => s.notebookId === courseId),
     sections: (sections as SectionEntity[]).filter((s) => !s.deleted && ids.has(s.notebookId) && !s.data.orphaned),
     cards: cards.filter(inCourse),
     states: states.filter(inCourse),
   };
 }
 
-/** The PDFs the course's pages are drawn on, each once, with the first notebook that uses it. */
-function coursePdfs(notebooks: NotebookEntity[], sections: SectionEntity[]): Omit<MissingPdf, "reason">[] {
+/** The course's PDF backgrounds and shared originals, each once. */
+function coursePdfs(notebooks: NotebookEntity[], sections: SectionEntity[], sources: SourceEntity[]): Omit<MissingPdf, "reason">[] {
   const titles = new Map(notebooks.map((n) => [n.id, n.data.title]));
   const seen = new Map<string, Omit<MissingPdf, "reason">>();
   for (const s of sections) {
     const pdf = s.data.pdf;
     if (!pdf || seen.has(pdf.documentId)) continue;
     seen.set(pdf.documentId, { documentId: pdf.documentId, name: pdf.name, notebookId: s.notebookId, notebookTitle: titles.get(s.notebookId) ?? "Untitled" });
+  }
+  for (const source of sources) {
+    const documentId = sourcePdfId(source);
+    if (documentId && !seen.has(documentId))
+      seen.set(documentId, { documentId, name: source.data.path, notebookId: source.notebookId, notebookTitle: "Sources" });
   }
   return [...seen.values()].sort((a, b) => a.notebookTitle.localeCompare(b.notebookTitle) || a.name.localeCompare(b.name));
 }
@@ -109,7 +116,7 @@ function coursePdfs(notebooks: NotebookEntity[], sections: SectionEntity[]): Omi
 export async function inspectCourseReadiness(courseId: string, o: { pdfs?: PdfStoreAdapter; rows?: RowSource; now?: () => number } = {}): Promise<CourseReadiness> {
   const pdfs = o.pdfs ?? defaultPdfs(), source = o.rows ?? defaultRows();
   const [c, record] = await Promise.all([courseContents(courseId, source), getMeta<DownloadRecord>(recordKey(courseId))]);
-  const all = coursePdfs(c.notebooks, c.sections);
+  const all = coursePdfs(c.notebooks, c.sections, c.sources);
   const have = all.length ? await pdfs.has(all.map((p) => p.documentId)) : new Set<string>();
   const missingPdfs = all.filter((p) => !have.has(p.documentId)).map((p) => {
     const reason = record?.failures?.[p.documentId];

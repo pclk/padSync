@@ -8,6 +8,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import os from "node:os";
 import path from "node:path";
 import { BASE, importFile, mac, rows, sessionToken, until } from "./devices.mjs";
+import { api, pdf, upload } from "./pdf-fixture.mjs";
 import { acquireSimulator } from "./sim-pool.mjs";
 
 const failures = [];
@@ -33,6 +34,17 @@ try {
   await browser.page.goto(`${BASE}/notebook?id=${notebook}`, { waitUntil: "load" });
   const section = await until(async () => (await rows(browser.page, notebook, "section"))[0]?.id, 20_000);
   if (!section) throw new Error("the Mac never had the notebook's section");
+
+  // No Mac bridge in this room. A course scan and its server PDF must suffice.
+  const now = Date.now(), course = "course-" + notebook, name = "Slides.PDF";
+  const bytes = pdf("Server original " + notebook.slice(-8));
+  const doc = await upload(bytes, name, course, { source: true });
+  const row = (id, kind, data) => ({ id, kind, notebookId: course, parentId: "", deleted: 0, hlc: `${now}-0001-mac`, data });
+  await api("/api/sync", { method: "POST", body: JSON.stringify({ since: 0, events: [], changes: [
+    row(course, "folder", { name: "Lectures", course: { code: "CS" }, createdAt: now }),
+    row("source-" + notebook, "source", { name, path: "Week 2/" + name, state: "new", origin: "folder", class: "readable",
+      size: bytes.length, fingerprint: doc.slice("source-".length), modifiedAt: now, addedAt: now, seenAt: now }),
+  ] }) });
 
   if (!existsSync(path.join(ios, "PadSync.xcodeproj"))) execFileSync("xcodegen", { cwd: ios, stdio: "inherit" });
   const env = {
@@ -65,7 +77,8 @@ try {
     check(!!erased, "the Mac has the native erase on the same id", erased ? `${erased.ms} ms` : "still live after 60 s");
   }
   const code = await finished;
-  check(code === 0, "the native test passed", `xcodebuild exit ${code}`);
+  if (code !== 0) console.error(readFileSync(log, "utf8").slice(-3500));
+  check(code === 0, "the native test passed, including opening and caching a course original without the Mac", `xcodebuild exit ${code}`);
 } finally {
   if (xcode && xcode.exitCode === null) xcode.kill("SIGTERM");
   sim.release();

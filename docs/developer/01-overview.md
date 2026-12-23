@@ -62,7 +62,8 @@ and card edits enter ordinary sync only after acceptance.
   compete. A [[soft delete|soft-delete]] follows the same rule.
 - **Files.** A synced row can arrive before its PDF. Check downloads before
   going offline. Uploaded PDFs and shared layouts live in [[R2|r2]]. Course
-  originals can stay on the Mac. Guest data stays local.
+  PDFs under 50 MB each upload from the native Mac app. Larger originals
+  and other file types need the Mac bridge. Guest data stays local.
 - **Coordinates.** Clients share a page width and can reuse a [[layout artifact|artifact]]
   per revision. Reflow can move text away from existing ink. See [The iOS app](#md-the-ios-app).
 - **Behaviour.** Both native apps use Swift packages in `ios/Packages/`. Shared

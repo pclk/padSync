@@ -1,6 +1,8 @@
 import Foundation
 import GRDB
 import PencilKit
+import PDFKit
+import QuickLook
 import Testing
 @testable import padSync
 
@@ -36,6 +38,21 @@ struct NativeWebSyncTests {
         try await pump(sync) { try db.writer.read { try Entity.fetchOne($0, key: sectionId) } != nil }
         let pulled = try await db.writer.read { try Entity.fetchOne($0, key: notebook) }
         #expect(pulled?.kind == .notebook)
+
+        // A scan synced from the Mac. Open the original from the Worker, then
+        // check the same file the Sources reader and offline status will use.
+        let course = CourseOffline(courseId: "course-" + notebook, database: db, sync: sync)
+        await course.inspect()
+        let original = try #require(course.sources.first)
+        let doc = try #require(original.documentId)
+        let url = PDFFiles.localURL(doc)
+        defer { try? FileManager.default.removeItem(at: url) }
+        #expect(course.readiness?.missing.first?.documentId == doc)
+        try await course.fetchPdf(doc)
+        #expect(QLPreviewController.canPreview(url as NSURL))
+        #expect(PDFDocument(url: url)?.string?.contains("Server original \(notebook.suffix(8))") == true)
+        await course.inspect()
+        #expect(course.readiness?.pdfsReady == 1)
 
         // Draw: a real PencilKit stroke, encoded as the editor does.
         let points = (0..<24).map { i in
