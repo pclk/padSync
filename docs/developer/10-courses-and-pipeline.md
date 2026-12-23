@@ -786,23 +786,24 @@ weeks served by new units or a changed file's old units using all active units.
 
 - **Overview** (before lecture, Survey and Question) orders concepts by the
   priorities sent with each page job and flags **High priority** topics.
-- **Lesson** (after lecture, Read, Recite, Review) combines sources into
-  one explanation per concept followed by its problems. It is read from top to
-  bottom to master the week, so worked examples from as many of the supplied
-  sources as offer them sit next to the idea they show. Its code name is
-  `reference`, in ids such as `linalg/w01/reference`.
+- **Lesson** (after lecture) brings the sources and problems for each concept
+  together. Its code name is `reference`, in ids such as `linalg/w01/reference`.
 
 Balanced and Learning-first batch up to seven concepts within the evidence
 budget. One fresh batch can include the weekly summary. Larger updates,
 partial rewrites or missing summaries require a separate call.
 
-1. **Per concept**, the AI gets the concept's sources (near-duplicates, such as two lecture groups'
-   copies of a slide, folded together with "also in …") and its problems, and arranges them into
-   blocks: a source **shown** as it is; its own short **sentences** joining them, each citing what it
-   rests on; two or three sources **compared** where they differ (notation, rigour, angle);
-   **pitfalls**; a **worked example**; then 1 or 2 **check yourself** questions and the problems,
-   easiest first. For the Overview: a two-sentence **preview**, a **question to guess** before the
-   lecture (answered in the Lesson) and what to **watch for**.
+1. **Per concept**, the writer gets the sources, problems, your feedback and any instructions you
+   entered for the job. Near-duplicate sources appear once with an "also in" note. In Balanced and
+   Learning-first the writer also gets **How you're assessed** in your own words. Learning-first
+   tells the writer you prefer more original examples.
+
+   The writer decides how to explain the material. There is no required sequence, example count
+   or practice quota. The page format supports cited explanations, source excerpts, comparisons,
+   pitfalls, worked examples and recall questions. The Overview can include a preview, a question
+   with a hidden answer and a line about what to watch for. In Balanced and Learning-first each
+   exercise on a course question sheet still gets its own solution. A hint, when supplied,
+   opens separately from the answer. The reviewer rejects a hint only if it is false.
 
    A concept with more than twelve page originals is written in **parts** of about the same length.
    `bridge/parts.ts` moves each cut a page or two, using the slide titles, so that a new idea opens a
@@ -811,20 +812,14 @@ partial rewrites or missing summaries require a separate call.
    them, so the preview, guesses, watch lines and *check yourself* questions cover every part. A
    retained section that large with no part count is written once more, and so is one whose parts
    weren't in the lecture's order (`outOfOrder`). Its earlier writing stays on the page until the new
-   one is written and checked, for example when a usage limit stops the run. An explanation may use
-   Markdown, including headings, lists, tables and code. If it runs over 3,000 characters,
-   `wholeText` ends it at the last whole paragraph or sentence, never inside a formula.
+   one is written and checked, for example when a usage limit stops the run.
 
-   In Balanced and Learning-first, every question that has a working also has a **hint**: a
-   sentence or two folded above the answer, naming the idea or first step and never a result.
-   The reviewer rejects a hint only if it is false. What you write under **How you're assessed**
-   goes with every topic, so examples and practice lean towards that format. It is part of the
-   writing cache's key for new writing, but changing it alone rewrites nothing.
-
-   A concept gets about 1,000 words of explanation and at most six questions with their working
-   (600 words and three questions for one part of a long concept). Long sets of
-   exercises are a supply to choose from. Every exercise on the course's own question sheets is
-   still worked.
+   Explanations, questions, hints and answers support Markdown. Code between matching lines of
+   three or more backticks or tildes keeps its line breaks and indentation, including in an
+   Overview question. Use a longer outer fence to show code containing shorter fences.
+   `bridge/code-fences.ts` keeps comments and strings out of the checks for missing pictures or
+   references to other pages. A short field containing code has room for up to 3,000 characters,
+   like a full explanation. `wholeText` cuts long passages outside formulas and code blocks.
 
    Long answers full of maths sometimes arrive as broken JSON. `repairJson` in
    `bridge/pipeline-opt.ts` puts back the doubled backslashes and line breaks. An answer that still
@@ -881,11 +876,10 @@ fixes a section that has any of these faults:
 - a sentence or exercise left out because its citation was wrong
 - a sentence that sends you somewhere else, or says "this part"
 - a picture talked about but not shown (a table or formula in the same block counts as shown)
-- 400 characters or more with no worked example, or nothing to try
 
 The model sends only the missing blocks and where they go. Code keeps them if the section then has
-fewer faults and has lost nothing, so a weaker writer is held to the same standard. This runs in
-Balanced and Learning-first, and writing already in the cache isn't looked at again.
+fewer faults and retains the earlier content. The absence of an example, practice question or
+recall prompt never triggers a repair. This runs in Balanced and Learning-first on new writing.
 
 A week's concepts are written a few calls at a time (`sources.writers` in `bridge.json`, default 2,
 at most 4); each batch's result is read back in order, so the pages are the same whichever finishes
@@ -930,8 +924,8 @@ On the Lesson, each concept's section ends with:
 - **What was missing, found** (only when its own sources lack something). Code looks in the
   concept's other files, then the nearest concept that has it (one its sources also need, a linked
   concept, its parent, then what the week builds on), and puts that piece here in a drop-down. The
-  textbook's block counts too, and in Balanced and Learning-first the writer adds a short example of
-  its own when the sources work none. Only what the section really lacks gets a line: *Your course's
+  textbook's block counts too. In Balanced and Learning-first the writer can add an original
+  example. Only what the section really lacks gets a line: *Your course's
   files have no worked example for this.* A slide shown whole may well have it, and nothing read it
   for that, so a concept with one gets no such line.
 - **How this section was made** (folded): how many sources the writing was given and how many more
@@ -1008,8 +1002,8 @@ out first, the week is queued again.
 Every page job sends open gaps, misconceptions and questions in `study`
 (`pipeline.json`, `src/lib/for-you.ts`). A separate Mac pass, `writeForYou`
 in `bridge/compose.ts`, appends a `data-personal` block to the concept's
-Lesson section. It links up to two sources to open items, identifies a
-misconception pitfall and asks one or two recall questions. Hide the block
+Lesson section. It addresses open items using cited explanations, up to two source excerpts,
+misconceptions and up to two optional recall questions. Hide the block
 if any sentence fails the usual source check.
 
 Cache by evidence and open items, separately from shared writing.
@@ -1096,8 +1090,9 @@ pins it and scrolls to its first use on the page. Choose **Follow citations** to
 **Inspector** shows the step cards, prompts, text inputs, binary file sizes and structured
 results that fit in the run history. Token counts reflect only calls with provider usage.
 The **Plan** tab shows the call sequence. Its defaults apply to future jobs started in this
-Mac or browser profile. For multiple weeks, AI planning adds a call to order the available weeks and choose
-teaching strategies in light of study evidence. It skips the plain first pass. A bad plan
+Mac or browser profile. For multiple weeks, AI planning adds a call to order the available weeks
+using study evidence. The planner's reasoning stays in the run history. Only instructions you
+entered reach the writer as feedback. Planning skips the plain first pass. A bad plan
 falls back to deadline order. The planner may request an additional interactive activity for a week. Each activity
 adds a writing call and a review call. Overview and Lesson keep their citation checks. Use the **Check claims** exception to choose a separate reviewer. The call
 limit counts top-level model invocations per job, including fallback attempts. Reaching

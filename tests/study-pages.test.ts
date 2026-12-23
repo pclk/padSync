@@ -6,9 +6,9 @@ import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { appendBlocks, checkComposed, composePrompt, evidenceFor, wholeText, writeWeek, type Composed } from "../bridge/compose";
+import { appendBlocks, checkComposed, composePrompt, evidenceFor, forYouPrompt, text, wholeText, writeWeek, type Composed } from "../bridge/compose";
 import { cutParts, headings, slideTitle } from "../bridge/parts";
-import { cutKey, inline, markdown, overviewPage, referencePage, type PageContext, type PageUnit } from "../bridge/pages";
+import { cutKey, inline, markdown, overviewPage, paragraphs, referencePage, type PageContext, type PageUnit } from "../bridge/pages";
 import { conceptReport } from "../bridge/report";
 import { BREAKDOWN_VERSION, runPipeline, writeJson, type AgentTask, type PipelineSource } from "../bridge/pipeline";
 
@@ -188,6 +188,34 @@ describe("the writing's Markdown", () => {
     expect(html.slice(html.indexOf("<body>"))).not.toMatch(/###|```/);
   });
 
+  it("keeps programs literal in practice, hints, answers, recall and pre-lecture questions", () => {
+    const code = "a = 2;\nsave run1 a\nclear\nload run1 a";
+    const q = "What is `a` now?\n\n```matlab\n" + code + "\n```";
+    const first = "~~~python\nif x < 2:\n\tprint('**x**')\n~~~\nWhat prints?";
+    const ctx = context(written([{
+      t: "say", origin: "derived", question: q, hint: "```\nwhos\n```",
+      ...said("~~~\na = 2\n~~~", "u1"),
+    }], {
+      recall: [{ q: first, ...said("x", "u1") }],
+      prequestion: { q: first, ...said("Only when x is small.", "u1") },
+    }), [slide(1)]);
+    const { html } = referencePage(ctx);
+    expect(html).toContain('<div class="q"><span class="tag">AI practice</span> <p>What is <code>a</code> now?</p><pre><code>' + code + "</code></pre></div>");
+    expect(html).toMatch(/<summary>Hint<\/summary>[\s\S]*?<pre><code>whos<\/code><\/pre>[\s\S]*?<summary>Answer<\/summary>[\s\S]*?<pre><code>a = 2<\/code><\/pre>/);
+    for (const page of [html, overviewPage(ctx).html]) {
+      expect(page).toContain("<pre><code>if x &lt; 2:\n\tprint('**x**')</code></pre><p>What prints?</p>");
+      expect(page).not.toMatch(/~~~|```/);
+    }
+  });
+
+  it("accepts mixed languages, longer fences, CRLF and a final open fence without interpreting code", () => {
+    const literal = "```html\n<script>**literal**</script>\n```\n\n\\(x\\)";
+    const input = "````markdown\n" + literal + "\n`````\nNext\n~~~c++\n  a && b";
+    const expected = "<pre><code>```html\n&lt;script&gt;**literal**&lt;/script&gt;\n```\n\n\\(x\\)</code></pre><p>Next</p><pre><code>  a &amp;&amp; b</code></pre>";
+    expect(markdown(input.replaceAll("\n", "\r\n"))).toBe(expected);
+    expect(paragraphs(input)).toBe(expected);
+  });
+
   it("leaves a slide to the sentence under a heading that stands by itself", () => {
     const { html } = referencePage(context(written([{ t: "say", ...said("### Negatives", "u8") }, { t: "say", ...said("Turn the arrow round.", "u8") }]), [slide(8)]));
     expect(html).toMatch(/<h4>Negatives<\/h4><\/div><\/div>\s*<div class="said">[\s\S]*Turn the arrow round\.<\/p>[\s\S]*<details class="src"/);
@@ -225,6 +253,10 @@ describe("a long explanation", () => {
     const cut = wholeText(`First. Then \\[a = 1. b = 2. ${"x + ".repeat(20)}\\] ends.`, 60);
     expect(cut).toBe("First.");
     expect(wholeText("Run\n\n```\na. b\nc. d and more\n```", 20)).toBe("Run");
+    expect(wholeText("Run\n\n~~~\na. b\nc. d and more\n~~~", 20)).toBe("Run");
+    expect(text("~~~\nlong line of code\n~~~", 14)).toBeUndefined();
+    const q = "What does this return?\n```matlab\n" + "  a = a + 1;\n".repeat(60) + "```";
+    expect(checkComposed({ recall: [{ q, a: "60", cite: ["s1"] }] }, "C1", ev, [], "balanced").recall[0].q).toBe(q);
     expect(wholeText("x".repeat(50), 20)).toBeUndefined();
   });
 });
@@ -298,11 +330,21 @@ describe("drawings from whole pages", () => {
   });
 });
 
-it("asks for one sitting's worth: a few chosen questions, and every one from a question sheet", () => {
-  const prompt = composePrompt("concepts.json", "learning", false, false, true);
-  expect(prompt).toContain("at most 6 questions for a concept");
-  expect(prompt).toContain("never a list to work through");
-  expect(prompt).toContain('every distinct exercise on a page whose material is "question"');
+it("gives the writer the student's preferences and the app contract without a teaching recipe", () => {
+  const prompts = (["learning", "balanced", "faithful"] as const).map(mode =>
+    composePrompt("concepts.json", mode, false, false, true, undefined, true));
+  for (const prompt of prompts) {
+    expect(prompt).toContain("reader_feedback");
+    expect(prompt).toContain("assessment field");
+    expect(prompt).toContain("opening fence");
+  }
+  for (const prompt of [...prompts, forYouPrompt("for-you.json")]) {
+    expect(prompt).not.toMatch(/intuition|with numbers|1,000 words|easiest first|by hand first|first-year prose|ask[s]? why|one or two questions|easy to think/i);
+  }
+  expect(prompts[0]).toContain("more original examples");
+  expect(prompts[1]).not.toContain("more original examples");
+  expect(prompts[1]).toContain('every distinct exercise on a page whose material is "question"');
+  expect(prompts[2]).toContain("direct support");
 });
 
 it("doesn't ask for the same answer twice", () => {
@@ -348,9 +390,9 @@ describe("the Overview on a day without time for it", () => {
   });
 });
 
-it("asks for drawings, worked examples and guesses worth making", () => {
+it("describes how drawings, split sections and hidden answers appear in the app", () => {
   const prompt = composePrompt("concepts.json", "learning", false, false, true);
-  for (const words of ['"crop":[left,top,right,bottom]', '"part":"2 of 3"', "work one example with numbers", "Never ask one that its heading, preview or watch line answers"]) expect(prompt).toContain(words);
+  for (const words of ['"crop":[left,top,right,bottom]', '"part":"2 of 3"', "Keep the hidden answer out"]) expect(prompt).toContain(words);
   expect(composePrompt("concepts.json", undefined)).not.toContain('"crop"');
 });
 
@@ -428,8 +470,8 @@ describe("a hint before each solution", () => {
     expect(html).not.toMatch(/<details class="hint"[^>]* open/);
   });
 
-  it("is asked for in the writing, and how the student is assessed goes with every topic", () => {
-    expect(composePrompt("concepts.json", "learning", false, false, true)).toContain('also needs a "hint"');
+  it("is optional, and how the student is assessed goes with every topic", () => {
+    expect(composePrompt("concepts.json", "learning", false, false, true)).toContain("Optional hints");
     expect(JSON.stringify(evidenceFor(topic, [slide(2)], tree, undefined, undefined, "Finals on paper").json)).toContain("Finals on paper");
   });
 });

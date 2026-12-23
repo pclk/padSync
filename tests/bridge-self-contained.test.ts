@@ -12,6 +12,11 @@ import { needsPicture, selfContained, sendsElsewhere } from "../bridge/self-cont
 // words never send the student elsewhere, and its pictures are never left out to fit.
 
 describe("words that send the student elsewhere", () => {
+  it("removes references in prose while preserving identical text in a program", () => {
+    const program = "~~~python\nprint('(see slide 14)')\n~~~";
+    expect(selfContained("See slide 14.\n" + program + "\nDone (see slide 14).")).toBe(program + "\nDone.");
+  });
+
   it.each([
     "See slide 14.", "Refer to the textbook for the proof.", "For the full proof, see the lecture notes.", "Ask your tutor about this.",
     "The Reference has the answer.", "The Lesson has the answer.", "You should read chapter 3 first.", "Look at the original slide.",

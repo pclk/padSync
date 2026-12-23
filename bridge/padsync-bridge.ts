@@ -645,7 +645,7 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
         const taskPrompt = directJson
           ? buildDirectJsonPrompt(prompt(dir), dir, files, outFile, cleanText)
           : onDraft
-            ? prompt(dir).replace("Write `out/composed.json`:", "Return the following JSON object directly as your complete answer. Do not use a code fence, add commentary or write a file:")
+            ? prompt(dir).replace("Write `out/composed.json`:", "Return the following JSON object directly as your complete answer. Do not wrap the JSON in a code fence, add commentary or write a file:")
             : prompt(dir);
         const codexInline = directJson && provider === "codex";
         const reportProblems = codexInline

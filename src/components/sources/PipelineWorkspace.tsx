@@ -873,7 +873,7 @@ function Run({ course, sources, run, live, queued, output, ...board }: Props & {
                   />{" "}
                   AI planning
                 </label>
-                <p>Plan the teaching approach and order. The planner can add custom activities. Planning and each activity use additional model calls and skip the plain first pass.</p>
+                <p>Plan the order of weeks. The planner can add custom activities. Planning and each activity use additional model calls and skip the plain first pass.</p>
                 <textarea
                   aria-label="Course preferences"
                   placeholder="Preferences for future writing…"
