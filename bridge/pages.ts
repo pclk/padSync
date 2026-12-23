@@ -18,6 +18,7 @@ import type { SourceClass } from "./sources.ts";
 import { ROLE_LABELS, type ConceptReport, type CoverageRole, type WeekReport } from "./report.ts";
 import type { BookPartKind } from "./textbook.ts";
 import { POINTS_AT_PICTURE, selfContained } from "./self-contained.ts";
+import { fenceParts, proseOnly } from "./code-fences.ts";
 import { esc, h, joined, mark, semanticOf, toHtml, type Attrs, type ClaimRole, type Child, type PageEl, type PageNode, type PageSemantic } from "./page-tree.ts";
 
 /** A unit (bridge/pipeline.ts) with the source it came from. */
@@ -154,12 +155,12 @@ export { esc };
 
 /** A quote's text as paragraphs: blank lines split them; single line breaks (PDF lines) are spaces. */
 export function paragraphs(text: string) {
-  return text
+  return withCode(text, (prose) => prose
     .split(/\n\s*\n/)
     .map((p) => p.replace(/\s+/g, " ").trim())
     .filter(Boolean)
     .map((p) => `<p>${esc(p)}</p>`)
-    .join("");
+    .join(""));
 }
 
 /** Code spans, then maths (\[ \], \( \), $$ $$, and $ $ that hugs its content and isn't a price). */
@@ -190,21 +191,16 @@ const ORDERED = /^\s*\d+[.)]\s+/;
 const UNORDERED = /^\s*[-*•]\s+/;
 const HEADING_ONLY = /^\s*(?:#{1,6}[ \t][^\n]*\s*)+$/;
 
-/** A fenced code block on lines of its own; one left open runs to the end. */
-const FENCE = /^[ \t]*```[^\n`]*\n([\s\S]*?)(?:\n?^[ \t]*```[ \t]*$|$(?![\s\S]))/gm;
+function withCode(text: string, prose: (s: string) => string) {
+  return fenceParts(text.replace(/\r\n?/g, "\n")).map(({ raw, code }) =>
+    code === undefined ? prose(raw) : `<pre><code>${esc(code)}</code></pre>`).join("");
+}
 
 const quotedHeading = (html: string) => `<p class="mdh"><strong>${html}</strong></p>`;
 
 /** Markdown as HTML: headings, lists, tables, code blocks, display maths and paragraphs. */
 export function markdown(text: string, heading = quotedHeading) {
-  const src = text.replace(/\r/g, "");
-  let out = "";
-  let last = 0;
-  for (const m of src.matchAll(FENCE)) {
-    out += `${blocks(src.slice(last, m.index), heading)}<pre><code>${esc(m[1])}</code></pre>`;
-    last = m.index + m[0].length;
-  }
-  return out + blocks(src.slice(last), heading);
+  return withCode(text, (prose) => blocks(prose, heading));
 }
 
 function blocks(text: string, heading: (html: string) => string) {
@@ -521,7 +517,7 @@ function written(claimed: Said, units: Map<string, PageUnit> | undefined, cls: s
   const refs = [...new Set(cited.map(plainCite))];
   const sources = [...new Set(cited.map((u) => u.sourceId))];
   // A heading by itself leaves its sources to the sentence under it.
-  const { before, after, named } = HEADING_ONLY.test(s.text) ? { before: [], after: [], named: [] } : evidence(cited, s.text, st);
+  const { before, after, named } = HEADING_ONLY.test(s.text) ? { before: [], after: [], named: [] } : evidence(cited, proseOnly(s.text), st);
   const by = s.origin === "derived" ? "AI derivation" : s.origin === "generated" ? "AI example" : "";
   // Sources already on the page end the last paragraph, or stand on their own after a list, a table or code.
   const body = markdown(s.text, (html) => `<h4>${html}</h4>`);
@@ -553,7 +549,7 @@ function block(b: Block, ctx: PageContext, st?: Shown): PageNode {
   const u = (id: string) => ctx.byId?.get(id);
   switch (b.t) {
     case "say":
-      if (b.question && b.origin==="derived") return recall("AI practice · "+b.question, b, ctx, st, "say");
+      if (b.question && b.origin==="derived") return recall(b.question, b, ctx, st, "say", { tag: "AI practice" });
       return written(b, ctx.byId, "ai", "say", undefined, st);
     case "pitfall":
       return written(b, ctx.byId, "ai pitfall", "pitfall", label("Watch out"), st);
@@ -597,18 +593,24 @@ function hintFold(said: string, sources: string[]): PageNode {
   return mark(h("details", { class: "hint" }, h("summary", null, "Hint"), words), { k: "disclosure", role: "hint", summary: "Hint", open: false, text });
 }
 
+/** A label must stay outside a leading fence, and a pre cannot live inside a paragraph. */
+function questionText(q: string, prefix?: Child) {
+  if (!q.includes("\n")) return h("p", { class: "q" }, prefix, inline(q));
+  return h("div", { class: "q" }, prefix, markdown(q));
+}
+
 /**
  * A question to check yourself, its hint (if it has one) and then its answer folded under it. A picture the question asks about is in
  * sight with the question; the answer's own sources open with the answer.
  */
-function recall(q: string, a: (Said & { hint?: string }) | undefined, ctx: PageContext, st: Shown | undefined, role: ClaimRole = "answer", o: { tag?: string; kind?: "recall" | "refresh"; html?: Child[]; cls?: string } = {}) {
+function recall(q: string, a: (Said & { hint?: string }) | undefined, ctx: PageContext, st: Shown | undefined, role: ClaimRole = "answer", o: { tag?: string; kind?: "recall" | "refresh"; prefix?: Child; cls?: string } = {}) {
   const cited = (a?.cite ?? []).map((id) => ctx.byId?.get(id)).filter((u): u is PageUnit => !!u);
-  const asks = st && POINTS_AT_PICTURE.test(q) ? evidence(cited.filter((u) => u.visual !== "answer"), q, st).before : [];
+  const asks = st && POINTS_AT_PICTURE.test(proseOnly(q)) ? evidence(cited.filter((u) => u.visual !== "answer"), q, st).before : [];
   const answer = a ? written(a, ctx.byId, "ai", role, undefined, st) : "";
   return mark(
     h("div", { class: o.cls ?? "recall" },
       asks.length ? [joined(asks, "\n"), "\n"] : "",
-      h("p", { class: "q" }, o.html ?? [o.tag ? [h("span", { class: "tag" }, o.tag), " "] : "", inline(q)]),
+      questionText(q, o.prefix ?? (o.tag ? [h("span", { class: "tag" }, o.tag), " "] : "")),
       a?.hint ? hintFold(a.hint, cited.map((u) => u.sourceId)) : "",
       answer ? mark(h("details", null, h("summary", null, "Answer"), answer), { k: "disclosure", role: "answer", summary: "Answer", open: false }) : ""),
     { k: "question", role: o.kind ?? "recall", text: q },
@@ -964,7 +966,7 @@ function reviewNode(ctx: PageContext): PageEl {
 
 /** What the week builds on, as questions with their answers, so nobody has to go back for it. */
 const refreshers = (ctx: PageContext, st: Shown): Child[] => joined((ctx.extras?.buildsOn ?? []).filter((b) => b.q && b.a).map((b) =>
-  recall(b.q!, { text: b.a!, cite: b.cite ?? [] }, ctx, st, "answer", { kind: "refresh", html: [h("span", { class: "cid" }, `${esc(b.id)} · week ${b.week}`), " ", inline(b.q!)] })), "\n");
+  recall(b.q!, { text: b.a!, cite: b.cite ?? [] }, ctx, st, "answer", { kind: "refresh", prefix: [h("span", { class: "cid" }, `${esc(b.id)} · week ${b.week}`), " "] })), "\n");
 
 export const reviewSection = (ctx: PageContext) => toHtml(reviewNode(ctx));
 
@@ -1015,10 +1017,10 @@ const GUESS = "Write your guess on the pad, then check it.";
 /** A question to commit to an answer for, before the lecture, with its answer folded under it. */
 function predict(p: Said & { q: string }, ctx: PageContext, st: Shown): PageNode {
   const cited = p.cite.map((id) => ctx.byId?.get(id)).filter((u): u is PageUnit => !!u && u.visual !== "answer");
-  const asks = POINTS_AT_PICTURE.test(p.q) ? evidence(cited, p.q, st).before : [];
+  const asks = POINTS_AT_PICTURE.test(proseOnly(p.q)) ? evidence(cited, p.q, st).before : [];
   return mark(
     h("div", { class: "predict" }, frame("p", { class: "label", "data-frame": true }, "Guess before the lecture", "Guess before the lecture"),
-      asks.length ? joined(asks, "\n") : "", h("p", { class: "q" }, inline(p.q)), frame("p", { class: "slot", "data-frame": true }, GUESS, GUESS),
+      asks.length ? joined(asks, "\n") : "", questionText(p.q), frame("p", { class: "slot", "data-frame": true }, GUESS, GUESS),
       mark(h("details", null, h("summary", null, "Check your guess"), written(p, ctx.byId, "ai", "answer", undefined, st)), { k: "disclosure", role: "answer", summary: "Check your guess", open: false })),
     { k: "question", role: "predict", text: p.q });
 }
@@ -1136,7 +1138,7 @@ h3 { font: 600 12px/1.3 ui-sans-serif, system-ui, sans-serif; letter-spacing: .0
 .cid { font: 500 12px ui-monospace, monospace; color: var(--muted); margin-left: 6px; }
 h4 { font: 600 16px/1.35 ui-sans-serif, system-ui, sans-serif; margin: 22px 0 8px; }
 .ai ol, .ai ul { margin: 0 0 10px; padding-left: 22px; font: 15px/1.6 ui-sans-serif, system-ui, sans-serif; }
-.ai pre { margin: 0 0 10px; padding: 10px 12px; overflow-x: auto; background: var(--quote); border: 1px solid var(--rule); border-radius: 6px; font: 13px/1.5 ui-monospace, monospace; white-space: pre-wrap; }
+pre { margin: 6px 0 10px; padding: 10px 12px; background: var(--quote); border: 1px solid var(--rule); border-radius: 6px; font: 13px/1.5 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4; }
 .ai table { border-collapse: collapse; margin: 0 0 10px; font: 14px/1.5 ui-sans-serif, system-ui, sans-serif; }
 .ai td, .ai th { border: 1px solid var(--rule); padding: 3px 9px; text-align: left; }
 .quick { font: 14px/1.5 ui-sans-serif, system-ui, sans-serif; margin: 0 0 8px; }
@@ -1144,7 +1146,7 @@ h4 { font: 600 16px/1.35 ui-sans-serif, system-ui, sans-serif; margin: 22px 0 8p
 .key { font: 12px ui-sans-serif, system-ui, sans-serif; color: var(--muted); padding: 12px 24px 0; margin: 0; }
 .ai p { margin: 0 0 10px; font: 15px/1.6 ui-sans-serif, system-ui, sans-serif; }
 .ai.lead p { font-size: 16px; }
-.ai pre code { background: none; padding: 0; font: inherit; }
+pre code { background: none; padding: 0; font: inherit; white-space: inherit; }
 .refs { font-size: 11px; color: var(--muted); }
 .refs::before { content: "— "; }
 p.label { font: 600 11px ui-sans-serif, system-ui, sans-serif; letter-spacing: .05em; text-transform: uppercase; color: #8a5a00; margin: 0 0 4px; }
@@ -1159,6 +1161,7 @@ details.src > summary { font-size: 12px; font-weight: 500; }
 .predict { margin: 8px 0 14px; padding: 10px 14px; border: 1px solid #c7d7f5; border-radius: 6px; background: #f7faff; }
 .predict .label { color: var(--accent); }
 .q { font: 600 15px/1.5 ui-sans-serif, system-ui, sans-serif; margin: 0 0 6px; }
+.q p { margin: 4px 0; }
 .why { font: italic 13px ui-sans-serif, system-ui, sans-serif; color: var(--muted); margin: 0 0 4px; }
 figure.quote, .problem { margin: 0 0 12px; padding: 10px 14px; background: var(--quote); border-left: 3px solid var(--rule); border-radius: 4px; }
 .problem { border-left-color: var(--accent); background: #f3f7ff; }

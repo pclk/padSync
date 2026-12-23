@@ -153,11 +153,11 @@ export function buildDirectJsonPrompt(
     if (text.includes(full)) text = text.split(full).join(name);
   }
   const directInstruction =
-    "Return the following JSON directly as your complete answer. Do not use a markdown code fence, add commentary, or call any tools:";
+    "Return the following JSON directly as your complete answer. Do not wrap the JSON in a code fence, add commentary, or call any tools:";
   if (writeRe.test(text)) {
     text = text.replace(writeRe, directInstruction);
   } else {
-    text = `${text}\n\nReturn ONLY the valid JSON object for \`out/${outFile}\` as your complete answer, with no markdown code fence or commentary.`;
+    text = `${text}\n\nReturn ONLY the valid JSON object for \`out/${outFile}\` as your complete answer, without wrapping the JSON in a code fence or adding commentary.`;
   }
   if (!textEntries.length) return text;
   const sections = textEntries.map(([name, body]) => `### File: ${name}\n${body}`);

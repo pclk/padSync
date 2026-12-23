@@ -33,8 +33,13 @@ async function write(first: unknown, second?: unknown) {
 }
 
 describe("a second look at a section", () => {
-  it("leaves a complete section alone", async () => {
-    const { calls } = await write({ C1: { body: [good, exercise], ...extras } });
+  it("accepts a long explanation without an example, exercise, preview or recall", async () => {
+    const { calls } = await write({ C1: { body: [good] } });
+    expect(calls).toHaveLength(1);
+  });
+
+  it("ignores apparent instructions in code when deciding whether to retry", async () => {
+    const { calls } = await write({ C1: { body: [{ ...good, text: "~~~python\n# This part. Ask your tutor.\n~~~" }] } });
     expect(calls).toHaveLength(1);
   });
 
@@ -46,27 +51,27 @@ describe("a second look at a section", () => {
 
   it("asks only for what is missing, and puts it where it belongs", async () => {
     const lost = { t: "say", text: "The order doesn't matter.", cite: ["s9"] };
-    const { calls, body } = await write({ C1: { body: [good, lost], ...extras } },
-      { C1: { body: [{ at: 1, instead: true, ...lost, cite: ["s1"] }, exercise] } });
+    const { calls, body } = await write({ C1: { body: [good, lost] } },
+      { C1: { body: [{ at: 1, instead: true, ...lost, cite: ["s1"] }] } });
     expect(calls).toHaveLength(2);
     const { fix, body: numbered } = JSON.parse(calls[1].files["draft.json"]).C1;
     expect(fix.join("\n")).toMatch(/The order doesn't matter.*correct cite/);
-    expect(fix.join("\n")).toMatch(/nothing to try/);
+    expect(fix).toHaveLength(1);
     expect(numbered.map((b: { n: number }) => b.n)).toEqual([0, 1]);
     expect(calls[1].prompt).toContain("/job/draft.json");
-    // The first version's words are untouched; the lost sentence is back in its place, then the exercise.
-    expect(body.map((b) => b.question ?? b.text)).toEqual([good.text.trim(), "The order doesn't matter.", "Find (1,2)·(3,4)."]);
+    expect(body.map((b) => b.text)).toEqual([good.text.trim(), "The order doesn't matter."]);
   });
 
   it("keeps the first version when the second is no better, loses something or fails", async () => {
-    const first = { C1: { body: [good], ...extras } };
+    const first = { C1: { body: [good, { ...exercise, cite: ["s9"] }], ...extras } };
     for (const second of [
       { C1: { body: [] } },
       { C1: { body: [{ ...exercise, cite: ["s9"] }] } },
-      { C1: { body: [{ at: 0, instead: true, ...exercise }] } },
+      { C1: { body: [{ at: 0, instead: true, ...exercise }, { at: 1, instead: true, ...exercise }] } },
       new Error("the agent failed"),
     ]) {
-      const { body, w } = await write(first, second);
+      const { body, w, calls } = await write(first, second);
+      expect(calls).toHaveLength(2);
       expect(body.map((b) => b.text)).toEqual([good.text.trim()]);
       expect(w.concepts[0].written).toBe(true);
     }

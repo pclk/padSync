@@ -869,14 +869,22 @@ describe("runPipeline", () => {
   const twoWeeks = TREE.map((c) => (c.id === "C5.2" ? { ...c, week: 6 } : c));
   const writes = () => calls.filter((c) => / write /.test(c)).map((c) => c.split(":")[0]);
 
-  it("lets planning prioritize supplied weeks without adding or dropping course content", async () => {
+  it("lets the planner order weeks but only the student's instructions reach the writer as feedback", async () => {
+    const feedback: string[] = [];
     const r = await runPipeline(request({concepts:twoWeeks,urgency:[5,6],policy:{adaptive:true,writers:1,instructions:"Use examples"}}), {
       root, extract, progress: () => {},
-      agent: task => task.outFile === "sequence.json" ? Promise.resolve({ weeks:[
-        {week:99,strategy:"No"}, {week:6,strategy:"Use examples",reason:"Prerequisite"},
-      ] }) : agent(task),
+      agent: async task => {
+        if (task.outFile === "sequence.json") return { weeks:[
+          {week:99}, {week:6,reason:"Prerequisite"}, {week:5,strategy:"Always start with a quiz"},
+        ] };
+        if (task.outFile === "composed.json") {
+          for (const c of JSON.parse(String(task.files["concepts.json"]))) feedback.push(c.reader_feedback);
+        }
+        return agent(task);
+      },
     });
     expect(r.pages.map(p => p.week)).toEqual([6,6,5,5]);
+    expect([...new Set(feedback)]).toEqual(["Use examples"]);
   });
 
   it("creates an isolated tool, rejects invented citations and targets one section without writing other weeks", async () => {

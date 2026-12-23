@@ -55,7 +55,7 @@ function Assessment({ course }: { course: FolderEntity }) {
       How you&apos;re assessed
       <textarea className="field mt-1 min-h-14 w-full text-sm" maxLength={600} value={text} onChange={(e) => setText(e.target.value)} onBlur={save}
         placeholder="Midterm and final on paper, with MATLAB as a calculator" />
-      <span className="mt-0.5 block">Worked examples and practice lean towards this the next time a page is written.</span>
+      <span className="mt-0.5 block">The writer gets these details the next time it writes a page.</span>
     </label>
   );
 }

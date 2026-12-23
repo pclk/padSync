@@ -5,10 +5,11 @@
 // Erasable TypeScript only (see lib.ts).
 
 import type { PageSemantic, SemNode } from "./page-tree.ts";
+import { fenceParts, proseOnly } from "./code-fences.ts";
 
 /** Told to every writer (bridge/compose.ts). */
 export const SELF_CONTAINED =
-  "This page is all the student opens. Say or show everything here: never send them to a slide, page, book, recording, website, file or person (\"see slide 12\", \"the textbook proves this\", \"ask your tutor\"), and never tell them to look something up. If you name a file or program, say what it contains or gives.";
+  "The student opens only this page. It must stand alone without requiring another file, website, recording or person.";
 
 const PLACE = String.raw`(?:slides?|text ?book|book|lecture notes?|notes|lectures?|recordings?|handouts?|pdf|website|(?:reference|lesson) page|overview page|solution manual|answer key|course (?:files?|materials?|page|site)|sources page|slide \d+|page \d+|pp?\. ?\d+|section \d+(?:\.\d+)*|chapter \d+)`;
 const GO = String.raw`(?:see|refer(?: back)? to|consult|look (?:at|up|in|back at)|go (?:back )?to|turn to|re-?read|read|open|watch|revisit|return to|check)`;
@@ -27,6 +28,13 @@ export const sendsElsewhere = (text: string) => ELSEWHERE.test(text.trim()) || A
  * reports it).
  */
 export function selfContained(text: string): string {
+  // A comment or a string literal may itself say "see slide 3".
+  const parts = fenceParts(text);
+  if (!parts.some(p => p.code !== undefined)) return cleanProse(text);
+  return parts.map(({ raw, code }) => code === undefined ? cleanProse(raw).trim() : raw).filter(Boolean).join("\n");
+}
+
+function cleanProse(text: string): string {
   if (!sendsElsewhere(text) && !/\((?:see|cf\.?|refer to)\b/i.test(text)) return text;
   const trimmed = text.replace(/\s*\(([^()\\]{3,90})\)/g, (m, inside: string) => (sendsElsewhere(inside) ? "" : m));
   // Not inside \( … \) or \[ … \], where a full stop ends nothing.
@@ -55,8 +63,9 @@ export function selfContainedGaps(sections: { semantic: PageSemantic; html: stri
     const pictured = /<(?:img|svg|table)\b/.test(html);
     const visit = (n: SemNode) => {
       if (n.k === "claim" || n.k === "question" || n.k === "frame") {
-        if (sendsElsewhere(n.text)) say("sends you somewhere else", n.text);
-        else if (n.k !== "frame" && !pictured && needsPicture(n.text)) say("mentions a picture its sources don't have", n.text);
+        const prose = proseOnly(n.text);
+        if (sendsElsewhere(prose)) say("sends you somewhere else", n.text);
+        else if (n.k !== "frame" && !pictured && needsPicture(prose)) say("mentions a picture its sources don't have", n.text);
       }
       n.children?.forEach(visit);
     };
