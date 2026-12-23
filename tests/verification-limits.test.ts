@@ -1,12 +1,14 @@
 // Real verifier processes and kernel locks, with private HOME and stub Apple tools.
 // No simulator, installed app, personal lock, or project build is touched.
 import { execFile, execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { afterEach, describe, expect, it } from "vitest";
+import { supersedes, survivesMerge } from "../.claude/skills/verify/scripts/history.mjs";
+import { RULES } from "../.claude/skills/verify/scripts/verify.mjs";
 
 const root = join(import.meta.dirname, "..");
 const verify = join(root, ".claude/skills/verify/scripts/verify.mjs");
@@ -70,7 +72,7 @@ describe.runIf(process.platform === "darwin")("Mac verification limits", () => {
 
   it("releases on failure, respects explicit destinations and skips all four repeated exclusions", async () => {
     const options = fixture();
-    const omitted = plan("--files", "ios/PadSync/Store/Example.swift", "--skip", "ios-unit",
+    const omitted = plan("--full", "--files", "ios/PadSync/Store/Example.swift", "--skip", "ios-unit",
       "--skip", "native-recovery", "--skip", "native-harness", "--skip", "upgrade");
     expect(omitted.plan).toEqual([]);
     expect(omitted.skipped).toHaveLength(4);
@@ -109,27 +111,76 @@ describe.runIf(process.platform === "darwin")("Mac verification limits", () => {
     expect(log()).toHaveLength(5);
   });
 
-  it("keeps the browser batch outside a native run in another worktree", async () => {
+  const locks = pathToFileURL(join(root, "scripts/host-lock.mjs")).href;
+  /** A browser batch in another worktree: takes the browser lane, logs, runs `body`, lets go. */
+  const browserBatch = (id: string, body: string) => `
+    import { browserLane } from "${locks}";
+    import { appendFileSync, existsSync, readFileSync } from "node:fs";
+    const log = (text) => appendFileSync(process.env.HOME + "/events", "${id} " + text + "\\n");
+    const seen = async (text) => {
+      for (let i = 0; i < 200; i++) {
+        if (existsSync(process.env.HOME + "/events") && readFileSync(process.env.HOME + "/events", "utf8").includes(text)) return;
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+      throw new Error("never saw " + text);
+    };
+    const release = await browserLane();
+    log("start");
+    ${body}
+    log("end");
+    release();
+  `;
+  const script = (source: string) => ["--input-type=module", "-e", source];
+
+  it("lets a browser batch finish during another worktree's simulator run", async () => {
     const options = fixture();
-    const locks = pathToFileURL(join(root, "scripts/host-lock.mjs")).href;
-    const web = `
-      import { deviceCheckLock } from "${locks}";
-      import { appendFileSync } from "node:fs";
-      const release = await deviceCheckLock();
-      appendFileSync(process.env.HOME + "/events", "web start\\n");
-      await new Promise(resolve => setTimeout(resolve, 150));
-      appendFileSync(process.env.HOME + "/events", "web end\\n");
-      release();
-    `;
-    stub("npm", 'echo "native" >> "$HOME/events"; sleep 0.15');
+    // The iPad check only ends once the browser batch has: one shared slot would hang here.
+    stub("npm", `
+      echo "native start" >> "$HOME/events"
+      for i in $(seq 200); do if grep -q "web end" "$HOME/events"; then echo "native end" >> "$HOME/events"; exit 0; fi; sleep 0.025; done
+      exit 1`);
     await Promise.all([
-      run(process.execPath, ["--input-type=module", "-e", web], options("web")),
-      run(process.execPath, [verify, "--run", "--base", "HEAD", "--files", "README.md", "--only", "native-harness"],
-        options("native")),
+      run(process.execPath, script(browserBatch("web", 'await seen("native start");')), options("web")),
+      run(process.execPath, [verify, "--run", "--base", "HEAD", "--files", "README.md", "--only", "native-harness"], options("native")),
     ]);
-    const batch = ["web start", "web end"];
-    const native = ["create", "native", "stop managed"];
-    expect([[...batch, ...native], [...native, ...batch]]).toContainEqual(log());
+    expect(log().filter((l) => l.startsWith("web ") || l.startsWith("native ")).slice(-2)).toEqual(["web end", "native end"]);
+  });
+
+  it("does a run's browser checks before giving up the simulator lane, with the iPad off", async () => {
+    const options = fixture();
+    const { cwd, ...rest } = options("mixed");
+    const { chrome } = await import("../scripts/two-device/devices.mjs");
+    Object.assign(rest.env, { CHROME: chrome() });
+    mkdirSync(join(cwd, "worker"));
+    writeFileSync(join(cwd, "worker/.dev.vars"), "");
+    mkdirSync(join(cwd, "scripts/two-device"), { recursive: true });
+    writeFileSync(join(cwd, "scripts/two-device/serve.mjs"), 'process.send({ base: "http://127.0.0.1:9" }); setInterval(() => {}, 1000);');
+    writeFileSync(join(cwd, "scripts/two-device/check.mjs"), 'import { appendFileSync } from "node:fs"; appendFileSync(process.env.HOME + "/events", "browser\\n");');
+    // The rival joins the queue during the iPad check, where a second trip through the queue would lose to it.
+    stub("npm", 'case "$*" in *native-harness*) echo native >> "$HOME/events"; sleep 1;; esac');
+    const rival = async () => {
+      for (let i = 0; i < 400 && !(existsSync(join(home, "events")) && log().includes("native")); i++) await new Promise((resolve) => setTimeout(resolve, 25));
+      await run(process.execPath, script(`
+        import { simulatorLane } from "${locks}";
+        import { appendFileSync } from "node:fs";
+        const release = await simulatorLane();
+        appendFileSync(process.env.HOME + "/events", "rival\\n");
+        release();
+      `), options("rival"));
+    };
+    await Promise.all([
+      run(process.execPath, [verify, "--run", "--base", "HEAD", "--files", "README.md", "--only", "native-harness,dev:check"], { cwd, ...rest }),
+      rival(),
+    ]);
+    expect(log()).toEqual(["create", "native", "stop managed", "browser", "rival"]);
+  });
+
+  it("runs one browser batch at a time", async () => {
+    const options = fixture();
+    const pause = "await new Promise((resolve) => setTimeout(resolve, 150));";
+    await Promise.all(["one", "two"].map((id) => run(process.execPath, script(browserBatch(id, pause)), options(id))));
+    const batch = (id: string) => [`${id} start`, `${id} end`];
+    expect([[...batch("one"), ...batch("two")], [...batch("two"), ...batch("one")]]).toContainEqual(log());
   });
 
   it("waits for a live old-style clone before allocating and leaves it untouched", async () => {
@@ -234,5 +285,187 @@ describe.runIf(process.platform === "darwin")("Mac verification limits", () => {
     const xcode = ["xcode -jobs 4 build -scheme A B", "xcode done"];
     const swift = ["swift test --jobs 4 --package-path pkg", "swift done"];
     expect([[...xcode, ...swift], [...swift, ...xcode]]).toContainEqual(log());
+  });
+
+  // Real repositories, so a pass is remembered for the content it was earned on.
+  function repository() {
+    const options = fixture();
+    const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd, encoding: "utf8" }).trim();
+    const main = options("main").cwd;
+    git(main, "init", "-q", "-b", "main");
+    const write = (cwd: string, file: string, text: string) => { mkdirSync(join(cwd, file, ".."), { recursive: true }); writeFileSync(join(cwd, file), text); };
+    const commit = (cwd: string, file: string, text: string) => { write(cwd, file, text); git(cwd, "add", "-A"); git(cwd, "commit", "-qm", file); };
+    const push = () => git(main, "update-ref", "refs/remotes/origin/main", "HEAD");
+    mkdirSync(join(main, "scripts"));
+    writeFileSync(join(main, "scripts/apple-build.sh"), "#!/bin/sh\n", { mode: 0o755 });
+    write(main, "tests/other.test.ts", "");
+    commit(main, "README.md", "one");
+    push();
+    const cwd = join(home, "worktrees", "thread");
+    git(main, "worktree", "add", "-q", "-b", "thread", cwd);
+    stub("npm", 'echo "$ID $*" >> "$HOME/events"');
+    stub("xcodegen", "exit 0");
+    const events = () => (existsSync(join(home, "events")) ? log() : []);
+    /** Runs the change's own checks (or more, with `--full`); the npm checks that really ran. */
+    const checks = async (id = "thread", ...args: string[]) => {
+      const before = events().length;
+      const { stdout } = await run(process.execPath, [verify, "--run", ...args], options(id));
+      const result = JSON.parse(stdout.trim().split("\n").pop()!);
+      return { ran: events().slice(before).filter((l) => l.startsWith(id + " ")).map((l) => l.split(" ").pop()), result };
+    };
+    return { options, git, main, cwd, write, commit, push, checks, events };
+  }
+
+  it("skips what passed on identical code, in any worktree, and runs it again after an edit", async () => {
+    const { git, cwd, write, checks } = repository();
+    write(cwd, "bridge/a.ts", "a");
+    const first = await checks();
+    expect(first.ran.sort()).toEqual(["lint", "typecheck"]);
+    expect((await checks("thread", "--full")).ran).toEqual(["test"]);
+    const again = await checks();
+    expect(again.ran).toEqual([]);
+    expect(again.result.ok).toBe(true);
+    expect(again.result.results.every((r: { reused?: boolean; detail: string }) => r.reused && /identical code/.test(r.detail))).toBe(true);
+    // Committing changes no content, and neither does checking the commit out elsewhere.
+    git(cwd, "add", "-A");
+    git(cwd, "commit", "-qm", "a");
+    expect((await checks()).ran).toEqual([]);
+    git(cwd, "worktree", "add", "-q", "--detach", join(home, "worktrees", "merge"), "HEAD");
+    expect((await checks("merge")).ran).toEqual([]);
+    // Asked for by name, or fresh, it runs.
+    expect((await checks("thread", "--only", "lint")).ran).toEqual(["lint"]);
+    expect((await checks("thread", "--fresh")).ran).toHaveLength(2);
+    write(cwd, "bridge/a.ts", "b");
+    expect((await checks()).ran).toHaveLength(2);
+  }, 30_000);
+
+  it("doesn't remember a failure, or a pass whose files changed while it ran", async () => {
+    const { cwd, write, checks } = repository();
+    write(cwd, "bridge/a.ts", "a");
+    stub("npm", 'echo "$ID $*" >> "$HOME/events"; exit 1');
+    await expect(checks()).rejects.toMatchObject({ code: 1 });
+    stub("npm", `echo "$ID $*" >> "$HOME/events"; echo "$*" >> ${JSON.stringify(join(cwd, "bridge/a.ts"))}`);
+    expect((await checks()).ran).toHaveLength(2);
+    stub("npm", 'echo "$ID $*" >> "$HOME/events"');
+    expect((await checks()).ran).toHaveLength(2);
+  }, 30_000);
+
+  it("repeats almost nothing after a commit or a merge of main, and never takes a device lane", async () => {
+    const { git, main, cwd, write, commit, push, checks, events } = repository();
+    write(cwd, "bridge/a.ts", "a");
+    write(cwd, "ios/PadSync/A.swift", "a");
+    const first = await checks();
+    expect(first.ran.sort()).toEqual(["lint", "typecheck"]);
+    expect(first.result.results.map((r: { check: string }) => r.check)).toContain("ios-build");
+    expect(first.result.optional.map((o: { check: string }) => o.check)).toEqual(["ios-unit", "native-harness"]);
+    expect(first.result.next[0]).toMatch(/run that one/);
+    commit(cwd, "ios/PadSync/A.swift", "a");
+    const mainMoves = async (file: string) => {
+      commit(main, file, "theirs");
+      push();
+      git(cwd, "merge", "-q", "origin/main", "-m", "merge");
+      const { ran, result } = await checks();
+      return { ran, again: result.results.filter((r: { reused?: boolean }) => !r.reused).map((r: { check: string }) => r.check) };
+    };
+    expect(await mainMoves("mac/B.swift")).toEqual({ ran: [], again: [] });
+    // Two sides can merge cleanly and still not fit together: that's a typecheck or a compile, not a retest.
+    expect(await mainMoves("src/lib/b.ts")).toEqual({ ran: ["typecheck"], again: ["typecheck"] });
+    expect(await mainMoves("ios/PadSync/B.swift")).toEqual({ ran: [], again: ["ios-build"] });
+    expect(events().join("\n")).not.toMatch(/boot|native-harness|dev:/);
+  }, 30_000);
+
+  it("keeps the simulator passes when main moves elsewhere, but not when it touches the change", async () => {
+    const { git, main, cwd, commit, push, checks } = repository();
+    commit(cwd, "ios/PadSync/A.swift", "a");
+    commit(cwd, "docs/developer/06-ios.md", "mine");
+    const first = await checks("thread", "--full");
+    expect(first.ran).toContain("check:native-harness");
+    commit(main, "ios/PadSync/B.swift", "b");
+    push();
+    git(cwd, "merge", "-q", "origin/main", "-m", "merge");
+    const merged = await checks("thread", "--full");
+    expect(merged.ran).not.toContain("check:native-harness");
+    const by = Object.fromEntries(merged.result.results.map((r: { check: string }) => [r.check, r]));
+    expect(by["native-harness"]).toMatchObject({ ok: true, reused: true });
+    // Both sides changed Swift, so the two must still compile together.
+    expect(by["ios-build"]).toMatchObject({ ok: true });
+    expect(by["ios-build"].reused).toBeUndefined();
+    commit(main, "ios/PadSync/A.swift", "a");
+    commit(main, "ios/PadSync/A.swift", "theirs");
+    push();
+    git(cwd, "merge", "-q", "-X", "ours", "origin/main", "-m", "merge");
+    commit(cwd, "ios/PadSync/A.swift", "both");
+    expect((await checks("thread", "--full")).ran).toContain("check:native-harness");
+  }, 30_000);
+
+  it("stops this worktree's older run when newer code makes it pointless, and cleans up after it", async () => {
+    const { options, cwd, write, checks, events } = repository();
+    write(cwd, "ios/PadSync/A.swift", "a");
+    // The older run's harness would take a minute, in a grandchild that npm doesn't pass signals to.
+    stub("npm", `echo "$ID $*" >> "$HOME/events"
+      case "$*" in *native-harness*) if test -f "$HOME/slow"; then sh -c 'echo $$ > "$HOME/grandchild"; exec sleep 60'; fi;; esac`);
+    writeFileSync(join(home, "slow"), "");
+    const older = run(process.execPath, [verify, "--run", "--full"], options("thread")).then(() => null, (error) => error);
+    for (let i = 0; i < 400 && !existsSync(join(home, "grandchild")); i++) await new Promise((resolve) => setTimeout(resolve, 25));
+    const grandchild = Number(readFileSync(join(home, "grandchild"), "utf8"));
+    rmSync(join(home, "slow"));
+    write(cwd, "ios/PadSync/A.swift", "b");
+    const newer = await checks("thread", "--full");
+    expect(newer.result.ok).toBe(true);
+    const stopped = await older;
+    expect(stopped.code).toBe(1);
+    expect(JSON.parse(stopped.stdout.trim().split("\n").pop()).next[0]).toMatch(/newer verification/);
+    expect(() => process.kill(grandchild, 0)).toThrow();
+    expect(events().filter((l) => l === "stop managed")).toHaveLength(2);
+    expect(readdirSync(join(home, ".padsync/verify-runs"))).toEqual([]);
+  }, 40_000);
+
+  it("leaves the queue when stopped", async () => {
+    const options = fixture();
+    const holder = run(process.execPath, script(`
+      import { simulatorLane } from "${locks}";
+      import { existsSync, writeFileSync } from "node:fs";
+      const release = await simulatorLane();
+      writeFileSync(process.env.HOME + "/held", "");
+      while (!existsSync(process.env.HOME + "/release")) await new Promise((resolve) => setTimeout(resolve, 25));
+      release();
+    `), options("holder"));
+    for (let i = 0; i < 200 && !existsSync(join(home, "held")); i++) await new Promise((resolve) => setTimeout(resolve, 25));
+    const waiting = execFile(process.execPath, [verify, "--run", "--base", "HEAD", "--files", "README.md", "--only", "native-harness"], options("waiter"));
+    const left = new Promise((resolve) => waiting.once("exit", (code) => resolve(code)));
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    const from = Date.now();
+    waiting.kill("SIGTERM");
+    expect(await left).toBe(1);
+    expect(Date.now() - from).toBeLessThan(2000);
+    writeFileSync(join(home, "release"), "");
+    await holder;
+  }, 15_000);
+});
+
+describe("which earlier results count", () => {
+  const pass = { own: ["docs/a.md", "ios/A.swift"] };
+  const survives = (now: string[], differs: string[]) => survivesMerge(pass, { own: now }, differs, RULES.rerunAll);
+
+  it("carries a device pass over main's other files and docs only", () => {
+    expect(survives(["docs/a.md", "ios/A.swift"], ["ios/B.swift", "docs/a.md"])).toBe(true);
+    expect(survives(["ios/A.swift"], ["src/lib/sync.ts"])).toBe(true);
+    expect(survives(["ios/A.swift"], ["ios/A.swift"])).toBe(false);
+    expect(survives(["ios/A.swift", "ios/C.swift"], ["ios/C.swift"])).toBe(false);
+    for (const shared of ["package-lock.json", "worker/package.json", "ios/project.yml", "scripts/two-device/devices.mjs"]) expect(survives(["ios/A.swift"], [shared])).toBe(false);
+    expect(survivesMerge({ own: [] }, { own: [] }, [], RULES.rerunAll)).toBe(false);
+    // Unless main changed something this check reads.
+    for (const [file, stands] of [["src/a.ts", false], ["ios/B.swift", true]] as const) expect(survivesMerge(pass, pass, [file], RULES.rerunAll, RULES.checks.typecheck.recheck)).toBe(stands);
+  });
+
+  it("replaces an older run only for the same worktree, other code and nothing left out", () => {
+    const mine = { repo: "/a", tree: "2", at: 2, checks: ["unit", "native-harness"] };
+    const older = { repo: "/a", tree: "1", at: 1, checks: ["unit"] };
+    expect(supersedes(mine, older)).toBe(true);
+    expect(supersedes(mine, { ...older, repo: "/b" })).toBe(false);
+    expect(supersedes(mine, { ...older, tree: "2" })).toBe(false);
+    expect(supersedes(mine, { ...older, tree: null })).toBe(false);
+    expect(supersedes(mine, { ...older, at: 3 })).toBe(false);
+    expect(supersedes(mine, { ...older, checks: ["unit", "upgrade"] })).toBe(false);
   });
 });

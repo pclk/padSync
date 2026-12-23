@@ -63,7 +63,7 @@ async function verifyIn(wt) {
   for (const d of ["node_modules", "worker/node_modules", "bridge/node_modules"]) {
     if (existsSync(path.join(REPO, d)) && !existsSync(path.join(wt, d))) symlinkSync(path.join(REPO, d), path.join(wt, d));
   }
-  const r = await run(process.execPath, [path.join(REPO, ".claude/skills/verify/scripts/verify.mjs"), "--run", "--quick", "--base", INTO(), "--json-only"], { cwd: wt, env: { PADSYNC_REPO: wt }, timeout: 60 * 60_000 });
+  const r = await run(process.execPath, [path.join(REPO, ".claude/skills/verify/scripts/verify.mjs"), "--run", "--base", INTO(), "--json-only"], { cwd: wt, env: { PADSYNC_REPO: wt }, timeout: 60 * 60_000 });
   try { return JSON.parse(r.stdout.trim().split("\n").pop()); } catch { return { ok: false, steps: [{ name: "verify", ok: false, detail: r.stderr.slice(-500) }] }; }
 }
 
@@ -144,7 +144,7 @@ if (cmd === "plan" || cmd === "merge") {
     process.exit(1);
   }
   const v = a.verify ? await verifyIn(wt) : null;
-  if (v) steps.push({ name: "verify --quick in the merged tree", ok: v.ok, detail: (v.steps ?? []).filter((s) => s.ok === false).map((s) => `${s.name}: ${s.detail}`).join(" | ") || "passed" });
+  if (v) steps.push({ name: "quick checks in the merged tree", ok: v.ok, detail: (v.steps ?? []).filter((s) => s.ok === false).map((s) => `${s.name}: ${s.detail}`).join(" | ") || "passed" });
   emitAll({ ok: !v || v.ok, worktree: wt, steps, next: [!v || v.ok ? `node .claude/skills/merge-threads/scripts/merge-threads.mjs finish ${wt}` : `Fix in ${wt}, commit, then continue ${wt} --verify`] });
 } else if (cmd === "continue") {
   const wt = path.resolve(rest[0] ?? "");
@@ -157,7 +157,7 @@ if (cmd === "plan" || cmd === "merge") {
   const res = await mergeAll(wt, queue, state);
   if (res.stopped) { emitAll({ ok: false, worktree: wt, conflicts: res.conflicts, steps: res.steps, next: [`Resolve in ${wt}, commit, then continue again`] }); process.exit(1); }
   const v = a.verify ? await verifyIn(wt) : null;
-  if (v) res.steps.push({ name: "verify --quick in the merged tree", ok: v.ok, detail: (v.steps ?? []).filter((s) => s.ok === false).map((s) => `${s.name}: ${s.detail}`).join(" | ") || "passed" });
+  if (v) res.steps.push({ name: "quick checks in the merged tree", ok: v.ok, detail: (v.steps ?? []).filter((s) => s.ok === false).map((s) => `${s.name}: ${s.detail}`).join(" | ") || "passed" });
   emitAll({ ok: !v || v.ok, worktree: wt, steps: res.steps, next: [`node .claude/skills/merge-threads/scripts/merge-threads.mjs finish ${wt}`] });
 } else if (cmd === "finish") {
   const wt = path.resolve(rest[0] ?? "");

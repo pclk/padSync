@@ -35,10 +35,11 @@ drop socket upgrades and hide live failures behind HTTP polling. Restart
 the server after rebuilding. For a second checkout, set `PORT=8797` on the
 server and `BASE=http://localhost:8797` on the tests.
 
-In another terminal, run `npm run check:devices`. The suite runs scenarios
+In another terminal, run the scenario that covers your change, for example
+`npm run check:devices -- ink`. Without a name the suite runs every scenario
 in order in one Chromium process, giving each device fresh cookies, storage
 and service workers. A failure stops the run and prints a rerun command.
-For a subset, use `npm run check:devices -- check ink`. Set `SHOTS=<dir>`
+Several names run in turn: `npm run check:devices -- check ink`. Set `SHOTS=<dir>`
 to save screenshots or `HEADED=1` to show the browsers.
 
 | Scenario names in `suite.mjs` | Coverage |
@@ -66,8 +67,11 @@ Pencil-to-display latency still requires a physical iPad and Mac.
 
 ## Sharing the Mac across worktrees
 
-Native checks, the simulator profiler, ink reproductions, native screenshot tours and
-browser batches run by the verifier or `check:devices` queue for one slot per Mac account.
+Each Mac account has two lanes. Native checks, the simulator profiler, ink reproductions and native
+screenshot tours queue for the simulator lane. Browser batches run by the verifier or `check:devices`
+queue for the browser lane, so a short one never waits behind an iPad run. A verifier run with both
+kinds turns its iPad off and does its browser checks in the simulator lane. That caps the Mac at two
+batches. Checks that show the Mac app also take turns, because one window would cover the other.
 Native checks use a dedicated **padSync verification** iPad. A tour takes its iPad shots
 before switching to a dedicated iPhone. It shuts down each managed device after use.
 Each harness scenario installs a fresh app and gets its own Worker room.
@@ -76,8 +80,8 @@ next run. A crash releases the file lock automatically. Leave the files under `~
 in place while other checks are running.
 
 A checkout without `scripts/host-lock.mjs` can still clone and boot its own iPad.
-A version that invokes `lockf 3` can consume a CPU core while it waits. Update
-either version before running checks. To benchmark an old revision unchanged,
+A version that invokes `lockf 3` can consume a CPU core while it waits. One without
+`browserLane` holds both lanes for every batch. Update any of them before running checks. To benchmark an old revision unchanged,
 run the current main checkout's wrapper from the old working directory. For example,
 
 ```bash
