@@ -3,7 +3,7 @@ import { cardRow, newCard, putCardRows } from "./cards";
 import { db } from "./db";
 import { sectionSource } from "./export";
 import { showNotice } from "./course-jobs";
-import { taskModel } from "./task-models";
+import { pipelineJobModel } from "./task-models";
 import type { Box } from "@/ink/geometry";
 import type { CardData, CardEntity, MistakeRef, SectionEntity, StrokeEntity } from "./types";
 
@@ -92,7 +92,7 @@ export async function startMistakeCard(section: SectionEntity, strokeIds: string
   if (cropSrc.length > MAX_CROP_SRC) throw new Error("That selection is too large for a card. Select less.");
   const now = o.now ?? Date.now();
   const page = await sectionSource(section, true);
-  const model = taskModel("pipeline");
+  const model = await pipelineJobModel();
   const job = await (o.submit ?? submitJob)({
     kind: "ask", notebookId: section.notebookId, sectionId: section.id, agent: model.agent, options: { ...model.options, allowEdits: true },
     question: MISTAKE_QUESTION,

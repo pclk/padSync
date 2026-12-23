@@ -5,7 +5,7 @@ import type { Processing } from "./course-processing";
 import type { ChatAgent } from "./chat-types";
 
 export const taskLabels: Record<Role, string> = {
-  planner: "Plan reading", reader: "Read files", maths: "Transcribe maths",
+  planner: "Orchestrator (concepts and plans)", reader: "Read files", maths: "Transcribe maths",
   writer: "Write study pages", reviewer: "Check claims",
 };
 
@@ -34,6 +34,14 @@ export function modelChoiceFor(setting: RoleSetting): ModelChoice | undefined {
   return { agent: agent as ChatAgent, options: {
     account: login === "claude" ? undefined : login, model: model.join(":"), effort: setting.effort || undefined,
   } };
+}
+
+/** Use the same model and effort for a queued step and a standalone course job. */
+export function roleModel(role: Role, setting?: RoleSetting): ModelChoice {
+  const def = roleDefaults[role];
+  return (setting && modelChoiceFor(setting)) ?? {
+    agent: def.provider, options: { model: def.model, effort: (setting?.effort ?? def.effort) || undefined },
+  };
 }
 
 // A mixed or automatic run cannot calibrate estimates for a single model.

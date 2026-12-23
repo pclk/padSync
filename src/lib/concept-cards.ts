@@ -10,7 +10,7 @@ import { paintStrokes } from "@/ink/render";
 import { strokeBox, unionBox } from "@/ink/geometry";
 import { fileBytes, MAX_BUNDLE_BYTES } from "./bundle";
 import { showNotice } from "./course-jobs";
-import { taskModel } from "./task-models";
+import { pipelineJobModel } from "./task-models";
 import { PAGE_WIDTH, type CardEntity, type NotebookEntity, type SectionEntity, type StrokeEntity } from "./types";
 import type { BundleFile } from "./context";
 
@@ -91,7 +91,7 @@ export async function startConceptCards(notebookId: string, concept: string, mod
     if (image) files.push({path:`ink-${i+1}-${s.data.html?.concept ?? "section"}.jpg`,mime:"image/jpeg",base64:image});
   }
   if (files.length > 64 || files.reduce((sum,f) => sum + fileBytes(f),0) > MAX_BUNDLE_BYTES) throw Error("This week's context exceeds the bridge's inline job limit.");
-  const model = taskModel("pipeline");
+  const model = await pipelineJobModel();
   const response = await fetch("/api/jobs", {method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({
     kind:"ask",notebookId:reference.id,sectionId:target?.id ?? null,agent:model.agent,options:{...model.options,allowEdits:true},files,
     question:`${taskText[mode]}${mode === "make" ? ` Target concept: ${concept}.` : ""}\n\n${CARD_RULES}\n\nRead every supplied file first. Write \`out/cards.json\` as \`{ "cards": [ … ] }\`: each card \`{ "id"?, "type", "front", "back", "concept", "why", "source" }\`${mode === "check" ? " (and the verdicts, as above)" : ""}; \`concept\` is the concept id of the section it is about.`

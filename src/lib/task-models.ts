@@ -2,13 +2,7 @@ import { useEffect, useState } from "react";
 import * as api from "./chat-api";
 import type { CatalogAccount, DisabledModels } from "./chat-types";
 import { fallbackCatalog, readStored, writeStored, type ModelChoice } from "./chat-ui";
-
-// The exact model each AI job outside the chat runs on: the agent (Claude, Codex, Antigravity),
-// the login, the model and the effort, picked with the chat's own ModelPicker. Saved as a synced
-// pref per job (worker/src/api/account.ts), cached here so a job can be sent without waiting.
-// Unset, a job follows the chat's default model (chat.defaultModel), and without that, Claude's.
-// The chat itself (and what goes through it: dialogue mode, prompts, the cards chat) uses the
-// picker in its composer.
+import { refreshPipelineModels, roleModel, type PipelinePreference } from "./course-models";
 
 export const TASKS = {
   pipeline: { key: "ai.pipeline", label: "Course pipeline", hint: "Default for courses without their own model settings" },
@@ -17,13 +11,25 @@ export const TASKS = {
 export type Task = keyof typeof TASKS;
 
 const CLAUDE: ModelChoice = { agent: "claude", options: {} };
-const stored = (task: Task) => readStored<ModelChoice | null>(`padsync.${TASKS[task].key}`, null);
+const stored = (task: Task) => readStored<PipelinePreference | null>(`padsync.${TASKS[task].key}`, null);
 
-/** The model a job runs on now: its own choice, else the chat's default, else Claude's default. */
+/** Course work follows the pipeline orchestrator. Only study records inherit chat. */
 export function taskModel(task: Task): ModelChoice {
   const saved = stored(task);
+  if (task === "pipeline") {
+    // An empty planner exception selects Automatic even with a fixed base.
+    // Automatic setups with other exceptions can also have a placeholder agent.
+    const planner = saved?.tasks?.roles.planner;
+    if (planner || !saved?.options.model) return roleModel("planner", planner);
+  }
   if (saved) return { agent: saved.agent, options: saved.options };
   return readStored<ModelChoice | null>("padsync.chat.defaultModel", null) ?? CLAUDE;
+}
+
+/** Standalone drafts can start without opening Sources or its model picker. */
+export async function pipelineJobModel() {
+  await refreshPipelineModels();
+  return taskModel("pipeline");
 }
 
 /** A job's model choice (null: following the chat's default), kept in step with the server. */

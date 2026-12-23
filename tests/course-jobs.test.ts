@@ -466,6 +466,29 @@ describe("course jobs", () => {
     expect(stored(courseKeys(courseId).processing).overrides).toEqual({});
   });
 
+  it("refreshes the pipeline default for concept drafts and honors an automatic orchestrator exception", async () => {
+    const { id: courseId } = await makeCourse("CS1231S");
+    const opus = { agent: "claude", options: { account: "claude_work", model: "claude-opus-5-5", effort: "medium" } };
+    const astra = { agent: "codex", options: { account: "codex_personal", model: "gpt-6.3-astra", effort: "high" } };
+    writeValue("padsync.chat.defaultModel", opus);
+    writeValue("padsync.ai.pipeline", opus);
+    const send = fetch;
+    vi.stubGlobal("fetch", (url: string, init?: RequestInit) => url === "/api/prefs"
+      ? Promise.resolve(Response.json({ prefs: { "ai.pipeline": astra } })) : send(url, init));
+    const id = await macMaterials({ courseId, action: "concepts" }) as string;
+    expect(posted[0]).toMatchObject({ ...astra, pipeline: { step: "concepts",
+      roles: { planner: { model: "codex:codex_personal:gpt-6.3-astra", effort: "high" } } } });
+    finish(id, proposal([{ id: "C1", label: "Proofs" }]));
+    await pollCourseJobs();
+    writeValue(courseKeys(courseId).models, {
+      base: { model: "claude:claude_work:claude-opus-5-5" }, roles: { planner: {} }, fallbacks: [], escalate: true,
+    });
+    await macMaterials({ courseId, action: "concepts", jobId: id, note: "Include logic" });
+    expect(posted[1]).toMatchObject({ agent: "codex", options: { model: "gpt-6.3-astra", effort: "high" } });
+    expect(posted[1].pipeline?.roles).not.toHaveProperty("planner");
+    expect(stored("padsync.chat.defaultModel")).toEqual(opus);
+  });
+
   it("saves model exceptions globally, keeps overrides local and pins the models for follow-ups", async () => {
     const original = fetch;
     let saved: unknown;
