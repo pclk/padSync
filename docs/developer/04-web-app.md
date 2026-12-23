@@ -82,6 +82,9 @@ the home screen:
   deleted*) and exported. Deleting a folder moves whatever was inside it up to the nearest surviving folder, so nothing is
   lost, and undoing puts everything back where it was (`deleteFolders`, `restoreFolders` in
   `src/lib/store.ts`).
+- **Selecting**: a click opens. Once something is selected, a click adds or removes instead, with a mouse, a
+  finger or the Pencil alike. A right-click and ⋯ show the same menu and leave the selection as it is.
+  `tests/library-interaction.test.ts` covers each combination.
 - **Archive** puts a finished semester away: choose **Archive** from a folder's menu. The folder and
   everything inside it leave the library, search, *Continue*, *Today*, pickers and the Mac's ⌘K. The
   sidebar shows **Archive** once it holds something. Open a folder there to read or search inside it,

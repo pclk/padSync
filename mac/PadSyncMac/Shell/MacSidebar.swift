@@ -247,7 +247,7 @@ struct MacSidebar: View {
 
     /// A folder's row, with its subfolders unfolded when the open folder is inside it. A course also
     /// counts its new, changed and failed files (its spinner replaces that while a job runs), and
-    /// right-click opens its Sources. Any folder's right-click archives it.
+    /// right-click opens its Sources. Any folder's right-click renames, moves, archives or deletes it.
     private func folderRows(_ f: LibraryFolder, depth: Int) -> AnyView {
         let folder = browsingSources ? app.sources.selectedCourseId : app.currentFolderId
         let path = folder.isEmpty ? [] : model.breadcrumb(for: folder)
@@ -266,8 +266,12 @@ struct MacSidebar: View {
             .help(files.isEmpty ? f.name : "\(f.name)\n\(files)")
             .accessibilityValue(files)
             .padContextMenu {
-                if course { Button("Open Sources") { app.openSources(courseId: f.id) } }
-                Button("Archive") { _ = app.setArchived([f.id], true) }
+                if course { Button { app.openSources(courseId: f.id) } label: { Label("Open Sources", systemImage: "graduationcap") } }
+                Button { app.route = .library; app.libraryDialog = .rename(f.id) } label: { Label("Rename…", systemImage: "pencil") }
+                Button { app.route = .library; app.libraryDialog = .move([f.id]) } label: { Label("Move to…", systemImage: "folder") }
+                Button { app.setArchived([f.id], true) } label: { Label("Archive", systemImage: "archivebox") }
+                Divider()
+                Button(role: .destructive) { app.deleteItems([f.id]) } label: { Label("Delete", systemImage: "trash") }
             }
             if onPath && depth < path.count {
                 ForEach(model.folders(in: f.id)) { folderRows($0, depth: depth + 1) }
@@ -284,7 +288,7 @@ struct MacSidebar: View {
     }
 
     private func moveTo(_ ids: [String], _ to: String) {
-        _ = model.move(ids, to: to)
+        app.moveItems(ids, to: to)
     }
 
     private func importFiles(_ urls: [URL], _ to: String) {

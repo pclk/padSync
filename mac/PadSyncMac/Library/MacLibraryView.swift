@@ -32,30 +32,30 @@ struct MacLibraryView: View {
         }
     }
     private var inPreview: Bool { searching || view == "preview" }
+    /// Where a ⇧ range starts, and the item it (or the keyboard) reached last.
     @State private var anchor: String?
+    @State private var lead: String?
+    @State private var reveal: (id: String, step: Int)?
+    /// An item to select once its folder shows.
+    @State private var showing: String?
     @State private var cut: [String]?
-    @State private var toast: Toast?
     @State private var dropTarget: String?
     @State private var fileDrop = false
     @State private var width: CGFloat = 1100
     @State private var error: String?
     @FocusState private var gridFocused: Bool
 
-    struct Toast: Equatable {
-        let key = UUID()
-        let message: String
-        let undo: MacLibraryModel.Undo?
-        static func == (a: Toast, b: Toast) -> Bool { a.key == b.key }
+    /// What the page lists. A selection belongs to one place.
+    private struct Place: Equatable {
+        var folder: String
+        var recent = false
+        var query = ""
     }
 
     private var model: MacLibraryModel { app.library }
     private var selected: Set<String> {
         get { app.librarySelection }
         nonmutating set { app.librarySelection = newValue }
-    }
-    private var selectMode: Bool {
-        get { app.librarySelectMode }
-        nonmutating set { app.librarySelectMode = newValue }
     }
     private var dialog: LibraryDialog? {
         get { app.libraryDialog }
@@ -68,39 +68,51 @@ struct MacLibraryView: View {
     private var inset: CGFloat { course == nil ? 32 : LibraryGridMetrics.courseInset(width) }
     private var sort: LibrarySort { LibrarySort(rawValue: sortRaw) ?? .recent }
     private var searching: Bool { !query.trimmingCharacters(in: .whitespaces).isEmpty }
-    private var selecting: Bool { selectMode || !selected.isEmpty }
+    private var place: Place { Place(folder: current, recent: recentOnly, query: query) }
     private var now: Int64 { Int64(Date.now.timeIntervalSince1970 * 1000) }
 
     var body: some View {
         Group {
             switch mode {
-            case .books: MacBookshelfView(app: app, onDelete: { deleteNow($0) }, onRename: { dialog = .rename($0) }, showToast: showToast)
-            case .archive: LibraryArchive(app: app) { setArchived([$0], false) }
+            case .books: MacBookshelfView(app: app, onDelete: { app.deleteItems($0) }, onRename: { dialog = .rename($0) }, showToast: { app.showToast($0, undo: $1) })
+            case .archive: LibraryArchive(app: app) { app.setArchived([$0], false) }
             case .deleted: deletedBody
             case .library: libraryBody
             }
         }
         .background(Pad.chrome)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-        .onChange(of: current) { _, _ in
-            recentOnly = false
+        .onChange(of: place) { old, new in
             previewExpanded = false
-            if current != createdIn { createdID = nil }
-            query = ""
-            anchor = nil
+            if new.folder != old.folder {
+                if new.folder != createdIn { createdID = nil }
+                recentOnly = false
+                query = ""
+            }
+            if let id = showing { showing = nil; land(on: id) }
+            else if new.folder == old.folder { clearSelection() }
         }
-        .onChange(of: query) { _, _ in clearSelection(); anchor = nil; previewExpanded = false }
+        // The keyboard goes back to the items after a dialog and on return from another screen.
+        .onChange(of: dialog == nil && app.route == .library) { _, back in if back { focusItems() } }
+        .onAppear { focusItems() }
         .onChange(of: app.libraryHomeRequest) { _, _ in
             recentOnly = false
             query = ""
             previewExpanded = false
-            anchor = nil
             clearSelection()
         }
         .disabled(dialog != nil)
         .blur(radius: dialog == nil ? 0 : 4)
         .overlay { dialogOverlay }
-        .overlay(alignment: .bottom) { bottomBars }
+        .overlay(alignment: .bottom) {
+            // The Library shows it in its footer.
+            if mode != .library, dialog == nil, let toast = app.toast {
+                PadUndoToast(message: toast.message, undo: toast.undo, dismiss: app.dismissToast).padding(.horizontal, 16).padding(.bottom, 24)
+            }
+        }
+        .animation(.easeOut(duration: 0.15), value: app.toast?.id)
+        // The first click acts, also when it brings the window forward or a menu has the keyboard.
+        .allowsWindowActivationEvents(true)
         .onChange(of: app.importRequested) { pickAndImport(into: current, asBook: false) }
     }
 
@@ -114,10 +126,10 @@ struct MacLibraryView: View {
         let notebooks = isRecent ? model.continueNotebooks(limit: model.snapshot.nonShelfCount)
             : model.notebooks(in: current, query: query.trimmingCharacters(in: .whitespaces), sort: sort)
         let created = !searching && view == "grid" && !current.isEmpty ? notebooks.first { $0.id == createdID } : nil
-        let order = courses.map(\.id) + plain.map(\.id) + notebooks.map(\.id)
+        let order = courses.map(\.id) + plain.map(\.id) + notebooks.filter { $0.id != created?.id }.map(\.id)
         let nothingAtAll = model.snapshot.loaded && model.snapshot.nonShelfCount == 0 && model.snapshot.folders.isEmpty
         let home = current.isEmpty && !searching && !isRecent
-        let showEmpty = !model.snapshot.loaded || nothingAtAll || (order.isEmpty && !(home && model.snapshot.nonShelfCount > 0))
+        let showEmpty = !model.snapshot.loaded || nothingAtAll || (order.isEmpty && created == nil && !(home && model.snapshot.nonShelfCount > 0))
         let pinned = home && view == "grid" ? model.presentation.pins.compactMap { model.snapshot.notebookMap[$0] }.filter { !$0.onShelf && !model.isArchived($0) } : []
 
         let courseItems = courses.map { f in
@@ -176,43 +188,42 @@ struct MacLibraryView: View {
             showEmptyFolderNote: !showEmpty && notebooks.isEmpty && !searching && !current.isEmpty,
             showShelf: !pinned.isEmpty,
             countsText: "Name",
-            countsAnySelected: !selInOrder.isEmpty,
+            selectedCount: selInOrder.count,
             selected: selected,
-            selecting: selecting,
+            selecting: selInOrder.count > 1,
             cut: Set(cut ?? []),
             dropTarget: dropTarget,
-            bottomPadding: selecting || cut != nil ? 120 : 64,
+            bottomPadding: 40,
             folderID: current,
             isPlainFolder: isPlainFolder,
             hasNewNotebook: created != nil
         )
 
         let callbacks = LibraryGridCallbacks(
-            onClick: { id in
-                guard let item = model.item(id) else { return }
-                click(id, order: order, open: { open(item) })
-            },
+            onClick: { id, flags in click(id, flags, order: order) },
             onDoubleClick: { id in
                 guard let item = model.item(id) else { return }
                 open(item)
             },
-            onToggle: { id in toggle(id) },
+            onToggle: { id, flags in toggle(id, flags, order: order) },
             onToggleSelectAll: {
+                gridFocused = true
                 if selInOrder.count == order.count { clearSelection() } else { selected = Set(order) }
             },
             onClearSelection: { clearSelection(); gridFocused = true },
             onSetSelection: { next, nextAnchor in
                 gridFocused = true
                 selected = next
-                if let nextAnchor { anchor = nextAnchor }
+                if let nextAnchor { anchor = nextAnchor; lead = nextAnchor }
             },
             onOpenSources: { courseId in app.openSources(courseId: courseId) },
             onMoveItems: { ids, to in moveTo(ids, to) },
+            onCanMove: { ids, to in !model.movable(model.items(ids), to: to).isEmpty },
             onImportFiles: { urls, to in importFiles(urls, into: to.isEmpty ? current : to) },
             onSetDropTarget: { target in dropTarget = target },
             onFileDropTargeted: { active in fileDrop = active },
             onDragIds: { id in selected.contains(id) ? order.filter(selected.contains) : [id] },
-            onBuildItemMenu: { id in AnyView(itemMenu(menuIds(id))) },
+            onBuildItemMenu: { id in AnyView(itemMenu(menuIds(id, order))) },
             onBuildPageMenu: { AnyView(pageMenu(order: order)) },
             onCreate: { group in
                 switch group {
@@ -235,7 +246,7 @@ struct MacLibraryView: View {
         .frame(maxWidth: .infinity, alignment: course == nil ? .center : .leading)
         .fixedSize(horizontal: false, vertical: true)
 
-        let emptyView = Group {
+        let emptyView = VStack {
             if !model.snapshot.loaded {
                 PadSkeletonRows().frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 24)
             } else if nothingAtAll {
@@ -265,12 +276,9 @@ struct MacLibraryView: View {
         }
 
         return VStack(spacing: 0) {
-            navigationBar
+            navigationBar(first: order.first)
             if let course {
-                CourseHeader(app: app, course: course, width: width) {
-                    sortMenu
-                    if !order.isEmpty { selectButton }
-                }.padding(.horizontal, inset)
+                CourseHeader(app: app, course: course, width: width) { sortMenu }.padding(.horizontal, inset)
             }
             if let error {
                 PadInlineError(message: error, fixTitle: "Dismiss") { self.error = nil }.padding(.horizontal, inset)
@@ -279,7 +287,7 @@ struct MacLibraryView: View {
                 HStack(spacing: 8) {
                     Label("“\(gone.name)” is archived", systemImage: "archivebox").lineLimit(1)
                     Spacer()
-                    Button("Unarchive") { setArchived([gone.id], false) }.buttonStyle(.pad(.secondary, small: true))
+                    Button("Unarchive") { app.setArchived([gone.id], false) }.buttonStyle(.pad(.secondary, small: true))
                 }
                 .font(Pad.sm).foregroundStyle(Pad.textMuted)
                 .padding(.horizontal, 12).padding(.vertical, 8)
@@ -292,7 +300,7 @@ struct MacLibraryView: View {
                     browser(notebooks: notebooks, folders: courses + plain, order: order)
                 } else {
                     MacLibraryScrollView(
-                        snapshot: gridSnap, thumbs: app.thumbs, callbacks: callbacks, headerView: headerView,
+                        snapshot: gridSnap, thumbs: app.thumbs, callbacks: callbacks, reveal: reveal, headerView: headerView,
                         shelfView: pinnedShelf(pinned), emptyView: emptyView
                     )
                 }
@@ -302,19 +310,14 @@ struct MacLibraryView: View {
             .focused($gridFocused)
             .focusEffectDisabled()
             .onKeyPress(phases: .down) { press in
-                handleKey(press, order: order, preview: inPreview ? notebooks.first?.id : nil)
+                handleKey(press, order: order, sections: [courses.count, plain.count, order.count - folders.count],
+                          preview: inPreview ? notebooks.first?.id : nil)
             }
-            if view == "list", !searching, !order.isEmpty {
-                HStack(spacing: 14) {
-                    Text([folders.isEmpty ? nil : plural(folders.count, "folder"),
-                          notebooks.isEmpty ? nil : plural(notebooks.count, "notebook")]
-                        .compactMap { $0 }.joined(separator: " · "))
-                        .foregroundStyle(Pad.slate500)
-                    Spacer()
-                    Button { view = "preview" } label: { Label("Show preview", systemImage: "sidebar.right") }
-                        .buttonStyle(.plain).foregroundStyle(Pad.brand700)
-                }.font(Pad.sm).padding(.horizontal, inset).padding(.vertical, 12)
-            }
+            // The Edit menu's items, which take their keys before a key press gets here.
+            .onCommand(#selector(NSText.selectAll(_:)), perform: order.isEmpty ? nil : { selected = Set(order) })
+            .onCommand(#selector(NSText.cut(_:)), perform: selInOrder.isEmpty ? nil : { cut = selInOrder; clearSelection() })
+            .onCommand(#selector(NSText.paste(_:)), perform: cut == nil ? nil : { paste() })
+            if !showEmpty || cut != nil || app.toast != nil { footer(selInOrder, folders: folders.count, notebooks: notebooks.count) }
         }
         .overlay {
             if fileDrop {
@@ -329,7 +332,7 @@ struct MacLibraryView: View {
 
     // MARK: Header
 
-    private var navigationBar: some View {
+    private func navigationBar(first: String?) -> some View {
         let path = model.breadcrumb(for: current)
         let folder = path.last
         let compact = LibraryGridMetrics.compactBar(width)
@@ -359,7 +362,9 @@ struct MacLibraryView: View {
             if !searching {
                 LibraryModePicker(mode: Binding(get: { view }, set: { view = $0 }), compact: compact)
             }
-            LibrarySearch(prompt: "Search " + (folder?.courseCode ?? folder?.name ?? "Library"), text: $query)
+            LibrarySearch(prompt: "Search " + (folder?.courseCode ?? folder?.name ?? "Library"), text: $query,
+                          submit: { if searching, let found = first, let item = model.item(found) { open(item) } },
+                          down: { if let first { land(on: first) } })
                 .frame(width: compact ? 161 : 194)
             Divider().frame(height: 21)
             HStack(spacing: 4) {
@@ -387,21 +392,12 @@ struct MacLibraryView: View {
         ], small: true).help("Sort by")
     }
 
-    private var selectButton: some View {
-        Button {
-            if selectMode { clearSelection() } else { selectMode = true }
-            gridFocused = true
-        } label: { Label(selectMode ? "Done" : "Select", systemImage: "checkmark.circle") }
-        .buttonStyle(.plain).foregroundStyle(Pad.brand700)
-    }
-
     private func sectionTitle(order: [String]) -> some View {
         HStack(spacing: 12) {
             Text(recentOnly ? "All recent" : model.snapshot.folderMap[current]?.name ?? "Library")
                 .font(.system(size: 26, weight: .semibold)).tracking(-0.65).foregroundStyle(Pad.text).lineLimit(1)
             Spacer()
             if !recentOnly { sortMenu }
-            if !order.isEmpty { selectButton }
         }.padding(.bottom, 14)
     }
 
@@ -496,93 +492,140 @@ struct MacLibraryView: View {
         return s
     }
 
-
-
     // MARK: - Selection
 
-    private func click(_ id: String, order: [String], open: () -> Void) {
+    /// Finder's rules (P-20, P-47), in every view: a click selects one, ⌘ adds or removes one, ⇧ takes the range.
+    private func click(_ id: String, _ flags: NSEvent.ModifierFlags, order: [String]) {
         gridFocused = true
-        let flags = NSEvent.modifierFlags
-        let range = flags.contains(.shift), toggleKey = flags.contains(.command)
-        // Finder-style (P-20, P-47): a click selects, a double-click opens, ⌘ and ⇧ extend.
-        _ = open
-        if range, let anchor, let a = order.firstIndex(of: anchor), let b = order.firstIndex(of: id) {
-            let ids = order[min(a, b)...max(a, b)]
-            selected = toggleKey ? selected.union(ids) : Set(ids)
-        } else if toggleKey || selectMode {
-            toggle(id)
+        if flags.contains(.shift), let ids = range(to: id, order) {
+            selected = flags.contains(.command) ? selected.union(ids) : Set(ids)
+            lead = id
+        } else if flags.contains(.command) {
+            toggle(id, [], order: order)
         } else {
             selected = [id]
             anchor = id
+            lead = id
         }
     }
 
-    private func toggle(_ id: String) {
-        if selected.contains(id) { selected.remove(id) } else { selected.insert(id) }
-        anchor = id
+    /// The checkbox: adds or removes one, and ⇧ adds the range, whatever else is selected.
+    private func toggle(_ id: String, _ flags: NSEvent.ModifierFlags, order: [String]) {
+        gridFocused = true
+        if flags.contains(.shift), let ids = range(to: id, order) {
+            selected.formUnion(ids)
+        } else {
+            if selected.contains(id) { selected.remove(id) } else { selected.insert(id) }
+            anchor = id
+        }
+        lead = id
+    }
+
+    /// The items from where the selection started to `id`, or nil when nothing is selected to start from.
+    private func range(to id: String, _ order: [String]) -> ArraySlice<String>? {
+        guard let from = anchor.flatMap({ selected.contains($0) ? $0 : nil }) ?? order.first(where: selected.contains),
+              let a = order.firstIndex(of: from), let b = order.firstIndex(of: id) else { return nil }
+        anchor = from
+        return order[min(a, b)...max(a, b)]
+    }
+
+    /// A moment later: the page can't take the keyboard while the dialog that is closing still disables it.
+    private func focusItems() {
+        DispatchQueue.main.async { if dialog == nil { gridFocused = true } }
     }
 
     private func clearSelection() {
         selected = []
-        selectMode = false
+        anchor = nil
     }
 
-    private func menuIds(_ id: String) -> [String] {
-        selected.contains(id) ? Array(selected) : [id]
+    /// What a menu or drag on `id` acts on: the selection, in the order shown, when `id` is part of it.
+    private func menuIds(_ id: String, _ order: [String]) -> [String] {
+        selected.contains(id) ? order.filter(selected.contains) : [id]
     }
 
-    // MARK: - Keys (the web's: arrows, Space, Enter, F2, Delete, ⌘A, ⌘X, ⌘V, ⌘↑, Esc)
+    /// Opens an item's folder with the item selected and in view.
+    private func show(_ id: String, in folder: String) {
+        if place == Place(folder: folder) { land(on: id); return }
+        showing = id
+        recentOnly = false
+        query = ""
+        app.currentFolderId = folder
+    }
 
-    private func handleKey(_ press: KeyPress, order: [String], preview: String?) -> KeyPress.Result {
+    private func land(on id: String) {
+        selected = [id]
+        anchor = id
+        moveLead(to: id)
+        gridFocused = true
+    }
+
+    private func moveLead(to id: String) {
+        lead = id
+        reveal = (id, (reveal?.step ?? 0) + 1)
+    }
+
+    /// The modifier keys of the click being handled. The keyboard's current state can be a moment ahead of it.
+    private var clickFlags: NSEvent.ModifierFlags {
+        (NSApp.currentEvent?.modifierFlags ?? []).intersection([.command, .shift])
+    }
+
+    // MARK: - Keys (the web's: arrows, Space, Enter, F2, Delete, ⌘↑, ⌘↓, Esc; ⌘A, ⌘X and ⌘V come from the Edit menu)
+
+    private func handleKey(_ press: KeyPress, order: [String], sections: [Int], preview: String?) -> KeyPress.Result {
         let cmd = press.modifiers.contains(.command)
         let sel = order.filter(selected.contains)
+        /// Where the keyboard is.
+        let at = [lead, sel.first, preview].compactMap { $0 }.first(where: order.contains)
         switch press.key {
         case .escape:
             if dialog != nil { return .ignored }
             if previewExpanded { previewExpanded = false; return .handled }
-            if selecting { clearSelection(); return .handled }
+            if !sel.isEmpty { clearSelection(); return .handled }
             if searching { query = ""; return .handled }
             if recentOnly { recentOnly = false; return .handled }
             if cut != nil { cut = nil; return .handled }
             return .ignored
-        case .delete, .deleteForward:
+        // The Delete key arrives as U+007F, which SwiftUI's `.delete` (U+0008) doesn't match.
+        case .delete, .deleteForward, KeyEquivalent("\u{7F}"):
             guard !sel.isEmpty else { return .ignored }
-            deleteNow(sel)
+            app.deleteItems(sel)
             return .handled
         case .return:
             guard sel.count <= 1, let id = sel.first ?? preview, let item = model.item(id) else { return .ignored }
             open(item)
             return .handled
         case .space:
-            guard let a = anchor ?? sel.first ?? preview, order.contains(a) else { return .ignored }
-            toggle(a)
+            guard let at else { return .ignored }
+            toggle(at, [], order: order)
             return .handled
         case .upArrow where cmd:
-            if !sel.isEmpty, let r = model.moveUp(sel) { movedToast(r.moved, target: r.target, undo: r.undo); return .handled }
-            if recentOnly { recentOnly = false; clearSelection(); return .handled }
+            // Always the enclosing folder, as in Finder. With a selection it used to move the files there instead.
+            if recentOnly { recentOnly = false; return .handled }
             if !current.isEmpty { app.currentFolderId = Library.folderOf(model.snapshot.folderMap[current]?.folderId, folders: model.snapshot.folderMap); return .handled }
             return .ignored
+        case .downArrow where cmd:
+            guard sel.count == 1, let item = model.item(sel[0]) else { return .ignored }
+            open(item)
+            return .handled
         case .leftArrow, .rightArrow, .upArrow, .downArrow:
-            guard !order.isEmpty else { return .ignored }
-            let count = model.snapshot.notebooksByFolder[current]?.count ?? order.count
-            let cols = view == "list" || inPreview ? 1 : LibraryGridMetrics.columns(width: width, count: count, inFolder: isPlainFolder)
-            let here = (anchor ?? sel.first ?? preview).flatMap { order.firstIndex(of: $0) }
-            let step = press.key == .leftArrow ? -1 : press.key == .rightArrow ? 1 : press.key == .upArrow ? -cols : cols
-            let next = here.map { min(order.count - 1, max(0, $0 + step)) } ?? 0
-            let id = order[next]
-            if press.modifiers.contains(.shift) { selected.insert(id) } else { selected = [id] }
-            anchor = id
+            guard !order.isEmpty, !cmd else { return .ignored }
+            let from = at.flatMap { order.firstIndex(of: $0) }
+            let step: LibraryGridMetrics.Arrow = press.key == .leftArrow ? .left : press.key == .rightArrow ? .right : press.key == .upArrow ? .up : .down
+            let grid = view == "list" || inPreview ? [(order.count, 1)]
+                : LibraryGridMetrics.sections(width: width, counts: sections, inset: inset, inFolder: isPlainFolder)
+            let id = order[from.map { LibraryGridMetrics.step(from: $0, step, in: grid) } ?? 0]
+            if press.modifiers.contains(.shift), let from {
+                if anchor.map(order.contains) != true { anchor = order[from] }
+                if let start = anchor.flatMap(order.firstIndex), let end = order.firstIndex(of: id) { selected = Set(order[min(start, end)...max(start, end)]) }
+            } else {
+                selected = [id]
+                anchor = id
+            }
+            moveLead(to: id)
             return .handled
         default:
             break
-        }
-        if cmd {
-            switch press.characters.lowercased() {
-            case "a": selected = Set(order); return .handled
-            case "x" where !sel.isEmpty: cut = sel; clearSelection(); return .handled
-            case "v" where cut != nil: paste(); return .handled
-            default: return .ignored
-            }
         }
         if press.key == KeyEquivalent(Character(UnicodeScalar(NSF2FunctionKey)!)), sel.count == 1 {
             dialog = .rename(sel[0])
@@ -603,12 +646,9 @@ struct MacLibraryView: View {
             Button { open(one) } label: { Label("Open", systemImage: one.isFolder ? "folder" : "book.closed") }
             if case .notebook(let nb) = one {
                 let pinned = model.presentation.pins.contains(nb.id)
-                Button("Show in Library") {
-                    recentOnly = false
-                    query = ""
-                    app.currentFolderId = model.parentOf(.notebook(nb))
-                    selected = [nb.id]
-                    anchor = nb.id
+                let home = model.parentOf(.notebook(nb))
+                if place != Place(folder: home) {
+                    Button { show(nb.id, in: home) } label: { Label("Show in Its Folder", systemImage: "folder") }
                 }
                 Button { model.presentation.togglePin(nb.id) } label: { Label(pinned ? "Unpin" : "Pin to Library", systemImage: pinned ? "pin.slash" : "pin") }
                 coverMenu(nb)
@@ -619,7 +659,7 @@ struct MacLibraryView: View {
             }
         }
         if !all.isEmpty, all.allSatisfy({ $0.notebook?.reading != nil }) {
-            Button { let undo = model.setShelf(all.map(\.id), true); showToast(all.count == 1 ? "Moved “\(all[0].name)” to Books" : "Moved \(plural(all.count, "book")) to Books", undo: undo) } label: { Label("Move to Books", systemImage: "book") }
+            Button { let undo = model.setShelf(all.map(\.id), true); app.showToast(all.count == 1 ? "Moved “\(all[0].name)” to Books" : "Moved \(plural(all.count, "book")) to Books", undo: undo) } label: { Label("Move to Books", systemImage: "book") }
         }
         Divider()
         if one != nil {
@@ -629,22 +669,21 @@ struct MacLibraryView: View {
             Button { app.exportNotebooksVectorPDF(all.filter { !$0.isFolder }.map(\.id)) } label: { Label("Export as PDF…", systemImage: "arrow.down.doc") }
         }
         Button { dialog = .move(ids) } label: { Label("Move to…", systemImage: "folder") }
-        Button { cut = ids; clearSelection() } label: { Label("Cut to Move Elsewhere", systemImage: "scissors") }
         if !ups.isEmpty {
-            Button { if let r = model.moveUp(ids) { movedToast(r.moved, target: r.target, undo: r.undo) } } label: { Label(upLabel, systemImage: "arrow.up") }
+            Button { app.moveItemsUp(ids) } label: { Label(upLabel, systemImage: "arrow.up") }
         }
+        Button { dialog = .folderName(under: current, group: ids) } label: { Label("Group in New Folder…", systemImage: "folder.badge.plus") }
         if !all.isEmpty, all.allSatisfy(\.isFolder) {
             let own = all.filter { model.snapshot.folderMap[$0.id]?.archivedAt != nil }.count
             let count = one != nil ? "" : " " + plural(all.count, "Folder")
             if own == all.count {
-                Button { setArchived(ids, false) } label: { Label("Unarchive" + count, systemImage: "archivebox") }
+                Button { app.setArchived(ids, false) } label: { Label("Unarchive" + count, systemImage: "archivebox") }
             } else if all.allSatisfy({ !model.snapshot.archivedIds.contains($0.id) }) {
-                Button { setArchived(ids, true) } label: { Label("Archive" + count, systemImage: "archivebox") }
+                Button { app.setArchived(ids, true) } label: { Label("Archive" + count, systemImage: "archivebox") }
             }
         }
-        Button { dialog = .folderName(under: current, group: ids) } label: { Label(one != nil ? "New Folder with This" : "New Folder with \(plural(all.count, "Item"))", systemImage: "folder.badge.plus") }
         Divider()
-        Button(role: .destructive) { deleteNow(ids) } label: { Label(one != nil ? "Delete" : "Delete \(plural(all.count, "Item"))", systemImage: "trash") }
+        Button(role: .destructive) { app.deleteItems(ids) } label: { Label(one != nil ? "Delete" : "Delete \(plural(all.count, "Item"))", systemImage: "trash") }
     }
 
     @ViewBuilder
@@ -677,35 +716,13 @@ struct MacLibraryView: View {
             error = "A folder can't go inside itself."
             return
         }
-        guard let r = model.move(ids, to: to) else { return }
-        removeFromSelection(r.moved.map(\.id))
-        showToast("Moved \(r.moved.count == 1 ? "“\(r.moved[0].name)”" : plural(r.moved.count, "item")) to \(model.folderName(to))", undo: r.undo)
-    }
-
-    private func removeFromSelection(_ ids: [String]) {
-        selected.subtract(ids)
-        if selected.isEmpty { selectMode = false }
-        if let anchor, ids.contains(anchor) { self.anchor = nil }
-    }
-
-    private func movedToast(_ moved: [MacLibraryModel.Item], target: String?, undo: @escaping MacLibraryModel.Undo) {
-        removeFromSelection(moved.map(\.id))
-        showToast("Moved \(moved.count == 1 ? "“\(moved[0].name)”" : plural(moved.count, "item")) up to \(target.map(model.folderName) ?? "their parent folders")", undo: undo)
+        app.moveItems(ids, to: to)
     }
 
     private func paste() {
         guard let ids = cut else { return }
         cut = nil
         moveTo(ids, current)
-    }
-
-    private func showToast(_ message: String, undo: MacLibraryModel.Undo? = nil) {
-        let t = Toast(message: message, undo: undo)
-        withAnimation(.easeOut(duration: 0.15)) { toast = t }
-        Task {
-            try? await Task.sleep(for: .seconds(6))
-            if toast == t { withAnimation { toast = nil } }
-        }
     }
 
     private func pickAndImport(into folder: String, asBook: Bool) {
@@ -720,63 +737,70 @@ struct MacLibraryView: View {
 
     private func importFiles(_ urls: [URL], into folder: String, asBook: Bool = false) {
         app.importFiles(urls, into: folder, asBook: asBook) { last in
-            selected = [last]; anchor = last; gridFocused = true
+            land(on: last)
         }
     }
 
     // MARK: - Bars and dialogs
 
-    @ViewBuilder
-    private var bottomBars: some View {
-        VStack(spacing: 10) {
-            if dialog == nil, let toast {
-                PadUndoToast(message: toast.message, undo: toast.undo) { self.toast = nil }
-            }
-            if dialog == nil, mode == .library, let cut, !cut.isEmpty, !selecting {
-                PadToast(message: "\(plural(cut.count, "item")) ready to move. Open the folder you want, then paste.") {
-                    Button("Paste in \(current.isEmpty ? "top level" : model.snapshot.folderMap[current]?.name ?? "folder")") { paste() }
-                        .buttonStyle(.pad(.primary, small: true))
-                        .disabled(model.movable(model.items(cut), to: current).isEmpty)
-                    Button("Cancel") { self.cut = nil }.buttonStyle(.pad(.ghost, small: true))
+    /// The page's last line: how much is here, or what to do with the selection. It has room of its own, so it
+    /// never covers a card's ⋯, and it is always there, so nothing moves when you select.
+    private func footer(_ sel: [String], folders: Int, notebooks: Int) -> some View {
+        HStack(spacing: 10) {
+            if let toast = app.toast {
+                Text(toast.message).foregroundStyle(Pad.text).truncationMode(.middle)
+                if let undo = toast.undo {
+                    Button("Undo") { undo(); app.dismissToast() }
+                        .buttonStyle(.pad(.secondary, small: true)).fixedSize().keyboardShortcut("z", modifiers: .command)
                 }
-                .frame(maxWidth: 576)
+                Button(action: app.dismissToast) { Image(systemName: "xmark") }.buttonStyle(.padIcon(size: 28)).help("Dismiss")
+            } else if let cut, !cut.isEmpty {
+                Text("\(plural(cut.count, "item")) ready to move").foregroundStyle(Pad.text)
+                Button("Paste in \(current.isEmpty ? "top level" : model.snapshot.folderMap[current]?.name ?? "folder")") { paste() }
+                    .buttonStyle(.pad(.primary, small: true)).disabled(model.movable(model.items(cut), to: current).isEmpty)
+                Button("Cancel") { self.cut = nil }.buttonStyle(.pad(.ghost, small: true)).fixedSize()
+            } else if !sel.isEmpty {
+                Text("\(sel.count) selected").font(Pad.numbers(13, .medium)).foregroundStyle(Pad.text)
+            } else {
+                Text([folders == 0 ? nil : plural(folders, "folder"), notebooks == 0 ? nil : plural(notebooks, "notebook")]
+                    .compactMap { $0 }.joined(separator: " · "))
             }
-            // The actions show from the first selected item. Preview has its own beside the page.
-            if mode == .library, dialog == nil, !inPreview, !selected.isEmpty {
-                let sel = selectedHere
-                if !sel.isEmpty { selectionBar(sel).modifier(PassesDoubleClick()) }
+            Spacer(minLength: 8)
+            if !sel.isEmpty {
+                ViewThatFits(in: .horizontal) {
+                    selectionActions(sel).labelStyle(.titleAndIcon)
+                    selectionActions(sel).labelStyle(.iconOnly)
+                }
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.bottom, 24)
+        .lineLimit(1).font(Pad.sm).foregroundStyle(Pad.slate500)
+        .padding(.horizontal, inset).frame(height: 48)
+        .overlay(alignment: .top) { Rectangle().fill(Pad.border).frame(height: 1) }
     }
 
-    /// The selection in the order shown, without items that aren't in this folder (an EPUB just imported to Books).
-    private var selectedHere: [String] {
-        let order = recentOnly ? model.continueNotebooks(limit: model.snapshot.nonShelfCount).map(\.id) : model.folders(in: current).map(\.id) + model.notebooks(in: current, query: "", sort: sort).map(\.id)
-        return order.filter(selected.contains)
-    }
-
-    private func selectionBar(_ sel: [String]) -> some View {
-        let canMoveUp = model.items(sel).contains { model.parentFolder($0) != nil }
-        let canExport = model.items(sel).contains { !$0.isFolder }
+    /// Only what can be done with these items: nothing here is ever greyed out.
+    private func selectionActions(_ sel: [String]) -> some View {
+        let all = model.items(sel)
+        let folders = all.compactMap { model.snapshot.folderMap[$0.id] }
+        let archived = folders.filter { $0.archivedAt != nil }.count
         return HStack(spacing: 4) {
-            Text("\(sel.count) selected").font(Pad.numbers(13, .medium)).foregroundStyle(Pad.text).padding(.horizontal, 8)
-            Spacer(minLength: 8)
-            Button { dialog = .move(sel) } label: { Label("Move to…", systemImage: "folder") }.buttonStyle(.pad(.ghost, small: true))
-            Button { if let r = model.moveUp(sel) { movedToast(r.moved, target: r.target, undo: r.undo) } } label: { Label("Move up", systemImage: "arrow.up") }
-                .buttonStyle(.pad(.ghost, small: true)).disabled(!canMoveUp).help("Move to the parent folder")
-            Button { dialog = .folderName(under: current, group: sel) } label: { Label("Group", systemImage: "folder.badge.plus") }
-                .buttonStyle(.pad(.ghost, small: true)).help("Put the selection in a new folder")
-            Button { app.exportNotebooksVectorPDF(model.items(sel).filter { !$0.isFolder }.map(\.id)) } label: { Label("Export PDF", systemImage: "arrow.down.doc") }
-                .buttonStyle(.pad(.ghost, small: true)).disabled(!canExport).help("Export the selected notebooks as one PDF")
-            Button { deleteNow(sel) } label: { Label("Delete", systemImage: "trash") }.buttonStyle(.pad(.danger, small: true))
+            Button { dialog = .move(sel) } label: { Label("Move to…", systemImage: "folder") }.help("Move to another folder")
+            if all.contains(where: { model.parentFolder($0) != nil }) {
+                Button { app.moveItemsUp(sel) } label: { Label("Move up", systemImage: "arrow.up") }.help("Move to the parent folder")
+            }
+            Button { dialog = .folderName(under: current, group: sel) } label: { Label("Group", systemImage: "folder.badge.plus") }.help("Put the selection in a new folder")
+            if folders.count < all.count {
+                Button { app.exportNotebooksVectorPDF(all.filter { !$0.isFolder }.map(\.id)) } label: { Label("Export PDF", systemImage: "arrow.down.doc") }
+                    .help("Export the selected notebooks as one PDF")
+            } else if archived == folders.count {
+                Button { app.setArchived(sel, false) } label: { Label("Unarchive", systemImage: "archivebox") }.help("Bring back to the Library")
+            } else if !folders.contains(where: { model.snapshot.archivedIds.contains($0.id) }) {
+                Button { app.setArchived(sel, true) } label: { Label("Archive", systemImage: "archivebox") }.help("Hide from the Library, ⌘K, search and Today")
+            }
+            Button { app.deleteItems(sel) } label: { Label("Delete", systemImage: "trash") }.buttonStyle(.pad(.danger, small: true)).help("Move to Recently Deleted")
             Button { clearSelection() } label: { Image(systemName: "xmark") }.buttonStyle(.padIcon(size: 32)).help("Clear selection (Esc)")
         }
-        .padding(8)
-        .padCard()
-        .shadow(color: Pad.shadowStrong, radius: 8, y: 4)
-        .frame(maxWidth: 768)
+        .buttonStyle(.pad(.ghost, small: true)).fixedSize()
     }
 
     @ViewBuilder
@@ -807,12 +831,11 @@ struct MacLibraryView: View {
                     close()
                     if let group {
                         if let r = model.group(group, name: name, under: under) {
-                            selected = [r.folderId]
-                            showToast("Made “\(name)” with \(plural(r.count, "item"))", undo: r.undo)
+                            show(r.folderId, in: under)
+                            app.showToast("Made “\(name)” with \(plural(r.count, "item"))", undo: r.undo)
                         }
                     } else if let id = try? model.createFolder(name: name, parentId: under) {
-                        selected = [id]
-                        anchor = id
+                        show(id, in: under)
                     }
                 }
             case .rename(let id):
@@ -830,28 +853,6 @@ struct MacLibraryView: View {
         }
     }
 
-    /// Puts folders away with everything inside them, or brings them back, with Undo.
-    private func setArchived(_ ids: [String], _ on: Bool) {
-        let all = model.items(ids)
-        guard let undo = app.setArchived(ids, on) else { return }
-        removeFromSelection(ids)
-        showToast("\(on ? "Archived" : "Unarchived") \(all.count == 1 ? "“\(all[0].name)”" : plural(all.count, "folder"))", undo: undo)
-    }
-
-    /// Deletes at once, with Undo, and keeps it in Recently deleted for 30 days (P-19): no dialog.
-    private func deleteNow(_ ids: [String]) {
-        let all = model.items(ids)
-        guard !all.isEmpty else { return }
-        // Leave a folder that is going away for the nearest one that stays.
-        if !current.isEmpty, let gone = all.first(where: { $0.isFolder && Library.isWithin(current, $0.id, folders: model.snapshot.folderMap) }) {
-            app.currentFolderId = model.parentOf(gone)
-        }
-        if let undo = model.delete(ids) {
-            removeFromSelection(ids)
-            showToast(all.count == 1 ? "Deleted “\(all[0].name)”" : "Deleted \(plural(all.count, "item"))", undo: undo)
-        }
-    }
-
     // MARK: - Recently Deleted
 
     private var deletedBody: some View {
@@ -861,11 +862,11 @@ struct MacLibraryView: View {
     private func restore(_ item: MacLibraryModel.DeletedItem) {
         do {
             try model.setDeleted(id: item.id, deleted: false)
-            showToast("Restored “\(item.name)”") {
+            app.showToast("Restored “\(item.name)”") {
                 guard let undo = model.delete([item.id]) else { return }
-                showToast("Returned “\(item.name)” to Recently Deleted", undo: undo)
+                app.showToast("Returned “\(item.name)” to Recently Deleted", undo: undo)
             }
-        } catch { showToast(error.localizedDescription) }
+        } catch { app.showToast(error.localizedDescription) }
     }
 }
 
@@ -927,19 +928,10 @@ private extension MacLibraryView {
     @ViewBuilder
     func highlights(order: [String]) -> some View {
         LibraryContinue(app: app, width: width, preferences: model.presentation,
-                        allRecent: { clearSelection(); recentOnly = true },
+                        allRecent: { recentOnly = true },
                         newCourse: { dialog = .newCourse(under: "") },
                         menu: { nb in itemMenu([nb.id]) }) {
-            if !order.isEmpty {
-                PadMenu {
-                    sortMenuItems
-                    Divider()
-                    Button(selectMode ? "Done selecting" : "Select") {
-                        if selectMode { clearSelection() } else { selectMode = true }
-                    }
-                } label: { Image(systemName: "arrow.up.arrow.down") }
-                    .buttonStyle(.padIcon).fixedSize().help("Sort and select")
-            }
+            if !order.isEmpty { sortMenu }
         }
     }
 
@@ -991,21 +983,6 @@ private extension MacLibraryView {
     }
 }
 
-/// Lets clicks through to the grid for one double-click interval after appearing. The bar shows on the first
-/// click, over the bottom row, and would otherwise take the second click meant to open the notebook under it.
-private struct PassesDoubleClick: ViewModifier {
-    @State private var ready = false
-
-    func body(content: Content) -> some View {
-        content
-            .allowsHitTesting(ready)
-            .task {
-                try? await Task.sleep(for: .seconds(NSEvent.doubleClickInterval))
-                ready = true
-            }
-    }
-}
-
 // MARK: - Preview and scoped search
 
 private extension MacLibraryView {
@@ -1023,7 +1000,6 @@ private extension MacLibraryView {
                             Text(searching ? "Search results" : recentOnly ? "Recent notebooks" : model.snapshot.folderMap[current]?.name ?? "Library")
                                 .font(.system(size: 20, weight: .semibold)).lineLimit(1).foregroundStyle(Pad.text)
                             Spacer(minLength: 0)
-                            selectButton
                             if !recentOnly {
                                 PadMenu { sortMenuItems } label: { Image(systemName: "arrow.up.arrow.down") }
                                     .buttonStyle(.padIcon).fixedSize().help("Sort notebooks")
@@ -1059,7 +1035,7 @@ private extension MacLibraryView {
                                 }
                             }
                         }
-                        .onChange(of: anchor) { _, value in if let value { proxy.scrollTo(value) } }
+                        .onChange(of: reveal?.step) { _, _ in if let reveal { proxy.scrollTo(reveal.id) } }
                         .onChange(of: query) { _, _ in if let first = notebooks.first { proxy.scrollTo(first.id, anchor: .top) } }
                     }
                     if !searching, let course = model.breadcrumb(for: current).last(where: { $0.courseCode != nil }) {
@@ -1103,7 +1079,7 @@ private extension MacLibraryView {
             .padding(.horizontal, width < 820 ? 14 : 25).padding(.top, 23)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Pad.slate100, in: RoundedRectangle(cornerRadius: 21))
-            .padContextMenu { Button("New notebook") { dialog = .newNotebook(under: current) } }
+            .padContextMenu { pageMenu(order: order) }
         }
         .padding(.leading, 20).padding(.trailing, 12).padding(.bottom, 12)
         .onDrop(of: [.fileURL], isTargeted: $fileDrop) { providers in
@@ -1124,19 +1100,14 @@ private extension MacLibraryView {
     }
 
     func folderRow(_ f: LibraryFolder, order: [String]) -> some View {
-        LibraryBrowserRow(title: f.name, subtitle: "", active: selected.contains(f.id) || dropTarget == f.id) {
+        LibraryBrowserRow(title: f.name, subtitle: "", active: selected.contains(f.id) || dropTarget == f.id, check: check(f.id, order)) {
             LibraryFolderIcon(code: f.courseCode).frame(width: 29, height: 28)
         } trailing: {
-            Text(String(model.inside(f.id)))
-            Image(systemName: "chevron.right")
+            Text(plural(model.inside(f.id), "item"))
         }
-        .onTapGesture {
-            if selectMode || !NSEvent.modifierFlags.intersection([.command, .shift]).isEmpty {
-                click(f.id, order: order) {}
-            } else { app.currentFolderId = f.id }
-        }
-        .padContextMenu { itemMenu(menuIds(f.id)) }
-        .onDrag { LibraryDrag.provider(menuIds(f.id)) }
+        .modifier(BrowserRowClicks(click: { click(f.id, clickFlags, order: order) }, open: { if clickFlags.isEmpty { app.currentFolderId = f.id } }))
+        .padContextMenu { itemMenu(menuIds(f.id, order)) }
+        .onDrag { LibraryDrag.provider(menuIds(f.id, order)) }
         .modifier(destination(f.id))
         .opacity(cut?.contains(f.id) == true ? 0.45 : 1)
     }
@@ -1145,9 +1116,8 @@ private extension MacLibraryView {
         ForEach(books) { book in
             let id = book.id
             let detail = plural(model.snapshot.pages[id] ?? 0, "page")
-            let multiple = selectMode || selected.count > 1
             LibraryBrowserRow(title: book.title, subtitle: searching || recentOnly ? "\(subject(book)) · \(detail)" : detail,
-                              active: multiple ? selected.contains(id) : focus == id) {
+                              active: selected.count > 1 ? selected.contains(id) : focus == id, check: check(id, order)) {
                 Group {
                     if let style = model.presentation.cover(for: id, blank: model.snapshot.blankNotebooks.contains(id)) {
                         LibraryCover(title: book.title, subtitle: subject(book), style: style)
@@ -1158,20 +1128,22 @@ private extension MacLibraryView {
                     .frame(width: 35, height: 49).clipShape(RoundedRectangle(cornerRadius: 4))
                     .shadow(color: Pad.shadow, radius: 2, y: 1)
             } trailing: {
-                if multiple {
-                    Image(systemName: selected.contains(id) ? "checkmark.circle.fill" : "circle").font(.system(size: 17))
-                } else if model.ipadNotebookId == id { Image(systemName: "ipad").help("On your iPad") }
+                if model.ipadNotebookId == id { Image(systemName: "ipad").help("On your iPad") }
                 else { Text(modified(book)).lineLimit(1) }
             }
             .opacity(cut?.contains(id) == true ? 0.45 : 1)
-            .onTapGesture(count: 2) { app.openNotebook(id) }
-            .onTapGesture { click(id, order: order) {} }
-            .padContextMenu { itemMenu(menuIds(id)) }
-            .onDrag { LibraryDrag.provider(menuIds(id)) }
+            .modifier(BrowserRowClicks(click: { click(id, clickFlags, order: order) }, open: { if clickFlags.isEmpty { app.openNotebook(id) } }))
+            .padContextMenu { itemMenu(menuIds(id, order)) }
+            .onDrag { LibraryDrag.provider(menuIds(id, order)) }
             .id(id)
         }
     }
 
+    func check(_ id: String, _ order: [String]) -> LibraryRowCheck {
+        LibraryRowCheck(on: selected.contains(id), shown: selected.count > 1) { toggle(id, clickFlags, order: order) }
+    }
+
+    /// Several selected: what they are. The footer has what to do with them, as in every view.
     func multiplePreview(_ ids: [String]) -> some View {
         let items = model.items(ids)
         let books = items.filter { !$0.isFolder }.map(\.id)
@@ -1191,19 +1163,18 @@ private extension MacLibraryView {
                 }.padding(.vertical, 30)
                 Text("\(ids.count) \(books.count == ids.count ? "notebooks" : "items") selected").modifier(LibraryHeading())
                 Text(items.prefix(4).map(\.name).joined(separator: " · ")).lineLimit(2).foregroundStyle(Pad.slate500)
-                let layout = width > 870 ? AnyLayout(HStackLayout(spacing: 9)) : AnyLayout(VStackLayout(spacing: 9))
-                layout {
-                    Button { dialog = .move(ids) } label: { Label("Move to…", systemImage: "folder") }.buttonStyle(LibraryPill(primary: true))
-                    Button { dialog = .folderName(under: current, group: ids) } label: { Label("Group", systemImage: "folder.badge.plus") }.buttonStyle(LibraryPill())
-                    Button { app.exportNotebooksVectorPDF(books) } label: { Label("Export PDF", systemImage: "arrow.down.doc") }
-                        .buttonStyle(LibraryPill()).disabled(books.isEmpty)
-                    Button { deleteNow(ids) } label: { Image(systemName: "trash").foregroundStyle(Pad.rose600) }
-                        .buttonStyle(LibraryPill()).help("Delete")
-                    MoreMenu { itemMenu(ids) }
-                }
-                Button("Clear selection", action: clearSelection).buttonStyle(PadRowStyle(link: true))
             }
             .padding(.vertical, 45).frame(maxWidth: .infinity)
         }
+    }
+}
+
+/// A row answers a click at once and a double-click as well. Two tap gestures in sequence would hold the first
+/// back to see whether a second follows.
+private struct BrowserRowClicks: ViewModifier {
+    let click: () -> Void
+    let open: () -> Void
+    func body(content: Content) -> some View {
+        content.onTapGesture(perform: click).simultaneousGesture(TapGesture(count: 2).onEnded(open))
     }
 }

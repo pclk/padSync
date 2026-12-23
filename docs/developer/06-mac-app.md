@@ -208,6 +208,11 @@ device's work. See `mac/PadSyncMacTests/NotebookEditingTests.swift`.
 - **Library** keeps top-level notebooks in the grid. **Continue** shows shortcuts into
   other folders, skipping pinned notebooks. **All recent** includes the whole library.
   Blank notebooks use a title cover until content arrives. A cover you choose stays in place.
+- **Selecting** follows Finder in Gallery, List, Preview and search: a click selects, a double-click or
+  Return opens, ⌘-click adds or removes one and ⇧-click takes a range. An item's ⋯ and a right-click show
+  the same menu. It acts on the whole selection when the item is part of it. The selection's actions, Undo and a
+  pending move show in the footer, which covers no items. The grid answers every click on a card or row itself
+  (`LibraryDocumentView`), and the actions live in `MacAppModel`, so each way in gives the same Undo.
 - **Archive** a folder by right-clicking it in the Library or the sidebar. Select several to archive a
   semester at once. `LibraryArchive.swift` lists them with **Unarchive**.
 - **Courses** open on **Overview**, with the course notebooks and the usual Library sidebar.
@@ -309,6 +314,8 @@ Build with Xcode from `mac/` (`mac/README.md`): `xcodegen`, then ⌘R, or use th
   names, `NativeBridgeTests` (PDFKit extraction, Quartz vector PDF export, PNG render) and
   `HybridShellTests` (routing, GRDB Library/Cards/Notebook models, live iPad frames), and
   `LibraryParityTests` (moves, groups, delete and Undo, courses, papers, previews).
+  `LibraryInteractionTests` clicks, types and drags through a real window: each kind of item, in each view,
+  with nothing, itself or others selected. Run it when you change how the Library answers a click or a key.
 - **The web side** (`tests/mac-app.test.ts`, `tests/mac-native-bridge.test.ts`): telling the apps
   apart, `pageAwake`, notifications, desktop PDF options, and `padsyncMacNative` fallbacks.
 - **End to end**: `npm run check:mac-app` (`scripts/two-device/mac-app.mjs`) checks native sync, the live `padsyncMacNative` PDF round-trip and web mode in one launch. See [Testing and operations](#md-testing-and-operations).

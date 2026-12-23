@@ -33,7 +33,7 @@ final class HybridShellTests: XCTestCase {
         XCTAssertEqual(AppDelegate.initialShellMode(arguments: ["padSync", "-testControlPort", "47811", "-nativeShell"]), .native)
     }
 
-    /// The sidebar has no Sources row: a course's row opens its Sources from its right-click menu. Every folder's archives it.
+    /// The sidebar has no Sources row: a course's row opens its Sources from its right-click menu. Every folder's renames, moves, archives or deletes it.
     func testSidebarCourseMenuOpensItsSources() async throws {
         let db = try AppDatabase.inMemory()
         func folder(_ id: String, _ data: [String: JSONValue]) -> Entity {
@@ -64,9 +64,10 @@ final class HybridShellTests: XCTestCase {
         }
         XCTAssertFalse(menus.isEmpty)
         let titles = menus.map { $0.menu.items.map(\.title) }
-        XCTAssertEqual(Set(titles), [["Open Sources", "Archive"], ["Archive"]])
+        let every = ["Rename…", "Move to…", "Archive", "", "Delete"]
+        XCTAssertEqual(Set(titles), [["Open Sources"] + every, every])
         XCTAssertLessThan((menus.last?.y ?? 0) - (menus.first?.y ?? 0), 82, "two rows")
-        try XCTUnwrap(menus.first { $0.menu.items.count == 2 }).menu.performActionForItem(at: 0)
+        try XCTUnwrap(menus.first { $0.menu.items.count == every.count + 1 }).menu.performActionForItem(at: 0)
         XCTAssertEqual(app.route, .sources(courseId: "course"))
         XCTAssertEqual(app.sources.selectedCourseId, "course")
     }

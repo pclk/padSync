@@ -41,7 +41,7 @@ export function Bookshelf({ books, counts, edited, opened, now, onOpen, onImport
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
   const [sort, setSort] = useState<Sort>("recent");
-  const [menu, setMenu] = useState<{ x: number; y: number; book: NotebookEntity } | null>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number; book: NotebookEntity; from?: HTMLElement } | null>(null);
 
   const key = books.map((b) => `${b.id}:${b.data.reading?.reached ?? 0}`).join(",");
   const pages = useLiveQuery(async () => {
@@ -124,7 +124,12 @@ export function Bookshelf({ books, counts, edited, opened, now, onOpen, onImport
   );
   const more = (b: NotebookEntity) => (
     <button type="button" aria-label={`More actions for ${b.data.title}`} aria-haspopup="menu" title="More actions" className="icon-btn h-8 w-8 shrink-0 pointer-coarse:h-11 pointer-coarse:w-11"
-      onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMenu({ x: r.right - 208, y: r.bottom + 4, book: b }); }}>
+      aria-expanded={!!menu?.from && menu.book.id === b.id}
+      onClick={(e) => {
+        if (menu?.from === e.currentTarget) return setMenu(null);
+        const r = e.currentTarget.getBoundingClientRect();
+        setMenu({ x: r.right - 208, y: r.bottom + 4, book: b, from: e.currentTarget });
+      }}>
       <Icon name="more" />
     </button>
   );
@@ -218,7 +223,7 @@ export function Bookshelf({ books, counts, edited, opened, now, onOpen, onImport
         </>
       )}
 
-      {menu && <ItemMenu x={menu.x} y={menu.y} entries={entries(menu.book)} onPick={(a) => run(a, menu.book)} onClose={() => setMenu(null)} />}
+      {menu && <ItemMenu x={menu.x} y={menu.y} from={menu.from} entries={entries(menu.book)} onPick={(a) => run(a, menu.book)} onClose={() => setMenu(null)} />}
     </div>
   );
 }

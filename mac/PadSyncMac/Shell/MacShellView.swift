@@ -41,6 +41,8 @@ struct MacShellView: View {
             onNewCourse: { app.route = .library; app.libraryDialog = .newCourse(under: "") },
             onNewFolder: { app.route = .library; app.libraryDialog = .folderName(under: "", group: nil) }
         )
+        // Like the Library beside it: the first click acts, also when it brings the window forward.
+        .allowsWindowActivationEvents(true)
     }
 
     var body: some View {
@@ -99,6 +101,12 @@ struct MacShellView: View {
                 }
                 detailView
                     .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .top)
+                    .overlay(alignment: .bottom) {
+                        // What the sidebar did to a folder while another screen shows. The Library shows its own.
+                        if !isLibraryGroup, let toast = app.toast {
+                            PadUndoToast(message: toast.message, undo: toast.undo, dismiss: app.dismissToast).padding(.horizontal, 16).padding(.bottom, 24)
+                        }
+                    }
             }
             .overlay(alignment: .top) {
                 // Pages with open space at the top drag from there; screens with a top bar drag from the bar.

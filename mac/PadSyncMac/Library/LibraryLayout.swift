@@ -16,6 +16,46 @@ enum LibraryGridMetrics {
         return min(limit, max(1, Int((available + 22) / 306)))
     }
 
+    static func courseColumns(_ inner: CGFloat) -> Int { min(3, max(1, Int((inner + 23) / (284 + 23)))) }
+
+    /// How the gallery lays out its courses, folders and notebooks, for the arrow keys.
+    static func sections(width: CGFloat, counts: [Int], inset: CGFloat, inFolder: Bool) -> [(count: Int, columns: Int)] {
+        [(counts[0], courseColumns(min(maxWidth, max(200, width - inset * 2)))),
+         (counts[1], columns(width: width, count: max(3, counts[1]))),
+         (counts[2], columns(width: width, count: counts[2], inFolder: inFolder))]
+    }
+
+    enum Arrow { case left, right, up, down }
+
+    /// The item an arrow key goes to. Up and down keep the column, also into a group with more or fewer of them.
+    static func step(from index: Int, _ arrow: Arrow, in sections: [(count: Int, columns: Int)]) -> Int {
+        let total = sections.reduce(0) { $0 + $1.count }
+        switch arrow {
+        case .left: return max(0, index - 1)
+        case .right: return min(total - 1, index + 1)
+        case .up, .down: break
+        }
+        let groups = sections.filter { $0.count > 0 }
+        var start = 0
+        for (i, group) in groups.enumerated() {
+            guard index < start + group.count else { start += group.count; continue }
+            let column = (index - start) % group.columns, row = (index - start) / group.columns
+            let last = (group.count - 1) / group.columns
+            func across(_ other: Int) -> Int { min(other - 1, (column * 2 + 1) * other / (group.columns * 2)) }
+            if arrow == .down {
+                if row < last { return start + min(group.count - 1, (row + 1) * group.columns + column) }
+                guard i + 1 < groups.count else { return index }
+                let next = groups[i + 1]
+                return start + group.count + min(next.count - 1, across(next.columns))
+            }
+            if row > 0 { return index - group.columns }
+            guard i > 0 else { return index }
+            let above = groups[i - 1]
+            return start - above.count + min(above.count - 1, (above.count - 1) / above.columns * above.columns + across(above.columns))
+        }
+        return index
+    }
+
     static func thumbnail(_ width: CGFloat) -> CGFloat {
         min(240, (width * 0.52).rounded())
     }

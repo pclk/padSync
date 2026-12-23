@@ -229,7 +229,7 @@ struct MacBookshelfView: View {
             showToast("Moved “\(b.title)” to notebooks", undo)
         } label: { Label("Move to Notebooks", systemImage: "book.closed") }
         Divider()
-        Button(role: .destructive) { onDelete([b.id]) } label: { Label("Delete…", systemImage: "trash") }
+        Button(role: .destructive) { onDelete([b.id]) } label: { Label("Delete", systemImage: "trash") }
     }
 
     @ViewBuilder

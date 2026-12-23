@@ -172,7 +172,7 @@ struct LibraryGridSnapshot: Equatable {
     let showEmptyFolderNote: Bool
     let showShelf: Bool
     let countsText: String
-    let countsAnySelected: Bool
+    let selectedCount: Int
     let selected: Set<String>
     let selecting: Bool
     let cut: Set<String>
@@ -187,14 +187,15 @@ struct LibraryGridSnapshot: Equatable {
 }
 
 struct LibraryGridCallbacks {
-    let onClick: (String) -> Void
+    let onClick: (String, NSEvent.ModifierFlags) -> Void
     let onDoubleClick: (String) -> Void
-    let onToggle: (String) -> Void
+    let onToggle: (String, NSEvent.ModifierFlags) -> Void
     let onToggleSelectAll: () -> Void
     let onClearSelection: () -> Void
     let onSetSelection: (Set<String>, String?) -> Void
     let onOpenSources: (String) -> Void
     let onMoveItems: ([String], String) -> Void
+    let onCanMove: ([String], String) -> Bool
     let onImportFiles: ([URL], String) -> Void
     let onSetDropTarget: (String?) -> Void
     let onFileDropTargeted: (Bool) -> Void
@@ -210,6 +211,8 @@ struct MacLibraryScrollView<Header: View, Shelf: View, EmptyContent: View>: NSVi
     let snapshot: LibraryGridSnapshot
     let thumbs: MacThumbnails
     let callbacks: LibraryGridCallbacks
+    /// An item the keyboard moved to, scrolled into view once per `step`.
+    let reveal: (id: String, step: Int)?
     let headerView: Header
     let shelfView: Shelf
     let emptyView: EmptyContent
@@ -238,12 +241,17 @@ struct MacLibraryScrollView<Header: View, Shelf: View, EmptyContent: View>: NSVi
         context.coordinator.folderKey = snapshot.folderID
         container.doc.apply(snapshot: snapshot, visibleRect: container.scrollView.contentView.bounds)
         if reset { container.doc.scroll(.zero) }
+        if let reveal, reveal.step != context.coordinator.revealed {
+            context.coordinator.revealed = reveal.step
+            container.doc.reveal(reveal.id)
+        }
         container.syncHostedViews(scrollY: container.scrollView.contentView.bounds.minY)
     }
 
     @MainActor
     final class Coordinator: NSObject {
         var folderKey: String?
+        var revealed = 0
         private weak var container: MacLibraryScrollContainer?
         nonisolated(unsafe) private var observers: [NSObjectProtocol] = []
 
@@ -309,6 +317,42 @@ struct MacLibraryScrollView<Header: View, Shelf: View, EmptyContent: View>: NSVi
     }
 }
 
+/// SwiftUI content beside the grid. A hosting view inside another one refuses a click that also brings the window
+/// forward, whatever `allowsWindowActivationEvents` says, so every button in the header and the pinned row was dead then.
+@MainActor
+private final class LibraryHostView: NSHostingView<AnyView> {
+    private var content = AnyView(EmptyView())
+    private var width: CGFloat?
+
+    required init(rootView: AnyView) {
+        super.init(rootView: rootView)
+        sizingOptions = [.intrinsicContentSize]
+    }
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    /// The pinned row's scroll view has views of its own that refuse it too.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        let hit = super.hitTest(point)
+        guard let hit, hit !== self, let event = NSApp.currentEvent, event.type == .leftMouseDown, !hit.acceptsFirstMouse(for: event) else { return hit }
+        return self
+    }
+
+    func show(_ view: AnyView) {
+        content = AnyView(view.padControls())
+        rootView = AnyView(content.frame(width: width))
+    }
+
+    func height(width: CGFloat) -> CGFloat {
+        if width != self.width {
+            self.width = width
+            rootView = AnyView(content.frame(width: width))
+        }
+        return ceil(intrinsicContentSize.height)
+    }
+}
+
 /// Hosts `NSScrollView`, `headerHost`, `emptyHost`, and `shelfHost` as SIBLINGS so ZERO
 /// `NSHostingView`s ever live inside `NSScrollView.documentView` — completely eliminating
 /// AppKit/SwiftUI `boundsDidChange` layout invalidations during 120 Hz scrolling!
@@ -318,12 +362,9 @@ final class MacLibraryScrollContainer: NSView {
 
     let scrollView = NSScrollView()
     let doc: LibraryDocumentView
-    private let headerController = NSHostingController(rootView: AnyView(EmptyView()))
-    private let emptyController = NSHostingController(rootView: AnyView(EmptyView()))
-    private let shelfController = NSHostingController(rootView: AnyView(EmptyView()))
-    private var headerHost: NSView { headerController.view }
-    private var emptyHost: NSView { emptyController.view }
-    private var shelfHost: NSView { shelfController.view }
+    private let headerHost = LibraryHostView(rootView: AnyView(EmptyView()))
+    private let emptyHost = LibraryHostView(rootView: AnyView(EmptyView()))
+    private let shelfHost = LibraryHostView(rootView: AnyView(EmptyView()))
 
     private var showShelf = false
     private var showEmpty = false
@@ -367,19 +408,19 @@ final class MacLibraryScrollContainer: NSView {
 
         doc.headerHeightProvider = { [weak self] width in
             guard let self else { return 0 }
-            let h = ceil(self.headerController.sizeThatFits(in: CGSize(width: width, height: 0)).height)
+            let h = self.headerHost.height(width: width)
             self.lastHeaderH = h
             return h
         }
         doc.shelfHeightProvider = { [weak self] width in
             guard let self, self.showShelf else { return 0 }
-            let h = ceil(self.shelfController.sizeThatFits(in: CGSize(width: width, height: 0)).height)
+            let h = self.shelfHost.height(width: width)
             self.lastShelfH = h
             return h
         }
         doc.emptyHeightProvider = { [weak self] innerWidth in
             guard let self, self.showEmpty else { return 0 }
-            return ceil(self.emptyController.sizeThatFits(in: CGSize(width: innerWidth, height: .greatestFiniteMagnitude)).height)
+            return self.emptyHost.height(width: innerWidth)
         }
     }
 
@@ -401,10 +442,10 @@ final class MacLibraryScrollContainer: NSView {
     func updateHostedViews(header: AnyView, shelf: AnyView, empty: AnyView, showShelf: Bool, showEmpty: Bool) {
         self.showShelf = showShelf
         self.showEmpty = showEmpty
-        headerController.rootView = AnyView(header.padControls())
-        shelfController.rootView = AnyView(shelf.padControls())
+        headerHost.show(header)
+        shelfHost.show(shelf)
         shelfHost.isHidden = !showShelf
-        emptyController.rootView = AnyView(empty.padControls())
+        emptyHost.show(empty)
         emptyHost.isHidden = !showEmpty
     }
 
@@ -452,6 +493,8 @@ final class MacLibraryScrollContainer: NSView {
 @MainActor
 final class LibraryDocumentView: NSView, NSDraggingSource {
     override var isFlipped: Bool { true }
+    /// A click acts even when it also brings the window forward, or while a menu has the keyboard.
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     private let thumbs: MacThumbnails
     var callbacks: LibraryGridCallbacks?
@@ -474,9 +517,18 @@ final class LibraryDocumentView: NSView, NSDraggingSource {
     private var marqueeOrigin: CGPoint?
     private var marqueeBase: Set<String> = []
 
-    // Pure-CALayer notebook card interaction state (zero per-card NSViews or NSTrackingAreas!)
-    private var hoveredNotebookId: String?
-    private var pressedNotebook: (id: String, rect: CGRect, downPoint: CGPoint)?
+    // The pointer, for cards and rows alike: no card tracks it or answers a click itself.
+    private var hovered: String?
+    private var pressed: (id: String, at: CGPoint, flags: NSEvent.ModifierFlags, done: Bool)?
+    /// The item whose menu is open. It stays lit until the menu closes.
+    private(set) var menuItem: String?
+    /// Where the pointer is, in this view. Tests put it somewhere without moving the owner's.
+    lazy var pointer: () -> CGPoint? = { [weak self] in
+        guard let self, let window, NSApp.isActive else { return nil }
+        let at = window.mouseLocationOutsideOfEventStream
+        guard window.contentView?.hitTest(at)?.isDescendant(of: self) == true else { return nil }
+        return convert(at, from: nil)
+    }
 
     // Mounted views/layers keyed by stable ID
     private var mountedHeadings: [String: GroupHeadingNSView] = [:]
@@ -524,6 +576,12 @@ final class LibraryDocumentView: NSView, NSDraggingSource {
                 width: itemWidth,
                 height: itemHeight
             )
+        }
+        func index(at pt: CGPoint) -> Int? {
+            guard pt.x >= contentX, pt.y >= gridOriginY else { return nil }
+            let col = Int((pt.x - contentX) / (itemWidth + spacing)), row = Int((pt.y - gridOriginY) / rowStride)
+            let index = row * cols + col
+            return col < cols && index < count && rect(for: index).contains(pt) ? index : nil
         }
         func visibleIndexRange(minY: CGFloat, maxY: CGFloat) -> Range<Int> {
             guard count > 0, maxY >= gridOriginY, minY <= endY else { return 0..<0 }
@@ -602,10 +660,11 @@ final class LibraryDocumentView: NSView, NSDraggingSource {
         marqueeLayer.zPosition = 100
         layer?.addSublayer(marqueeLayer)
 
-        registerForDraggedTypes([.fileURL])
+        registerForDraggedTypes([.fileURL, .string])
         addTrackingArea(NSTrackingArea(
             rect: .zero,
-            options: [.mouseEnteredAndExited, .mouseMoved, .activeInKeyWindow, .inVisibleRect],
+            // Also while a menu is the key window, so the next card lights up under the pointer.
+            options: [.mouseEnteredAndExited, .mouseMoved, .activeInActiveApp, .inVisibleRect],
             owner: self,
             userInfo: nil
         ))
@@ -651,13 +710,8 @@ final class LibraryDocumentView: NSView, NSDraggingSource {
 
     func setLiveScrolling(_ active: Bool) {
         isLiveScrolling = active
-        if active, let hovered = hoveredNotebookId {
-            mountedNotebooks[hovered]?.setHover(hovering: false, check: false, more: false, animated: false)
-            hoveredNotebookId = nil
-        }
-        for v in mountedFolders.values { v.isLiveScrolling = active }
-        for v in mountedCourses.values { v.isLiveScrolling = active }
-        for v in mountedListRows.values { v.isLiveScrolling = active }
+        // The pointer rests on another card afterwards, without having moved.
+        hover(at: active ? nil : pointer(), animated: !active)
     }
 
     func handleContainerWidth(_ width: CGFloat, visibleRect: CGRect) {
@@ -724,7 +778,7 @@ final class LibraryDocumentView: NSView, NSDraggingSource {
                 countsRowView.configure(
                     text: snap.countsText,
                     showCheckbox: snap.isListView,
-                    selected: snap.countsAnySelected
+                    selected: snap.selectedCount, of: snap.order.count
                 )
                 countsRowView.frame = CGRect(x: contentX, y: countsRowY, width: innerW, height: 24)
                 cursorY = countsRowY + 24 + 12
@@ -750,7 +804,7 @@ final class LibraryDocumentView: NSView, NSDraggingSource {
                 let spacing: CGFloat = 23
                 let nbCols = LibraryGridMetrics.columns(width: w, count: snap.notebooks.count, inFolder: snap.isPlainFolder)
                 let folderCols = LibraryGridMetrics.columns(width: w, count: max(3, snap.plainFolders.count))
-                let courseCols = min(3, max(1, Int((innerW + spacing) / (284 + spacing))))
+                let courseCols = LibraryGridMetrics.courseColumns(innerW)
                 let headingH: CGFloat = 32
 
                 if !snap.courses.isEmpty {
@@ -847,6 +901,8 @@ final class LibraryDocumentView: NSView, NSDraggingSource {
             syncGridViews(snap: snap, minY: minY, maxY: maxY, forceReconfigure: forceReconfigure)
         }
         CATransaction.commit()
+        // Cards moved, came or went under a resting pointer.
+        if forceReconfigure && !isLiveScrolling { hover(at: pointer(), animated: false) }
     }
 
     private func syncGridViews(snap: LibraryGridSnapshot, minY: CGFloat, maxY: CGFloat, forceReconfigure: Bool) {
@@ -896,7 +952,6 @@ final class LibraryDocumentView: NSView, NSDraggingSource {
                 } else {
                     let v = coursePool.popLast() ?? CourseCardNSView()
                     v.docView = self
-                    v.isLiveScrolling = isLiveScrolling
                     v.frame = rect
                     v.configure(item: item, selected: isSel, selecting: snap.selecting, cut: isCut, dropTarget: isDrop)
                     v.isHidden = false
@@ -931,7 +986,6 @@ final class LibraryDocumentView: NSView, NSDraggingSource {
                 } else {
                     let v = folderPool.popLast() ?? FolderCardNSView()
                     v.docView = self
-                    v.isLiveScrolling = isLiveScrolling
                     v.frame = rect
                     v.configure(item: item, selected: isSel, selecting: snap.selecting, cut: isCut, dropTarget: isDrop)
                     v.isHidden = false
@@ -958,7 +1012,6 @@ final class LibraryDocumentView: NSView, NSDraggingSource {
                 for (id, card) in mountedNotebooks where !visibleIds.contains(id) {
                     card.isHidden = true
                     card.resetForReuse()
-                    if hoveredNotebookId == id { hoveredNotebookId = nil }
                     notebookPool.append(card)
                     mountedNotebooks.removeValue(forKey: id)
                 }
@@ -1008,7 +1061,6 @@ final class LibraryDocumentView: NSView, NSDraggingSource {
         } else if !mountedNotebooks.isEmpty {
             for card in mountedNotebooks.values { card.isHidden = true; card.resetForReuse(); notebookPool.append(card) }
             mountedNotebooks.removeAll()
-            hoveredNotebookId = nil
         }
     }
 
@@ -1053,7 +1105,6 @@ final class LibraryDocumentView: NSView, NSDraggingSource {
                 let v = listRowPool.popLast() ?? ListRowNSView()
                 v.thumbs = thumbs
                 v.docView = self
-                v.isLiveScrolling = isLiveScrolling
                 v.frame = rect
                 v.configure(data: rowData, selected: isSel, selecting: snap.selecting, cut: isCut, dropTarget: isDrop, last: isLast)
                 v.isHidden = false
@@ -1108,78 +1159,91 @@ final class LibraryDocumentView: NSView, NSDraggingSource {
         unmountListViews()
     }
 
-    // MARK: - O(1) Notebook Card Hit Testing, Hover, Drag, Marquee, and Context Menu
+    // MARK: - Pointer, menus and drags: one path for every card and row
 
-    private func hitNotebook(at pt: CGPoint) -> (item: LibraryGridSnapshot.NotebookItem, rect: CGRect, card: NotebookCardLayer)? {
-        guard let snap = snapshot, !snap.isListView, let l = notebooksLayout else { return nil }
-        guard pt.y >= l.gridOriginY, pt.y <= l.endY, pt.x >= l.contentX else { return nil }
-        let colStride = l.itemWidth + l.spacing
-        let col = Int(floor((pt.x - l.contentX) / colStride))
-        let row = Int(floor((pt.y - l.gridOriginY) / l.rowStride))
-        guard col >= 0, col < l.cols, row >= 0, row < l.rowCount else { return nil }
-        let idx = row * l.cols + col
-        guard idx >= 0, idx < snap.notebooks.count else { return nil }
-        let rect = l.rect(for: idx)
-        guard rect.contains(pt) else { return nil }
-        let item = snap.notebooks[idx]
-        guard let card = mountedNotebooks[item.id] else { return nil }
-        return (item, rect, card)
+    enum Part { case card, check, more }
+
+    private func itemView(_ id: String) -> (any LibraryItemView)? {
+        if let v = mountedNotebooks[id] { return v }
+        if let v = mountedCourses[id] { return v }
+        if let v = mountedFolders[id] { return v }
+        return mountedListRows[id]
+    }
+
+    /// The item under a point, by the layout's arithmetic.
+    private func item(at pt: CGPoint) -> String? {
+        guard let snap = snapshot, !snap.showEmptyState else { return nil }
+        if snap.isListView {
+            guard pt.x >= contentX, pt.x <= contentX + contentW, pt.y >= listOriginY else { return nil }
+            let row = Int((pt.y - listOriginY) / listRowHeight)
+            return row < min(listTotalRows, snap.order.count) ? snap.order[row] : nil
+        }
+        if let i = coursesLayout?.index(at: pt) { return snap.courses[i].id }
+        if let i = foldersLayout?.index(at: pt) { return snap.plainFolders[i].id }
+        if let i = notebooksLayout?.index(at: pt) { return snap.notebooks[i].id }
+        return nil
+    }
+
+    /// Where an item is laid out, on screen or not.
+    private func frame(of id: String) -> CGRect? {
+        guard let snap = snapshot, !snap.showEmptyState else { return nil }
+        if snap.isListView {
+            return snap.order.firstIndex(of: id).map { CGRect(x: contentX, y: listOriginY + CGFloat($0) * listRowHeight, width: contentW, height: listRowHeight) }
+        }
+        if let i = snap.courses.firstIndex(where: { $0.id == id }) { return coursesLayout?.rect(for: i) }
+        if let i = snap.plainFolders.firstIndex(where: { $0.id == id }) { return foldersLayout?.rect(for: i) }
+        if let i = snap.notebooks.firstIndex(where: { $0.id == id }) { return notebooksLayout?.rect(for: i) }
+        return nil
+    }
+
+    /// Where an item, its checkbox or its ⋯ is, in this view.
+    func rect(of id: String, _ part: Part) -> CGRect? {
+        guard let card = frame(of: id), let view = itemView(id) else { return nil }
+        switch part {
+        case .card: return card
+        case .check: return view.checkRect.offsetBy(dx: card.minX, dy: card.minY)
+        case .more: return view.moreRect.offsetBy(dx: card.minX, dy: card.minY)
+        }
+    }
+
+    private func hover(at pt: CGPoint?, animated: Bool) {
+        let id = pt.flatMap(item)
+        if let old = hovered, old != id { itemView(old)?.setPointer(over: nil, animated: animated) }
+        hovered = id
+        guard let id, let pt, let view = itemView(id) else { toolTip = nil; return }
+        let part: Part = rect(of: id, .more)?.contains(pt) == true ? .more : rect(of: id, .check)?.contains(pt) == true ? .check : .card
+        view.setPointer(over: part, animated: animated)
+        let tip = part == .more ? "More actions" : part == .check ? (snapshot?.selected.contains(id) == true ? "Deselect" : "Select") : view.label
+        if toolTip != tip { toolTip = tip }
     }
 
     override func mouseMoved(with event: NSEvent) {
         guard !isLiveScrolling else { return }
-        let pt = convert(event.locationInWindow, from: nil)
-        if let hit = hitNotebook(at: pt) {
-            let local = CGPoint(x: pt.x - hit.rect.minX, y: pt.y - hit.rect.minY)
-            if let prev = hoveredNotebookId, prev != hit.item.id {
-                mountedNotebooks[prev]?.setHover(hovering: false, check: false, more: false, animated: true)
-            }
-            if hoveredNotebookId != hit.item.id {
-                toolTip = hit.item.title
-            }
-            hoveredNotebookId = hit.item.id
-            hit.card.setHover(
-                hovering: true,
-                check: hit.card.checkRect.contains(local),
-                more: hit.card.moreRect.contains(local),
-                animated: true
-            )
-        } else if let prev = hoveredNotebookId {
-            mountedNotebooks[prev]?.setHover(hovering: false, check: false, more: false, animated: true)
-            hoveredNotebookId = nil
-            toolTip = nil
-        }
+        hover(at: convert(event.locationInWindow, from: nil), animated: true)
     }
 
-    override func mouseExited(with event: NSEvent) {
-        if let prev = hoveredNotebookId {
-            mountedNotebooks[prev]?.setHover(hovering: false, check: false, more: false, animated: true)
-            hoveredNotebookId = nil
-            toolTip = nil
-        }
-    }
+    override func mouseExited(with event: NSEvent) { hover(at: nil, animated: true) }
 
     override func mouseDown(with event: NSEvent) {
         if event.modifierFlags.contains(.control) { rightMouseDown(with: event); return }
         let pt = convert(event.locationInWindow, from: nil)
-        if pt.y < headerHeight || (pt.y >= shelfNaturalY && pt.y < shelfNaturalY + shelfHeight) {
-            super.mouseDown(with: event)
+        pressed = nil
+        marqueeOrigin = nil
+        if let id = item(at: pt) {
+            let flags = event.modifierFlags.intersection([.command, .shift])
+            if rect(of: id, .more)?.contains(pt) == true { return showItemMenu(for: id) }
+            if rect(of: id, .check)?.contains(pt) == true { callbacks?.onToggle(id, flags); return }
+            // Even counts: two quick double-clicks go down two folders, and arrive as clicks 1 to 4.
+            if event.clickCount > 1, event.clickCount.isMultiple(of: 2), flags.isEmpty { callbacks?.onDoubleClick(id); return }
+            // An unselected item answers the press, so it can be dragged at once. A selected one waits for the
+            // release: the press may start dragging the whole selection.
+            let now = snapshot?.selected.contains(id) != true
+            pressed = (id, pt, flags, now)
+            if now { callbacks?.onClick(id, flags) }
             return
         }
-        if let hit = hitNotebook(at: pt) {
-            let local = CGPoint(x: pt.x - hit.rect.minX, y: pt.y - hit.rect.minY)
-            if hit.card.isCheckVisible && hit.card.checkRect.contains(local) {
-                callbacks?.onToggle(hit.item.id)
-                return
-            }
-            if hit.card.moreRect.contains(local) {
-                showItemMenu(for: hit.item.id, relativeTo: self, at: NSPoint(x: hit.rect.minX + hit.card.moreRect.minX, y: hit.rect.minY + hit.card.moreRect.maxY + 4))
-                return
-            }
-            pressedNotebook = (hit.item.id, hit.rect, pt)
-            if event.clickCount == 2 {
-                callbacks?.onDoubleClick(hit.item.id)
-            }
+        if pt.y < headerHeight || (pt.y >= shelfNaturalY && pt.y < shelfNaturalY + shelfHeight) {
+            super.mouseDown(with: event)
             return
         }
         marqueeOrigin = pt
@@ -1188,15 +1252,16 @@ final class LibraryDocumentView: NSView, NSDraggingSource {
     }
 
     override func mouseDragged(with event: NSEvent) {
-        if let pressed = pressedNotebook {
-            let pt = convert(event.locationInWindow, from: nil)
-            guard hypot(pt.x - pressed.downPoint.x, pt.y - pressed.downPoint.y) >= 6 else { return }
-            pressedNotebook = nil
-            let ids = callbacks?.onDragIds(pressed.id) ?? [pressed.id]
+        let pt = convert(event.locationInWindow, from: nil)
+        if let press = pressed {
+            guard hypot(pt.x - press.at.x, pt.y - press.at.y) >= 6 else { return }
+            pressed = nil
+            let ids = callbacks?.onDragIds(press.id) ?? [press.id]
             let pbItem = NSPasteboardItem()
             pbItem.setString(LibraryDrag.prefix + ids.joined(separator: ","), forType: .string)
             let dragItem = NSDraggingItem(pasteboardWriter: pbItem)
-            dragItem.setDraggingFrame(pressed.rect, contents: nil)
+            let picture = dragPicture(ids.count == 1 ? itemView(press.id)?.label ?? "1 item" : plural(ids.count, "item"))
+            dragItem.setDraggingFrame(CGRect(origin: CGPoint(x: pt.x + 10, y: pt.y + 6), size: picture.size), contents: picture)
             beginDraggingSession(with: [dragItem], event: event, source: self)
             return
         }
@@ -1204,9 +1269,9 @@ final class LibraryDocumentView: NSView, NSDraggingSource {
             super.mouseDragged(with: event)
             return
         }
-        let pt = convert(event.locationInWindow, from: nil)
         let dx = abs(pt.x - start.x), dy = abs(pt.y - start.y)
         guard dx >= 4 || dy >= 4 || !marqueeLayer.isHidden else { return }
+        autoscroll(with: event)
 
         let r = CGRect(x: min(start.x, pt.x), y: min(start.y, pt.y), width: dx, height: dy)
         CATransaction.begin()
@@ -1215,32 +1280,44 @@ final class LibraryDocumentView: NSView, NSDraggingSource {
         marqueeLayer.frame = r
         CATransaction.commit()
 
-        let hit = hitItemIds(in: r, snap: snap)
-        callbacks?.onSetSelection(marqueeBase.union(hit), nil)
+        callbacks?.onSetSelection(marqueeBase.union(hitItemIds(in: r, snap: snap)), nil)
+    }
+
+    /// What follows the pointer in a drag: a label, small enough to see the folder under it.
+    private func dragPicture(_ text: String) -> NSImage {
+        let style = NSMutableParagraphStyle()
+        style.lineBreakMode = .byTruncatingTail
+        let label = NSAttributedString(string: text, attributes: [.font: NSFont.systemFont(ofSize: 13, weight: .medium), .foregroundColor: PadNS.text, .paragraphStyle: style])
+        let size = CGSize(width: min(240, ceil(label.size().width) + 24), height: 30)
+        let look = effectiveAppearance
+        return NSImage(size: size, flipped: false) { r in
+            look.performAsCurrentDrawingAppearance {
+                let pill = NSBezierPath(roundedRect: r.insetBy(dx: 0.5, dy: 0.5), xRadius: 9, yRadius: 9)
+                PadNS.surface.setFill(); pill.fill()
+                PadNS.borderStrong.setStroke(); pill.stroke()
+                label.draw(in: CGRect(x: 12, y: (r.height - label.size().height) / 2, width: r.width - 24, height: label.size().height))
+            }
+            return true
+        }
     }
 
     override func mouseUp(with event: NSEvent) {
-        if let pressed = pressedNotebook {
-            pressedNotebook = nil
-            if event.clickCount == 1 {
-                callbacks?.onClick(pressed.id)
-            }
+        if let press = pressed {
+            pressed = nil
+            if !press.done { callbacks?.onClick(press.id, press.flags) }
             return
         }
-        if let start = marqueeOrigin {
+        if marqueeOrigin != nil {
             marqueeOrigin = nil
             if marqueeLayer.isHidden {
-                let pt = convert(event.locationInWindow, from: nil)
-                if hypot(pt.x - start.x, pt.y - start.y) < 4 {
-                    callbacks?.onClearSelection()
-                }
+                if marqueeBase.isEmpty { callbacks?.onClearSelection() }
             } else {
                 CATransaction.begin()
                 CATransaction.setDisableActions(true)
                 marqueeLayer.isHidden = true
                 CATransaction.commit()
-                if let first = snapshot?.selected.first {
-                    callbacks?.onSetSelection(snapshot?.selected ?? [], first)
+                if let snap = snapshot, let first = snap.order.first(where: snap.selected.contains) {
+                    callbacks?.onSetSelection(snap.selected, first)
                 }
             }
             return
@@ -1250,11 +1327,29 @@ final class LibraryDocumentView: NSView, NSDraggingSource {
 
     override func rightMouseDown(with event: NSEvent) {
         let pt = convert(event.locationInWindow, from: nil)
-        if let hit = hitNotebook(at: pt) {
-            showItemMenu(for: hit.item.id, relativeTo: self, at: pt)
+        if let id = item(at: pt) {
+            showItemMenu(for: id, at: pt)
         } else if let callbacks {
-            PadContext.show(in: self, at: pt) { callbacks.onBuildPageMenu() }
+            PadContext.show(in: self, from: CGRect(origin: pt, size: .zero)) { callbacks.onBuildPageMenu() }
         }
+    }
+
+    /// An item's actions: from its ⋯, which a second press closes, or at the pointer.
+    private func showItemMenu(for id: String, at point: CGPoint? = nil) {
+        guard let callbacks, let from = point.map({ CGRect(origin: $0, size: .zero) }) ?? rect(of: id, .more) else { return }
+        let opened = PadContext.show(in: self, from: from, source: point == nil ? id : nil, onClose: { [weak self] in
+            guard let self, menuItem == id else { return }
+            menuItem = nil
+            itemView(id)?.menuOpen = false
+        }) { callbacks.onBuildItemMenu(id) }
+        guard opened else { return }
+        menuItem = id
+        itemView(id)?.menuOpen = true
+    }
+
+    /// Scrolls an item the keyboard reached into view, clear of the edges.
+    func reveal(_ id: String) {
+        if let frame = frame(of: id) { scrollToVisible(frame.insetBy(dx: 0, dy: -16)) }
     }
 
     func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
@@ -1294,35 +1389,63 @@ final class LibraryDocumentView: NSView, NSDraggingSource {
         return hits
     }
 
-    // MARK: - Drag & drop of PDF/EPUB files onto empty space
+    // MARK: - Drops: items and files onto a folder, files onto the page
 
-    override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
-        if hasFileURLs(sender.draggingPasteboard) {
-            callbacks?.onFileDropTargeted(true)
-            return .copy
+    private var dropFolder: String?
+
+    private func drop(_ folder: String?, files: Bool) {
+        if folder != dropFolder { callbacks?.onSetDropTarget(folder); dropFolder = folder }
+        callbacks?.onFileDropTargeted(files && folder == nil)
+    }
+
+    private func folder(under sender: any NSDraggingInfo) -> String? {
+        guard let id = item(at: convert(sender.draggingLocation, from: nil)) else { return nil }
+        return itemView(id)?.isFolder == true ? id : nil
+    }
+
+    override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation { draggingUpdated(sender) }
+
+    override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation {
+        let pb = sender.draggingPasteboard
+        let to = folder(under: sender)
+        if let ids = extractLibraryDragIds(pb) {
+            // Only a folder that can take them lights up: not itself, and not the one they are in.
+            let ok = to.map { $0 == dropFolder || callbacks?.onCanMove(ids, $0) == true } ?? false
+            drop(ok ? to : nil, files: false)
+            return ok ? .move : []
         }
-        return []
+        guard hasFileURLs(pb) else { return [] }
+        drop(to, files: true)
+        return .copy
     }
 
-    override func draggingExited(_ sender: (any NSDraggingInfo)?) {
-        callbacks?.onFileDropTargeted(false)
-    }
+    override func draggingExited(_ sender: (any NSDraggingInfo)?) { drop(nil, files: false) }
 
     override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
-        callbacks?.onFileDropTargeted(false)
+        let to = folder(under: sender)
+        drop(nil, files: false)
+        if let ids = extractLibraryDragIds(sender.draggingPasteboard) {
+            guard let to, !ids.isEmpty else { return false }
+            callbacks?.onMoveItems(ids, to)
+            return true
+        }
         let urls = extractFileURLs(sender.draggingPasteboard)
         guard !urls.isEmpty else { return false }
-        callbacks?.onImportFiles(urls, "")
+        callbacks?.onImportFiles(urls, to ?? "")
         return true
     }
+}
 
-    // MARK: - Card interaction helpers called by child views
-
-    func showItemMenu(for id: String, relativeTo anchor: NSView, at point: NSPoint? = nil) {
-        guard let menu = callbacks?.onBuildItemMenu(id) else { return }
-        let pt = point ?? NSPoint(x: 0, y: anchor.bounds.height + 4)
-        PadContext.show(in: anchor, at: pt) { menu }
-    }
+/// A card or row, as the grid's pointer handling sees it. Rects are inside the card.
+@MainActor
+private protocol LibraryItemView: AnyObject {
+    var label: String { get }
+    var isFolder: Bool { get }
+    var checkRect: CGRect { get }
+    var moreRect: CGRect { get }
+    var menuOpen: Bool { get set }
+    /// The part under the pointer, or nil when it isn't over this item.
+    func setPointer(over part: LibraryDocumentView.Part?, animated: Bool)
 }
 
 // MARK: - Pasteboard helpers
@@ -1335,36 +1458,6 @@ private func extractFileURLs(_ pb: NSPasteboard) -> [URL] {
     (pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
 }
 
-private extension LibraryDocumentView {
-    func beginDrop(_ sender: any NSDraggingInfo, into itemId: String) -> NSDragOperation {
-        let pb = sender.draggingPasteboard
-        if extractLibraryDragIds(pb) != nil {
-            callbacks?.onSetDropTarget(itemId)
-            return .move
-        }
-        if hasFileURLs(pb) {
-            callbacks?.onSetDropTarget(itemId)
-            return .copy
-        }
-        return []
-    }
-
-    func acceptDrop(_ sender: any NSDraggingInfo, into itemId: String) -> Bool {
-        callbacks?.onSetDropTarget(nil)
-        let pb = sender.draggingPasteboard
-        if let ids = extractLibraryDragIds(pb), !ids.isEmpty {
-            callbacks?.onMoveItems(ids, itemId)
-            return true
-        }
-        let urls = extractFileURLs(pb)
-        if !urls.isEmpty {
-            callbacks?.onImportFiles(urls, itemId)
-            return true
-        }
-        return false
-    }
-}
-
 private func extractLibraryDragIds(_ pb: NSPasteboard) -> [String]? {
     guard let s = pb.string(forType: .string) else { return nil }
     return LibraryDrag.ids(s)
@@ -1372,13 +1465,21 @@ private func extractLibraryDragIds(_ pb: NSPasteboard) -> [String]? {
 
 @MainActor
 private final class FlippedCanvasNSView: NSView {
+    /// Clicks go to the grid itself, which takes them also in a window that isn't in front.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        let hit = super.hitTest(point)
+        return hit === self ? nil : hit
+    }
     override var isFlipped: Bool { true }
 }
 
 // MARK: - Ultra-Fast Pure-CALayer Notebook Grid Card (ZERO NSViews!)
 
 @MainActor
-private final class NotebookCardLayer: CALayer {
+private final class NotebookCardLayer: CALayer, LibraryItemView {
+    var label: String { titleLayer.string as? String ?? "" }
+    let isFolder = false
+    var menuOpen = false { didSet { if menuOpen != oldValue { redrawPointer(animated: false) } } }
     private var itemId: String = ""
     private var currentStamp: Int64 = -1
     private var currentCover: Int?
@@ -1420,7 +1521,6 @@ private final class NotebookCardLayer: CALayer {
 
     private(set) var checkRect = CGRect.zero
     private(set) var moreRect = CGRect.zero
-    var isCheckVisible: Bool { !checkLayer.isHidden }
 
     private static let titleFont = NSFont.systemFont(ofSize: 15, weight: .semibold)
     private static let metaFont = NSFont.systemFont(ofSize: 12, weight: .regular)
@@ -1563,6 +1663,7 @@ private final class NotebookCardLayer: CALayer {
         isHovering = false
         isHoveringCheck = false
         isHoveringMore = false
+        menuOpen = false
         thumbLayer.contents = nil
         thumbLayer.setAffineTransform(.identity)
         cardLayer.setAffineTransform(.identity)
@@ -1705,32 +1806,34 @@ private final class NotebookCardLayer: CALayer {
 
     private func updateInteractiveColors() {
         guard let p = palette else { return }
-        borderLayer.borderColor = isSelectedCard ? p.brand500 : p.border
+        borderLayer.borderColor = isSelectedCard || menuOpen ? p.brand500 : p.border
         let showCheck = isSelectedCard || isHovering || isSelectingMode
         checkLayer.isHidden = !showCheck
         checkLayer.backgroundColor = isSelectedCard ? p.accent : p.surface
         checkLayer.borderColor = isSelectedCard ? p.accent : (isHoveringCheck ? p.brand500 : p.borderStrong)
         checkIconLayer.isHidden = !isSelectedCard
 
-        moreLayer.isHidden = !showCheck
-        moreLayer.backgroundColor = isHoveringMore ? p.slate100 : p.clear
-        moreIconLayer.contents = isHoveringMore ? p.ellipsisTextImg : p.ellipsisMutedImg
+        moreLayer.backgroundColor = isHoveringMore || menuOpen ? p.slate100 : p.clear
+        moreIconLayer.contents = isHoveringMore || menuOpen ? p.ellipsisTextImg : p.ellipsisMutedImg
 
-        shadowColor = isHovering ? p.shadowStrong : p.shadow
-        shadowRadius = isHovering ? 6 : 1.5
-        shadowOffset = CGSize(width: 0, height: isHovering ? 4 : 1)
+        let raised = isHovering || menuOpen
+        shadowColor = raised ? p.shadowStrong : p.shadow
+        shadowRadius = raised ? 6 : 1.5
+        shadowOffset = CGSize(width: 0, height: raised ? 4 : 1)
     }
 
-    func setHover(hovering: Bool, check: Bool, more: Bool, animated: Bool) {
-        let hoverChanged = hovering != isHovering
-        let subChanged = check != isHoveringCheck || more != isHoveringMore
-        guard hoverChanged || subChanged else { return }
-        isHovering = hovering
-        isHoveringCheck = check
-        isHoveringMore = more
+    func setPointer(over part: LibraryDocumentView.Part?, animated: Bool) {
+        let entered = (part != nil) != isHovering
+        guard entered || (part == .check) != isHoveringCheck || (part == .more) != isHoveringMore else { return }
+        isHovering = part != nil
+        isHoveringCheck = part == .check
+        isHoveringMore = part == .more
+        redrawPointer(animated: animated && entered)
+    }
 
+    private func redrawPointer(animated: Bool) {
         CATransaction.begin()
-        if animated && hoverChanged {
+        if animated {
             CATransaction.setAnimationDuration(0.12)
         } else {
             CATransaction.setDisableActions(true)
@@ -1742,15 +1845,23 @@ private final class NotebookCardLayer: CALayer {
 
 // MARK: - Reusable AppKit Controls (SelectCheck, MoreButton, GroupHeading, CountsRow)
 
+/// The round checkbox. The grid answers clicks on a card's; the List header's answers its own.
 @MainActor
 private final class SelectCheckNSButton: NSView {
+    enum Mark { case off, on, some }
     override var isFlipped: Bool { true }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    /// The icon must not take the click.
+    override func hitTest(_ point: NSPoint) -> NSView? { super.hitTest(point) == nil ? nil : self }
     var onToggle: (() -> Void)?
-    private var isSelected = false
+    private var mark = Mark.off
     private var isVisible = false
     private var isHovering = false
     private let circleLayer = CALayer()
     private let iconView = NSImageView()
+    private static let config = NSImage.SymbolConfiguration(pointSize: 10, weight: .bold)
+    private static let tick = NSImage(systemSymbolName: "checkmark", accessibilityDescription: "Selected")?.withSymbolConfiguration(config)
+    private static let dash = NSImage(systemSymbolName: "minus", accessibilityDescription: "Some selected")?.withSymbolConfiguration(config)
 
     override init(frame: NSRect) {
         super.init(frame: CGRect(x: 0, y: 0, width: 24, height: 24))
@@ -1762,48 +1873,45 @@ private final class SelectCheckNSButton: NSView {
 
         iconView.frame = CGRect(x: 5, y: 5, width: 14, height: 14)
         iconView.imageScaling = .scaleProportionallyDown
-        let cfg = NSImage.SymbolConfiguration(pointSize: 10, weight: .bold)
-        iconView.image = NSImage(systemSymbolName: "checkmark", accessibilityDescription: "Select")?.withSymbolConfiguration(cfg)
         iconView.contentTintColor = .white
         addSubview(iconView)
-
-        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self, userInfo: nil))
         updateStyle()
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
-    func configure(selected: Bool, visible: Bool) {
-        isSelected = selected
+    func configure(_ mark: Mark, visible: Bool, hovering: Bool = false) {
+        self.mark = mark
         isVisible = visible
-        toolTip = selected ? "Deselect" : "Select"
+        isHovering = hovering
         updateStyle()
     }
 
     func refreshAppearance() { updateStyle() }
 
     private func updateStyle() {
-        let shown = isSelected || isVisible
-        isHidden = !shown
+        let filled = mark != .off
+        isHidden = !filled && !isVisible
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        circleLayer.backgroundColor = PadNS.cgColor(isSelected ? PadNS.accent : PadNS.surface, for: self)
-        circleLayer.borderColor = PadNS.cgColor(isSelected ? PadNS.accent : isHovering ? PadNS.brand500 : PadNS.borderStrong, for: self)
+        circleLayer.backgroundColor = PadNS.cgColor(filled ? PadNS.accent : PadNS.surface, for: self)
+        circleLayer.borderColor = PadNS.cgColor(filled ? PadNS.accent : isHovering ? PadNS.brand500 : PadNS.borderStrong, for: self)
         CATransaction.commit()
-        iconView.isHidden = !isSelected
+        iconView.image = mark == .some ? Self.dash : Self.tick
+        iconView.isHidden = !filled
     }
 
-    override func mouseEntered(with event: NSEvent) { isHovering = true; updateStyle() }
-    override func mouseExited(with event: NSEvent) { isHovering = false; updateStyle() }
     override func mouseDown(with event: NSEvent) { onToggle?() }
+    override func accessibilityPerformPress() -> Bool { onToggle?(); return onToggle != nil }
 }
 
+/// The ⋯ on a card or row, drawn only: the grid answers the click.
 @MainActor
 private final class MoreNSButton: NSView {
     override var isFlipped: Bool { true }
-    var onPress: ((NSView) -> Void)?
-    private var isHovering = false
+    /// Under the pointer, or its menu is open.
+    var lit = false { didSet { if lit != oldValue { updateStyle() } } }
     private let iconView = NSImageView()
 
     override init(frame: NSRect) {
@@ -1811,40 +1919,38 @@ private final class MoreNSButton: NSView {
         wantsLayer = true
         layer?.cornerRadius = 10
         layer?.cornerCurve = .continuous
-        toolTip = "More actions"
 
         let cfg = NSImage.SymbolConfiguration(pointSize: 14, weight: .semibold)
         iconView.image = NSImage(systemSymbolName: "ellipsis", accessibilityDescription: "More actions")?.withSymbolConfiguration(cfg)
         iconView.imageScaling = .scaleProportionallyDown
-        iconView.frame = CGRect(x: 6, y: 6, width: 20, height: 20)
         addSubview(iconView)
-
-        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self, userInfo: nil))
         updateStyle()
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
+    override func layout() {
+        super.layout()
+        iconView.frame = bounds.insetBy(dx: (bounds.width - 20) / 2, dy: (bounds.height - 20) / 2)
+    }
+
     func refreshAppearance() { updateStyle() }
 
     private func updateStyle() {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        layer?.backgroundColor = isHovering ? PadNS.cgColor(PadNS.slate100, for: self) : NSColor.clear.cgColor
+        layer?.backgroundColor = lit ? PadNS.cgColor(PadNS.slate100, for: self) : NSColor.clear.cgColor
         CATransaction.commit()
-        iconView.contentTintColor = isHovering ? PadNS.text : PadNS.textMuted
+        iconView.contentTintColor = lit ? PadNS.text : PadNS.textMuted
     }
-
-    override func mouseEntered(with event: NSEvent) { isHovering = true; updateStyle() }
-    override func mouseExited(with event: NSEvent) { isHovering = false; updateStyle() }
-    override func mouseDown(with event: NSEvent) { onPress?(self) }
 }
 
 /// Draw directly in the recycled views. NSButton supplies focus, keyboard and accessibility.
 @MainActor
 private final class LibraryActionButton: NSButton {
     var filled = false
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     private var hovering = false
     private var tracking: NSTrackingArea?
 
@@ -1948,10 +2054,14 @@ private final class CountsRowNSView: NSView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
-    func configure(text: String, showCheckbox: Bool, selected: Bool) {
+    func configure(text: String, showCheckbox: Bool, selected: Int, of total: Int) {
         check.isHidden = !showCheckbox
         if showCheckbox {
-            check.configure(selected: selected, visible: true)
+            check.configure(selected == 0 ? .off : selected == total ? .on : .some, visible: true)
+            check.toolTip = selected == total && total > 0 ? "Clear selection" : "Select all"
+            check.setAccessibilityElement(true)
+            check.setAccessibilityRole(.checkBox)
+            check.setAccessibilityLabel(check.toolTip)
             check.frame = CGRect(x: 12, y: 0, width: 24, height: 24)
             label.frame = CGRect(x: 48, y: 4, width: max(0, bounds.width - 48), height: 16)
         } else {
@@ -1979,29 +2089,29 @@ private final class CountsRowNSView: NSView {
 // MARK: - Base Interactive Card View (for Folder & Course cards)
 
 @MainActor
-private class BaseCardNSView: NSView, NSDraggingSource {
+private class BaseCardNSView: NSView, LibraryItemView {
     override var isFlipped: Bool { true }
     weak var docView: LibraryDocumentView?
     var itemId: String = ""
+    var label = ""
+    let isFolder = true
     var isSelectedCard = false
     var isSelectingMode = false
     var isCutCard = false
     var isDropTargetCard = false
-    var isHovering = false
-    var isLiveScrolling = false {
-        didSet {
-            if isLiveScrolling && isHovering {
-                isHovering = false
-                applyHoverState(animated: false)
-            }
-        }
-    }
+    private var pointer: LibraryDocumentView.Part?
+    var menuOpen = false { didSet { if menuOpen != oldValue { refreshAppearance(); updatePointer() } } }
+    /// Under the pointer, or its menu is open.
+    private var raised: Bool { pointer != nil || menuOpen }
 
     // Subview frames are specified from the top, just like the document view.
     let cardContainer = FlippedCanvasNSView()
     let borderLayer = CALayer()
     let ringLayer = CALayer()
-    private var dragDownPoint: CGPoint?
+    let checkButton = SelectCheckNSButton()
+    let moreButton = MoreNSButton()
+    var checkRect: CGRect { checkButton.frame }
+    var moreRect: CGRect { moreButton.frame }
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -2025,12 +2135,16 @@ private class BaseCardNSView: NSView, NSDraggingSource {
         borderLayer.borderWidth = 1
         borderLayer.zPosition = 20
         layer?.addSublayer(borderLayer)
-
-        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self, userInfo: nil))
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
+
+    /// The grid answers clicks on the card. Only a link inside it, such as a course's sources, answers its own.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        let hit = super.hitTest(point)
+        return hit is CourseFooterNSView ? hit : nil
+    }
 
     override func layout() {
         super.layout()
@@ -2044,94 +2158,49 @@ private class BaseCardNSView: NSView, NSDraggingSource {
     }
 
     func resetForReuse() {
-        isHovering = false
-        dragDownPoint = nil
-        applyHoverState(animated: false)
+        pointer = nil
+        menuOpen = false
+        updatePointer()
     }
 
     func refreshAppearance() {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         cardContainer.layer?.backgroundColor = PadNS.cgColor(isDropTargetCard ? PadNS.brand50 : PadNS.surface, for: self)
-        borderLayer.borderColor = PadNS.cgColor((isSelectedCard || isDropTargetCard) ? PadNS.brand500 : PadNS.border, for: self)
+        borderLayer.borderColor = PadNS.cgColor((isSelectedCard || isDropTargetCard || menuOpen) ? PadNS.brand500 : PadNS.border, for: self)
         ringLayer.borderColor = PadNS.cgColor(PadNS.brand500.withAlphaComponent(0.4), for: self)
         ringLayer.isHidden = !isSelectedCard
-        layer?.shadowColor = PadNS.cgColor(isHovering ? PadNS.shadowStrong : PadNS.shadow, for: self)
         layer?.shadowOpacity = 1
-        layer?.shadowRadius = isHovering ? 6 : 1.5
-        layer?.shadowOffset = CGSize(width: 0, height: isHovering ? 4 : 1)
         alphaValue = isCutCard ? 0.5 : 1.0
+        updatePointer()
+        moreButton.refreshAppearance()
         CATransaction.commit()
     }
 
-    func applyHoverState(animated: Bool) {
-        if animated {
+    func setPointer(over part: LibraryDocumentView.Part?, animated: Bool) {
+        guard part != pointer else { return }
+        let entered = (part != nil) != (pointer != nil)
+        pointer = part
+        if animated && entered {
             NSAnimationContext.runAnimationGroup { ctx in
                 ctx.duration = 0.12
                 ctx.allowsImplicitAnimation = true
-                updateHoverLayers()
+                updatePointer()
             }
         } else {
             CATransaction.begin()
             CATransaction.setDisableActions(true)
-            updateHoverLayers()
+            updatePointer()
             CATransaction.commit()
         }
     }
 
-    func updateHoverLayers() {
-        layer?.shadowColor = PadNS.cgColor(isHovering ? PadNS.shadowStrong : PadNS.shadow, for: self)
-        layer?.shadowRadius = isHovering ? 6 : 1.5
-        layer?.shadowOffset = CGSize(width: 0, height: isHovering ? 4 : 1)
-    }
-
-    override func mouseEntered(with event: NSEvent) {
-        guard !isLiveScrolling else { return }
-        isHovering = true
-        applyHoverState(animated: true)
-    }
-
-    override func mouseExited(with event: NSEvent) {
-        guard isHovering else { return }
-        isHovering = false
-        applyHoverState(animated: true)
-    }
-
-    override func mouseDown(with event: NSEvent) {
-        if event.modifierFlags.contains(.control) { rightMouseDown(with: event); return }
-        dragDownPoint = convert(event.locationInWindow, from: nil)
-        if event.clickCount == 2 {
-            docView?.callbacks?.onDoubleClick(itemId)
-        }
-    }
-
-    override func mouseDragged(with event: NSEvent) {
-        guard let start = dragDownPoint else { return }
-        let pt = convert(event.locationInWindow, from: nil)
-        guard hypot(pt.x - start.x, pt.y - start.y) >= 6 else { return }
-        dragDownPoint = nil
-        let ids = docView?.callbacks?.onDragIds(itemId) ?? [itemId]
-        let pbItem = NSPasteboardItem()
-        pbItem.setString(LibraryDrag.prefix + ids.joined(separator: ","), forType: .string)
-        let dragItem = NSDraggingItem(pasteboardWriter: pbItem)
-        dragItem.setDraggingFrame(bounds, contents: nil)
-        beginDraggingSession(with: [dragItem], event: event, source: self)
-    }
-
-    override func mouseUp(with event: NSEvent) {
-        guard dragDownPoint != nil else { return }
-        dragDownPoint = nil
-        if event.clickCount == 1 {
-            docView?.callbacks?.onClick(itemId)
-        }
-    }
-
-    override func rightMouseDown(with event: NSEvent) {
-        docView?.showItemMenu(for: itemId, relativeTo: self, at: convert(event.locationInWindow, from: nil))
-    }
-
-    func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
-        context == .withinApplication ? .move : []
+    private func updatePointer() {
+        layer?.shadowColor = PadNS.cgColor(raised ? PadNS.shadowStrong : PadNS.shadow, for: self)
+        layer?.shadowRadius = raised ? 6 : 1.5
+        layer?.shadowOffset = CGSize(width: 0, height: raised ? 4 : 1)
+        checkButton.configure(isSelectedCard ? .on : .off, visible: pointer != nil || isSelectingMode, hovering: pointer == .check)
+        moreButton.lit = pointer == .more || menuOpen
     }
 }
 
@@ -2141,10 +2210,8 @@ private class BaseCardNSView: NSView, NSDraggingSource {
 private final class FolderCardNSView: BaseCardNSView {
     private let iconTile = NSView()
     private let iconView = NSImageView()
-    private let checkButton = SelectCheckNSButton()
     private let titleLabel = NSTextField(labelWithString: "")
     private let metaLabel = NSTextField(labelWithString: "")
-    private let moreButton = MoreNSButton()
     private var isActivity = false
 
     override init(frame: NSRect) {
@@ -2159,10 +2226,6 @@ private final class FolderCardNSView: BaseCardNSView {
         iconView.frame = CGRect(x: -1, y: 0, width: 51, height: 44)
         iconTile.addSubview(iconView)
 
-        checkButton.onToggle = { [weak self] in
-            guard let self else { return }
-            self.docView?.callbacks?.onToggle(self.itemId)
-        }
         cardContainer.addSubview(checkButton)
 
         titleLabel.font = .systemFont(ofSize: 16, weight: .medium)
@@ -2175,12 +2238,7 @@ private final class FolderCardNSView: BaseCardNSView {
         metaLabel.maximumNumberOfLines = 1
         cardContainer.addSubview(metaLabel)
 
-        moreButton.onPress = { [weak self] anchor in
-            guard let self else { return }
-            self.docView?.showItemMenu(for: self.itemId, relativeTo: anchor)
-        }
         cardContainer.addSubview(moreButton)
-        registerForDraggedTypes([.string, .fileURL])
     }
 
     func configure(item: LibraryGridSnapshot.FolderItem, selected: Bool, selecting: Bool, cut: Bool, dropTarget: Bool) {
@@ -2192,11 +2250,8 @@ private final class FolderCardNSView: BaseCardNSView {
         isActivity = item.activity != nil
 
         titleLabel.stringValue = item.name
-        titleLabel.toolTip = item.name
+        label = item.name
         metaLabel.stringValue = item.activity ?? item.meta
-        checkButton.configure(selected: selected, visible: isHovering || selecting)
-        moreButton.isHidden = !isHovering && !selecting && !selected
-        iconTile.alphaValue = (isHovering || selecting || selected) ? 0.35 : 1.0
         refreshAppearance()
         layoutSubviews()
     }
@@ -2210,7 +2265,8 @@ private final class FolderCardNSView: BaseCardNSView {
         let w = bounds.width
         let h = bounds.height
         iconTile.frame = CGRect(x: 12, y: (h - 44) / 2, width: 51, height: 44)
-        checkButton.frame = CGRect(x: 22, y: (h - 24) / 2, width: 24, height: 24)
+        // In the corner, as on a notebook: in the middle of the icon it took the double-click that opens the folder.
+        checkButton.frame = CGRect(x: 6, y: 6, width: 24, height: 24)
         let textX: CGFloat = 76
         let textW = max(20, w - textX - 44)
         titleLabel.frame = CGRect(x: textX, y: (h - 36) / 2, width: textW, height: 20)
@@ -2224,27 +2280,6 @@ private final class FolderCardNSView: BaseCardNSView {
         iconView.contentTintColor = nil
         titleLabel.textColor = PadNS.text
         metaLabel.textColor = isActivity ? PadNS.brand700 : PadNS.slate500
-        checkButton.refreshAppearance()
-        moreButton.refreshAppearance()
-    }
-
-    override func updateHoverLayers() {
-        super.updateHoverLayers()
-        checkButton.configure(selected: isSelectedCard, visible: isHovering || isSelectingMode)
-        moreButton.isHidden = !isHovering && !isSelectingMode && !isSelectedCard
-        iconTile.alphaValue = (isHovering || isSelectingMode || isSelectedCard) ? 0.35 : 1.0
-    }
-
-    override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
-        docView?.beginDrop(sender, into: itemId) ?? []
-    }
-
-    override func draggingExited(_ sender: (any NSDraggingInfo)?) {
-        docView?.callbacks?.onSetDropTarget(nil)
-    }
-
-    override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
-        docView?.acceptDrop(sender, into: itemId) ?? false
     }
 }
 
@@ -2254,12 +2289,10 @@ private final class FolderCardNSView: BaseCardNSView {
 private final class CourseCardNSView: BaseCardNSView {
     private let iconTile = NSView()
     private let iconView = NSImageView()
-    private let checkButton = SelectCheckNSButton()
     private let titleLabel = NSTextField(labelWithString: "")
     private let codeBg = CALayer()
     private let codeLabel = NSTextField(labelWithString: "")
     private let metaLabel = NSTextField(labelWithString: "")
-    private let moreButton = MoreNSButton()
     private let dividerLayer = CALayer()
     private let footerButton = CourseFooterNSView()
 
@@ -2274,10 +2307,6 @@ private final class CourseCardNSView: BaseCardNSView {
         iconView.frame = CGRect(x: 0, y: 0, width: 86, height: 78)
         iconTile.addSubview(iconView)
 
-        checkButton.onToggle = { [weak self] in
-            guard let self else { return }
-            self.docView?.callbacks?.onToggle(self.itemId)
-        }
         cardContainer.addSubview(checkButton)
 
         titleLabel.font = .systemFont(ofSize: 16, weight: .medium)
@@ -2296,10 +2325,6 @@ private final class CourseCardNSView: BaseCardNSView {
         metaLabel.maximumNumberOfLines = 1
         cardContainer.addSubview(metaLabel)
 
-        moreButton.onPress = { [weak self] anchor in
-            guard let self else { return }
-            self.docView?.showItemMenu(for: self.itemId, relativeTo: anchor)
-        }
         cardContainer.addSubview(moreButton)
 
         cardContainer.layer?.addSublayer(dividerLayer)
@@ -2310,7 +2335,6 @@ private final class CourseCardNSView: BaseCardNSView {
         }
         cardContainer.addSubview(footerButton)
 
-        registerForDraggedTypes([.string, .fileURL])
     }
 
     func configure(item: LibraryGridSnapshot.FolderItem, selected: Bool, selecting: Bool, cut: Bool, dropTarget: Bool) {
@@ -2322,7 +2346,7 @@ private final class CourseCardNSView: BaseCardNSView {
 
         iconView.image = LibraryFolderIcon.image(item.courseCode)
         titleLabel.stringValue = item.name
-        titleLabel.toolTip = item.name
+        label = item.name
         if let code = item.courseCode, !code.isEmpty {
             codeLabel.isHidden = false
             codeBg.isHidden = false
@@ -2334,9 +2358,6 @@ private final class CourseCardNSView: BaseCardNSView {
         metaLabel.stringValue = item.meta
         footerButton.configure(activity: item.activity, detail: item.meta)
         footerButton.toolTip = "Open course sources and study pages"
-        checkButton.configure(selected: selected, visible: isHovering || selecting)
-        moreButton.isHidden = !isHovering && !selecting && !selected
-        iconTile.alphaValue = (isHovering || selecting || selected) ? 0.35 : 1.0
         refreshAppearance()
         layoutSubviews()
     }
@@ -2349,7 +2370,7 @@ private final class CourseCardNSView: BaseCardNSView {
     private func layoutSubviews() {
         let w = bounds.width
         iconTile.frame = CGRect(x: 13, y: 16, width: 86, height: 78)
-        checkButton.frame = CGRect(x: 44, y: 43, width: 24, height: 24)
+        checkButton.frame = CGRect(x: 10, y: 10, width: 24, height: 24)
         let textX: CGFloat = 108
         let textW = max(20, w - textX - 36)
         titleLabel.frame = CGRect(x: textX, y: 44, width: textW, height: 22)
@@ -2375,34 +2396,16 @@ private final class CourseCardNSView: BaseCardNSView {
         iconView.contentTintColor = nil
         titleLabel.textColor = PadNS.text
         codeLabel.textColor = tint
-        checkButton.refreshAppearance()
-        moreButton.refreshAppearance()
         footerButton.refreshAppearance()
-    }
-
-    override func updateHoverLayers() {
-        super.updateHoverLayers()
-        checkButton.configure(selected: isSelectedCard, visible: isHovering || isSelectingMode)
-        moreButton.isHidden = !isHovering && !isSelectingMode && !isSelectedCard
-        iconTile.alphaValue = (isHovering || isSelectingMode || isSelectedCard) ? 0.35 : 1.0
-    }
-
-    override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
-        docView?.beginDrop(sender, into: itemId) ?? []
-    }
-
-    override func draggingExited(_ sender: (any NSDraggingInfo)?) {
-        docView?.callbacks?.onSetDropTarget(nil)
-    }
-
-    override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
-        docView?.acceptDrop(sender, into: itemId) ?? false
     }
 }
 
 @MainActor
 private final class CourseFooterNSView: NSView {
     override var isFlipped: Bool { true }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    /// The label and icons must not take the click.
+    override func hitTest(_ point: NSPoint) -> NSView? { super.hitTest(point) == nil ? nil : self }
     var onPress: (() -> Void)?
     private let iconView = NSImageView()
     private let label = NSTextField(labelWithString: "Sources and study pages")
@@ -2469,7 +2472,7 @@ private final class CourseFooterNSView: NSView {
 // MARK: - Recycled List Row View
 
 @MainActor
-private final class ListRowNSView: NSView, NSDraggingSource {
+private final class ListRowNSView: NSView, LibraryItemView {
     override var isFlipped: Bool { true }
     enum Kind { case course, folder, notebook, book }
     struct RowData {
@@ -2490,19 +2493,18 @@ private final class ListRowNSView: NSView, NSDraggingSource {
     weak var docView: LibraryDocumentView?
     weak var thumbs: MacThumbnails?
     private var previewGen = 0
-    var isLiveScrolling = false {
-        didSet {
-            if isLiveScrolling && isHovering { isHovering = false; refreshAppearance() }
-        }
-    }
+    var label: String { data?.name ?? "" }
+    var isFolder: Bool { data?.isFolder == true }
+    var checkRect: CGRect { checkButton.frame }
+    var moreRect: CGRect { moreButton.frame }
+    var menuOpen = false { didSet { if menuOpen != oldValue { refreshAppearance() } } }
+    private var pointer: LibraryDocumentView.Part?
 
     private var data: RowData?
     private var isSelectedRow = false
     private var isSelectingMode = false
     private var isCutRow = false
     private var isDropTargetRow = false
-    private var isHovering = false
-    private var dragDownPoint: CGPoint?
 
     private let checkButton = SelectCheckNSButton()
     private let iconTile = NSView()
@@ -2520,10 +2522,6 @@ private final class ListRowNSView: NSView, NSDraggingSource {
         super.init(frame: frame)
         wantsLayer = true
 
-        checkButton.onToggle = { [weak self] in
-            guard let self, let id = self.data?.id else { return }
-            self.docView?.callbacks?.onToggle(id)
-        }
         addSubview(checkButton)
 
         iconTile.wantsLayer = true
@@ -2561,15 +2559,9 @@ private final class ListRowNSView: NSView, NSDraggingSource {
         sourcesButton.action = #selector(openSources)
         addSubview(sourcesButton)
 
-        moreButton.onPress = { [weak self] anchor in
-            guard let self, let id = self.data?.id else { return }
-            self.docView?.showItemMenu(for: id, relativeTo: anchor)
-        }
         addSubview(moreButton)
 
         layer?.addSublayer(dividerLayer)
-        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self, userInfo: nil))
-        registerForDraggedTypes([.string, .fileURL])
     }
 
     @available(*, unavailable)
@@ -2580,9 +2572,21 @@ private final class ListRowNSView: NSView, NSDraggingSource {
         docView?.callbacks?.onOpenSources(id)
     }
 
+    /// The grid answers clicks on the row, all but its Sources button.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        let hit = super.hitTest(point)
+        return hit === sourcesButton ? hit : nil
+    }
+
     func resetForReuse() {
-        isHovering = false
-        dragDownPoint = nil
+        pointer = nil
+        menuOpen = false
+    }
+
+    func setPointer(over part: LibraryDocumentView.Part?, animated: Bool) {
+        guard part != pointer else { return }
+        pointer = part
+        refreshAppearance()
     }
 
     private static let rowIconCfg = NSImage.SymbolConfiguration(pointSize: 15, weight: .regular)
@@ -2654,7 +2658,6 @@ private final class ListRowNSView: NSView, NSDraggingSource {
         }
         sourcesButton.isHidden = data.kind != .course
         dividerLayer.isHidden = last
-        checkButton.configure(selected: selected, visible: isHovering || selecting)
         alphaValue = cut ? 0.5 : 1.0
         refreshAppearance()
         layoutSubviews()
@@ -2704,9 +2707,9 @@ private final class ListRowNSView: NSView, NSDraggingSource {
         let palette = docView?.palette
         let bgCG: CGColor
         if let palette {
-            bgCG = (isSelectedRow || isDropTargetRow) ? palette.brand50 : (isHovering ? palette.slate50 : palette.clear)
+            bgCG = (isSelectedRow || isDropTargetRow) ? palette.brand50 : (pointer != nil || menuOpen ? palette.slate50 : palette.clear)
         } else {
-            let bg: NSColor = (isSelectedRow || isDropTargetRow) ? PadNS.brand50 : (isHovering ? PadNS.slate50 : .clear)
+            let bg: NSColor = (isSelectedRow || isDropTargetRow) ? PadNS.brand50 : (pointer != nil || menuOpen ? PadNS.slate50 : .clear)
             bgCG = PadNS.cgColor(bg, for: self)
         }
         CATransaction.begin()
@@ -2725,72 +2728,8 @@ private final class ListRowNSView: NSView, NSDraggingSource {
         titleLabel.textColor = PadNS.text
         locationLabel.textColor = PadNS.slate500
         metaLabel.textColor = (data?.activity != nil) ? PadNS.brand700 : PadNS.slate500
-        checkButton.configure(selected: isSelectedRow, visible: isHovering || isSelectingMode)
-        checkButton.refreshAppearance()
+        checkButton.configure(isSelectedRow ? .on : .off, visible: pointer != nil || isSelectingMode, hovering: pointer == .check)
+        moreButton.lit = pointer == .more || menuOpen
         moreButton.refreshAppearance()
-    }
-
-    override func mouseEntered(with event: NSEvent) {
-        guard !isLiveScrolling else { return }
-        isHovering = true
-        refreshAppearance()
-    }
-
-    override func mouseExited(with event: NSEvent) {
-        guard isHovering else { return }
-        isHovering = false
-        refreshAppearance()
-    }
-
-    override func mouseDown(with event: NSEvent) {
-        if event.modifierFlags.contains(.control) { rightMouseDown(with: event); return }
-        dragDownPoint = convert(event.locationInWindow, from: nil)
-        if event.clickCount == 2, let id = data?.id {
-            docView?.callbacks?.onDoubleClick(id)
-        }
-    }
-
-    override func mouseDragged(with event: NSEvent) {
-        guard let start = dragDownPoint, let id = data?.id else { return }
-        let pt = convert(event.locationInWindow, from: nil)
-        guard hypot(pt.x - start.x, pt.y - start.y) >= 6 else { return }
-        dragDownPoint = nil
-        let ids = docView?.callbacks?.onDragIds(id) ?? [id]
-        let pbItem = NSPasteboardItem()
-        pbItem.setString(LibraryDrag.prefix + ids.joined(separator: ","), forType: .string)
-        let dragItem = NSDraggingItem(pasteboardWriter: pbItem)
-        dragItem.setDraggingFrame(bounds, contents: nil)
-        beginDraggingSession(with: [dragItem], event: event, source: self)
-    }
-
-    override func mouseUp(with event: NSEvent) {
-        guard dragDownPoint != nil, let id = data?.id else { return }
-        dragDownPoint = nil
-        if event.clickCount == 1 {
-            docView?.callbacks?.onClick(id)
-        }
-    }
-
-    override func rightMouseDown(with event: NSEvent) {
-        guard let id = data?.id else { return }
-        docView?.showItemMenu(for: id, relativeTo: self, at: convert(event.locationInWindow, from: nil))
-    }
-
-    func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
-        context == .withinApplication ? .move : []
-    }
-
-    override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
-        guard let data, data.isFolder else { return [] }
-        return docView?.beginDrop(sender, into: data.id) ?? []
-    }
-
-    override func draggingExited(_ sender: (any NSDraggingInfo)?) {
-        docView?.callbacks?.onSetDropTarget(nil)
-    }
-
-    override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
-        guard let data, data.isFolder else { return false }
-        return docView?.acceptDrop(sender, into: data.id) ?? false
     }
 }

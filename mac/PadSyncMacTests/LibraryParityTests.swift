@@ -90,7 +90,8 @@ final class LibraryParityTests: XCTestCase {
         XCTAssertFalse(palette().contains("go-archive"))
 
         app.currentFolderId = old
-        let undo = try XCTUnwrap(app.setArchived([year], true))
+        app.setArchived([year], true)
+        XCTAssertEqual(app.toast?.message, "Archived “Year 1”")
         XCTAssertEqual(app.currentFolderId, "", "an open folder that goes away gives way to the one above it")
         try await settle(lib) { $0.archivedIds == [year, old] }
         XCTAssertEqual(lib.snapshot.archived.map(\.id), [year])
@@ -106,7 +107,7 @@ final class LibraryParityTests: XCTestCase {
         XCTAssertEqual(lib.notebooks(in: old).map(\.id), [proofs])
         XCTAssertEqual(Set(lib.notebooks(in: year, query: "lecture").map(\.id)), [proofs, graphs])
 
-        undo()
+        try XCTUnwrap(app.toast?.undo)()
         try await settle(lib) { $0.archivedIds.isEmpty }
         XCTAssertTrue(palette().isSuperset(of: ["f-\(year)", "f-\(old)", "n-\(proofs)"]))
         XCTAssertNil(try lib.fetchEntity(year)?.data["archivedAt"])

@@ -153,10 +153,10 @@ export default function Library() {
     if (state?.create) navigate("/", { replace: true, state: null });
   }, [state, navigate]);
   const [creatingNotebook, setCreatingNotebook] = useState<{ under?: string } | null>(null);
-  const [newMenu, setNewMenu] = useState<{ x: number; y: number } | null>(null);
+  const [newMenu, setNewMenu] = useState<{ x: number; y: number; from: HTMLElement } | null>(null);
   const [moving, setMoving] = useState<string[] | null>(null);
   const [deleting, setDeleting] = useState<string[] | null>(null);
-  const [menu, setMenu] = useState<{ x: number; y: number; ids: string[] } | null>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number; ids: string[]; from?: HTMLElement } | null>(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
   const dragging = useRef<string[]>([]);
   // Cut and paste moves without dragging: cut here, open the destination, paste.
@@ -258,6 +258,12 @@ export default function Library() {
   // Items can vanish under the selection (moved, deleted, synced away); only what is shown counts.
   const sel = order.filter((id) => selected.has(id));
   const selecting = selectMode || sel.length > 0;
+  const barItems = sel.flatMap((id) => items.get(id) ?? []);
+  // The bar comes in over the bottom of the page: the item that brought it stays clear of it, ⋯ and all.
+  useEffect(() => {
+    const id = selecting && anchor.current;
+    if (id) mainRef.current?.querySelector(`[data-item-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [selecting]);
   const inside = (id: string) => childCounts.get(id) ?? 0;
   const where = (item: Item) => folderPath(folderOf(item, byId), byId).map((f) => f.data.name).join(" › ") || "Top level";
   const folderName = (id: string) => (id ? `“${byId.get(id)?.data.name ?? "folder"}”` : "the top level");
@@ -474,33 +480,35 @@ export default function Library() {
     if (press.current && Math.hypot(e.clientX - press.current.x, e.clientY - press.current.y) > 8) cancelPress();
   };
 
-  /** Click: opens, unless selecting. Shift picks a range, Cmd/Ctrl toggles one. */
+  /**
+   * A click opens. Once something is selected it adds or removes instead, with a mouse, a finger or the
+   * Pencil alike. Shift picks a range, Cmd/Ctrl toggles one.
+   */
   const cardClick = (item: Item) => (e: ReactMouseEvent) => {
     if (swallowClick.current) { swallowClick.current = false; e.preventDefault(); return; }
     if (e.button !== 0) return;
     const range = e.shiftKey, toggle = e.metaKey || e.ctrlKey;
     if (!range && !toggle && !selecting) {
+      // The second half of a double-click on a folder lands on whatever that folder shows there.
+      if (e.detail > 1) return e.preventDefault();
       if (item.kind === "folder") return open(item);
       markOpened(item.id); // the link opens it
       return;
     }
     e.preventDefault();
-    if (range) select(rangeIds(order, anchor.current, item.id), toggle ? "add" : "replace", selected);
-    else if (toggle || selectMode || lastPointer.current !== "mouse") {
-      select([item.id], "toggle");
-      anchor.current = item.id;
-    } else {
-      // A plain mouse click while others are selected selects just this one; double-click opens.
-      select([item.id], "replace");
-      anchor.current = item.id;
-    }
+    if (range) select(rangeIds(order, anchor.current, item.id), toggle ? "add" : "replace");
+    else toggleOne(item);
+  };
+  /** While selecting, a double-click still opens: its two clicks leave the selection as it was. */
+  const cardDoubleClick = (item: Item) => (e: ReactMouseEvent) => {
+    if (selecting && lastPointer.current === "mouse" && !e.shiftKey && !e.metaKey && !e.ctrlKey) open(item);
   };
   const toggleOne = (item: Item) => {
     select([item.id], "toggle");
     anchor.current = item.id;
   };
 
-  const openMenu = (ids: string[], x: number, y: number) => setMenu({ x, y, ids });
+  const openMenu = (ids: string[], x: number, y: number, from?: HTMLElement) => setMenu({ x, y, ids, from });
   const cardContextMenu = (item: Item) => (e: ReactMouseEvent) => {
     e.preventDefault();
     cancelPress();
@@ -509,10 +517,8 @@ export default function Library() {
       const r = e.currentTarget.getBoundingClientRect();
       e = { ...e, clientX: r.left + 24, clientY: r.top + 24 };
     }
-    // Right-clicking an unselected item acts on it alone, as in Finder.
-    const ids = selected.has(item.id) ? sel : [item.id];
-    if (!selected.has(item.id)) { setSelected(new Set([item.id])); anchor.current = item.id; }
-    openMenu(ids, e.clientX, e.clientY);
+    // On an unselected item it acts on that one alone, like its ⋯, and leaves the selection as it is.
+    openMenu(selected.has(item.id) ? sel : [item.id], e.clientX, e.clientY);
   };
 
   /** Space toggles the focused card; arrows move focus between cards, Shift+arrows extend the selection. */
@@ -557,7 +563,7 @@ export default function Library() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (typing(e.target) || document.querySelector('[role="dialog"]') || menu) return;
+      if (typing(e.target) || document.querySelector('[role="dialog"]') || menu || newMenu) return;
       const mod = e.metaKey || e.ctrlKey;
       if (mod && e.key.toLowerCase() === "a" && order.length) {
         e.preventDefault();
@@ -588,12 +594,14 @@ export default function Library() {
       } else if (e.key === "Enter" && sel.length === 1 && !(e.target instanceof HTMLAnchorElement || e.target instanceof HTMLButtonElement)) {
         const item = items.get(sel[0]);
         if (item) open(item, mod);
-      } else if (mod && e.key === "ArrowUp" && sel.length && canMoveUp(sel)) {
-        e.preventDefault();
-        moveUp(sel);
-      } else if (mod && e.key === "ArrowUp" && !sel.length && parent !== null) {
+      } else if (mod && e.key === "ArrowUp" && parent !== null) {
+        // Always the enclosing folder, as in Finder. With a selection it used to move the files there instead.
         e.preventDefault();
         setFolder(parent);
+      } else if (mod && e.key === "ArrowDown" && sel.length === 1) {
+        e.preventDefault();
+        const item = items.get(sel[0]);
+        if (item) open(item);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -610,7 +618,6 @@ export default function Library() {
       if (lastPointer.current !== "mouse") { e.preventDefault(); return; }
       cancelPress();
       const ids = selected.has(item.id) ? sel : [item.id];
-      if (!selected.has(item.id)) { setSelected(new Set([item.id])); anchor.current = item.id; }
       dragging.current = ids;
       e.dataTransfer.setData(DRAG_TYPE, JSON.stringify(ids));
       e.dataTransfer.effectAllowed = "move";
@@ -685,7 +692,7 @@ export default function Library() {
       all.some((i) => i.kind === "notebook") && { id: "export-pdf", icon: "download", label: "Export as PDF" },
       { id: "move", icon: "folderMove", label: "Move to…" },
       { id: "cut", icon: "copy", label: "Cut to move elsewhere", hint: "⌘X" },
-      !!up.length && { id: "move-up", icon: "arrowUp", label: upLabel, hint: "⌘↑" },
+      !!up.length && { id: "move-up", icon: "arrowUp", label: upLabel },
       all.every((i) => i.kind === "folder") && (all.every((i) => i.kind === "folder" && i.data.archivedAt)
         ? { id: "unarchive", icon: "archive", label: one ? "Unarchive" : `Unarchive ${plural(all.length, "folder")}` }
         : all.every((i) => !archived.has(i.id)) && { id: "archive", icon: "archive", label: one ? "Archive" : `Archive ${plural(all.length, "folder")}` }),
@@ -758,22 +765,26 @@ export default function Library() {
     const isSel = selected.has(item.id) && sel.includes(item.id);
     const name = itemName(item);
     const isFolder = item.kind === "folder";
+    // Lit while its menu is open, so it's clear what the menu acts on.
+    const menuHere = !!menu?.ids.includes(item.id);
     const n = isFolder ? inside(item.id) : counts?.get(item.id);
     const meta = isFolder
       ? plural(n ?? 0, "item")
       : <>{counts === undefined ? "…" : plural(n ?? 0, "section")} · <span title={`Created ${new Date(item.data.createdAt).toLocaleDateString()}`}>{edited === undefined ? "…" : formatEdited(edited.get(item.id) ?? item.data.createdAt, now)}</span></>;
     const at = searching ? where(item) : "";
     const check = (
-      <button type="button" role="checkbox" aria-checked={isSel} aria-label={`Select ${name}`} onClick={() => toggleOne(item)}
+      <button type="button" role="checkbox" aria-checked={isSel} aria-label={`Select ${name}`}
+        onClick={(e) => { if (e.shiftKey) select(rangeIds(order, anchor.current, item.id), "add"); else toggleOne(item); }}
         className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border text-xs transition-opacity ${isSel ? "border-brand-600 bg-brand-600 text-on-accent" : "border-slate-300 bg-white text-transparent hover:border-brand-500"} ${selecting || isSel ? "opacity-100" : "pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 focus-visible:opacity-100"}`}>
         <Icon name="tick" />
       </button>
     );
     const more = (
-      <button type="button" disabled={busy} aria-label={`More actions for ${name}`} aria-haspopup="menu" title="More actions"
+      <button type="button" aria-label={`More actions for ${name}`} aria-haspopup="menu" aria-expanded={!!menu?.from && menuHere} title="More actions"
         onClick={(e) => {
+          if (menu?.from === e.currentTarget) return setMenu(null);
           const r = e.currentTarget.getBoundingClientRect();
-          openMenu(selected.has(item.id) ? sel : [item.id], r.right, r.bottom + 4);
+          openMenu(selected.has(item.id) ? sel : [item.id], r.right, r.bottom + 4, e.currentTarget);
         }}
         className="item-actions icon-btn h-8 w-8 shrink-0 pointer-coarse:h-11 pointer-coarse:w-11"><Icon name="more" /></button>
     );
@@ -790,11 +801,11 @@ export default function Library() {
       ...(isFolder ? { "data-drop": item.id, ...dropHandlers } : {}),
     };
     const dim = cut?.includes(item.id) ? "opacity-50" : "";
-    const ring = dim + " " + (isSel ? "!border-brand-500 ring-2 ring-brand-500/40" : isFolder && isDrop(item.id) ? "!border-brand-400 bg-brand-50" : "");
+    const ring = dim + " " + (isSel ? "!border-brand-500 ring-2 ring-brand-500/40" : menuHere ? "!border-brand-400 shadow-lift" : isFolder && isDrop(item.id) ? "!border-brand-400 bg-brand-50" : "");
     // A notebook opens through its link (so it can open in a new tab); a folder through a button.
     const opener = (className: string, children: ReactNode) => isFolder
-      ? <button type="button" data-opener onClick={cardClick(item)} onDoubleClick={() => open(item)} className={className}>{children}</button>
-      : <Link to={`/notebook?id=${item.id}`} data-opener onClick={cardClick(item)} onDoubleClick={() => open(item)} draggable={false} className={className}>{children}</Link>;
+      ? <button type="button" data-opener onClick={cardClick(item)} onDoubleClick={cardDoubleClick(item)} className={className}>{children}</button>
+      : <Link to={`/notebook?id=${item.id}`} data-opener onClick={cardClick(item)} onDoubleClick={cardDoubleClick(item)} draggable={false} className={className}>{children}</Link>;
 
     // A course folder (its sources live on the Mac, src/lib/sources.ts) says so with its code.
     const course = isFolder ? item.data.course?.code : undefined;
@@ -807,7 +818,7 @@ export default function Library() {
       </span>
     );
     if (view === "list") return (
-      <li key={item.id} {...common} className={`group flex items-center gap-3 border-b border-slate-100 py-1.5 pl-3 pr-2 last:border-b-0 [-webkit-touch-callout:none] ${dim} ${isSel ? "bg-brand-50" : isFolder && isDrop(item.id) ? "bg-brand-50" : "hover:bg-slate-50"}`}>
+      <li key={item.id} {...common} className={`group flex items-center gap-3 border-b border-slate-100 py-1.5 pl-3 pr-2 last:border-b-0 scroll-mb-28 scroll-mt-20 [-webkit-touch-callout:none] ${dim} ${isSel || (isFolder && isDrop(item.id)) ? "bg-brand-50" : menuHere ? "bg-slate-100" : "hover:bg-slate-50"}`}>
         {check}
         {opener("flex min-w-0 flex-1 items-center gap-3 rounded-lg py-1.5 text-left", <>
           <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-base ${course ? "bg-brand-50 text-brand-700" : isFolder ? "bg-brand-50 text-brand-600" : "bg-slate-100 text-slate-500"}`}><Icon name={course ? "school" : isFolder ? "folder" : item.data.reading ? "book" : "notebook"} /></span>
@@ -823,7 +834,7 @@ export default function Library() {
     );
 
     if (isFolder && course) return (
-      <li key={item.id} {...common} className={`group card relative flex flex-col transition-shadow hover:shadow-lift [-webkit-touch-callout:none] ${ring}`}>
+      <li key={item.id} {...common} className={`group card relative flex flex-col transition-shadow hover:shadow-lift scroll-mb-28 scroll-mt-20 [-webkit-touch-callout:none] ${ring}`}>
         {opener("flex w-full flex-1 items-center gap-3 rounded-t-2xl p-4 pr-12 text-left", <>
           <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-lg text-brand-700"><Icon name="school" /></span>
           <span className="min-w-0 flex-1">
@@ -846,7 +857,7 @@ export default function Library() {
     );
 
     if (isFolder) return (
-      <li key={item.id} {...common} className={`group card relative transition-shadow hover:shadow-lift [-webkit-touch-callout:none] ${ring}`}>
+      <li key={item.id} {...common} className={`group card relative transition-shadow hover:shadow-lift scroll-mb-28 scroll-mt-20 [-webkit-touch-callout:none] ${ring}`}>
         {opener("flex w-full items-center gap-3 rounded-2xl p-3 pr-12 text-left", <>
           <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-lg ${course ? "bg-brand-50 text-brand-700" : "bg-brand-50 text-brand-600"}`}><Icon name={course ? "school" : "folder"} /></span>
           <span className="min-w-0 flex-1">
@@ -864,7 +875,7 @@ export default function Library() {
     );
 
     return (
-      <li key={item.id} {...common} className={`group card relative overflow-hidden transition-shadow hover:shadow-lift [-webkit-touch-callout:none] ${ring}`}>
+      <li key={item.id} {...common} className={`group card relative overflow-hidden transition-shadow hover:shadow-lift scroll-mb-28 scroll-mt-20 [-webkit-touch-callout:none] ${ring}`}>
         {opener("block rounded-2xl", <>
           <div className="page-tray">
             <div className="page-sample">
@@ -1005,7 +1016,7 @@ export default function Library() {
               onClick={(e) => {
                 if (newMenu) return setNewMenu(null);
                 const r = e.currentTarget.getBoundingClientRect();
-                setNewMenu({ x: r.right - 208, y: r.bottom + 6 });
+                setNewMenu({ x: r.right - 208, y: r.bottom + 6, from: e.currentTarget });
               }}
               className="btn btn-primary"
             >
@@ -1163,6 +1174,8 @@ export default function Library() {
           total={order.length}
           busy={busy}
           canMoveUp={canMoveUp(sel)}
+          archive={barItems.some((i) => i.kind !== "folder") ? undefined : barItems.every((i) => i.kind === "folder" && i.data.archivedAt) ? "Unarchive" : barItems.some((i) => archived.has(i.id)) ? undefined : "Archive"}
+          onArchive={(on) => archiveFolders(sel, on)}
           onSelectAll={() => setSelected(new Set(order))}
           onMove={() => setMoving(sel)}
           onMoveUp={() => moveUp(sel)}
@@ -1171,13 +1184,13 @@ export default function Library() {
           onExport={() => exportPdf(sel)}
           exporting={exporting}
           onCancelExport={() => exportAbort.current?.abort()}
-          canExport={sel.some((id) => items.get(id)?.kind === "notebook")}
+          canExport={barItems.some((i) => i.kind === "notebook")}
           onDone={clearSelection}
         />
       )}
 
-      {menu && <ItemMenu x={menu.x} y={menu.y} entries={menuItems(menu.ids)} onPick={(action) => runMenu(action, menu.ids)} onClose={() => setMenu(null)} />}
-      {newMenu && <ItemMenu x={newMenu.x} y={newMenu.y} entries={newMenuEntries} onPick={(action) => runMenu(action, [])} onClose={() => setNewMenu(null)} />}
+      {menu && <ItemMenu x={menu.x} y={menu.y} from={menu.from} entries={menuItems(menu.ids)} onPick={(action) => runMenu(action, menu.ids)} onClose={() => setMenu(null)} />}
+      {newMenu && <ItemMenu x={newMenu.x} y={newMenu.y} from={newMenu.from} entries={newMenuEntries} onPick={(action) => runMenu(action, [])} onClose={() => setNewMenu(null)} />}
       {creatingNotebook && <NewNotebookDialog initial={lastPaper()} onCancel={() => setCreatingNotebook(null)} onCreate={(title, paper, pages) => createBlank(title, paper, pages, creatingNotebook.under ?? current)} />}
       {creatingCourse && <NewCourseDialog onCancel={() => setCreatingCourse(null)} onCreate={(name, code) => newCourse(name, code, creatingCourse.under ?? current)} />}
       {renaming && (renaming.kind === "folder"
@@ -1206,11 +1219,14 @@ function GroupHeading({ label, first }: { label: string; first?: boolean }) {
 type MenuAction = "shelve" | "archive" | "unarchive" | "new-notebook" | "new-course" | "new-folder" | "select-all" | "cut" | "paste" | "open" | "open-tab" | "sources" | "rename" | "move" | "move-up" | "group" | "deselect" | "select" | "delete" | "export-pdf";
 export interface MenuEntry<A extends string = MenuAction> { id: A; icon: IconName; label: string; hint?: string; danger?: boolean }
 
-/** A context menu at a point, kept on screen. Closes on Escape, a press outside, scroll or resize. */
-export function ItemMenu<A extends string = MenuAction>({ x, y, entries, onPick, onClose }: { x: number; y: number; entries: MenuEntry<A>[]; onPick: (action: A) => void; onClose: () => void }) {
+/**
+ * A context menu at a point, kept on screen. Closes on Escape, a press outside, scroll or resize. `from` is the
+ * button that opened it: a press there is the button's to answer, or closing here would let its click reopen the menu.
+ */
+export function ItemMenu<A extends string = MenuAction>({ x, y, from, entries, onPick, onClose }: { x: number; y: number; from?: HTMLElement; entries: MenuEntry<A>[]; onPick: (action: A) => void; onClose: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
-  const close = useRef(onClose);
-  useEffect(() => { close.current = onClose; });
+  const close = useRef(onClose), button = useRef(from);
+  useEffect(() => { close.current = onClose; button.current = from; });
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
@@ -1221,9 +1237,9 @@ export function ItemMenu<A extends string = MenuAction>({ x, y, entries, onPick,
   }, [x, y]);
   useEffect(() => {
     const onClose = () => close.current();
-    const down = (e: PointerEvent) => { if (!ref.current?.contains(e.target as Node)) onClose(); };
+    const down = (e: PointerEvent) => { if (!ref.current?.contains(e.target as Node) && !button.current?.contains(e.target as Node)) onClose(); };
     const key = (e: KeyboardEvent) => {
-      if (e.key === "Escape") { e.stopPropagation(); onClose(); }
+      if (e.key === "Escape") { e.stopPropagation(); onClose(); button.current?.focus(); }
       if (e.key === "ArrowDown" || e.key === "ArrowUp") {
         e.preventDefault();
         const rows = Array.from(ref.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? []);
@@ -1256,22 +1272,26 @@ export function ItemMenu<A extends string = MenuAction>({ x, y, entries, onPick,
   );
 }
 
-export function SelectionBar({ count, total, busy, canMoveUp, canExport, exporting, onSelectAll, onMove, onMoveUp, onGroup, onExport, onCancelExport, onDelete, onDone }: {
+/** What can be done with the selection. An action that can't be done with it isn't here. */
+export function SelectionBar({ count, total, busy, canMoveUp, canExport, archive, exporting, onSelectAll, onMove, onMoveUp, onGroup, onExport, onArchive, onCancelExport, onDelete, onDone }: {
   count: number; total: number; busy: boolean; canMoveUp: boolean; canExport: boolean; exporting: string | null; onCancelExport?: () => void;
+  archive?: "Archive" | "Unarchive"; onArchive?: (on: boolean) => void;
   onSelectAll: () => void; onMove: () => void; onMoveUp: () => void; onGroup: () => void; onExport: () => void; onDelete: () => void; onDone: () => void;
 }) {
-  const none = busy || !count;
   return (
     <div role="toolbar" aria-label="Selection" data-no-marquee className="card fixed bottom-6 left-1/2 z-40 flex w-[calc(100%-2rem)] max-w-3xl -translate-x-1/2 flex-wrap items-center gap-1 p-2 text-sm shadow-lift">
       <span role="status" className="px-2 font-medium text-slate-800">{count ? `${count} selected` : "Select items"}</span>
       {count < total && <button type="button" onClick={onSelectAll} className="btn btn-ghost btn-sm">Select all</button>}
       <span className="ml-auto flex flex-wrap items-center gap-1">
-        <button type="button" disabled={none} onClick={onMove} className="btn btn-ghost btn-sm"><Icon name="folderMove" />Move to…</button>
-        <button type="button" disabled={none || !canMoveUp} onClick={onMoveUp} className="btn btn-ghost btn-sm" title="Move to the parent folder"><Icon name="arrowUp" />Move up</button>
-        <button type="button" disabled={none} onClick={onGroup} className="btn btn-ghost btn-sm"><Icon name="folderPlus" />New folder</button>
-        <button type="button" disabled={none || !canExport || !!exporting} onClick={onExport} className="btn btn-ghost btn-sm" title="Export the selected notebooks as one PDF"><Icon name="download" />{exporting ?? "Export PDF"}</button>
-        {exporting && onCancelExport && <button type="button" onClick={onCancelExport} className="btn btn-ghost btn-sm" data-cancel-export>Cancel</button>}
-        <button type="button" disabled={none} onClick={onDelete} className="btn btn-ghost btn-sm !text-rose-700 hover:!bg-rose-50"><Icon name="trash" />Delete</button>
+        {!!count && <>
+          <button type="button" disabled={busy} onClick={onMove} className="btn btn-ghost btn-sm"><Icon name="folderMove" />Move to…</button>
+          {canMoveUp && <button type="button" disabled={busy} onClick={onMoveUp} className="btn btn-ghost btn-sm" title="Move to the parent folder"><Icon name="arrowUp" />Move up</button>}
+          <button type="button" disabled={busy} onClick={onGroup} className="btn btn-ghost btn-sm"><Icon name="folderPlus" />New folder</button>
+          {canExport && <button type="button" disabled={busy || !!exporting} onClick={onExport} className="btn btn-ghost btn-sm" title="Export the selected notebooks as one PDF"><Icon name="download" />{exporting ?? "Export PDF"}</button>}
+          {exporting && onCancelExport && <button type="button" onClick={onCancelExport} className="btn btn-ghost btn-sm" data-cancel-export>Cancel</button>}
+          {archive && <button type="button" disabled={busy} onClick={() => onArchive?.(archive === "Archive")} className="btn btn-ghost btn-sm"><Icon name="archive" />{archive}</button>}
+          <button type="button" disabled={busy} onClick={onDelete} className="btn btn-ghost btn-sm !text-rose-700 hover:!bg-rose-50"><Icon name="trash" />Delete</button>
+        </>}
         <button type="button" onClick={onDone} aria-label="Clear selection" title="Clear selection (Esc)" className="icon-btn h-8 w-8"><Icon name="x" /></button>
       </span>
     </div>

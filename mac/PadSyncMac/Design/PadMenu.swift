@@ -152,13 +152,50 @@ private struct PadMenuAction: PrimitiveButtonStyle {
 /// Nothing is hosted in the scrolling content until the user asks for actions.
 @MainActor
 enum PadContext {
+    private final class Menu: NSPopover, NSPopoverDelegate {
+        var source: String?
+        var onClose: () -> Void = {}
+        func popoverWillClose(_ notification: Notification) {
+            PadContext.closed = source.map { ($0, NSApp.currentEvent?.timestamp ?? 0) }
+            onClose()
+            onClose = {}
+        }
+    }
+
+    private static weak var menu: Menu?
+    /// The button whose menu the current click has just dismissed.
+    private static var closed: (source: String, at: TimeInterval)?
+
     static func show<Content: View>(in view: NSView, at point: CGPoint, @ViewBuilder content: () -> Content) {
-        let popover = NSPopover()
+        show(in: view, from: CGRect(origin: point, size: .zero), content: content)
+    }
+
+    /// Opens a menu below `rect`. A button passes itself as `source`: pressing it while its menu is open
+    /// closes the menu. That press has already dismissed it by now, so opening it here would bring it back.
+    @discardableResult
+    static func show<Content: View>(in view: NSView, from rect: CGRect, source: String? = nil, onClose: @escaping () -> Void = {},
+                                    @ViewBuilder content: () -> Content) -> Bool {
+        if let source, menu?.isShown == true, menu?.source == source { menu?.close(); return false }
+        if let source, let closed, closed.source == source, closed.at == NSApp.currentEvent?.timestamp { return false }
+        menu?.close()
+        // AppKit shows nothing, and says nothing, for a rect outside the visible part of the view.
+        let seen = view.visibleRect
+        guard !seen.isEmpty else { return false }
+        var from = rect.intersection(seen)
+        if from.isNull || from.isEmpty {
+            from = CGRect(x: min(max(rect.minX, seen.minX), seen.maxX - 1), y: min(max(rect.minY, seen.minY), seen.maxY - 1), width: 1, height: 1)
+        }
+        let popover = Menu()
         popover.behavior = .transient
+        popover.source = source
+        popover.onClose = onClose
+        popover.delegate = popover
         let commands = content()
         let list = PadMenuList(close: { [weak popover] in popover?.close() }) { commands }
         popover.contentViewController = NSHostingController(rootView: list.padControls())
-        popover.show(relativeTo: CGRect(origin: point, size: CGSize(width: 1, height: 1)), of: view, preferredEdge: .maxY)
+        popover.show(relativeTo: from, of: view, preferredEdge: view.isFlipped ? .maxY : .minY)
+        menu = popover
+        return true
     }
 }
 

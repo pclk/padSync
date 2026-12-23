@@ -252,7 +252,7 @@ extension MacLibraryModel {
         try database.save(rows)
         noteLocalWrite()
         sync.requestEditSync()
-        UserDefaults.standard.set(paper.json.serializedString, forKey: Self.lastPaperKey)
+        MacAppModel.places.set(paper.json.serializedString, forKey: Self.lastPaperKey)
         return nbId
     }
 
@@ -260,7 +260,7 @@ extension MacLibraryModel {
 
     /// The paper last used for a new notebook (`lastPaper`).
     func lastPaper() -> MacPaper.Choice {
-        guard let raw = UserDefaults.standard.string(forKey: Self.lastPaperKey), let v = try? JSONValue.parse(Data(raw.utf8)) else { return MacPaper.Choice() }
+        guard let raw = MacAppModel.places.string(forKey: Self.lastPaperKey), let v = try? JSONValue.parse(Data(raw.utf8)) else { return MacPaper.Choice() }
         var c = MacPaper.Choice()
         if let t = v["template"]?.string, MacPaper.templates.contains(t) { c.template = t }
         if let x = v["color"]?.string, MacPaper.colorLabels.contains(where: { $0.id == x }) { c.color = x }

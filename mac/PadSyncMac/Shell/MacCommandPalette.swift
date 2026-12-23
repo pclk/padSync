@@ -163,7 +163,7 @@ struct MacShortcutsSheet: View {
     @Bindable var app: MacAppModel
     private let groups: [(String, [(String, String)])] = [
         ("Anywhere", [("⌘K", "Go to or do anything"), ("⌘1", "Library"), ("⌘2", "Cards"), ("⌘3", "To approve"), ("⌘,", "Settings"), ("⌘[ / ⌘]", "Back and forward"), ("⌘/", "This sheet")]),
-        ("Library", [("Return", "Open the selection"), ("⌘N", "New notebook"), ("⌘⌫", "Move to Recently deleted"), ("⌘Z", "Undo"), ("⌘A", "Select all"), ("⌘X / ⌘V", "Cut and paste to move")]),
+        ("Library", [("Return", "Open the selection"), ("⌘↑", "Go to the folder above"), ("⌘N / ⇧⌘N", "New notebook, new folder"), ("⌘-click", "Add to or take from the selection"), ("⇧-click", "Select a range"), ("⌘A", "Select all"), ("F2", "Rename"), ("⌘X / ⌘V", "Cut and paste to move"), ("Delete", "Move to Recently deleted"), ("⌘Z", "Undo")]),
         ("Notebook", [("⌘+ / ⌘−", "Zoom"), ("⌘0", "Actual size")]),
         ("Commands", MacCommand.allCases.compactMap { command in command.shortcut.map { ($0, command.title) } }),
         ("Chat", [("⌘Return", "Send"), ("Return", "New line"), ("Esc", "Stop the reply")]),

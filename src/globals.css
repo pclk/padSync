@@ -1332,7 +1332,7 @@ code .doc-term, .doc-term code { text-decoration: inherit; }
 }
 @media (hover: hover) and (pointer: fine) {
   [data-item-id] .item-actions { opacity: 0; }
-  [data-item-id]:is(:hover, :focus-within, [data-selected]) .item-actions { opacity: 1; }
+  [data-item-id]:is(:hover, :focus-within, [data-selected]) .item-actions, .item-actions[aria-expanded="true"] { opacity: 1; }
 }
 @media (pointer: coarse) {
   .library-tools :is(.btn, .field), .workspace-nav :is(a, button) { min-height: 44px; }

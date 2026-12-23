@@ -32,6 +32,9 @@ struct LibraryModePicker: View {
 struct LibrarySearch: View {
     let prompt: String
     @Binding var text: String
+    /// Return opens the result shown, ↓ goes into the results.
+    var submit: () -> Void = {}
+    var down: () -> Void = {}
     @FocusState private var focused: Bool
     var body: some View {
         HStack(spacing: 7) {
@@ -40,6 +43,8 @@ struct LibrarySearch: View {
             TextField(prompt, text: $text)
                 .textFieldStyle(.plain).focused($focused).font(.system(size: 13))
                 .foregroundStyle(Pad.text).onExitCommand { text = ""; focused = false }
+                .onSubmit(submit)
+                .onKeyPress(.downArrow) { down(); return .handled }
             if !text.isEmpty {
                 Button { text = ""; focused = true } label: { Image(systemName: "xmark.circle.fill") }
                     .buttonStyle(.plain).help("Clear search")

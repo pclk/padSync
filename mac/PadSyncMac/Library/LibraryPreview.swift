@@ -93,10 +93,18 @@ struct LibraryPagePreview: View {
     }
 }
 
+/// The checkbox a row shows under the pointer, and on every row once several are selected.
+struct LibraryRowCheck {
+    let on: Bool
+    let shown: Bool
+    let toggle: () -> Void
+}
+
 struct LibraryBrowserRow<Leading: View, Trailing: View>: View {
     let title: String
     let subtitle: String
     let active: Bool
+    var check: LibraryRowCheck?
     @ViewBuilder let leading: () -> Leading
     @ViewBuilder let trailing: () -> Trailing
     @State private var hovered = false
@@ -110,7 +118,14 @@ struct LibraryBrowserRow<Leading: View, Trailing: View>: View {
                     Text(subtitle).font(.system(size: 12)).foregroundStyle(active ? Pad.brand700 : Pad.slate500)
                 }
             }.frame(maxWidth: .infinity, alignment: .leading)
-            trailing().font(.system(size: 11)).foregroundStyle(active ? Pad.brand700 : Pad.slate500)
+            if let check, hovered || check.shown {
+                Button(action: check.toggle) {
+                    Image(systemName: check.on ? "checkmark.circle.fill" : "circle").font(.system(size: 17))
+                        .foregroundStyle(check.on ? Pad.brand700 : Pad.slate500).frame(width: 28, height: 28).contentShape(Rectangle())
+                }.buttonStyle(.plain).help(check.on ? "Deselect" : "Select")
+            } else {
+                trailing().font(.system(size: 11)).foregroundStyle(active ? Pad.brand700 : Pad.slate500)
+            }
         }
         .lineLimit(1).padding(.horizontal, 10).frame(height: subtitle.isEmpty ? 43 : 67)
         .background(active ? Pad.current : hovered ? Pad.slate100 : .clear, in: RoundedRectangle(cornerRadius: 12))

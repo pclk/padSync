@@ -41,8 +41,8 @@ final class MacLibraryModel {
         var loaded = false
     }
 
-    var presentation = LibraryPersonalization.read() {
-        didSet { presentation.save() }
+    var presentation = LibraryPersonalization.read(MacAppModel.places) {
+        didSet { presentation.save(MacAppModel.places) }
     }
     private(set) var snapshot = Snapshot()
     private(set) var importStatus: String?
