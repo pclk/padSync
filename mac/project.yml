@@ -1,5 +1,5 @@
 # XcodeGen spec for the Mac app. Run `xcodegen` in mac/ to (re)create PadSyncMac.xcodeproj; the
-# project itself is not committed. See mac/README.md and docs/mac-app-plan.md.
+# project itself is not committed. See mac/README.md and docs/developer/06-mac-app.md.
 name: PadSyncMac
 options:
   preGenCommand: node reader/build.mjs && node ../scripts/build-chat-reader.mjs

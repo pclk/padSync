@@ -12,7 +12,7 @@ function cookie(req: Request, name: string) {
   return null;
 }
 
-// Sign-in for the native iOS app (docs/native-app-plan.md §7.13). The app can't read the browser's
+// Sign-in for the native iOS app (native app plan §7.13). The app can't read the browser's
 // cookie, so it signs in with ASWebAuthenticationSession and PKCE:
 //
 //   1. GET /api/auth/native/start?code_challenge=&code_challenge_method=S256&state=&redirect_uri=padsync://auth

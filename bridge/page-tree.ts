@@ -1,4 +1,4 @@
-// The pages' semantic tree (plan 4.7, docs/native-app-plan.md §6.4). The pipeline's pages
+// The pages' semantic tree (plan 4.7, native app plan §6.4). The pipeline's pages
 // (bridge/pages.ts) are built as this tree in one deterministic traversal, and everything else is
 // derived from it: the HTML (toHtml, byte for byte what the pages were before), the text the AI
 // reads (semanticText) and the semantics a native client keeps (semanticOf): which words are a

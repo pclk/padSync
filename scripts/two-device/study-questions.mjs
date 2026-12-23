@@ -1,4 +1,4 @@
-// "Your questions" on the Overview, live across devices (docs/course-generation-plan.md 2.2): a question added in
+// "Your questions" on the Overview, live across devices (course generation plan 2.2): a question added in
 // the Mac's Study tab reaches the iPad through sync and fills the page's slot there, in the hint's
 // own height, so the iPad's ink beside it doesn't move; ticking it off on the Mac shows it answered.
 //   npm run build && npm run serve:devices, then: node scripts/two-device/study-questions.mjs

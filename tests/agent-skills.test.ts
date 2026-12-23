@@ -24,7 +24,7 @@ const read = (p: string) => readFileSync(join(repo, p), "utf8");
 describe("ship", () => {
   it("knows when deploy.yml runs (its paths filter, last match wins)", () => {
     expect(deployWillRun(["ios/PadSync/App.swift"])).toBe(false);
-    expect(deployWillRun(["docs/native-app-plan.md", "README.md"])).toBe(false);
+    expect(deployWillRun(["docs/owner-checks.md", "README.md"])).toBe(false);
     expect(deployWillRun(["docs/developer/03-sync.md"])).toBe(true);
     expect(deployWillRun(["src/lib/sync.ts", "ios/x.swift"])).toBe(true);
     expect(deployWillRun(["bridge/lib.ts"])).toBe(true);
@@ -143,12 +143,6 @@ describe("plan-loop", () => {
     const plan = `## 5. Phases\n\n**1. The window.** Menus. *Checked*: tests pass.\n\n**2. Awake.** Parking. \n`;
     const p = parsePlan(plan);
     expect(p.steps.map((s: { id: string; status: string }) => `${s.id}:${s.status}`)).toEqual(["1:done", "2:open"]);
-  });
-
-  it("parses the repo's real plans without open work the progress files say is done", () => {
-    const native = parsePlan(read("docs/native-app-plan.md"), read("docs/native-app-progress.md"));
-    expect(native.steps.length).toBeGreaterThan(40);
-    expect(summarize(native).open).toBe(0);
   });
 });
 

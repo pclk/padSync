@@ -1,7 +1,7 @@
 import Foundation
 import PadModel
 
-/// A section's canonical layout (docs/native-app-plan.md §6.2, step 4.3): the vector PDF of its
+/// A section's canonical layout (native app plan §6.2, step 4.3): the vector PDF of its
 /// printed content as its first producer drew it, and the geometry that goes with it. Every device
 /// with ink on that layout revision (PadModel.LayoutRevision) draws this one.
 public struct ArtifactGeometry: Sendable, Equatable {

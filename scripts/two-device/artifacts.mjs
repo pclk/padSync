@@ -1,4 +1,4 @@
-// Canonical layout artifacts (docs/native-app-plan.md §6.2, steps 4.2–4.4), signed in against a
+// Canonical layout artifacts (native app plan §6.2, steps 4.2–4.4), signed in against a
 // local Worker: a page of printed content on the native iPad draws its own layout until it has ink;
 // the first stroke makes that layout the revision's artifact (vector PDF + geometry) on the Worker;
 // reopened, the page draws the artifact; the Mac's copy of the section names the same revision and

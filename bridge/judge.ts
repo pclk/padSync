@@ -1,4 +1,4 @@
-// A rubric judge for the pipeline's pages (docs/course-generation-plan.md 0.2): a model from another family than
+// A rubric judge for the pipeline's pages (course generation plan 0.2): a model from another family than
 // the writer's scores each concept's Reference section on tests/fixtures/corpus/RUBRIC.md's
 // criteria, 0–2 with a reason, from the section as the student sees it (the shaded quotes are the
 // sources; the plain sentences, the writing citing them). Calibrated against a person's scores

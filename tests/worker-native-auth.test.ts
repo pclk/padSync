@@ -4,7 +4,7 @@ import { sha256 } from "../worker/src/api/native-auth";
 import { sessionTag } from "../worker/src/room";
 import { testRoom, type TestRoom } from "./helpers/room";
 
-// The native app's sign-in (worker/src/api/native-auth.ts, docs/native-app-plan.md §7.13): PKCE
+// The native app's sign-in (worker/src/api/native-auth.ts, native app plan §7.13): PKCE
 // through the usual GitHub callback, a one-time code, and revocable native sessions.
 afterEach(() => vi.unstubAllGlobals());
 

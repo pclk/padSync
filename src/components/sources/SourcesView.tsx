@@ -600,7 +600,7 @@ function RemoveDialog({ source, onClose }: { source: SourceEntity; onClose(): vo
 }
 
 /**
- * What the check against the file took out of a processed source (docs/course-generation-plan.md 1.3): quotes the
+ * What the check against the file took out of a processed source (course generation plan 1.3): quotes the
  * AI gave that weren't in the file as given, maths pages shown as pictures, OCR'd and skipped
  * pages. Opens over the page; nothing here changes the source.
  */

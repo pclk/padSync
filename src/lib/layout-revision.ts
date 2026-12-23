@@ -1,6 +1,6 @@
 import { PAGE_WIDTH, type SectionData } from "./types";
 
-// A section's layout revision (docs/native-app-plan.md §6.2, step 4.2): the hash of everything that
+// A section's layout revision (native app plan §6.2, step 4.2): the hash of everything that
 // decides where its printed content sits under ink. Two devices with the same revision draw the same
 // canonical artifact (src/lib/artifacts.ts), so handwriting stays on the line it was written on.
 //

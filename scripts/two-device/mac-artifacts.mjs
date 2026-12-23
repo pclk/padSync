@@ -1,4 +1,4 @@
-// The Mac app makes canonical layout artifacts (docs/native-app-plan.md §6.2, step 4.3) and the
+// The Mac app makes canonical layout artifacts (native app plan §6.2, step 4.3) and the
 // native iPad draws them: a padSync HTML page imported in the Mac's browser; the real Mac app
 // (a Debug build from mac/, signed in to the same local Worker) lays it out with WebKit and uploads
 // its vector PDF and geometry; the native iPad opening the notebook draws the Mac's artifact, not

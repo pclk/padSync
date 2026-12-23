@@ -4,7 +4,7 @@ import { listNotebooks, liveSections } from "./store";
 import type { SectionEntity } from "./types";
 import type { ArtifactGeometry } from "./artifact-geometry";
 
-// The Mac app makes the canonical artifacts (docs/native-app-plan.md §6.2, step 4.3) for the printed
+// The Mac app makes the canonical artifacts (native app plan §6.2, step 4.3) for the printed
 // pages on this account: the vector PDF of each page as the Mac lays it out, with its geometry,
 // so an iPad that opens the page draws exactly what the Mac shows and ink written on either stays
 // on the same line. The app draws them with an offscreen WebKit loading the same renderer the iPad

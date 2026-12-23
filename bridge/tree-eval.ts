@@ -1,4 +1,4 @@
-// How good a proposed concept tree is (docs/course-generation-plan.md 0.3): against a tree a person wrote for
+// How good a proposed concept tree is (course generation plan 0.3): against a tree a person wrote for
 // the course, and across repeated proposals. The tree decides what everything else is filed under,
 // and its ids never change once approved, so this is checked before the recipe is trusted.
 // Labels are matched by their words (a person reviews what didn't match); code only.

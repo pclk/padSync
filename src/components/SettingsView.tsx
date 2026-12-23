@@ -291,7 +291,7 @@ export function AccountSettings({ status }: { status: Status | null }) {
 type NativeSessionView = { id: string; label: string; createdAt: string; lastUsedAt: string; expiresAt: string; revokedAt: string | null };
 
 /**
- * The iPads and iPhones signed in with the native app (docs/native-app-plan.md 2.3): a lost one is
+ * The iPads and iPhones signed in with the native app (native app plan 2.3): a lost one is
  * signed out from here. Its socket closes at once; download links it already had stay valid for
  * their few minutes, nothing new is issued.
  */

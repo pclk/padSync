@@ -1361,4 +1361,5 @@ and numbers for `pipeline-eval compare --weights`.
 
 Use `tests/bridge-pipeline.test.ts` for bridge examples and
 `scripts/two-device/pipeline-workspace.mjs` for publication across clients.
-The historical design and evaluation plan is in `docs/course-generation-plan.md`.
+Evaluation runs that still need a person or a live model are listed in
+`docs/owner-checks.md`.

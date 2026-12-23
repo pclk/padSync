@@ -6,7 +6,7 @@ import { writeWeek } from "../bridge/compose";
 import type { AgentTask, Concept } from "../bridge/pipeline";
 import type { PageUnit } from "../bridge/pages";
 
-// A week's writing, a few batches at once (docs/course-generation-plan.md 3.3): faster, and the same result
+// A week's writing, a few batches at once (course generation plan 3.3): faster, and the same result
 // whatever order the batches finish in.
 
 const concepts: Concept[] = Array.from({ length: 9 }, (_, i) => ({ id: `C1.${i + 1}`, label: `Concept ${i + 1}`, parent: "C1", week: 1 }));

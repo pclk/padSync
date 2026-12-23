@@ -4,7 +4,7 @@ import PadData
 import PadModel
 import WebKit
 
-/// Makes canonical layout artifacts (docs/native-app-plan.md §6.2, step 4.3) for the page: an
+/// Makes canonical layout artifacts (native app plan §6.2, step 4.3) for the page: an
 /// offscreen WKWebView pool loads the same renderer the iPad app bundles (ios/renderer, built into
 /// ios/PadSync/Renderer and copied into this app), lays a section out at the page's width, measures
 /// it (src/lib/artifact-geometry.ts) and prints it to a vector PDF. The page asks on the

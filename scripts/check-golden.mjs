@@ -1,4 +1,4 @@
-// Fails when the committed golden fixtures (docs/native-app-plan.md step 0.3) differ from what the
+// Fails when the committed golden fixtures (native app plan step 0.3) differ from what the
 // TypeScript produces now: regenerates them into a temp tree and compares byte for byte, so a TS
 // change that alters a ported module's output can't land without updated goldens (and Swift).
 import { execFileSync } from "node:child_process";

@@ -1,4 +1,4 @@
-// The geometry of a section's printed content as laid out in this document (docs/native-app-plan.md
+// The geometry of a section's printed content as laid out in this document (native app plan
 // §6.2, steps 4.3 and 4.4): heights, each block's top, what a finger can do where (reveals, links,
 // folds, sources) and the text line by line. It travels with the section's canonical artifact (the
 // vector PDF of the same layout, worker/src/api/artifacts.ts), so a device drawing that PDF knows

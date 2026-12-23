@@ -281,8 +281,7 @@ comparability warning for heat and battery.
 For a repeatable web benchmark use a production build and a separate local
 Worker. The script seeds its own data and times user actions. Set
 `BENCH_PORT` if port 8791 is in use. Compare like-for-like runs and record
-the conditions and results alongside `PERF_LEDGER.md` and
-`docs/performance-plan.md`.
+the conditions and results in `PERF_LEDGER.md`.
 
 ```bash
 npm run build
@@ -395,6 +394,8 @@ node .claude/skills/ship/scripts/ship.mjs --targets worker,mac --config Release
 
 For planned work, keep the acceptance criteria, changed files, checks and
 observed results together in the relevant plan. Leave physical-device,
-credentialled or live-model checks pending until someone runs them.
+credentialled or live-model checks pending until someone runs them, and list
+them in `docs/owner-checks.md`. Remove a plan once it is built: its reasons
+belong in the guide and git keeps the rest.
 Use [History and decisions](#md-history-and-decisions) for the rationale
 behind past designs and update the matching chapter when behaviour changes.
