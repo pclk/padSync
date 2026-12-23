@@ -96,8 +96,12 @@ They can use work logins only when explicitly allowed for sub-agent use.
 
 ## The job loop
 
-`padsync-bridge.ts` holds one socket open to `/bridge`, which only ever hears `{t: "jobs"}`. When it
-hears it (or every so often as a backstop), it calls `POST /api/bridge/claim` with:
+`padsync-bridge.ts` keeps a socket open to `/bridge`. A `{t: "course"}` hint asks
+the production bridge to open the installed Mac app in the background for an
+iPhone request. The hint carries no path or arguments. `bridge/course-wake.ts`
+uses the same fixed launch as a scheduled scan. Course work must be enabled.
+
+On `{t: "jobs"}`, and periodically as a backstop, the bridge calls `POST /api/bridge/claim` with:
 
 - the agents it can run (Claude, Codex, Antigravity, as found on this Mac);
 - the features it supports: `chat`, `voice` (if speech is set up), `sources` and `pipeline` (unless

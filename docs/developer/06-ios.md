@@ -1,7 +1,7 @@
 # The iOS app
 
 One SwiftUI and UIKit app serves both devices. The iPad editor uses
-[[PencilKit|pencilkit]]. The iPhone focuses on card review, capture and reading.
+[[PencilKit|pencilkit]]. The iPhone focuses on card review, capture, reading and remote jobs.
 See [Philosophy](#md-philosophy) for device roles.
 
 ## Why native
@@ -16,7 +16,7 @@ Printed pages use shared [[layout artifacts|artifact]] or native layouts.
 ## How the app is put together
 
 The iPad sidebar opens Library, Books, Today, Cards and folders. The iPhone
-starts on Cards with a second tab for Capture. `NotebookScreen` hosts the
+opens on Cards with tabs for Capture and Jobs. `NotebookScreen` hosts the
 full-screen notebook. Both use the same native account and PadData store
 (`entity`, `event`, `meta` and `revision`). The share extension and widgets
 exchange files and state through the app group.
@@ -34,6 +34,7 @@ through **one route**, `AppModel.route`: `padsync://notebook/<id>?section=…&of
 | `PadSync/Library/` | Library, Books, Recently deleted, new notebooks, PDF and EPUB import. |
 | `PadSync/Notebook/` | The editor: `NotebookViewController` (the scrolling column, folding "Questions only" runs), `SectionView` (one page), `SolutionOverlay` (reveal, earlier correction, delayed checks), `MaterialSheet`, `PaperSheet`, `ExamBar`, `Contents`, `PageHistorySheet`, `TextBoxes` (incl. voice-note playback), `PDFStore`, and the rest. |
 | `PadSync/Cards/` | `CardsModel` (queue, answers, approvals, edits), the iPhone's review and approval (`PhoneCards`), the iPad's browse and edit (`CardsBrowser`), `CardReminders`, `JobCollector`. |
+| `PadSync/Jobs/` | The signed-in job list, new course requests, progress, recovery and cancellation. |
 | `PadSync/Capture/` | The iPhone's camera and voice capture to a notebook page. |
 | `PadSync/Chat/` | Prompts' outbox and client, the reply viewer, citations. |
 | `PadSync/Render/` | Printed pages: `PrintedContent` (which layout a page draws), `ArtifactView` (an artifact as tiles), `NativePageLayout` (this device's own layout of a page with no artifact yet), `PageActionsView` (its tap regions); and `RichText`, the flow renderer: Markdown with maths for card faces, replies and solutions. |
@@ -290,7 +291,7 @@ incomplete PDF copy can trigger another pass on that device.
 
 ## On the iPhone
 
-The phone opens on Cards. Its second tab is Capture. `PhoneShell` in
+The three tabs are Cards, Capture and Jobs. `PhoneShell` in
 `ios/PadSync/Shell/AppShell.swift` places Library and Settings under Account on Cards.
 
 - **Cards** first: review one card at a time by gesture (tap for the answer, swipe left for Again,
@@ -301,6 +302,9 @@ The phone opens on Cards. Its second tab is Capture. `PhoneShell` in
   suggestion from the iPad or Mac. If none is available, Quick captures collects them.
   The destination is fixed at capture time. An id derived from the capture prevents
   duplicates after a retry. Move lets you correct a destination after saving.
+- **Jobs** shows the account’s active work and 30 recent completions, failures
+  and cancellations. Search by course, notebook or question. A background helper
+  can stay active after the lead finishes.
 - **Library** opens a read-only notebook reader. Follow a notebook link to get there directly.
 - **Reminders** (`CardReminders.swift`): off until turned on in Settings, which is the only place
   that asks for permission. One reminder a day when cards are waiting, with Review now and Remind
@@ -309,6 +313,30 @@ The phone opens on Cards. Its second tab is Capture. `PhoneShell` in
 The iPad browses and edits cards and can display them for the phone remote. Remote
 commands are live socket messages. After a disconnect, the phone discovers the display
 again. Ordinary solo review saves locally and can sync later.
+
+### Start and control jobs
+
+Sign in to the same account on both devices. In **Jobs**, tap **+**, choose a
+course and pick **Scan folder** or **Process pending files**. Choose the desktop
+that holds your course settings. **Mac app** is the default. **Desktop browser**
+uses a signed-in desktop tab. The bridge runs on the Mac in either case.
+A request can wait for the desktop even after you put the phone away.
+
+| In Jobs | What you can do |
+| --- | --- |
+| Waiting, uploading or queued | Check which desktop is needed or cancel the request. |
+| Course run | Pause after current calls, resume, change the model or limits for this run, retry a blocked call or ask for one retry of failed files during reading. |
+| Upcoming pages | Choose a week to write next, skip or restore it, or change instructions for remaining weeks. Preview drafts and approve, hold or reject a checked revision. |
+| Chat or AI task | Cancel the job. |
+| Helper in a chat or course run | **Stop helper** asks the bridge to stop just that helper. |
+| Finished | Check the outcome. Open Sources on the submitting desktop for plans or changes that need review. |
+
+`PhoneJobs.swift` reads short summaries while Jobs is visible. It groups
+socket hints and refreshes after each command. Pull down to refresh manually.
+A failed refresh disables commands until the phone reconnects. The phone
+never saves commands for offline replay. Cancelling leaves already published
+pages in place. See [Courses and the pipeline](#md-courses-and-the-pipeline)
+for how the desktop picks up a request.
 
 ## Building and installing
 

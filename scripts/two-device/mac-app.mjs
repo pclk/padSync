@@ -177,6 +177,78 @@ async function closeApp() {
   clearTimeout(timer);
 }
 
+// Exercise the iPhone wire contract from the other signed-in device. Start
+// while WebKit is cold and no course panel has ever been opened on the Mac.
+async function phoneCourseJobs(notebook, bridge) {
+  const courseId = "remote-" + notebook, now = Date.now();
+  const phone = async (path, data) => {
+    const response = await ipad.page.request.fetch(BASE + path, {
+      method: data ? "POST" : "GET", ...(data && { data, headers: { origin: BASE } }),
+    });
+    if (!response.ok()) throw new Error(path + " " + await response.text());
+    return response.json();
+  };
+  const start = async (action) => {
+    const { id } = await phone("/api/jobs/course-requests", { requestId: crypto.randomUUID(), courseId, action, target: "mac" });
+    const ready = await until(async () => {
+      const job = (await phone("/api/jobs/overview")).jobs.find(j => j.id === id);
+      if (job?.error) throw new Error(job.error);
+      return job?.status === "queued";
+    }, 30000, 250);
+    if (!ready) {
+      const { webStarted, url, nativeSyncStatus } = await state();
+      const web = webStarted && await inApp('return { service: !!window.padsyncMaterials?.courseRequests, ready: document.readyState }').catch(e => e.message);
+      throw new Error("Mac did not prepare " + action + " " + JSON.stringify({ webStarted, url, nativeSyncStatus, web }));
+    }
+    const { job } = await api("POST", "/api/bridge/claim", {
+      agents: ["claude", "codex", "antigravity"], features: ["pipeline", "sources"], notebookId: courseId,
+    }, bridge);
+    check(job?.id === id && (await state()).nativePath === "/", "Remote " + action + " keeps its job id and leaves the Mac on Library");
+    return job;
+  };
+  await api("POST", "/api/sync", { since: 0, events: [], changes: [{
+    id: courseId, notebookId: courseId, parentId: "", kind: "folder", deleted: 0, hlc: now + "-0001-remote",
+    data: { name: "Remote", createdAt: now, course: { code: "REMOTE", concepts: [{ id: "C1", label: "Logic", week: 1 }] } },
+  }] });
+  const scan = await start("scan");
+  check(scan.kind === "sources" && JSON.parse(scan.question).course === "REMOTE", "Scan uses the synced course code");
+  await api("POST", "/api/bridge/jobs/" + scan.id, {
+    claimId: scan.claimId, status: "done", files: [{ path: "scan.json", mime: "application/json", text: JSON.stringify({
+      version: 1, course: "REMOTE", folder: "REMOTE", found: true, scannedAt: now, skipped: [],
+      files: [{ path: "Week 1 Notes.md", class: "readable", size: 600, mtime: now, sha256: "notes" }],
+    }) }],
+  }, bridge);
+  const syncedFile = async () => {
+    const { changes } = await phone("/api/sync", { since: 0, events: [], changes: [] });
+    return changes.find(s => s.notebookId === courseId && s.kind === "source" && s.data.fingerprint === "notes");
+  };
+  const file = await until(syncedFile, 20000, 250);
+  if (!file) {
+    const mac = await inApp(`
+      const db = await new Promise(ok => { const q = indexedDB.open("padsync"); q.onsuccess = () => ok(q.result); });
+      const q = db.transaction("entities").objectStore("entities").index("kind").getAll("source");
+      return await new Promise(ok => { q.onsuccess = () => ok(q.result); });
+    `);
+    throw new Error("Scanned source missing from sync. Mac rows " + JSON.stringify(mac));
+  }
+  check(file.value.data.state === "new", "The Mac reconciles a phone scan and syncs its new source back");
+  const run = await start("process");
+  const plan = JSON.parse(run.files.find(f => f.path === "pipeline.json").text);
+  check(plan.step === "process" && plan.only?.length === 1 && plan.only[0] === file.value.id, "Processing uses the pending file on the Mac");
+  await phone("/api/jobs/" + run.id + "/workspace", { paused: true, instructions: "Add examples" });
+  const paused = (await phone("/api/jobs/overview")).jobs.find(j => j.id === run.id);
+  check(paused.progress.status === "Paused" && paused.instructions === "Add examples", "The queue reflects remote controls");
+  await phone("/api/jobs/" + run.id + "/workspace", { paused: false });
+  await api("POST", "/api/bridge/jobs/" + run.id, {
+    claimId: run.claimId, status: "done", files: [{ path: "result.json", mime: "application/json", text: JSON.stringify({
+      version: 1, course: "REMOTE", step: "process", processed: [{ id: file.value.id, fingerprint: "notes", units: 1, dropped: 0, events: 0 }],
+      failed: [], skipped: [], pages: [], deferredWeeks: [], touched: [], warnings: [],
+    }) }],
+  }, bridge);
+  const published = await until(async () => (await syncedFile())?.data.processed?.fingerprint === "notes", 20000, 200);
+  check(!!published, "The submitting desktop publishes the phone-started processing result");
+}
+
 async function nativeShell(notebook, bridge) {
   async function snapshot(name, size) {
     if (!process.env.SHOTS) return;
@@ -231,7 +303,7 @@ async function nativeShell(notebook, bridge) {
   check(afterNativeNav.nativePath === "/", "A course page without its course opens the Library", afterNativeNav.nativePath);
   check(afterNativeNav.shellMode === "native" && afterNativeNav.webStarted === false, "Notebook + Native Chat, Settings, and Library open with zero WebKit boot", JSON.stringify({ shellMode: afterNativeNav.shellMode, webStarted: afterNativeNav.webStarted }));
 
-  // The inline controls start the shared job service when the course opens, before any button press.
+  await phoneCourseJobs(notebook, bridge);
   const courseId = "course-" + notebook;
   const now = Date.now();
   const row = (id, kind, data, n) => ({ id, kind, notebookId: courseId, parentId: "", deleted: 0, data, hlc: `${now}-000${n}-maccheck` });

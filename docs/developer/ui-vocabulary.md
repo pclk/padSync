@@ -18,6 +18,7 @@ the Mac browser chat still uses **Latency trace** and **Copy latency report**.
 | **Review**, **Browse**, **To approve** | Approve tab, Pending | desktop web tabs. The phone calls the queue **Approve** | P-50 |
 | **Chats** | Threads, Conversations | the list of every conversation. One conversation is a **chat** | P-49, L-086 |
 | **Sources** | Sources and pipeline, Pipeline | a course's files, study pages and setup | P-38 |
+| **Jobs** | Job manager | the iPhone tab for starting course work and controlling jobs |  |
 | **Course files and jobs** | Pipeline | the link to Sources from elsewhere | L-020 |
 | **Recently deleted** | Trash, Recently Deleted | in navigation and in prose | L-026 |
 | **Settings** → **Account and sync** | Account / Sync split | one section on every device | L-096 |

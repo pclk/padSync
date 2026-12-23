@@ -1,7 +1,7 @@
 # padSync
 
 Write on the iPad, follow the page and ask questions on the Mac, then review
-cards or capture material on the iPhone. Notebook edits save on the device.
+cards, capture material or manage Mac jobs on the iPhone. Notebook edits save on the device.
 Signed-in clients sync through a Cloudflare Worker. A separate bridge on the
 Mac runs AI and course jobs using the tools installed there.
 

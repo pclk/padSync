@@ -21,6 +21,7 @@ Git history contains the original design notes and implementation sequence.
 | 19–20 Dec | Direct page generation and handwriting review became separate workflows. |
 | 21 Dec | The native Mac canvas added paste and drop for text and images, with resizing and image cropping. |
 | 23 Dec | Study pages became complete by themselves: their pictures travel apart from the 2 MB result that used to drop them, each sentence opens its source in place, and the textbook joins each week in blocks of its own. |
+| 23 Dec | The iPhone gained Jobs. It can start scans and processing and control work on the Mac while the desktop continues to publish results. |
 
 ## Why it is built this way
 

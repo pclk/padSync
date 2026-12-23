@@ -87,7 +87,7 @@ unless the current request says otherwise. Skip this workflow when the turn made
 - Don't create feature branches unless asked: the owner commits straight to `main` (or the branch
   the checkout is on). Other sessions often share this checkout, so stage only files you changed.
 - The iPad (native app) is the main study device; the Mac manages the app and talks to the AI; the
-  iPhone reviews and approves cards and captures. Judge UI work against the device it belongs on
+  iPhone reviews and approves cards, captures material and controls Mac jobs. Judge UI work against the device it belongs on
   (`docs/developer/00-philosophy.md`, "The role of each device").
 - Physical devices, their names and connection: `node .claude/skills/ship/scripts/install.mjs --list`
   — don't ask the owner for them.

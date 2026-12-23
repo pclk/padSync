@@ -1,6 +1,6 @@
 import { automaticModels, modelSetting, modelSummary, pipelineModels, refreshPipelineModels, taskLabels, type ModelEdit } from "./course-models";
 import { defaultWorkflow, roleDefaults, roles, type Workflow, type Use } from "../../bridge/course-workflow";
-import { courseModels, editCourseModels, preserveCourseModels, approveReadingPlan, pendingReviews, activeCourseJobs, cancelCourseJob, courseKeys, processFilesNow, read, startPipeline, startScan, type ReadingReport, type RunRecord, writeValue } from "./course-jobs";
+import { checkCourseRequests, courseModels, editCourseModels, preserveCourseModels, approveReadingPlan, pendingReviews, activeCourseJobs, cancelCourseJob, courseKeys, processFilesNow, read, startPipeline, startScan, type ReadingReport, type RunRecord, writeValue } from "./course-jobs";
 import { changeControls, pipelineCommand, readWorkspace } from "./pipeline-workspace";
 import { handwritingSettings, learningSettings, inLectureGroup, qualityControls, courseWeeks, defaultPlan, editPlan, estimateFiles, pickerWeeks, scopeWeeks, selectedTopics, sourceSelection, type PlanEdit } from "./source-plan";
 import { DEFAULT_PROCESSING, processingFor, PRESETS, type Preset } from "./course-processing";
@@ -12,8 +12,10 @@ import { courseWarnings } from "./course-warnings";
 import { approveWaitingWeek, proposedTopics, rereadWeek, startWeekTopics, topicsOf } from "./week-topics";
 import type { FolderEntity } from "./types";
 
-interface Request {
+type Request = ({ action: "courseRequests" } | {
   courseId: string;
+  action: "weekTopics" | "rereadWeek" | "nativeTool" | "renderInk" | "ink" | "decideInk" | "models" | "workflow" | "approveReading" | "dismissReading" | "assign" | "sourcePlan" | "inspect" | "workspace" | "command" | "configure" | "review" | "scan" | "concepts" | "approve" | "dismiss" | "processFiles" | "process" | "cancel" | "pages";
+}) & {
   workflow?: Workflow;
   modelEdit?: ModelEdit;
   changes?: Record<string,Use>;
@@ -25,7 +27,6 @@ interface Request {
   week?: number;
   /** approve: read the week again straight away, once its topics are in. */
   rewrite?: boolean;
-  action: "weekTopics" | "rereadWeek" | "nativeTool" | "renderInk" | "ink" | "decideInk" | "models" | "workflow" | "approveReading" | "dismissReading" | "assign" | "sourcePlan" | "inspect" | "workspace" | "command" | "configure" | "review" | "scan" | "concepts" | "approve" | "dismiss" | "processFiles" | "process" | "cancel" | "pages";
   op?: string;
   jobId?: string;
   keep?: string[];
@@ -43,6 +44,7 @@ interface Request {
 // SwiftUI can call this without mounting a route or moving the shared web view.
 const submitting = new Set<string>();
 export async function macMaterials(request: Request) {
+  if (request.action === "courseRequests") return checkCourseRequests();
   const { courseId, action, jobId, preset } = request;
   if (action === "nativeTool") return (await import("./mac-tools")).runTool(courseId, request.op, request.note);
   if (action === "workspace") return (await import("./mac-sources")).nativeSources({ ...request, op: request.op ?? "" });

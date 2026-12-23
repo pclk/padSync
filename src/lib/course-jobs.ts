@@ -1,4 +1,5 @@
 import { defaultWorkflow, type Workflow, type Use, type SourceProposal, type Coverage } from "../../bridge/course-workflow";
+import { nanoid } from "nanoid";
 import { useLiveQuery } from "dexie-react-hooks";
 import { courseWarnings } from "./course-warnings";
 import { useEffect, useMemo, useSyncExternalStore } from "react";
@@ -8,12 +9,12 @@ import { describeEstimate, estimateRun } from "./pipeline-estimate";
 import { effectiveModels, modelChoiceFor, refreshPipelineModels, savePipelineModels, singleModel, taskSettings, validateModels,
   type CourseModelOption, type CourseSelection, type ModelEdit } from "./course-models";
 import { taskModel } from "./task-models";
-import { db } from "./db";
+import { db, deviceKind, getMeta } from "./db";
 import { progressLines, runFraction, type PipelineProgress } from "./pipeline-progress";
 export { runFraction } from "./pipeline-progress";
 import { readWorkspace, type Controls } from "./pipeline-workspace";
-import { planPage, writePagePlan, applyResult, applySummary, parseResult, requestPipeline, weeksWithInk, type ApplySummary, type ReadingReceipt, type PipelineResult, type PipelineStep } from "./pipeline";
-import { courseNotebooks, courseSources, downloadSummary, parseScanJob, requestScan, saveScan, summary } from "./sources";
+import { planPage, writePagePlan, applyResult, applySummary, parseResult, pipelineJobBody, requestPipeline, weeksWithInk, type ApplySummary, type ReadingReceipt, type PipelineResult, type PipelineStep } from "./pipeline";
+import { courseNotebooks, courseSources, downloadSummary, parseScanJob, requestScan, scanJobBody, saveScan, summary } from "./sources";
 import { cardStates, liveCards } from "./cards";
 import { courseStudy } from "./study";
 import { priorities } from "./priority";
@@ -69,6 +70,8 @@ export interface CourseJob {
   /** A job queued by the one before it for what that one left (plan 3.1): how many links so far. */
   chain?: number;
   scheduled?: boolean;
+  /** Keep collecting a phone request if the Mac app quits before it finishes. */
+  fromPhone?: boolean;
   syllabus?: string;
   workflow?: Workflow;
   review?: Omit<ReadingPlan, "jobId" | "proposal">;
@@ -391,7 +394,7 @@ async function queueAssignments(folder: FolderEntity, picked?: string[], afterSc
     policy: { ...defaultPolicy, maxCalls, maxTokens, mechanicalModel },
   }, {}, processing.model, sources.filter(s => ids.has(s.id)));
   add({ id, courseId: folder.id, code: course.code, kind: "assign", at: Date.now(), count: pending.length,
-    processing, syllabus: syllabusKey(course), scheduled: afterScan?.scheduled });
+    processing, syllabus: syllabusKey(course), scheduled: afterScan?.scheduled, fromPhone: afterScan?.fromPhone });
   return id;
 }
 
@@ -441,9 +444,9 @@ export async function processFilesNow(folder: FolderEntity, files: Record<string
  * A pipeline step for a course, on the Mac. Proposing concepts clears the proposal waiting to be reviewed.
  * `background`: nobody pressed anything (a schedule, a refresh), so it doesn't wait for a reload.
  */
-export async function startPipeline(folder: FolderEntity, step: PipelineStep, extra: Parameters<typeof requestPipeline>[2] = {}, opts: { background?: boolean; chain?: number; processing?: Processing; workflow?: Workflow; approved?: ReadingPlan; direct?: Record<string,string>; week?: number } = {}) {
+export async function startPipeline(folder: FolderEntity, step: PipelineStep, extra: Parameters<typeof requestPipeline>[2] = {}, opts: { request?: CourseRequest; fromPhone?: boolean; background?: boolean; chain?: number; processing?: Processing; workflow?: Workflow; approved?: ReadingPlan; direct?: Record<string,string>; week?: number } = {}) {
   // The Mac app updates its hidden page itself before it asks (mac/PadSyncMac/Sources/MacMaterialsView.swift).
-  if (!opts.background && !opts.chain && !inMacApp()) await requireNewestBuild();
+  if (!opts.background && !opts.chain && (!inMacApp() || opts.request)) await requireNewestBuild();
   if (step === "assign") {
     const id = await queueAssignments(folder, extra.only);
     if (!id) throw new Error("No unassigned files to match. Check the approved topics and file selection.");
@@ -513,6 +516,7 @@ export async function startPipeline(folder: FolderEntity, step: PipelineStep, ex
       if (blocked) throw new Error(blocked.name + " · " + blocked.reason);
     }
     count = selection.files.length;
+    if (opts.request && !count) throw new Error("No pending files match the course settings. Scan the folder or check Sources.");
     extra.quality = {...plan.quality};
     if (plan.teaching==="faithful") extra.maxMathsPages = selected.maxMathsPages;
     else {
@@ -530,7 +534,7 @@ export async function startPipeline(folder: FolderEntity, step: PipelineStep, ex
         criteria:workflow.criteria, locked:workflow.locked, rounds:workflow.rounds, approved:opts.approved?.proposal };
       extra.sourceWeeks = selection.sourceWeeks;
     }
-    if (adaptive || plan.lectureGroup || selection.rows.some(r => r.reason.startsWith("Duplicate of ") || r.reason === "Check uncertain week match") || Object.keys(selection.pageRanges).length || selected.excludeBookPdfs || selection.scope || Object.keys(plan.files).length || sources.some(s=>s.data.processed?.parts?.length)) {
+    if (opts.request || adaptive || plan.lectureGroup || selection.rows.some(r => r.reason.startsWith("Duplicate of ") || r.reason === "Check uncertain week match") || Object.keys(selection.pageRanges).length || selected.excludeBookPdfs || selection.scope || Object.keys(plan.files).length || sources.some(s=>s.data.processed?.parts?.length)) {
       if (!count) throw new Error("No files left to process. Check weeks, pages and held files in Inspect sources.");
       if (!extra.only) extra.reusePending = true;
       extra.only = selection.files.map(s => s.id);
@@ -550,9 +554,12 @@ export async function startPipeline(folder: FolderEntity, step: PipelineStep, ex
     extra.inkDecisions=reviews.flatMap(({data:r})=>r.decision && (!extra.weekScope || extra.weekScope.includes(r.week)) &&
       (!extra.weeksToRender || extra.weeksToRender.includes(r.week)) ? [r.decision] : []);
   }
-  const id = await requestPipeline(folder, step, extra, {}, processing.model, sources);
+  const id = opts.request?.id ?? await requestPipeline(folder, step, extra, {}, processing.model, sources);
   if (step === "concepts") writeValue(courseKeys(folder.id).proposal, null);
-  add({ id, courseId: folder.id, code: folder.data.course?.code ?? folder.data.name, kind: step, processing, workflow, review, weekScope:extra.weekScope, receipts:extra.receipts, at: Date.now(), ...(count !== undefined ? { count } : {}), ...(opts.chain ? { chain: opts.chain } : {}) });
+  const job: CourseJob = { id, courseId: folder.id, code: folder.data.course?.code ?? folder.data.name, kind: step, processing, workflow, review, weekScope:extra.weekScope, receipts:extra.receipts, at: Date.now(), ...(count !== undefined ? { count } : {}), ...(opts.chain ? { chain: opts.chain } : {}) };
+  if (opts.fromPhone) job.fromPhone = true;
+  if (opts.request) return submitRequested(opts.request, job, pipelineJobBody(folder, sources, step, extra, {}, processing.model));
+  add(job);
   return id;
 }
 
@@ -577,6 +584,7 @@ export async function cancelCourseJob(id: string) {
 // ── Polling and applying ─────────────────────────────────────────────────────────────────────
 
 interface ServerJob {
+  courseOwner?: string;
   control?: Controls;
   status: "uploading" | "queued" | "running" | "done" | "error" | "cancelled";
   output: string;
@@ -753,7 +761,7 @@ async function finish(job: CourseJob, done: ServerJob) {
   if (next.length && (job.chain ?? 0) < MAX_CHAIN) {
     const folder = await course(job.courseId);
     const receipts = job.receipts ?? result.processed.map(({id,fingerprint,parts})=>({id,fingerprint,parts}));
-    if (folder) await startPipeline(folder, "pages", { weeksToRender: next, weekScope:job.weekScope, receipts, routing: result.routing }, { chain: (job.chain ?? 0) + 1, processing: job.processing, workflow: job.workflow }).catch((e: Error) => writeValue(keys.notes, `Couldn't queue weeks ${next.join(", ")}: ${e.message}`));
+    if (folder) await startPipeline(folder, "pages", { weeksToRender: next, weekScope:job.weekScope, receipts, routing: result.routing }, { chain: (job.chain ?? 0) + 1, fromPhone: job.fromPhone, processing: job.processing, workflow: job.workflow }).catch((e: Error) => writeValue(keys.notes, `Couldn't queue weeks ${next.join(", ")}: ${e.message}`));
   }
   if (job.kind === "concepts") {
     writeValue<{ jobId: string; result: PipelineResult }>(keys.proposal, { jobId: job.id, result });
@@ -947,7 +955,7 @@ async function syncWake() {
   if (!canUseMacNative()) return;
   const days = Object.keys(localStorage).filter(k => k.startsWith("padsync.pipeline.daily.") && !k.endsWith(".last"))
     .map(k => ({ time: read(k, ""), last: localStorage.getItem(k + ".last") ?? "" })).filter(d => !!d.time);
-  const pending = days.length > 0 && jobs().length > 0;
+  const pending = jobs().some(j => days.length > 0 || j.fromPhone) || Object.keys(localStorage).some(k => k.startsWith(STAGED));
   const state = JSON.stringify([days,pending]);
   if (wakeState === state) return;
   wakeState = state;
@@ -976,11 +984,139 @@ export async function scheduledScans(now = new Date()) {
   }
 }
 
+// The phone never fabricates a pipeline.json or publishes the result. The
+// selected desktop prepares the same job as Sources, including review gates.
+// Record its collector metadata *before* sending. If the reply gets lost,
+// only the desktop whose submission won can collect the result after reload.
+interface CourseRequest { id: string; courseId: string; kind: "sources" | "pipeline"; target: "mac" | "browser" }
+const STAGED = "padsync.courseRequest.";
+
+async function supply(request: CourseRequest, owner: string, data: { job: unknown } | { error: string }) {
+  const res = await fetch(`/api/jobs/${request.id}/prepare`, {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ owner, target: request.target, ...data }),
+  });
+  if (res.status === 409) return false;
+  if (res.status === 400 && "job" in data) throw new Error("Check the size of the course files and the model settings in Sources.");
+  if (!res.ok) throw new Error(`Could not send course inputs (HTTP ${res.status}).`);
+  return (await res.json()).queued as boolean;
+}
+
+async function submitRequested(request: CourseRequest, job: CourseJob, body: unknown) {
+  job.fromPhone = true;
+  const owner = nanoid();
+  const key = STAGED + request.id;
+  localStorage.setItem(key, JSON.stringify({ job, owner }));
+  void syncWake();
+  if (await supply(request, owner, { job: body })) {
+    freshJobs();
+    add(job);
+  }
+  localStorage.removeItem(key);
+  void syncWake();
+  return request.id;
+}
+
+async function recoverSubmission(id: string) {
+  const key = STAGED + id;
+  const raw = localStorage.getItem(key);
+  if (!raw) return;
+  const { job, owner } = JSON.parse(raw) as { job: CourseJob; owner: string };
+  const remote = await getJob(id);
+  if (remote?.courseOwner === owner && !freshJobs().some(j => j.id === id)) add(job);
+  localStorage.removeItem(key);
+  void syncWake();
+}
+
+async function prepareRequested(request: CourseRequest) {
+  const { courseId, id } = request;
+  const folder = await course(courseId);
+  const code = folder?.data.course?.code;
+  if (!folder || folder.deleted || !code) throw new Error("Sync the course on the desktop and try again.");
+  if (freshJobs().some(j => j.courseId === courseId)) throw new Error("Wait for the last course update to finish.");
+  if (request.kind === "sources") {
+    return submitRequested(request, { id, courseId, code, kind: "scan", at: Date.now() }, scanJobBody(courseId, code));
+  }
+  const keys = courseKeys(courseId);
+  if (!folder.data.course?.concepts?.length) throw new Error("Approve the course topics in Sources first.");
+  if (read(keys.proposal, null) || read(keys.readingPlan, null) || (await pendingReviews(courseId)).length)
+    throw new Error("Review the pending course changes in Sources first.");
+  return startPipeline(folder, "process", { reusePending: true }, { request });
+}
+
+// A native Mac hint may arrive before the page's idle callback or its socket.
+let checkRequests: (() => Promise<void>) | undefined;
+export function checkCourseRequests() {
+  startCourseJobs();
+  return checkRequests?.();
+}
+
+function listenForCourseRequests() {
+  const target = inMacApp() ? "mac" : "browser";
+  if (target === "browser" && deviceKind() !== "desktop") return;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let busy = false, again = false;
+  let afterSync: (() => void) | undefined;
+  const schedule = (ms = 0) => {
+    clearTimeout(timer);
+    timer = setTimeout(check, ms);
+  };
+  async function check() {
+    if (busy) { again = true; return; }
+    busy = true;
+    try {
+      for (const key of Object.keys(localStorage).filter(k => k.startsWith(STAGED))) {
+        const id = key.slice(STAGED.length);
+        await once(id, () => recoverSubmission(id));
+      }
+      const response = await fetch("/api/jobs/course-requests?target=" + target, { cache: "no-store" });
+      if (!response.ok) {
+        if (response.status >= 500) schedule(10000);
+        return;
+      }
+      const { requests, head } = await response.json() as { requests: CourseRequest[]; head: number };
+      afterSync?.();
+      afterSync = undefined;
+      if (!requests.length) return;
+      // A newly opened collector may still be downloading its first snapshot.
+      if ((await getMeta<number>("cursor") ?? 0) < head || await getMeta("snapshot")) {
+        const sync = await import("./sync");
+        afterSync = sync.subscribeSync(() => {
+          if (sync.getSyncState().status === "synced") void check();
+        });
+        sync.requestSync(0, "course request");
+        schedule(3000);
+        return;
+      }
+      for (const request of requests) await once(request.id, async () => {
+        try { await prepareRequested(request); }
+        catch (e) {
+          // A dropped response may mean this desktop already owns the job.
+          // The room accepts an error only while still awaiting inputs.
+          await supply(request, nanoid(), { error: (e as Error).message.slice(0, 1000) || "Could not start the course job." });
+          await recoverSubmission(request.id);
+        }
+      });
+    } catch {
+      schedule(10000);
+    } finally {
+      busy = false;
+      if (again) { again = false; schedule(); }
+    }
+  }
+  checkRequests = check;
+  onRoomFrame(f => { if (f.t === "job" && f.courseRequest === target) schedule(); });
+  window.addEventListener("online", () => schedule());
+  window.setInterval(() => { if (!roomSocketOpen()) schedule(); }, 60000);
+  schedule();
+}
+
 /** Starts this tab's loop (idempotent). Course jobs started in other tabs show up here too. */
 export function startCourseJobs() {
   if (started || typeof window === "undefined") return;
   started = true;
   migrate();
+  listenForCourseRequests();
   void scheduledScans();
   window.setInterval(() => void scheduledScans(), 60_000);
   window.addEventListener("storage", (e) => {

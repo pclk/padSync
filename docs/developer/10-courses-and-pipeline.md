@@ -92,6 +92,29 @@ The web collector stores jobs in [[localStorage|localstorage]], coordinates
 same-profile tabs with [[Web Locks|web-locks]] where supported and records
 receipts to prevent duplicate application.
 
+### Start from the iPhone
+
+In **Jobs → +**, choose **Scan folder** to discover files. Wait for the
+desktop to apply the scan. Then use **Process pending files** to read eligible
+new, changed and failed files. The desktop applies its current week scope,
+page selections, holds, processing preset and model preferences. Approve the
+topics first. Pending proposals, reading plans or changes to existing pages
+can block processing. Assisted mode produces a plan to approve in Sources.
+
+The phone defaults to **Mac app**. Choose **Desktop browser** for a course
+managed in a browser profile. Keep the intended profile open because the
+first eligible desktop of that type to prepare the request owns the result.
+`src/lib/course-jobs.ts` waits for sync, saves the information it needs for
+review, then supplies inputs for the same job id. If the reply gets lost,
+the desktop checks the owner before collecting a result. Closing the phone
+doesn’t interrupt processing.
+
+Open the run in **Jobs** to see progress or change the next steps. A pause
+allows current calls to finish. Changing the model from the phone replaces
+the model for future calls, including image reading, and clears the run’s
+fallback list. Restore the original models to undo that override. The
+desktop still handles saved preferences and final review of existing pages.
+
 ## Sources: what files the course has
 
 **Update sources** submits a `sources` job. After downloading linked Canvas

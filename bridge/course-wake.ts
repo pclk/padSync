@@ -20,12 +20,11 @@ export function wakeDue(state: { pending?: boolean; days?: unknown }, now: Date)
 export function watchCourseWake(log: (message: string) => void) {
   const path = join(homedir(), "Library/Application Support/padSync/course-wake.json");
   let retry = 0;
-  async function check() {
+  async function check(requested = false) {
     if (Date.now() < retry) return;
     const raw = await readFile(path, "utf8").catch(() => null);
-    if (!raw) return;
-    const state = JSON.parse(raw);
-    if (!wakeDue(state, new Date())) return;
+    const state = raw ? JSON.parse(raw) : {};
+    if (!requested && !wakeDue(state, new Date())) return;
     if (Number.isSafeInteger(state.pid) && state.pid > 0) {
       try {
         process.kill(state.pid, 0);
@@ -41,4 +40,5 @@ export function watchCourseWake(log: (message: string) => void) {
   const tick = () => void check().catch((e) => log("Schedule check failed: " + e.message));
   tick();
   setInterval(tick, 60000).unref();
+  return () => void check(true).catch(e => log("Course request wake failed: " + e.message));
 }

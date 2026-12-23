@@ -181,6 +181,23 @@ A [[job]] is a piece of work for the Mac. There are four kinds:
 | `sources` | Scanning a course folder on the Mac. |
 | `pipeline` | Course processing, from an individual step to a multi-stage run with its own workspace. |
 
+### Phone requests and controls
+
+`GET /api/jobs/overview` requires a signed-in session. It lists active work
+across notebooks, recent jobs, course helpers and chat helpers still working
+after a reply.
+It skips deleted chats. Summaries include short question previews, status,
+progress and controls. Files, answer text and page markup stay out of the list.
+
+`POST /api/jobs/course-requests` reserves one job id for the phone’s request.
+The room checks the course and refuses a second start while the course is busy.
+It holds the row in `uploading` until the selected desktop supplies inputs.
+Desktop clients check `GET /api/jobs/course-requests?target=mac` or
+`?target=browser` at startup and on a socket hint. The first valid
+`POST /api/jobs/:id/prepare` records the owner and releases the job to the
+bridge, or reports why the desktop could not prepare it. Cancelling first
+prevents a late submission. Abandoned requests expire with unfinished uploads.
+
 ### A job's life
 
 ![After more than ten minutes without an update, run B can reclaim the job. Run A’s previous claim id is stale.](figures/job-lease.svg)

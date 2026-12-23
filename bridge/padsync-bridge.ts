@@ -238,8 +238,8 @@ async function status() {
 }
 
 /** Calls `onChange` when padSync queues a job, over the bridge's socket to the sync room (bridge/room.ts). */
-function watchJobs(api: BridgeApi, onChange: () => void, onStatus: (s: LiveStatus) => void, ready: (signal: AbortSignal) => Promise<void>) {
-  return watchRoom({ ticket: async (signal) => (await api.live({ signal })).room ?? null, onChange, onStatus, ready, onSender: (send) => (roomSend = send) });
+function watchJobs(api: BridgeApi, onChange: () => void, onStatus: (s: LiveStatus) => void, ready: (signal: AbortSignal) => Promise<void>, onCourseRequest?: () => void) {
+  return watchRoom({ onCourseRequest, ticket: async (signal) => (await api.live({ signal })).room ?? null, onChange, onStatus, ready, onSender: (send) => (roomSend = send) });
 }
 
 /** Aborted on SIGTERM/SIGINT so the running agent is stopped and its job directory removed. */
@@ -1379,7 +1379,8 @@ async function run() {
     log(`speech: ${uv}, loading the voice model`);
     void speech.start().catch(() => {});
   } else log(speechCfg ? "speech: uv not found, voice messages are off (brew install uv)" : "speech: turned off in the config");
-  if (process.platform === "darwin" && cfg.sources !== false && new URL(cfg.server).origin === "https://p.siew.dev") watchCourseWake(log);
+  const wakeForCourse = process.platform === "darwin" && cfg.sources !== false && new URL(cfg.server).origin === "https://p.siew.dev"
+    ? watchCourseWake(log) : undefined;
   const features = ["chat", ...(speech ? ["voice"] : []), ...(cfg.sources === false ? [] : ["sources", "pipeline"])];
   // Course jobs (Update sources with its downloads, the pipeline) can run for an hour: they run
   // beside the claim loop, so chats go on, and side by side, so proposing one course's concepts
@@ -1508,6 +1509,7 @@ async function run() {
       live = s === "live";
     },
     (signal) => wake.steady(signal),
+    wakeForCourse,
   );
   expectTurn = () => endNap?.();
   shutdown.signal.addEventListener("abort", () => {

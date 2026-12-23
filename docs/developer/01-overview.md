@@ -12,7 +12,7 @@ On Mac, open **Help → Help and Developer Documentation** to search offline.
 
 | Program | Responsibility | Start reading here |
 | --- | --- | --- |
-| iPad and iPhone app | SwiftUI and UIKit screens, [[PencilKit|pencilkit]] writing, card review, captures, offline files and changes | `ios/PadSync/PadSyncApp.swift` and `ios/PadSync/Shell/AppShell.swift` |
+| iPad and iPhone app | SwiftUI and UIKit screens, [[PencilKit|pencilkit]] writing, card review, captures, remote jobs, offline files and changes | `ios/PadSync/PadSyncApp.swift` and `ios/PadSync/Shell/AppShell.swift` |
 | Mac app | Native library, notebook reader and image/text editor, chat, dialogue, review, course management, settings and window lifecycle | `mac/PadSyncMac/App/AppDelegate.swift` and `mac/PadSyncMac/Shell/MacShellView.swift` |
 | Web app | The browser UI, installable [[PWA|pwa]], optional Mac writing editor and services used by native Mac tools | `src/main.tsx` and `src/components/AppShell.tsx` |
 | Cloudflare [[Worker|worker]] | Static site, sign-in, sync, chat, job queue, file access and live message routing | `worker/src/index.ts`, `worker/src/room.ts` and `worker/src/api/` |
@@ -76,7 +76,7 @@ and card edits enter ordinary sync only after acceptance.
 | --- | --- | --- |
 | iPad | Study, annotate, send a selection, inspect a reply | `ios/PadSync/Notebook/`, `ios/PadSync/Chat/` |
 | Mac | Follow, edit images and text, manage files, talk to the AI, inspect results, run courses | `mac/PadSyncMac/Notebook/`, `mac/PadSyncMac/Chat/`, `mac/PadSyncMac/Sources/` |
-| iPhone | Review and approve cards, send a capture, read on the go | `ios/PadSync/Cards/`, `ios/PadSync/Capture/` |
+| iPhone | Review and approve cards, capture, read, start course work and control jobs | `ios/PadSync/Cards/`, `ios/PadSync/Capture/`, `ios/PadSync/Jobs/` |
 | Browser | Study, edit and manage from a tab, including on a Mac without the app | `src/components/`, `src/lib/`, `src/ink/` |
 
 ## Repository map

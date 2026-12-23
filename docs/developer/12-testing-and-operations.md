@@ -83,6 +83,10 @@ run `npm run golden:update` for new expected outputs and inspect the diff.
 `node scripts/check-ported.mjs --update` records the reviewed source versions.
 Run the checks again. Updating the expected data alone can hide a regression.
 
+The Mac app check also sends the iPhone’s scan and processing requests from
+the signed-in touch client. It checks that the Mac can start its course service
+from Library, use the scanned source and sync the processed result back.
+
 ## Two-device checks
 
 The desktop and touch browser profiles in `scripts/two-device/` sign in to

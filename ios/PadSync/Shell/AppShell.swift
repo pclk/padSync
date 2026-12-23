@@ -137,7 +137,7 @@ enum PhonePlace: Hashable { case library, settings }
 /// A folder in the phone's library, pushed by its id.
 struct PhoneFolder: Hashable { let id: String }
 
-/// The iPhone (owner's answer P-43): two tabs, Cards first, then Capture. The read-only library
+/// The iPhone opens on Cards, with Capture and Jobs one tap away. The read-only library
 /// and Settings are behind the Account button on Cards.
 struct PhoneShell: View {
     @Environment(AppModel.self) private var model
@@ -167,6 +167,10 @@ struct PhoneShell: View {
             }
             Tab("Capture", systemImage: "camera", value: 1) {
                 NavigationStack { CaptureScreen(active: tab == 1) }
+            }
+            Tab("Jobs", systemImage: "list.bullet.rectangle", value: 2) {
+                PhoneJobsTab(selected: tab == 2)
+                    .id(Account.shared.session?.sessionId)
             }
         }
         .tabBarMinimizeBehavior(.onScrollDown)

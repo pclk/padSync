@@ -1,10 +1,16 @@
 # padSync for iPad and iPhone
 
 The iPad is the main study and writing device. The iPhone is for card
-review, approvals, captures and remote controls. Both run the same Swift
+review, approvals, captures and remote control of Mac jobs. Both run the same Swift
 app, store changes locally and sync when connected. The shared packages
 [PadModel](Packages/PadModel/) and [PadData](Packages/PadData/) also serve
 the Mac.
+
+On iPhone, sign in to the same account as the Mac. Open **Jobs → +**, choose
+a course and start **Scan folder** or **Process pending files**. The Mac app
+prepares the job by default. Choose **Desktop browser** if you manage that
+course in a tab. Open a job to see progress, pause or resume a course run,
+review pages or cancel work. Job controls require a connection.
 
 Start with [the iOS app chapter](../docs/developer/06-ios.md) for PencilKit,
 printed layouts, offline packs and recovery. The app uses WebKit in limited

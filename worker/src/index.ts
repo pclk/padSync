@@ -1,5 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import type { Env } from "./api/types";
+import { pendingCourses } from "./api/jobs";
 import { MAC, PAD, nearbyRole, notifyNearby } from "./nearby";
 import { PROTOCOL } from "./auth";
 import { BRIDGE, DEVICE, handleWorkerRequest, RoomCore, SESSION_HEADER, sessionTag } from "./room";
@@ -75,6 +76,11 @@ export class SyncRoom extends DurableObject<Env> {
       const tag = new URL(req.url).pathname === "/bridge" ? BRIDGE : DEVICE;
       this.ctx.acceptWebSocket(server, [tag, ...(sid ? [sessionTag(sid)] : []), ...(role ? [role] : [])]);
       if (tag === DEVICE) this.refreshNearby(!!role);
+      // A request may have arrived while the desktop or its bridge was asleep.
+      for (const target of new Set(pendingCourses(this.core.api).map(r => r.target))) {
+        if (tag === DEVICE) server.send(JSON.stringify({ t: "job", courseRequest: target }));
+        else if (target === "mac") server.send(JSON.stringify({ t: "course" }));
+      }
       return new Response(null, { status: 101, webSocket: client, headers: { "Sec-WebSocket-Protocol": PROTOCOL } });
     }
     return this.core.fetch(req);

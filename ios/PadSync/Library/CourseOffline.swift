@@ -8,8 +8,7 @@ import WebKit
 /// A course for offline study on this device (plan 6.4, port of src/lib/course-offline.ts): its
 /// notebooks, pages, cards, PDF backgrounds and small course originals. Readiness comes from what this
 /// device holds, so a PDF added later, or one the download couldn't get, is named. The record is
-/// kept in this device's meta under the web's key; nothing here syncs. Course set-up and jobs stay
-/// on the Mac: their status shows read-only.
+/// kept in this device's meta under the web's key; nothing here syncs. The iPhone’s Jobs tab controls the Mac queue.
 @MainActor @Observable
 final class CourseOffline: Identifiable {
     struct MissingPdf: Sendable, Equatable, Identifiable {
@@ -255,7 +254,7 @@ final class CourseOffline: Identifiable {
 }
 
 /// On a course folder: offline readiness, Download for offline with progress, what's missing and
-/// why, and the Mac's jobs for the course (read-only; set-up and job controls are the Mac's).
+/// why, and recent Mac jobs for the course.
 struct CourseBar: View {
     @Environment(AppModel.self) private var model
     let courseId: String
@@ -286,7 +285,7 @@ struct CourseBar: View {
                     Menu {
                         if !r.missing.isEmpty { Button("What's missing", systemImage: "list.bullet") { showMissing = true } }
                         if r.status != .notDownloaded { Button("Don't keep offline", systemImage: "xmark.circle") { Task { await course.forget() } } }
-                        Text("Course set-up and jobs are managed on your Mac.")
+                        Text(model.isPhone ? "Start and manage course work in Jobs." : "Manage course jobs on your Mac or iPhone.")
                     } label: { Image(systemName: "ellipsis.circle").font(.title3) }
                     .accessibilityLabel("Course options")
                 }
@@ -369,16 +368,17 @@ struct CourseBar: View {
     }
 }
 
-private struct CoursePipelinePreview: View {
+struct CoursePipelinePreview: View {
     struct Delta: Decodable {
         struct Row: Decodable { let key: String; let data: String; let revision: Int }
         let rows: [Row]
     }
     struct Snapshot: Decodable {
-        struct Page: Decodable { let doc: String; let week: Int; let title: String; let html: String }
+        struct Page: Decodable { let doc: String; let week: Int; let title: String; let html: String; let provisional: Bool? }
         let page: Page
         let warnings: [String]
         let state: String
+        var ready: Bool { state == "ready" && page.provisional != true }
     }
     struct Controls: Codable {
         var paused = false
@@ -388,6 +388,7 @@ private struct CoursePipelinePreview: View {
     }
     @Environment(\.dismiss) private var dismiss
     let job: CourseOffline.Job
+    var showWeekControls = true
     @State private var pages: [String: Snapshot] = [:]
     @State private var selection: String?
     @State private var controls = Controls()
@@ -402,7 +403,7 @@ private struct CoursePipelinePreview: View {
     var body: some View {
         NavigationStack {
             VStack(alignment: .leading) {
-                if ["queued", "running"].contains(job.status) {
+                if showWeekControls && ["queued", "running"].contains(job.status) {
                     HStack {
                         Stepper("Week \(week)", value: $week, in: 1...100)
                         Button("Write next") { Task { await direct() } }.buttonStyle(.bordered)
@@ -416,13 +417,13 @@ private struct CoursePipelinePreview: View {
                             Button(pages[doc]?.page.title ?? doc) { selection = doc }
                         }
                     } label: { Label(item.page.title, systemImage: "chevron.down") }
-                    Text(item.state == "draft" ? "Draft · awaiting checks" : "Checked · open the notebook to study once synced")
+                    Text(!item.ready ? "Draft · awaiting checks" : "Checked · open the notebook to study once synced")
                         .font(.footnote).foregroundStyle(.secondary)
                     ForEach(item.warnings, id: \.self) { Text($0).font(.footnote).foregroundStyle(.orange) }
-                    if ["queued","running"].contains(job.status) && item.state == "ready" {
-                        HStack {
-                            Button("Approve page") { Task { await review(item.page.doc, "approve") } }
-                            Button("Hold for review") { Task { await review(item.page.doc, "hold") } }
+                    if ["queued","running"].contains(job.status) && item.ready {
+                        ViewThatFits(in: .horizontal) {
+                            HStack { reviewButtons(item.page.doc) }
+                            VStack { reviewButtons(item.page.doc) }
                         }.buttonStyle(.bordered)
                     }
                     CourseDraftView(html: RunPictures.page(item.page.html, with: pictures))
@@ -433,13 +434,21 @@ private struct CoursePipelinePreview: View {
             }
             .padding().navigationTitle("Study pages").navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Done") { dismiss() } }
-            .task {
+            .task(id: job.status) {
                 repeat {
                     await refresh()
                     if !["queued", "running"].contains(job.status) { break }
                     try? await Task.sleep(for: .seconds(4))
                 } while !Task.isCancelled
             }
+        }
+    }
+
+    @ViewBuilder private func reviewButtons(_ doc: String) -> some View {
+        Button("Approve page") { Task { await review(doc, "approve") } }
+        Button("Hold for review") { Task { await review(doc, "hold") } }
+        if !showWeekControls {
+            Button("Reject revision", role: .destructive) { Task { await review(doc, "reject") } }
         }
     }
 

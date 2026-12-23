@@ -118,23 +118,27 @@ const QUESTIONS: Record<PipelineStep, string> = {
   pages: "Render pages again",
 };
 
-/** Queues a pipeline job for the Mac; returns its id. */
-export async function requestPipeline(course: FolderEntity, step: PipelineStep, extra: Parameters<typeof pipelineRequest>[3] = {}, options: Record<string, unknown> = {}, model = taskModel("pipeline"), snapshot?: SourceEntity[]): Promise<string> {
-  const sources = snapshot ?? await courseSources(course.id);
+export function pipelineJobBody(course: FolderEntity, sources: SourceEntity[], step: PipelineStep, extra: Parameters<typeof pipelineRequest>[3] = {}, options: Record<string, unknown> = {}, model = taskModel("pipeline")) {
   const body = pipelineRequest(course, sources, step, extra);
   // Show the initial role on the queue. The bridge resolves enabled logins and
   // fallbacks against its live catalog separately for every task.
   const first = step === "assign" ? "reader" : step === "pages" ? "writer"
     : step === "process" && !extra.planning ? "reader" : "planner";
   const lead = extra.roles ? roleModel(first, extra.roles[first]) : model;
+  return {
+    kind: "pipeline", notebookId: course.id, agent: lead.agent, options: { ...lead.options, ...options, pipelineStep: step },
+    question: `${QUESTIONS[step]} for ${body.course}${body.weekScope ? " · Week " + body.weekScope.join(", ") : ""}`,
+    files: [{ path: "pipeline.json", mime: "application/json", text: JSON.stringify(body) }],
+  };
+}
+
+/** Queues a pipeline job for the Mac; returns its id. */
+export async function requestPipeline(course: FolderEntity, step: PipelineStep, extra: Parameters<typeof pipelineRequest>[3] = {}, options: Record<string, unknown> = {}, model = taskModel("pipeline"), snapshot?: SourceEntity[]): Promise<string> {
+  const sources = snapshot ?? await courseSources(course.id);
   const res = await fetch("/api/jobs", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({
-      kind: "pipeline", notebookId: course.id, agent: lead.agent, options: { ...lead.options, ...options, pipelineStep: step },
-      question: `${QUESTIONS[step]} for ${body.course}${body.weekScope ? " · Week " + body.weekScope.join(", ") : ""}`,
-      files: [{ path: "pipeline.json", mime: "application/json", text: JSON.stringify(body) }],
-    }),
+    body: JSON.stringify(pipelineJobBody(course, sources, step, extra, options, model)),
   });
   const r = (await res.json().catch(() => ({}))) as { job?: { id: string }; error?: string };
   if (!res.ok || !r.job) throw new Error(r.error ?? `Couldn't ask the Mac (HTTP ${res.status}).`);

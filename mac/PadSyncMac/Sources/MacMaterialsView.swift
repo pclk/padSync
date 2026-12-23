@@ -130,6 +130,8 @@ extension WebController {
                     // Check before dispatch so a submission is never replayed.
                     if ((request.action === "processFiles" || request.action === "review") &&
                         !window.padsyncMaterials.courseModels) return {outdated: "yes"};
+                    if (request.action === "courseRequests" && !window.padsyncMaterials.courseRequests)
+                        return {outdated: "yes"};
                     // The previous build is still served until something activates the new one, and its
                     // runs come out as that build knew how to show them. Once: a slow download can't block it.
                     const sw = navigator.serviceWorker;

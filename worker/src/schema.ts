@@ -184,6 +184,17 @@ export const MIGRATIONS: readonly Migration[] = [
       sql.exec("create table if not exists pipeline_pictures (job_id text not null, id text not null, mime text not null, data text not null, size integer not null, primary key(job_id,id))");
     },
   },
+  {
+    version: 16,
+    name: "course requests and job activity",
+    up(sql) {
+      sql.exec("alter table jobs add column course_target text");
+      sql.exec("alter table jobs add column course_owner text");
+      sql.exec("create index jobs_recent on jobs(finished_at desc) where finished_at is not null");
+      sql.exec(`create index job_helpers_active on job_subtasks(job_id)
+        where id glob '*t[0-9]*' and json_extract(data,'$.status') in ('queued','running')`);
+    },
+  },
 ];
 
 export const SCHEMA_VERSION = Math.max(...MIGRATIONS.map(m => m.version));

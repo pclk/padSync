@@ -38,7 +38,7 @@ export async function livePassDevice(pass: string | null, env: Env): Promise<str
   }
 }
 
-/** The bridge's socket ticket ({bridge, exp}, two minutes): the socket only hears that a job was queued. */
+/** The bridge's socket ticket ({bridge, exp}, two minutes): the socket hears job and course wake-ups. */
 export const createBridgeTicket = (env: Env, login = allowedLogin(env)) => makeToken({ bridge: login.toLowerCase(), exp: Date.now() + BRIDGE_TICKET_MS }, env.SYNC_SECRET);
 
 const text = (max: number) => z.string().trim().min(1).max(max);

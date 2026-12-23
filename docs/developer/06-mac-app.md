@@ -23,6 +23,13 @@ is closed. Hidden browser tabs close their sync socket. The app parks loaded web
 views to limit throttling. *Keeping the page awake*, below,
 has the timings.
 
+When **Jobs** on iPhone requests work from **Mac app**, `MacAppModel`
+starts the background web service if needed. The native window stays on
+the current screen. The service prepares the course inputs, collects the
+result and keeps the desktop’s usual review rules. The shared web view uses
+`inactiveSchedulingPolicy = .none` so its job and sync timers can run even
+before the view is attached to a window. Document previews keep their own settings.
+
 The Dock badge counts pending card approvals. When the app is out of view,
 notifications report completed jobs, replies and cards awaiting approval.
 The menu bar shows bridge status, detected AI tools and setup controls.
