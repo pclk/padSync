@@ -104,6 +104,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         TestControlServer.startIfRequested(app: self)
         #endif
 
+        // A test's app must not take a key from the one you use.
+        let checking = ProcessInfo.processInfo.arguments.contains("-testControlPort")
+        if mode == .native {
+            GlobalPalette.shared.start(app: appModel, shortcut: !checking, window: { [weak self] in self?.window.window }, present: { [weak self] in self?.window.present() })
+        }
+        if mode == .native, !checking {
+            // Reads the pages' words before the first ⌘K, then again a few times a day.
+            Task { [weak self] in
+                try? await Task.sleep(for: .seconds(20))
+                while let self {
+                    self.appModel.palette.search.prepare()
+                    try? await Task.sleep(for: .seconds(3 * 3600))
+                }
+            }
+        }
+
         // Native GRDB store starts immediately in native mode (<5 ms); WebKit loads eagerly only in web mode.
         if mode == .native {
             store.start()

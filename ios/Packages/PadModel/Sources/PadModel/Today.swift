@@ -66,7 +66,7 @@ public enum Today {
     }
 
     /// `Date.parse` for the ISO dates assessments carry; nil for what JavaScript reads as NaN.
-    static func parseDate(_ s: String) -> Int64? {
+    public static func parseDate(_ s: String) -> Int64? {
         let f = ISO8601DateFormatter()
         f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         if let d = f.date(from: s) { return Int64((d.timeIntervalSince1970 * 1000).rounded()) }

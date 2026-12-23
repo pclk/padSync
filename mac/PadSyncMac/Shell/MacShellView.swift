@@ -46,7 +46,7 @@ struct MacShellView: View {
     var body: some View {
         GeometryReader { bounds in
             // Anything too tall for the window runs off the bottom, never above the top.
-            shell(height: bounds.size.height).frame(width: bounds.size.width, height: bounds.size.height, alignment: .topLeading)
+            shell(bounds.size).frame(width: bounds.size.width, height: bounds.size.height, alignment: .topLeading)
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         }
         .padControls()
@@ -54,7 +54,7 @@ struct MacShellView: View {
         .ignoresSafeArea(.container, edges: .top)
     }
 
-    private func shell(height: CGFloat) -> some View {
+    private func shell(_ bounds: CGSize) -> some View {
         HStack(spacing: 0) {
             // An open notebook takes the whole window; the sidebar hides on its own (P-23).
             // Settings replaces the sidebar with its own list (P-36).
@@ -90,7 +90,7 @@ struct MacShellView: View {
                         } label: { Image(systemName: "sidebar.left") }
                             .accessibilityLabel("Show sidebar")
                             .help("Show sidebar")
-                            .popover(isPresented: $showNavigation) { navigation.frame(width: 252, height: min(660, max(420, height - 48))) }
+                            .popover(isPresented: $showNavigation) { navigation.frame(width: 252, height: min(660, max(420, bounds.height - 48))) }
                         Button(action: app.goBack) { Image(systemName: "chevron.left") }.help("Back").disabled(!app.canGoBack)
                         Button { app.paletteOpen = true } label: { Label("Go to…", systemImage: "magnifyingglass") }
                         Spacer()
@@ -111,10 +111,17 @@ struct MacShellView: View {
             if app.paletteOpen {
                 ZStack(alignment: .top) {
                     Color.black.opacity(0.001).onTapGesture { app.paletteOpen = false }
-                    MacCommandPalette(app: app).padding(.top, 90)
+                    PaletteView(model: app.palette, width: min(PaletteView.width, bounds.width - 48), height: min(470, max(220, bounds.height - 240)))
+                        .padding(.top, min(90, bounds.height * 0.1))
                 }
             }
         }
+        .overlay(alignment: .bottom) {
+            if let receipt = app.receipt, !app.palette.done {
+                PaletteReceiptToast(receipt: receipt, app: app).padding(20).transition(.opacity)
+            }
+        }
+        .animation(.easeOut(duration: Pad.motion), value: app.receipt?.id)
         .padDialog("Resume study session", isPresented: Binding(get: { app.notice != nil }, set: { if !$0 { app.notice = nil } }),
                    message: app.notice ?? "", action: "Open Chats", cancel: "OK") { app.route = .chats }
         .padSheet(item: $app.tool) { tool in MacToolSheet(app: app, tool: tool) }
@@ -220,7 +227,7 @@ struct MacShellView: View {
                     store: app.store,
                     onSignIn: onSignIn,
                     onOpenTool: { app.tool = .settings($0) },
-                    onDone: { app.leaveSettings() }, here: $app.settingsSection
+                    onDone: { app.leaveSettings() }, here: $app.settingsSection, requested: $app.settingsDestination
                 )
                 .opacity(app.route == .settings ? 1 : 0)
                 .allowsHitTesting(app.route == .settings)

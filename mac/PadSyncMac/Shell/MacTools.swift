@@ -95,6 +95,14 @@ struct MacGuide: View {
     @MainActor private static var cachedChapters: [Chapter]?
     private nonisolated static let wikiLinkRegex = try? NSRegularExpression(pattern: #"\[\[([^\]|]+)(?:\|[^\]]+)?\]\]"#)
 
+    /// The guide's chapters, read once: here and for ⌘K's Help rows.
+    static func loadedChapters() async -> [Chapter] {
+        if let cachedChapters { return cachedChapters }
+        let loaded = await Task.detached(priority: .userInitiated) { Self.loadBundledChapters() }.value
+        cachedChapters = loaded
+        return loaded
+    }
+
     private nonisolated static func loadBundledChapters() -> [Chapter] {
         guard let directory = Bundle.main.resourceURL?.appendingPathComponent("developer"),
               let files = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) else { return [] }
@@ -159,13 +167,7 @@ struct MacGuide: View {
             }
         }.background(Pad.surface)
         .task {
-            if let cached = Self.cachedChapters {
-                chapters = cached
-            } else {
-                let loaded = await Task.detached(priority: .userInitiated) { Self.loadBundledChapters() }.value
-                Self.cachedChapters = loaded
-                chapters = loaded
-            }
+            chapters = await Self.loadedChapters()
             if selected.isEmpty || !chapters.contains(where: { $0.id == selected }) {
                 selected = chapter.isEmpty ? chapters.first?.id ?? "" : chapter
             }

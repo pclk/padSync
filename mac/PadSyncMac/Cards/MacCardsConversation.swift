@@ -11,9 +11,11 @@ struct MacCardsConversation: View {
     @AppStorage("padsync.cards.withNotes") private var withNotes = true
 
     private var title: String {
-        deck.isEmpty ? "All notebooks" : app.library.snapshot.notebooks.first { $0.id == deck }?.title ?? "Deck"
+        app.deckName(deck)
     }
     private var scope: String { "cards:" + deck }
+    /// One notebook, whose pages the chat can read too; not a course or everything.
+    private var oneNotebook: Bool { app.library.snapshot.notebookMap[deck] != nil }
     private var cardContext: String {
         let count = app.cards.deckReviewCards.count
         let summary = count == 1 ? "1 card" : "\(count) cards"
@@ -30,14 +32,14 @@ struct MacCardsConversation: View {
             HStack {
                 Text(title).font(Pad.smMedium).lineLimit(1)
                 Spacer()
-                if !deck.isEmpty {
+                if oneNotebook {
                     Toggle("Include notes", isOn: $withNotes).help("Include this notebook’s page text and typed notes")
                 }
                 Button { app.setCardChat(false) } label: { Image(systemName: "xmark") }.help("Close Cards Chat")
             }.padding(.horizontal, 14).padding(.vertical, 8)
             if let chat = app.cardChat, chat.scopeId == scope {
                 MacChatView(model: chat, onReview: { job in
-                    let destination = deck.isEmpty ? card?.notebookId ?? "" : deck
+                    let destination = oneNotebook ? deck : card?.notebookId ?? ""
                     app.tool = .review(job, destination, card?.notebookId == destination ? card?.sectionId ?? "" : "")
                 }, contextPages: chat.contextScope == .none ? nil : cardContext)
                 .id(scope)
@@ -60,10 +62,11 @@ struct MacCardsConversation: View {
 
     private func configure(_ chat: MacChatModel) {
         let db = app.store.database, id = card?.id, name = title, notes = withNotes, deck = deck
+        let course = app.library.snapshot.folderMap[deck] == nil ? nil : app.library.notebooks(within: deck)
         chat.contextProvider = { scope in
             guard scope != .none else { return .init() }
             let bundle = try await db.writer.read { db in
-                try Self.context(db, deck: deck, current: id, title: name, notes: notes)
+                try Self.context(db, deck: deck, course: course, current: id, title: name, notes: notes)
             }
             let files = try await MacFileCodec.convert(.object(["op":"bundle", "bundle":bundle]))
             guard let files = files.array else { throw CocoaError(.fileReadCorruptFile) }
@@ -73,17 +76,19 @@ struct MacCardsConversation: View {
         }
     }
 
-    nonisolated static func context(_ db: Database, deck: String, current: String?, title: String, notes: Bool) throws -> JSONValue {
-        let cards = try MacCardsModel.read(db).cards.filter { deck.isEmpty || $0.notebookId == deck }
+    /// `course` holds the notebooks of a deck that is a whole course: its cards and study record are sent,
+    /// not every page of it.
+    nonisolated static func context(_ db: Database, deck: String, course: Set<String>? = nil, current: String?, title: String, notes: Bool) throws -> JSONValue {
+        let cards = try MacCardsModel.read(db).cards.filter { deck.isEmpty || course?.contains($0.notebookId) ?? ($0.notebookId == deck) }
         var input: [String: JSONValue] = [
             "deckTitle": .string(title), "cards": .array(cards.map(MacFileCodec.row)), "allowEdits": .bool(true),
             "current": cards.first { $0.id == current }.map(MacFileCodec.row) ?? .null,
         ]
         guard !deck.isEmpty else { return .object(input) }
-        guard let notebook = try Entity.fetchOne(db, key: deck), notebook.kind == .notebook, !notebook.deleted else {
-            throw MacChatClient.Failure.server("This notebook is missing. Check sync or select a different deck.")
+        guard let place = try Entity.fetchOne(db, key: deck), place.kind == (course == nil ? .notebook : .folder), !place.deleted else {
+            throw MacChatClient.Failure.server("This deck is missing. Check sync or select a different one.")
         }
-        if notes {
+        if notes, course == nil {
             let text = try Entity.fetchAll(db, sql: "SELECT * FROM entity WHERE notebookId = ? AND kind = 'textbox' AND deleted = 0", arguments: [deck])
             let grouped = Dictionary(grouping: text, by: \.parentId)
             let pages = try AppDatabase.liveSections(db, notebookId: deck).map { page in
@@ -92,7 +97,7 @@ struct MacCardsConversation: View {
             }
             input["notes"] = .string(String(("# " + title + "\n\n" + pages.joined(separator: "\n\n---\n\n")).prefix(200_000)))
         }
-        var folder = notebook.data.str("folderId"), seen = Set<String>()
+        var folder = course == nil ? place.data.str("folderId") : deck, seen = Set<String>()
         while !folder.isEmpty, seen.insert(folder).inserted, let row = try Entity.fetchOne(db, key: folder), !row.deleted {
             if row.data["course"]?.object != nil {
                 let study = try Entity.fetchAll(db, sql: "SELECT * FROM entity WHERE kind = 'study' AND notebookId = ? AND deleted = 0 ORDER BY id", arguments: [folder])

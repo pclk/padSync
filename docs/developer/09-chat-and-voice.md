@@ -25,7 +25,8 @@ claiming, streaming, cancellation, uploads, heartbeats and returned files.
   stored, it says so and asks you to re-attach.
 - **Regenerate** (last turn only) makes a new turn with the same question and attachments.
 - **Deleting** a thread is a soft delete and cancels its running turns.
-- **Search** covers thread titles and message text.
+- **Search** covers thread titles and message text. With `matches=1` the first twelve results also carry the line that
+  matched, which the Mac shows in ⌘K.
 
 The client types (`ThreadSummary`, `Turn`, `ChatOptions`, `ContextSummary` in
 `src/lib/chat-types.ts`) are imported by the server, the API wrapper and the UI alike. Changing one

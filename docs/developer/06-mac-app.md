@@ -52,6 +52,7 @@ notifications, menus and Handoff outside notebooks. Live ink works before
 | `PadSyncMac/App/` | `AppDelegate` (start-up, links, Handoff, menu actions), `MainMenu`, `Server`, `Links`, `Notifier`. |
 | `PadSyncMac/Data/` | `MacAccount` (Keychain PKCE `Session-Token` + WebKit cookie fallback), `MacStore` (GRDB `AppDatabase`, `SyncEngine`, `SyncSocket`, live `ink`/`view` frames, native pending-card badge). |
 | `PadSyncMac/Shell/` | `MacAppModel` (routing and history) and `MacShellView` (sidebar and adaptive content). |
+| `PadSyncMac/Palette/` | ⌘K. `PaletteCatalog` makes the rows, `PaletteMatcher` scores them, `PaletteSearch` and `PaletteLookup` find pages, cards, chats and help, `PaletteActions` changes things, `PalettePlan` asks the AI for steps, `PaletteRoutine` keeps routines and `GlobalPalette` opens it over other apps. |
 | `PadSyncMac/Library/` | `MacLibraryModel` and `MacLibraryView` (Library, Books, Recently Deleted, native PDFKit/EPUB import), drawn to match `src/components/Library.tsx` and `Bookshelf.tsx`: page previews (`MacThumbnails`, Quartz, cached per edit in `~/Library/Caches/padSync/thumbs`), Courses/Folders/Notebooks groups, selection with its action bar, Move/Cut/Paste/Group, drag onto folders, delete with Undo (`MacLibraryActions`), and the dialogs in `LibraryDialogs`. |
 | `PadSyncMac/Design/` | `PadTheme`: the web's palette (`src/globals.css`, light and dark) and its cards, buttons, fields, segmented controls and dialogs in SwiftUI. Native screens use these, not system defaults, so they look like their web pages. |
 | `PadSyncMac/Render/MacPaper.swift` | Every paper pattern, colour, line weight and size of `src/lib/paper.ts` (as `ios/PadSync/Notebook/Paper.swift`), for the New notebook dialog, previews and `QuartzRenderer.drawPaper`. |
@@ -199,7 +200,7 @@ device's work. See `mac/PadSyncMacTests/NotebookEditingTests.swift`.
   for a larger view and its description. Both work offline.
   Rebuild and install after edits to refresh this copy. The browser's `/doc` updates
   with the site deployment.
-- **Navigate** with ⌘K to find notebooks, conversations and commands. ⌃⌘S toggles the sidebar.
+- **Navigate** with ⌘K, described in *Finding and doing things with ⌘K* below. ⌃⌘S toggles the sidebar.
   ⌘[ and ⌘] step through history, including folder and deck selections.
   Drag the gap beside the sidebar to resize it on any screen, or double-click the gap for the
   standard width. In a short window Library, Cards, Chats and Books scroll with the collections.
@@ -251,6 +252,60 @@ device's work. See `mac/PadSyncMacTests/NotebookEditingTests.swift`.
   drawing for each PDF document.
 - **Account** offers sync recovery and **Manage devices**. Signing out another device stops
   sync there and leaves its local notebooks in place.
+
+### Finding and doing things with ⌘K
+
+⌘K finds anything in padSync and acts on it without leaving the keyboard. It's part of the Mac app.
+In a browser tab, ⌘K still switches chats, because the rest needs the native store and screens.
+
+With nothing typed it shows what this screen offers, what you used last, what needs you now (cards
+due, the next exam, running jobs), your routines and the places to go. As you type:
+
+- **Every word must match something**, in any order: `linalg w5` finds Week 5 of Linear Algebra.
+  Initials, word parts and small typos count. A number is exact, so `w5` never finds Week 15.
+- **What you use comes first.** Each pick raises a row, and half of that fades every two weeks.
+  The row you picked for the same words last time leads. This is kept on this Mac.
+- **What has to be looked up is listed below** what was already there, so the selected row doesn't move
+  when pages, cards, chats and help arrive a moment later.
+
+| Key | What it does |
+| --- | --- |
+| Return | Opens or runs the row |
+| Tab | Searches inside a course, folder or notebook |
+| → | Lists what else you can do with it: rename, move, export, delete, open on the iPad |
+| ⌘Return | Asks the AI what you typed |
+| ⌥↑ and ⌥↓ | Move between groups |
+| Esc | Goes back one step, then closes |
+
+You can also type the whole thing: `page 12`, `new notebook Week 7 in Linear Algebra`,
+`new card What is a basis? | An independent spanning set`, `move to Archive`. Changes happen at once
+and offer **Undo**. Anything that uses the AI first says what it sends or runs.
+
+**Pages.** `PaletteSearch.swift` keeps the title, printed text, typed notes and handwriting of every page
+in `~/Library/Caches/padSync/search.sqlite`. It reads only pages that changed, shortly after launch,
+every three hours and whenever ⌘K opens. Apple's Vision framework reads the handwriting on this Mac,
+one page at a time, and stops in Low Power Mode or when the Mac is hot. Ink from the last five seconds
+waits, because you're probably still writing. The file is a cache: delete it and it's made again.
+
+**Do this with AI.** Type an instruction such as `file all week 3 notebooks in Archive`. The app sends
+the names of your folders and notebooks, not their contents, as an `ask` job. The AI answers with a list
+of steps from a fixed set: make, move, rename, delete, open, review, or run a listed command.
+`PalettePlan.read` drops every step that names something it wasn't given. You choose which steps to keep,
+the app carries them out itself, and one Undo takes them all back.
+
+**Routines.** Press → on a row and choose **Add to a routine…** to run several rows one after another.
+**Start studying** is built in: it opens what Today has next with its chat beside it, and mentions the
+cards due in that course.
+
+**From any app.** ⌥⌘K opens the same list in a small panel over whatever you're using. Choose another
+shortcut, or none, in **Settings → Keyboard**. A change that doesn't need the window leaves you where you
+were and shows its Undo in the panel.
+
+**On the iPad.** **Open this page on the iPad** saves a request the iPad follows once. See
+[Sync](#md-sync), "Presence and following".
+
+`PaletteTests` covers matching, order, keys, the page index, plans and routines.
+`scripts/two-device/mac-app.mjs` finds, renames, undoes and opens a notebook with real key events.
 
 `MacFileCodec.swift` runs the shared file parsers from `mac/reader/tools.ts` in JavaScriptCore.
 HTML uses an isolated DOM with network access blocked. The Mac writes accepted items to

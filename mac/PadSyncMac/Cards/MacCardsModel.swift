@@ -25,7 +25,12 @@ final class MacCardsModel {
 
     private(set) var snapshot = Snapshot()
     private(set) var now: Int64 = MacCardsModel.clock()
+    /// One notebook's cards, a course's (its folder's id: every notebook in it), or all of them.
     var deckNotebookId: String = ""
+    @ObservationIgnored var notebooksInCourse: (String) -> Set<String>? = { _ in nil }
+    /// Asked for from ⌘K; the Cards screen answers when it's shown.
+    enum Request: Equatable { case newCard, settings, edit(String) }
+    var request: Request?
     var retention = UserDefaults.standard.object(forKey: "padsync.cards.retention") as? Double ?? FSRS.defaultRetention {
         didSet { UserDefaults.standard.set(retention, forKey: "padsync.cards.retention") }
     }
@@ -103,13 +108,24 @@ final class MacCardsModel {
 
     // MARK: - Queues
 
-    var deckReviewCards: [ReviewCard] {
-        deckNotebookId.isEmpty ? snapshot.reviewCards : snapshot.reviewCards.filter { $0.notebookId == deckNotebookId }
+    /// Where a new card goes when the deck is one notebook.
+    var deckNotebook: String? { deckNotebookId.isEmpty || notebooksInCourse(deckNotebookId) != nil ? nil : deckNotebookId }
+
+    /// The notebooks in the deck, or nil for all of them.
+    var deckNotebooks: Set<String>? {
+        deckNotebookId.isEmpty ? nil : notebooksInCourse(deckNotebookId) ?? [deckNotebookId]
+    }
+
+    var deckReviewCards: [ReviewCard] { cards(in: deckNotebooks) }
+
+    private func cards(in deck: Set<String>?) -> [ReviewCard] {
+        guard let deck else { return snapshot.reviewCards }
+        return snapshot.reviewCards.filter { deck.contains($0.notebookId) }
     }
 
     private struct QueueCacheKey: Equatable {
         let snapshotVersion: Int
-        let deckNotebookId: String
+        let deck: Set<String>?
         let newPerDay: Int
         let now: Int64
     }
@@ -118,10 +134,11 @@ final class MacCardsModel {
     @ObservationIgnored private var cachedQueueValue: (queue: [QueueItem], counts: QueueCounts)?
 
     var queueResult: (queue: [QueueItem], counts: QueueCounts) {
-        let key = QueueCacheKey(snapshotVersion: snapshotVersion, deckNotebookId: deckNotebookId, newPerDay: newPerDay, now: now)
+        let deck = deckNotebooks
+        let key = QueueCacheKey(snapshotVersion: snapshotVersion, deck: deck, newPerDay: newPerDay, now: now)
         if let cached = cachedQueueValue, cachedQueueKey == key { return cached }
         let allIntroduced = Cards.introducedToday(snapshot.schedules.values, now: now)
-        let result = Cards.queue(deckReviewCards, states: snapshot.schedules, now: now, newPerDay: newPerDay, introducedToday: allIntroduced)
+        let result = Cards.queue(cards(in: deck), states: snapshot.schedules, now: now, newPerDay: newPerDay, introducedToday: allIntroduced)
         cachedQueueKey = key
         cachedQueueValue = result
         return result
@@ -305,6 +322,11 @@ final class MacCardsModel {
         let saved = try database.save([e])
         if let first = saved.first { applyLocalCard(first) }
         sync.requestEditSync()
+    }
+
+    func remove(_ id: String) throws {
+        guard let shown = try fetchEntity(id), !shown.deleted else { return }
+        _ = try mutate(shown) { $0.deleted = true }
     }
 
     private func fetchEntity(_ id: String) throws -> Entity? {

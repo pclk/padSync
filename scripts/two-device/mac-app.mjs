@@ -303,6 +303,21 @@ async function nativeShell(notebook, bridge) {
   check(afterNativeNav.nativePath === "/", "A course page without its course opens the Library", afterNativeNav.nativePath);
   check(afterNativeNav.shellMode === "native" && afterNativeNav.webStarted === false, "Notebook + Native Chat, Settings, and Library open with zero WebKit boot", JSON.stringify({ shellMode: afterNativeNav.shellMode, webStarted: afterNativeNav.webStarted }));
 
+  // ⌘K with real key events: find the notebook, rename it from its actions, take that back, open it.
+  const first = await act("palette", { open: true });
+  const named = first.groups.flatMap((g) => g.rows).find((r) => r.id.endsWith(notebook))?.title ?? "";
+  const typed = await act("palette", { query: named.toLowerCase().slice(0, -1) });
+  check(!!named && typed.selected === named, "⌘K finds the notebook before its name is finished", JSON.stringify({ named, selected: typed.selected }));
+  const actions = await act("palette", { keys: ["right"] });
+  const asking = await act("palette", { query: "rename", keys: ["return"] });
+  const renamed = await act("palette", { query: "Renamed in ⌘K", keys: ["return"] });
+  check(!renamed.open && renamed.receipt.includes("Renamed in ⌘K"), "→ lists what else to do, and Rename says what it did", JSON.stringify([typed, actions, asking, renamed].map((s) => [s.steps, s.selected, s.receipt, s.focus])));
+  await act("palette", { open: true, query: "undo", keys: ["return"] });
+  await until(async () => (await act("palette", { open: true, query: named })).selected === named, 5000, 100);
+  await act("palette", { keys: ["return"] });
+  check((await state()).nativePath.includes(notebook), "Undo brings the name back, and Return opens it");
+  await act("open", { path: "/" });
+
   await phoneCourseJobs(notebook, bridge);
   const courseId = "course-" + notebook;
   const now = Date.now();

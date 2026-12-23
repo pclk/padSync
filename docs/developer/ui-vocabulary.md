@@ -38,6 +38,7 @@ the Mac browser chat still uses **Latency trace** and **Copy latency report**.
 | **Overview**, **Lesson** | Reference, Study guide | a week's two study pages: one before the lecture, one read top to bottom after it |  |
 | **Textbook**, **From the book** | Reading, Reference PDF | the course's book in Sources, and its blocks on a study page |  |
 | A drop-down names what it opens: **Slide · Chapter 1, p. 5** | See the original, More info | a study page never sends you to another file |  |
+| **Routine** | Macro, Workflow, Shortcut | a named list of ⌘K rows run one after another |  |
 | **Paper** names: Blank, Dots, Fine dots, College ruled… | Dotted vs Dots | one ordered list shared by every client | L-085 |
 | **Again**, **Hard**, **Good**, **Easy** | | one exact colour each, the same on every client | L-090 |
 | **Data folder** | Store, Store path | where the local database lives (Advanced only) | L-363 |

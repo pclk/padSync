@@ -752,6 +752,18 @@ describe("searching chats (PS-097)", () => {
     expect(await search("nothing like this")).toEqual([]);
   });
 
+  it("gives the matching line of each chat when it is asked for", async () => {
+    await finished("Graphs", "Explain trees.", `A tree has no cycles.\n${"x".repeat(80)} every spanning tree keeps the vertices ${"y".repeat(300)}`);
+    await finished("Spanning", "Is it unique?", "No.");
+    const found = async (extra: string) => (await call(t, "GET", `/api/chat/threads?q=spanning${extra}`)).body.threads as Json[];
+    expect((await found("")).map((x) => x.match)).toEqual([undefined, undefined]);
+    const [title, answer] = await found("&matches=1");
+    expect(title).toMatchObject({ title: "Spanning" });
+    expect(title.match).toBeUndefined();
+    expect(answer.match).toMatch(/^….*every spanning tree keeps the vertices y+…$/);
+    expect((answer.match as string).length).toBeLessThanOrEqual(202);
+  });
+
   it("finds a running turn's answer before it is indexed, and leaves out deleted and archived chats", async () => {
     const th = await newThread({ title: "Live" });
     const a = await turnOf(th.id, { question: "go" });

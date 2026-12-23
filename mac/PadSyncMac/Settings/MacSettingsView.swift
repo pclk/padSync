@@ -21,10 +21,14 @@ struct MacSettingsView: View {
 
     @State private var newTokenName = ""
     @Binding var here: String
+    /// A row to show, asked for from ⌘K.
+    @Binding var requested: String?
+    @AppStorage(GlobalPalette.key, store: MacAppModel.places) private var globalKeys = GlobalPalette.Keys.optionCommandK.rawValue
     @State private var query = ""
     @State private var destination: String?
     @State private var recovering = false
-    private static let settings: [String: [String]] = [
+    /// The rows of each section, for this search and ⌘K's.
+    static let settings: [String: [String]] = [
         "account": ["Sync", "Manage devices", "Sync recovery"],
         "appearance": ["Theme"],
         "library": ["Library layout", "Sort notebooks", "Sort books", "Expand today’s session"],
@@ -32,19 +36,31 @@ struct MacSettingsView: View {
         "writing": ["Touch gestures", "Lasso"],
         "ai": ["New chats", "Course pipeline", "Study record", "Account usage"],
         "agents": ["Let the chat model consult other models", "Allowed models"],
+        "keyboard": ["Open ⌘K from any app", "Keyboard shortcuts"],
         "performance": ["Notebook connection", "Usage and latency"], "canvas": ["Canvas token"], "advanced": ["Troubleshooting"]
     ]
     private func matching(_ section: Section, _ query: String) -> [String] {
         (Self.settings[section.id] ?? []).filter { title in
-            var words = title.lowercased()
-            if title == "Notebook connection" { words += " automatic direct ipad local network server only sync" }
-            if title == "Sync recovery" { words += " re-download everything redownload restore repair refresh" }
-            if title == "Manage devices" { words += " signed-in devices sessions revoke sign out" }
+            let words = (title + " " + Self.words(for: title)).lowercased()
             return query.split(separator: " ").allSatisfy { words.contains($0) }
         }
     }
 
-    private struct Section: Identifiable {
+    /// Words that find a row beyond its name.
+    static func words(for title: String) -> String {
+        switch title {
+        case "Notebook connection": "automatic direct ipad local network server only sync"
+        case "Sync recovery": "re-download everything redownload restore repair refresh"
+        case "Manage devices": "signed-in devices sessions revoke sign out"
+        case "Return to iPad view after": "follow delay scroll seconds"
+        case "Theme": "dark light appearance mode"
+        case "New chats": "default model effort"
+        case "Open ⌘K from any app": "global shortcut command palette search anywhere hotkey"
+        default: ""
+        }
+    }
+
+    struct Section: Identifiable {
         let id: String
         let title: String
         let icon: String
@@ -52,12 +68,13 @@ struct MacSettingsView: View {
         let keywords: String
     }
 
-    private let sections: [Section] = [
+    static let sections: [Section] = [
         Section(id: "account", title: "Account and sync", icon: "person.crop.circle", keywords: "sign in github sign out sync now"),
         Section(id: "appearance", title: "Appearance", icon: "circle.lefthalf.filled", keywords: "theme dark light system paper"),
         Section(id: "library", title: "Library and books", icon: "books.vertical", keywords: "grid list sort title author today session recent progress"),
         Section(id: "notebook", title: "Notebook", icon: "book.closed", keywords: "follow ipad return delay scroll copy image chat panel"),
         Section(id: "writing", title: "Writing and gestures", icon: "pencil.tip", keywords: "touch lasso selection pencil actions web"),
+        Section(id: "keyboard", title: "Keyboard", icon: "keyboard", keywords: "shortcut shortcuts command palette global hotkey search"),
         Section(id: "ai", title: "AI models", icon: "sparkles", keywords: "model chat default claude codex pipeline study record effort account"),
         Section(id: "agents", title: "Sub-agents", icon: "person.2", keywords: "ai consult limits parallel running turn subagents"),
         Section(id: "performance", title: "Performance", icon: "speedometer", keywords: "direct ipad local network lan 120 fps sync timings stroke live ink save delay erase move scroll follow replies retry poll fast saver balanced"),
@@ -67,7 +84,7 @@ struct MacSettingsView: View {
 
     var body: some View {
         let q = query.trimmingCharacters(in: .whitespaces).localizedLowercase
-        let shown = sections.filter { q.isEmpty || $0.title.localizedLowercase.contains(q) || $0.keywords.contains(q) || !matching($0, q).isEmpty }
+        let shown = Self.sections.filter { q.isEmpty || $0.title.localizedLowercase.contains(q) || $0.keywords.contains(q) || !matching($0, q).isEmpty }
         let current = shown.first { $0.id == here } ?? shown.first
         HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 2) {
@@ -146,6 +163,16 @@ struct MacSettingsView: View {
             }
         }
         .onChange(of: query) { destination = nil }
+        .onChange(of: requested, initial: true) { _, title in
+            guard let title else { return }
+            query = ""
+            requested = nil
+            // After the search is empty, which clears the highlight.
+            Task {
+                try? await Task.sleep(for: .milliseconds(30))
+                destination = title
+            }
+        }
         .padDialog("Re-download everything on this Mac?", isPresented: $recovering,
                    message: "Local edits are sent first. This Mac then requests all synced data again.",
                    action: "Re-download", cancel: "Cancel") { model.recoverSync() }
@@ -185,6 +212,14 @@ struct MacSettingsView: View {
             toggle("Open new notebooks with chat", $showChat)
             divider
             toggle("Show Copy Page as Image in the notebook’s bar", $copyButton)
+        case "keyboard":
+            row("Open ⌘K from any app", detail: GlobalPalette.shared.problem ?? "Search, ask the AI or add a card without switching to padSync.") {
+                PadSelect(selection: $globalKeys, options: GlobalPalette.Keys.allCases.map { ($0.rawValue, $0.title) }, width: 140)
+            }
+            divider
+            row("Keyboard shortcuts", detail: "Every shortcut in one sheet.") {
+                Button("Show") { NSApp.sendAction(#selector(AppDelegate.showShortcuts(_:)), to: nil, from: nil) }.buttonStyle(.padSecondary)
+            }
         case "writing":
             toolRow("Touch gestures", "Configure taps, swipes and gesture feedback in the web editor.", "#gestures")
             divider

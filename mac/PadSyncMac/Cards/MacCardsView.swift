@@ -62,6 +62,7 @@ struct MacCardsView: View {
         }
         .background(Pad.chrome)
         .disabled(!active)
+        .onChange(of: model.request, initial: true) { _, request in answer(request) }
         .onChange(of: model.queueResult.queue.first?.stateId) { _, _ in revealed = false }
         .onChange(of: tab) { _, _ in revealed = false }
         .onChange(of: remoteStep, initial: true) { _, step in
@@ -81,7 +82,7 @@ struct MacCardsView: View {
         .onDisappear { model.remote.close() }
         .padSheet(item: $editing) { edit in
             CardEditor(model: model, notebooks: notebooks, card: edit.card,
-                       defaultDeck: model.deckNotebookId.isEmpty ? displayedCard?.notebookId ?? "" : model.deckNotebookId,
+                       defaultDeck: model.deckNotebook ?? displayedCard?.notebookId ?? "",
                        dismiss: { editing = nil })
         }
         .padSheet(item: $requesting) { card in
@@ -169,6 +170,24 @@ struct MacCardsView: View {
         if chatOnly { app.setCardChat(false) }
     }
 
+    /// A course's cards as one deck, for those with cards in more than one notebook.
+    private var courseDecks: [(String, String)] {
+        let decks = Set(model.snapshot.reviewCards.map(\.notebookId))
+        return app.library.snapshot.courses.filter { $0.id == model.deckNotebookId || app.library.notebooks(within: $0.id).intersection(decks).count > 1 }.map { ($0.id, $0.name) }
+    }
+
+    /// What ⌘K asked for: a new card, a card's editor, or the review settings.
+    private func answer(_ request: MacCardsModel.Request?) {
+        guard let request else { return }
+        model.request = nil
+        switch request {
+        case .newCard: editing = Editing(card: nil)
+        case .settings: showSettings = true
+        case .edit(let id):
+            if let card = model.snapshot.reviewCards.first(where: { $0.id == id }) { editing = Editing(card: card) }
+        }
+    }
+
     private func topBar(compact: Bool) -> some View {
         let pending = model.pendingCards.count
         return PadTopBar {
@@ -184,7 +203,7 @@ struct MacCardsView: View {
                 model.approvalIndex = 0
                 model.selectedID = nil
             }),
-                      options: [("", "All notebooks")] + notebooks.filter { !$0.onShelf }.map { ($0.id, $0.title) },
+                      options: [("", "All notebooks")] + courseDecks + notebooks.filter { !$0.onShelf }.map { ($0.id, $0.title) },
                       width: compact ? 108 : 150)
             Spacer()
             // The inbox shows only while cards wait (P-50, P-04).

@@ -68,6 +68,19 @@ final class MacNotebookModel {
     }
     var jump: Jump?
     var findPages = 0
+    /// What ⌘K asks the open page to do, through the same code as its own buttons.
+    struct ViewRequest: Equatable {
+        enum Kind: Equatable { case visit(String), fitWidth, follow }
+        let token = UUID()
+        let kind: Kind
+    }
+    private(set) var request: ViewRequest?
+    func ask(_ kind: ViewRequest.Kind) { request = ViewRequest(kind: kind) }
+    /// How far into a page the window's top is, for opening the same place on the iPad.
+    func innerOffset(_ section: String) -> Double {
+        guard let column, let top = column.yOffset(for: section, innerOffsetY: 0) else { return 0 }
+        return max(0, Double(column.visibleRect.minY - top + MacNotebookCanvas.jumpInset))
+    }
     var ignoreFramesThrough: Int64 = 0
     func requestJump(_ section: String, offset: Double) {
         ignoreFramesThrough = max(store.latestRemoteView?.at ?? 0, Int64(Date.now.timeIntervalSince1970 * 1000))

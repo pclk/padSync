@@ -91,6 +91,35 @@ final class MacSourcesModel {
         var documents: [String: MacWeekPage] = [:]
         var topics: [Topic] = []
         var notebooks: [LibraryNotebook] = []
+        var exams: [Exam] = []
+    }
+
+    /// An exam, quiz or deadline the course's files give a date for (`course.assessments`).
+    struct Exam: Equatable, Sendable {
+        let courseId: String
+        let title: String
+        let date: Date
+
+        var when: String { date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute()) }
+
+        /// "Midterm in 6 days", counted in calendar days.
+        func countdown(from now: Date, calendar: Calendar = .current) -> String {
+            let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: calendar.startOfDay(for: date)).day ?? 0
+            return title + (days <= 0 ? " today" : days == 1 ? " tomorrow" : " in \(days) days")
+        }
+    }
+
+    func nextExams(from now: Date) -> [Exam] {
+        materials.values.flatMap(\.exams).filter { $0.date > now }.sorted { $0.date != $1.date ? $0.date < $1.date : $0.title < $1.title }
+    }
+
+    /// The course and week page each course notebook is, so "week 5 lesson" finds it by any title.
+    var weekDocuments: [String: (course: LibraryFolder, page: MacWeekPage)] {
+        var out: [String: (course: LibraryFolder, page: MacWeekPage)] = [:]
+        for course in courses {
+            for (id, page) in materials[course.id]?.documents ?? [:] { out[id] = (course, page) }
+        }
+        return out
     }
 
     private(set) var materials: [String: Materials] = [:]
@@ -119,6 +148,9 @@ final class MacSourcesModel {
         }
     }
     var requestedChat: String?
+    /// Asked for from ⌘K; the course page answers when it's shown.
+    enum Request: Equatable { case chat, file(String), week(Int) }
+    var request: Request?
     var workspaceTab = "Pipeline"
     var followOriginal = true
     var sourceSelection = 0
@@ -228,7 +260,11 @@ final class MacSourcesModel {
                 guard let n = value["n"]?.int, n > 0 else { return nil }
                 return MacTeachingWeek(id: Int(n), label: value["label"]?.string ?? "", from: value["from"]?.string ?? "")
             }
-            materials[folder.id] = Materials(weeks: weeks, topics: topics)
+            let exams = (course["assessments"]?.array ?? []).compactMap { value -> Exam? in
+                guard let start = value["start"]?.string, let at = Today.parseDate(start) else { return nil }
+                return Exam(courseId: folder.id, title: value["title"]?.string ?? "Exam", date: Date(timeIntervalSince1970: Double(at) / 1000))
+            }
+            materials[folder.id] = Materials(weeks: weeks, topics: topics, exams: exams)
         }
         for row in try Entity.fetchAll(db, sql: "SELECT * FROM entity WHERE kind = 'notebook' AND deleted = 0") {
             guard let doc = row.data["doc"]?.string, let page = MacWeekPage(doc: doc) else { continue }

@@ -113,6 +113,17 @@ struct MacSourcesView: View {
                 showStudyMenu = false
             }
         }
+        .onChange(of: model.request, initial: true) { _, request in
+            guard let request else { return }
+            model.request = nil
+            switch request {
+            case .chat: panel = .chat
+            case .week(let week): browse(week)
+            case .file(let id):
+                selectFile(id, inspect: false)
+                panel = .preview
+            }
+        }
         .onChange(of: model.requestedChat, initial: true) { _, id in
             guard let id else { return }
             model.requestedChat = nil

@@ -95,6 +95,14 @@ extension MacLibraryModel {
         sync.requestEditSync()
     }
 
+    /// Puts one item in a folder that may have been made a moment ago, before `snapshot` has it.
+    func put(_ id: String, in folder: String) throws -> Undo {
+        guard let row = try fetchEntity(id), !row.deleted else { throw CocoaError(.fileNoSuchFile) }
+        let from = row.data["folderId"]?.string ?? ""
+        try writeFolderId([(id, folder)])
+        return { [weak self] in try? self?.writeFolderId([(id, from)]) }
+    }
+
     /// Moves items into `to`; returns how to put each back (`moveItems`).
     @discardableResult
     func move(_ ids: [String], to: String) -> (moved: [Item], undo: Undo)? {
