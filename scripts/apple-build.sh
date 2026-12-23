@@ -1,12 +1,12 @@
 #!/bin/sh
-# One Apple build per Mac user across worktrees, including direct harness and ship runs.
-# Keep the inode stable for queued callers. The kernel releases the lock on exit.
+# Apple builds of every worktree, including direct harness and ship runs, share the slots of the
+# apple-build lane (host-lock.mjs). Four jobs each, because several builds can run at once.
 set -eu
-mkdir -p "$HOME/.padsync"
+here=$(cd "$(dirname "$0")" && pwd)
 if [ "$1" = swift-test ]; then
   shift
   set -- swift test --jobs 4 "$@"
 else
   set -- xcodebuild -jobs 4 "$@"
 fi
-exec /usr/bin/lockf -k "$HOME/.padsync/apple-build.lock" "$@"
+exec node "$here/host-lock.mjs" apple-build -- "$@"

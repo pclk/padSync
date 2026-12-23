@@ -114,6 +114,11 @@ once, while one course's jobs always run one after another (they share the cours
 While a job runs, the bridge sends a [[heartbeat]] every few seconds, passes on cancellation from
 padSync, and stops if its token is revoked.
 
+**A dropped network.** `bridge/http.ts` keeps every request on HTTP/1.1. Node 26 would otherwise put
+them all on one HTTP/2 connection and keep using it after it broke, so each request failed until the
+bridge restarted. A run waits while padSync can't be reached, and its pictures and result are sent
+again for about four minutes.
+
 ## An "Ask", end to end
 
 ```
@@ -270,6 +275,7 @@ and enabled tools before using sensitive material.
 | Uploading | Check which declared part is missing. A bridge cannot claim an incomplete upload. |
 | Waiting for the Mac | Check `status`, the configured server, token, available provider login and whether an earlier turn or course job is active. The bridge's log says how long a job waited when it was over 2 seconds (`claimed … s after it was asked`). |
 | Running without new answer text | Inspect the activity and last [[heartbeat]]. A leased job may be waiting on a tool, quota or transcription. |
+| The log repeats "fetch failed" but the site opens in a browser | The connection to padSync isn't recovering. Restart the bridge. An unfinished course run carries on from its last finished step. |
 | Pipeline paused | Inspect the run's model, limits and recovery controls before starting duplicate work. |
 | Done but no notebook change | Check returned-file validation, the review queue and the client collector. A finished job and an applied edit are separate events. |
 

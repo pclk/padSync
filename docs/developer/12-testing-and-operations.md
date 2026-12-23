@@ -140,9 +140,11 @@ configuration and failure diagnostics.
 PencilKit, sync engine and socket) with signed-in Chromium on Mac in a
 dedicated local Worker room.
 
-On the same Mac account, simulator tests queue for one lane and browser batches
-for another, which caps the load at two batches: the native harness also runs
-Chromium and a Worker. Apple builds queue separately.
+Heavy work from every worktree shares one queue. One simulator run goes at a
+time. Up to three browser batches, three Apple builds and three unit test runs
+can go at once, but each one after the first waits until the Mac has the CPU,
+memory and disk for it. `~/.padsync/limits.json` changes the limits for all
+worktrees. See `scripts/two-device/README.md`.
 The simulator profiler and native screenshot and ink tools use the same test
 iPad. Screenshot tours switch to a managed phone after finishing the iPad shots.
 Within a run the harness reinstalls the app for each

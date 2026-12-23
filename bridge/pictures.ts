@@ -168,3 +168,8 @@ export const shrinkPictures = (uvBin?: string, signal?: AbortSignal): NonNullabl
 /** Pages of a PDF, or boxes on them ("36:0.1:0.2:0.9:0.5"), as pictures in the order asked. */
 export const clipPages = (uvBin?: string, signal?: AbortSignal) => (file: string, specs: string[], o: { kind: PictureKind; width: number; quality: number }) =>
   filesFrom((dir) => runExtract(["clips", file, dir, o.kind, String(o.width), String(o.quality), ...specs], uvBin || "uv", signal), specs.map((_, i) => `${i}.${o.kind}`));
+
+/** Asked for by a padSync that can't put pictures back, as every current one does (pipelineRequest in src/lib/pipeline.ts). */
+export const outdatedApp = (req: { step?: string; pictures?: boolean }) => !req.pictures && (req.step === "process" || req.step === "pages");
+export const OUTDATED_APP =
+  "This padSync window is an older version, so its pages would come without most pictures and without the textbook. Reload it (on the Mac, quit padSync and open it again), then start this again. Nothing was used up.";

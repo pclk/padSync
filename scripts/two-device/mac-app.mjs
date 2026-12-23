@@ -322,7 +322,20 @@ async function nativeShell(notebook, bridge) {
     if (tab === "Pipeline") await snapshot("sources-compact", { width: 760, height: 680 });
   }
   await act("open", { path: "/sources?course=" + courseId + "&panel=workspace" });
-  const jobId = await inApp("return await window.padsyncMaterials({action:'pages',courseId:" + JSON.stringify(courseId) + "})");
+  // A deploy while the app was open leaves the hidden page on the previous build. A run it started would
+  // come out as that build knew how to show it, so the page moves to the waiting build first.
+  await inApp(`
+    const reg = await navigator.serviceWorker.register("/sw.js?mac-run", { updateViaCache: "none" });
+    const worker = reg.installing;
+    if (worker) await new Promise(resolve => worker.addEventListener("statechange", () => {
+      if (["installed", "redundant"].includes(worker.state)) resolve();
+    }));
+    if (!reg.waiting) throw Error("Expected an update waiting behind the open page");
+    return true;`);
+  const started = await act("materials", { request: { action: "pages", courseId } });
+  check(started.json && await inApp('return navigator.serviceWorker.controller?.scriptURL.endsWith("?mac-run")'),
+    "Starting a run moves the hidden course page to the waiting build first", JSON.stringify(started));
+  const jobId = JSON.parse(started.json ?? "null");
   const { job: pipeline } = await api("POST", "/api/bridge/claim", { agents: ["claude", "codex", "antigravity"], features: ["pipeline"], notebookId: courseId }, bridge);
   check(pipeline?.id === jobId, "SwiftUI workspace uses the shared course job");
   check(pipeline.options?.model === "sonnet", "The native writing job uses the saved task exception", JSON.stringify(pipeline.options));

@@ -237,7 +237,7 @@ describe("bridge end to end", () => {
     await writeFile(join(root, "CS1231S", "Week 5", "notes.md"), text);
     await startBridge({ sources: { root } });
     const request = {
-      version: 1, course: "CS1231S", step: "process",
+      version: 1, course: "CS1231S", step: "process", pictures: true,
       ...(limited ? { fallbacks: ["opus", "sonnet"].map(model => ({ agent: "claude", options: { model } })) } : {}),
       concepts: [{ id: "C5", label: "Relations", week: 5 }, { id: "C5.1", label: "Equivalence relations", parent: "C5" }], weeks: [],
       sources: [{ id: "src1", path: "Week 5/notes.md", name: "notes.md", fingerprint: createHash("sha256").update(text).digest("hex"), class: "readable", state: "new", modifiedAt: 1 }],
@@ -266,7 +266,7 @@ describe("bridge end to end", () => {
       await writeFile(join(root, "CS1231S", "notes.md"), text);
       await startBridge({ sources: { root } });
       const request = {
-        version: 1, course: "CS1231S", step: "process", commentary: false, weeks: [],
+        version: 1, course: "CS1231S", step: "process", pictures: true, commentary: false, weeks: [],
         concepts: [{ id: "C5", label: "Relations", week: 5 }, { id: "C5.1", label: "Equivalence relations", parent: "C5" }],
         sources: [{ id: "n", name: "notes.md", path: "notes.md", fingerprint: createHash("sha256").update(text).digest("hex"),
           class: "readable", state: "new", modifiedAt: 1 }],
@@ -314,7 +314,7 @@ describe("bridge end to end", () => {
       }
       await startBridge({ sources: { root } });
       const request = {
-        version: 1, course: "CS1231S", step: "process", commentary: false, fallbacks: [], sources,
+        version: 1, course: "CS1231S", step: "process", pictures: true, commentary: false, fallbacks: [], sources,
         policy: { maxTokens: 20 }, weeks: [],
         concepts: [{ id: "C5", label: "Relations", week: 5 }, { id: "C5.1", label: "Equivalence relations", parent: "C5" }],
       };

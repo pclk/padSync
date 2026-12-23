@@ -40,6 +40,9 @@ export const POINTS_AT_PICTURE = /\b(?:diagrams?|figures?|pictures?|pictured|scr
 /** Only the plain claims: "the image of f" is maths, and "the slide" may be named as where a rule comes from. */
 const NEEDS_PICTURE = /\b(?:(?:the|this|these) (?:diagrams?|pictures?|screenshots?|sketch(?:es)?|drawings?|illustrations?|photos?)|(?:shown|labelled|plotted|graphed|pictured|drawn|highlighted) (?:above|below|here|beside))\b/i;
 
+/** Whether these words only make sense beside a picture. */
+export const needsPicture = (text: string) => NEEDS_PICTURE.test(text);
+
 /** What a page would still make the student go and find, for the run's notes: normally nothing. */
 export function selfContainedGaps(sections: { semantic: PageSemantic; html: string }[]): string[] {
   const out: string[] = [];
@@ -50,7 +53,7 @@ export function selfContainedGaps(sections: { semantic: PageSemantic; html: stri
     const visit = (n: SemNode) => {
       if (n.k === "claim" || n.k === "question" || n.k === "frame") {
         if (sendsElsewhere(n.text)) say("sends you somewhere else", n.text);
-        else if (n.k !== "frame" && !pictured && NEEDS_PICTURE.test(n.text)) say("mentions a picture its sources don't have", n.text);
+        else if (n.k !== "frame" && !pictured && needsPicture(n.text)) say("mentions a picture its sources don't have", n.text);
       }
       n.children?.forEach(visit);
     };
