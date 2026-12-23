@@ -648,6 +648,25 @@ code .doc-term, .doc-term code { text-decoration: inherit; }
 }
 .doc-tip-term { margin-bottom: 0.2rem; color: var(--text); font-weight: 650; }
 
+/* With a mouse, the notebook's bar and collapsed tools wait past the window's edges, so only the page
+   and the chat show (notebook-viewport.ts quietControls). A 6px strip stays, unseen, for the pointer
+   to rest on; passing over it is too short to bring them in. The keyboard brings them too, and an
+   open menu keeps them. Shown, `translate` is none: a page finder inside is placed by the window. */
+.edge-top, .edge-left {
+  box-shadow: var(--shadow-lift);
+  transition: translate 160ms ease-out 120ms, opacity 80ms linear 120ms;
+}
+.edge-top:not(:hover, :has(:focus-visible), :has([aria-expanded="true"])),
+.edge-left:not(:hover, :has(:focus-visible)) {
+  opacity: 0;
+  transition-delay: 250ms, 330ms;
+}
+.edge-top:not(:hover, :has(:focus-visible), :has([aria-expanded="true"])) { translate: 0 calc(-100% + 6px); }
+.edge-left:not(:hover, :has(:focus-visible)) { translate: calc(-100% + 6px) 0; }
+@media (prefers-reduced-motion: reduce) {
+  .edge-top, .edge-left { transition-duration: 0s; }
+}
+
 /* A page the chat's next message sends (SectionView): tinted and edged. While the mouse is over
    the pages it is only a border, just outside the page (past the iPad's outline), so nothing
    covers the writing in a screenshot or a shared screen. A part of a page (the iPad's screen)
@@ -670,9 +689,6 @@ code .doc-term, .doc-term code { text-decoration: inherit; }
   margin-top: calc(-1 * var(--sent-out));
   padding-bottom: calc(2 * var(--sent-out));
   box-sizing: content-box;
-}
-.page-wrap:hover .sent-band-label {
-  display: none;
 }
 
 /* An interactive block in a chat answer (lib/widget.ts): its own small page in a sandboxed frame. */

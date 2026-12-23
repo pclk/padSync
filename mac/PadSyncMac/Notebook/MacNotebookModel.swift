@@ -84,6 +84,7 @@ final class MacNotebookModel {
         self.notebookId = notebookId
         self.editor = MacNotebookEditor(book: notebookId, store: store)
         self.chat = MacChatModel(scopeId: notebookId)
+        self.chat.contextScope = .screen
         self.store = store
         self.artifactMaker = artifactMaker
         self.chat.contextProvider = { [weak self] scope in
@@ -101,7 +102,7 @@ final class MacNotebookModel {
         if contextOptions.restoredIDs != nil {
             contextOptions.clearRestoredInk()
             contextOptions.selectionPage = nil
-            if chat.contextScope == .selection { chat.contextScope = .activePage }
+            if chat.contextScope == .selection { chat.contextScope = .screen }
         }
         guard let passage, let page = passage["sectionId"]?.string, let box = passage["box"],
               let x = box["minX"]?.jsNumber, let y = box["minY"]?.jsNumber,
@@ -413,6 +414,14 @@ final class MacNotebookModel {
 
     var remoteFollowTarget: LiveViewFrame? {
         guard followIPad, !editor.isEditing, let v = store.latestRemoteView, v.at > ignoreFramesThrough, v.notebookId == notebookId else { return nil }
+        return v
+    }
+
+    /// The iPad's screen in this notebook, for the chat to send. It stays the iPad's while this Mac has
+    /// scrolled away; nil when the iPad is elsewhere, and the chat sends this Mac's screen instead.
+    var iPadScreen: LiveViewFrame? {
+        guard let v = store.latestRemoteView, v.notebookId == notebookId,
+              v.screen.keys.contains(where: { sectionIndex[$0] != nil }) else { return nil }
         return v
     }
 

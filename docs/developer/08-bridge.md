@@ -159,7 +159,7 @@ rebuilds it and refreshes Preview.
 
 The context chip selects a scope. Depending on the client, you can send the visible
 screen, a page, selected pages, a lasso selection, the notebook or no notebook
-context. A screen crop can span pages. Book prompts stop at the farther of the
+context. On the Mac it starts with the iPad's screen. A screen crop can span pages. Book prompts stop at the farther of the
 focused page and saved reading progress. Preview attachments before sending.
 
 The browser's `DEFAULT_CONTEXT` enables renders, notes, solutions, images and

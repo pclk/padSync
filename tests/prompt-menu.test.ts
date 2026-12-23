@@ -44,7 +44,13 @@ describe("chat prompts", () => {
     const [p] = normalizePrompts([{ id: "v", label: "Talk", text: "", voice: true, send: false, context: "selection" }]);
     expect(p).toMatchObject({ voice: true, send: true, context: "selection" });
     expect(normalizePrompts([{ id: "x", text: "", context: "sections" }])[0].context).toBe("chat");
-    expect(DEFAULT_PROMPTS.some((d) => d.voice)).toBe(true);
+  });
+
+  it("has no voice message starter, and drops the old one from saved lists but not a prompt made from it", () => {
+    expect(DEFAULT_PROMPTS.some((d) => d.voice)).toBe(false);
+    const old = { id: "voice", label: "Voice message", text: "", voice: true, icon: "mic" };
+    expect(normalizePrompts([DEFAULT_PROMPTS[0], old]).map((p) => p.id)).toEqual([DEFAULT_PROMPTS[0].id]);
+    expect(normalizePrompts([{ ...old, text: "Mark my reading" }, { ...old, id: "p1" }]).map((p) => p.id)).toEqual(["voice", "p1"]);
   });
 
   it("can be emptied: no prompts stays no prompts", () => {
@@ -139,7 +145,8 @@ describe("prompt settings", () => {
     const prompts = renderToStaticMarkup(createElement(RailSettings, { ...base, layout: DEFAULT_RAIL, initialTab: "prompts" }));
     expect(prompts).toContain("Delete all");
     expect(prompts).toContain("Restore starters");
-    expect(prompts).toContain("Voice message");
+    expect(prompts).toContain("Check my work");
+    expect(prompts).not.toContain("Voice message");
   });
 });
 

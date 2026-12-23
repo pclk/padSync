@@ -19,7 +19,7 @@ struct NotebookContextPicker: View {
             if let page = book.sections.first(where: { $0.id == book.contextOptions.selectionPage }) {
                 "Selection · p. \(page.index + 1)"
             } else { "Selection" }
-        case .screen: book.remoteFollowTarget == nil ? "Mac screen" : "iPad screen"
+        case .screen: book.iPadScreen == nil ? "Mac screen" : "iPad screen"
         case .activePage: book.sections.first(where: { $0.id == book.contextFocus }).map { "Page \($0.index + 1)" } ?? "This page"
         default: chat.contextScope.chip
         }
@@ -47,7 +47,7 @@ struct NotebookContextPicker: View {
                     }
                     HStack(spacing: 3) {
                         ForEach([Scope.activePage, .above, .below, .screen]) { scope in
-                            let titles: [Scope: String] = [.activePage: "Page", .above: "+ Above", .below: "+ Below", .screen: book.remoteFollowTarget == nil ? "Screen" : "iPad"]
+                            let titles: [Scope: String] = [.activePage: "Page", .above: "+ Above", .below: "+ Below", .screen: book.iPadScreen == nil ? "Screen" : "iPad"]
                             Button { choose(scope) } label: {
                                 Text(titles[scope] ?? scope.chip).frame(maxWidth: .infinity).padding(.vertical, 6)
                                     .background(chat.contextScope == scope ? Pad.surface : .clear, in: Capsule())
@@ -63,7 +63,7 @@ struct NotebookContextPicker: View {
                     if chat.contextScope == .picked { pages }
                     if chat.contextScope == .selection { selectionPanel }
                     if chat.contextScope == .screen {
-                        Text("Only the visible area on the \(book.remoteFollowTarget == nil ? "Mac" : "iPad"), including zoom.").foregroundStyle(Pad.textMuted)
+                        Text("Only the visible area on the \(book.iPadScreen == nil ? "Mac" : "iPad"), including zoom.").foregroundStyle(Pad.textMuted)
                     }
                     if chat.contextScope != .none {
                         Divider()

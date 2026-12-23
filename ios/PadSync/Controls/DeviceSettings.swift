@@ -254,7 +254,6 @@ struct ChatPrompt: Equatable, Sendable, Identifiable {
         ChatPrompt(id: "solve", label: "Solve", text: "Solve this question fully, showing every step and why it follows.", send: true, voice: false, context: .chat, icon: "sparkles"),
         ChatPrompt(id: "summary", label: "Summarise", text: "Summarise my notes on this page into the key points.", send: true, voice: false, context: .chat, icon: "list"),
         ChatPrompt(id: "evidence", label: "Check against course", text: "Check my explanation on this page against the course's own definitions and theorems: flag each step that isn't supported, assumes something it doesn't say, or contradicts the course, and cite the course material for each.", send: true, voice: false, context: .chat, icon: "search"),
-        ChatPrompt(id: "voice", label: "Voice message", text: "", send: true, voice: true, context: .chat, icon: "mic"),
         ChatPrompt(id: "ask", label: "Ask…", text: "About this page: ", send: false, voice: false, context: .chat, icon: "message"),
     ]
 
@@ -278,6 +277,8 @@ struct ChatPrompt: Equatable, Sendable, Identifiable {
             guard let id = r["id"]?.string, !seen.contains(id), let text = r["text"]?.string else { continue }
             seen.insert(id)
             let voice = r["voice"]?.bool == true
+            // The retired "Voice message" starter leaves lists saved with it (`retired` in prompts.ts).
+            if id == "voice", voice, r["label"]?.string == "Voice message", text.allSatisfy(\.isWhitespace) { continue }
             let label = r["label"]?.string.flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 } ?? "Prompt"
             out.append(ChatPrompt(id: id, label: label, text: text, send: voice || r["send"]?.bool != false, voice: voice,
                                   context: r["context"]?.string.flatMap(Context.init(rawValue:)) ?? .chat,

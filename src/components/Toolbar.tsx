@@ -59,6 +59,8 @@ interface Props {
   /** "rail" floats over the page (iPad); "sidebar" docks at the left edge (Mac). */
   variant?: ToolbarVariant;
   sidebarOpen?: boolean;
+  /** The collapsed sidebar waits past the left edge (quietControls). */
+  quiet?: boolean;
   onToggleSidebar?: () => void;
   /** The iPad rail's items and dock, from its settings popover. */
   rail?: RailLayout;
@@ -140,7 +142,7 @@ export function Toolbar(p: Props) {
       {p.variant !== "sidebar" && <FloatingNav {...nav} />}
 
       {p.variant === "sidebar" ? (
-        <ToolSidebar {...tools} {...nav} notebookId={p.notebookId} open={p.sidebarOpen ?? true} onToggle={p.onToggleSidebar} canUndo={p.canUndo} canRedo={p.canRedo} onUndo={p.onUndo} onRedo={p.onRedo} />
+        <ToolSidebar {...tools} {...nav} notebookId={p.notebookId} open={p.sidebarOpen ?? true} quiet={p.quiet} onToggle={p.onToggleSidebar} canUndo={p.canUndo} canRedo={p.canRedo} onUndo={p.onUndo} onRedo={p.onRedo} />
       ) : rail.style === "circle" ? (
         <ToolCircle
           {...tools}
@@ -480,20 +482,15 @@ function PromptButton({ prompts, onPrompt, onEmpty }: { prompts: ChatPrompt[]; o
 }
 
 /**
- * The Mac's tools, docked under the header so they never cover the page. Expanded it names each
- * tool and shows colours and sizes; collapsed it keeps the tools and undo/redo as icons.
+ * The Mac's tools. Expanded, docked beside the page, it names each tool and shows colours and sizes;
+ * collapsed it keeps the tools and undo/redo as icons, out of sight past the left edge with a mouse.
  */
-function ToolSidebar({ tool, colors, color, sizes, size, showColors, showSizes, penMenuOpen, pick, setColor, setSize, canUndo, canRedo, onUndo, onRedo, open, onToggle, notebookId, ...nav }: ToolControls & HistoryControls & NavControls & { open: boolean; onToggle?: () => void; notebookId?: string }) {
-  // A desktop browser with a mouse or trackpad (owner's answer H-097, P-44: a lighter fallback):
-  // collapsed, the sidebar shows only the tool in use. Expanding it, or the keys (P, H, E, L, T,
-  // ⌘Z), reach the rest. With touch or a pen it keeps every tool one tap away.
-  const [fine] = useState(() => typeof window !== "undefined" && matchMedia("(pointer: fine)").matches && !matchMedia("(any-pointer: coarse)").matches);
-  const compact = !open && fine;
+function ToolSidebar({ tool, colors, color, sizes, size, showColors, showSizes, penMenuOpen, pick, setColor, setSize, canUndo, canRedo, onUndo, onRedo, open, quiet, onToggle, notebookId, ...nav }: ToolControls & HistoryControls & NavControls & { open: boolean; quiet?: boolean; onToggle?: () => void; notebookId?: string }) {
   const lassoIcon = useLassoIcon();
   return (
     <aside
-      className="tool-sidebar fixed bottom-0 left-0 z-30 flex flex-col gap-3 overflow-y-auto overflow-x-hidden bg-[var(--chrome-bg)] p-1.5 in-[body:has([data-guest-banner])]:pb-14 backdrop-blur-md transition-[width] duration-150 motion-reduce:transition-none"
-      style={{ top: DESKTOP_BAR_H, width: open ? SIDEBAR_W.expanded : SIDEBAR_W.collapsed }}
+      className={`tool-sidebar ${quiet && !open ? "edge-left" : "transition-[width] duration-150 motion-reduce:transition-none"} fixed bottom-0 left-0 z-30 flex flex-col gap-3 overflow-y-auto overflow-x-hidden bg-[var(--chrome-bg)] p-1.5 in-[body:has([data-guest-banner])]:pb-14 backdrop-blur-md`}
+      style={{ top: quiet ? 0 : DESKTOP_BAR_H, width: open ? SIDEBAR_W.expanded : SIDEBAR_W.collapsed }}
       data-state={open ? "expanded" : "collapsed"}
       aria-label="Drawing tools"
     >
@@ -505,7 +502,7 @@ function ToolSidebar({ tool, colors, color, sizes, size, showColors, showSizes, 
       </div>
       <div className="flex flex-col gap-1">
 
-        {TOOLS.filter((t) => !compact || t.kind === tool.kind).map((t) => (
+        {TOOLS.map((t) => (
           <button
             key={t.kind}
             title={toolTitle(t)}
@@ -549,18 +546,18 @@ function ToolSidebar({ tool, colors, color, sizes, size, showColors, showSizes, 
           ))}
         </div>
       )}
-      {!open && !compact && showColors && (
+      {!open && showColors && (
         <button className="mx-auto h-6 w-6 shrink-0 rounded-full ring-1 ring-black/10" style={{ background: color }} onClick={onToggle} aria-label="Colours and sizes" title="Colours and sizes" />
       )}
 
-      {!compact && <div className={`flex border-t border-slate-100 pt-1 ${open ? "flex-row px-1" : "flex-col items-center"}`}>
+      <div className={`flex border-t border-slate-100 pt-1 ${open ? "flex-row px-1" : "flex-col items-center"}`}>
         <button className="icon-btn h-10 w-10 text-lg" disabled={!canUndo} onClick={onUndo} title="Undo (⌘Z)" aria-label="Undo">
           <Icon name="undo" />
         </button>
         <button className="icon-btn h-10 w-10 text-lg" disabled={!canRedo} onClick={onRedo} title="Redo (⇧⌘Z)" aria-label="Redo">
           <Icon name="redo" />
         </button>
-      </div>}
+      </div>
 
       <div className={`mt-auto flex flex-col gap-1 border-t border-slate-200 pt-2 ${open ? "" : "items-center"}`}>
         {notebookId && (
@@ -583,7 +580,7 @@ function ToolSidebar({ tool, colors, color, sizes, size, showColors, showSizes, 
             <Icon name={nav.layout.mode === "drawing" ? "file" : nav.layout.mode === "half" ? "panel" : "message"} className="text-lg" />
           </button>
         ))}
-        {!compact && nav.layers?.(!open)}
+        {nav.layers?.(!open)}
         {nav.onToggleQuestions && (
           <button className={`btn btn-ghost ${open ? "justify-start px-2.5" : "h-10 w-10 px-0"}`} aria-pressed={nav.questionsOnly} onClick={nav.onToggleQuestions} title="Show only question pages; the rest fold into bars">
             <Icon name="list" className="text-lg" />{open && <span>Questions only</span>}

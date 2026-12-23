@@ -6,7 +6,7 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { BASE, devices, importFile, sessionToken, until, wait } from "./devices.mjs";
+import { BASE, devices, importFile, restOnEdge, sessionToken, until, wait } from "./devices.mjs";
 
 const work = mkdtempSync(path.join(os.tmpdir(), "padsync-subagents-"));
 const shots = process.env.SHOTS ?? path.join(work, "shots");
@@ -58,7 +58,10 @@ try {
     await d.page.goto(`${BASE}/notebook?id=${id}`, { waitUntil: "load" });
     await until(() => d.page.$("[data-section-id]"), 20_000);
     const tab = d.page.getByRole("tab", { name: /^chat$/i });
-    if (!(await until(async () => (await tab.count()) > 0, 3_000))) await d.page.getByRole("button", { name: "Toggle side panel" }).click();
+    if (!(await until(async () => (await tab.count()) > 0, 3_000))) {
+      if (d === mac) await restOnEdge(d.page);
+      await d.page.getByRole("button", { name: "Toggle side panel" }).click();
+    }
     await until(async () => (await tab.count()) > 0, 10_000);
     await tab.first().click();
     const switcher = d.page.locator("[data-chat-switcher] > button").first();
