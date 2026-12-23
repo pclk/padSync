@@ -8,6 +8,7 @@ import { MAX_FILE_CHARS, MAX_TOTAL_CHARS, MAX_UPLOAD_FILES, PART_CHARS, partLeng
 import { base64url } from "../auth";
 import type { SqlValue } from "../core";
 import { error, json, type Area, type RoomContext } from "./types";
+import { courseActivity, courseFiles, picks, resolvePicks, sameFiles, saveFiles, selectedFiles } from "./course-activity";
 
 // AI jobs: the iPad/Mac queue a question about a section, or a chat turn
 // (worker/src/api/chat.ts); the Mac bridge claims it, runs Claude Code, Codex or Antigravity locally,
@@ -478,7 +479,8 @@ const courseTarget = z.enum(["mac", "browser"]);
 const courseRequest = z.object({
   requestId: z.string().uuid(), courseId: z.string().min(1).max(100),
   action: z.enum(["scan", "process"]), target: courseTarget,
-}).strict();
+  files: picks.optional(),
+}).strict().refine(r => !r.files || r.action === "process");
 const prepareCourse = z.object({
   target: courseTarget, owner: z.string().regex(/^[a-zA-Z0-9_-]{21,64}$/),
   job: newJobSchema.optional(), error: z.string().min(1).max(1000).optional(),
@@ -506,17 +508,21 @@ function requestCourse(room: RoomContext, r: z.infer<typeof courseRequest>) {
   const kind = r.action === "scan" ? "sources" : "pipeline";
   const existing = one(room, id);
   if (existing) return existing.kind === kind && existing.notebook_id === r.courseId && existing.course_target === r.target
+    && sameFiles(selectedFiles(room, id) ?? [], r.files ?? [])
     ? { id } : { error: "Request already used." };
   const code = courseCode(room, r.courseId);
   if (!code) return { error: "This course is unavailable. Sync your library and try again." };
   if (courseBusy(room, r.courseId)) return { error: "This course already has a job in progress." };
+  const selected = r.files && resolvePicks(room, r.courseId, r.files);
+  if (r.files && !selected) return { error: "A selected file changed or disappeared. Sync and choose the files again." };
   room.transaction(() => {
     insertJob(room, {
       id, kind, notebookId: r.courseId, sectionId: null, agent: "claude", status: "uploading",
-      question: (kind === "sources" ? "Scan folder for " : "Process pending files for ") + code,
+      question: (kind === "sources" ? "Scan folder for " : selected ? "Process selected files for " : "Process pending files for ") + code,
       options: kind === "sources" ? "{}" : '{"pipelineStep":"process"}', files: null, uploads: null,
     });
     room.sql.exec("update jobs set course_target=? where id=?", r.target, id);
+    if (selected) saveFiles(room, id, selected, true);
   });
   room.sendDevices({ t: "job", jobId: id, courseRequest: r.target });
   if (r.target === "mac") room.sendBridges({ t: "course" });
@@ -530,13 +536,20 @@ function supplyCourse(room: RoomContext, r: z.infer<typeof prepareCourse> & { id
   if (job && (job.kind !== row.kind || job.notebookId !== row.notebook_id ||
       (job.kind === "pipeline" && !["plan", "process"].includes(job.options.pipelineStep ?? "")))) return null;
   const now = room.now();
+  const selection = selectedFiles(room, row.id);
+  const files = job?.kind === "pipeline" ? courseFiles(job, selection) : undefined;
   const problem = r.error ?? (!courseCode(room, row.notebook_id) ? "This course was removed."
+    : selection && (!files || !resolvePicks(room, row.notebook_id, selection))
+      ? "The desktop could not match the selected files. Sync and choose the files again."
     : courseBusy(room, row.notebook_id, r.id) ? "Another course job started. Try again when it finishes." : null);
   if (!job || problem) {
     room.sql.exec("update jobs set status='error', error=?, updated_at=?, finished_at=? where id=?", problem, now, now, r.id);
   } else {
-    room.sql.exec(`update jobs set status='queued', course_owner=?, agent=?, options=?, question=?, files=?, updated_at=? where id=?`,
-      r.owner, job.agent, JSON.stringify(job.options), job.question, JSON.stringify(job.files), now, r.id);
+    room.transaction(() => {
+      if (files) saveFiles(room, r.id, files, !!selection);
+      room.sql.exec(`update jobs set status='queued', course_owner=?, agent=?, options=?, question=?, files=?, updated_at=? where id=?`,
+        r.owner, job.agent, JSON.stringify(job.options), job.question, JSON.stringify(job.files), now, r.id);
+    });
     wakeBridge(room);
   }
   jobHint(room, row);
@@ -564,7 +577,8 @@ function jobOverview(room: RoomContext) {
        and json_extract(data,'$.background')=1
     )
     select j.id,j.kind,j.notebook_id,j.status,j.agent,substr(j.question,1,220) question,j.options,
-      j.updated_at,j.created_at,substr(j.error,1,1000) error,j.course_target,j.finished_at
+      j.updated_at,j.created_at,substr(j.error,1,1000) error,j.course_target,j.finished_at,
+      (select json_array_length(files) from course_job_files where job_id=j.id and selected=1) selected_count
     from visible join jobs j on j.id=visible.id
     where j.thread_id is null or exists(select 1 from chat_threads where id=j.thread_id and deleted_at is null)
     order by coalesce(j.finished_at,j.created_at) desc, j.rowid desc`).toArray();
@@ -576,7 +590,7 @@ function jobOverview(room: RoomContext) {
     const pipeline = row.kind === "pipeline" && (running || row.status === "queued");
     return {
       id: row.id, notebookId: row.notebook_id, kind: row.kind, status: row.status, target: row.course_target,
-      question: row.kind === "sources" ? "Scan course folder" : row.question, error: row.error,
+      question: row.kind === "sources" ? "Scan course folder" : row.question, error: row.error, selectedCount: row.selected_count,
       agent: row.agent, model, effort, pipelineStep, subtasks, createdAt: iso(row.created_at), updatedAt: iso(row.updated_at),
       ...(pipeline ? runSummary(room, row.id, running) : {}),
     };
@@ -642,6 +656,7 @@ export const jobs: Area = {
     room.sql.exec("delete from pipeline_artifacts where job_id not in (select id from jobs where finished_at is null or finished_at >= ?)", now - STEP_DAYS * 86_400_000);
     room.sql.exec("delete from pipeline_pictures where job_id not in (select id from jobs where finished_at is null or finished_at >= ?)", now - STEP_DAYS * 86_400_000);
     room.sql.exec("delete from job_subtasks where job_id not in (select id from jobs)");
+    room.sql.exec("delete from course_job_files where job_id not in (select id from jobs)");
     // A course run's AI steps are its receipts: kept 30 days after it finished.
     room.sql.exec(
       "delete from job_subtasks where id like 'a%' and job_id in (select id from jobs where kind = 'pipeline' and finished_at is not null and finished_at < ?)",
@@ -655,10 +670,15 @@ export const jobs: Area = {
   },
   ops: {
     overview: jobOverview,
+    courseActivity,
     requestCourse,
     supplyCourse,
-    courseRequests(room: RoomContext, a: { target: string }) {
-      const requests = pendingCourses(room).filter(r => r.target === a.target);
+    courseRequests(room: RoomContext, a: { target: string; selection: boolean }) {
+      // Older collectors must never interpret a selection as all pending files.
+      const requests = pendingCourses(room).filter(r => r.target === a.target).flatMap(r => {
+        const files = selectedFiles(room, r.id);
+        return files && !a.selection ? [] : [{ ...r, files }];
+      });
       const head = requests.length ? room.sql.exec<{ n: number }>("select coalesce(max(seq),0) n from entities").toArray()[0].n : 0;
       return { requests, head };
     },
@@ -742,6 +762,10 @@ export const jobs: Area = {
         uploads: input.uploads?.length ? JSON.stringify(input.uploads) : null,
         status: input.uploads?.length ? "uploading" : "queued",
       });
+      if (input.kind === "pipeline") {
+        const files = courseFiles(input);
+        if (files?.length) saveFiles(room, id, files, false);
+      }
       if (!input.uploads?.length) wakeBridge(room);
       return toJob(one(room, id));
     },
@@ -1068,11 +1092,18 @@ export const jobs: Area = {
       async handler(ctx) { return json(await ctx.room("jobs", "overview")); },
     },
     {
+      method: "GET", path: "/api/jobs/:id/activity", auth: "session",
+      async handler(ctx) {
+        const result = await ctx.room("jobs", "courseActivity", { id: ctx.params.id, files: ctx.url.searchParams.get("files") === "1" });
+        return result ? json(result) : error(404, "Course job not found.");
+      },
+    },
+    {
       method: "GET", path: "/api/jobs/course-requests", auth: "session",
       async handler(ctx) {
         const target = courseTarget.safeParse(ctx.url.searchParams.get("target"));
         if (!target.success) return error(400, "Choose a desktop.");
-        return json(await ctx.room("jobs", "courseRequests", { target: target.data }));
+        return json(await ctx.room("jobs", "courseRequests", { target: target.data, selection: ctx.url.searchParams.get("selection") === "1" }));
       },
     },
     {

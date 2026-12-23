@@ -87,7 +87,7 @@ area requires registering it here. Provide a migration for existing rooms as wel
 | `artifacts` | `layout_artifacts` | Producer and readiness for a printed page revision. `/api/artifacts/:rev` and its `/pdf` route read the files from R2. |
 | `tokens` | `device_tokens` | List, create and revoke bridge tokens (`/api/tokens`) |
 | `files` | `notebook_pdfs`, `notebook_pdf_parts` | PDF upload and download (`/api/pdfs`, `/parts/:n`, `/file`, `/import`) |
-| `jobs` | `jobs`, `job_inputs`, `chat_input_parts`, `job_subtasks`, `pipeline_artifacts`, `pipeline_pictures`, `job_rev` | Create, list, read and cancel jobs, upload inputs, record latency traces, stop a sub-agent |
+| `jobs` | `jobs`, `job_inputs`, `chat_input_parts`, `job_subtasks`, `pipeline_artifacts`, `pipeline_pictures`, `course_job_files`, `job_rev` | Create, list, read and cancel jobs, upload inputs, record latency traces, stop a sub-agent |
 | `chat` | `chat_threads`, with turns and inline files in `jobs` | Threads, turns, regenerate, edit, fork, the model catalog, prices, usage |
 | `bridge` | `lectern_hosts`, `account_usage` | Everything the Mac bridge calls: claim, update, inputs, sub-agent cards, follow-ups, model catalog, plan usage, lecture address, its socket ticket |
 | `history` | (uses `entity_revisions`) | A page's history (`/api/notebooks/:id/history`) |
@@ -192,11 +192,22 @@ progress and controls. Files, answer text and page markup stay out of the list.
 `POST /api/jobs/course-requests` reserves one job id for the phone’s request.
 The room checks the course and refuses a second start while the course is busy.
 It holds the row in `uploading` until the selected desktop supplies inputs.
-Desktop clients check `GET /api/jobs/course-requests?target=mac` or
-`?target=browser` at startup and on a socket hint. The first valid
+Processing requests can pin a nonempty set of source IDs and fingerprints.
+The room validates course membership and file versions both at submission
+and before queuing. It checks that the desktop supplies exactly those IDs
+in the pipeline’s file selection. Desktop clients check
+`GET /api/jobs/course-requests?target=mac&selection=1` or
+`?target=browser&selection=1` at startup and on a socket hint. Older clients
+that omit `selection=1` only see requests without explicit picks. The first valid
 `POST /api/jobs/:id/prepare` records the owner and releases the job to the
 bridge, or reports why the desktop could not prepare it. Cancelling first
 prevents a late submission. Abandoned requests expire with unfinished uploads.
+
+`GET /api/jobs/:id/activity` requires a session and only accepts course jobs.
+It returns up to 24 active and recent steps and 12 recent progress lines.
+`?files=1` adds the file list and available outcomes. Migration 17 keeps the
+file metadata in `course_job_files` alongside the job so the phone can still
+show the selection after the bridge releases its inputs.
 
 ### A job's life
 

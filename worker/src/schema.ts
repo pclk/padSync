@@ -195,6 +195,13 @@ export const MIGRATIONS: readonly Migration[] = [
         where id glob '*t[0-9]*' and json_extract(data,'$.status') in ('queued','running')`);
     },
   },
+  {
+    version: 17,
+    name: "course job file selections",
+    up(sql) {
+      sql.exec("create table course_job_files (job_id text primary key, files text not null, selected integer not null)");
+    },
+  },
 ];
 
 export const SCHEMA_VERSION = Math.max(...MIGRATIONS.map(m => m.version));

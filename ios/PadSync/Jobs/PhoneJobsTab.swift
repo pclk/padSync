@@ -40,7 +40,7 @@ struct PhoneJobsTab: View {
             }
             .navigationTitle("Jobs")
             .navigationDestination(for: String.self) { id in
-                PhoneJobDetail(board: board, id: id) { path = [$0] }
+                PhoneJobDetail(board: board, id: id, visible: visible) { path = [$0] }
             }
             .toolbar {
                 if signedIn {
@@ -207,12 +207,24 @@ struct NewCourseJob: View {
     @State private var error: String?
     @State private var requestID = UUID()
 
-    init(board: PhoneJobs, retrying job: PhoneJob? = nil, started: @escaping (String) -> Void) {
+    @State private var files: [PhoneCourseFile]?
+    @State private var picked: [String: String]
+    @State private var picking = false
+    @State private var readFailed = false
+    private var selected: [PhoneCourseFile] {
+        (files ?? []).filter { picked[$0.id] == $0.fingerprint }
+    }
+    private var validSelection: Bool {
+        action != "selected" || (!picked.isEmpty && picked.count <= 1000 && selected.count == picked.count)
+    }
+
+    init(board: PhoneJobs, retrying job: PhoneJob? = nil, selection: [String: String] = [:], started: @escaping (String) -> Void) {
         self.board = board
         self.started = started
         _courseID = State(initialValue: job?.notebookId ?? "")
         _target = State(initialValue: job?.target ?? "mac")
-        _action = State(initialValue: job?.retryAction ?? "scan")
+        _action = State(initialValue: job?.selectedCount != nil ? "selected" : job?.retryAction ?? "scan")
+        _picked = State(initialValue: selection)
     }
 
     var body: some View {
@@ -243,13 +255,13 @@ struct NewCourseJob: View {
                         Picker("Action", selection: $action) {
                             Label("Scan folder", systemImage: "folder").tag("scan")
                             Label("Process pending files", systemImage: "doc.text").tag("process")
+                            Label("Process selected files", systemImage: "checklist").tag("selected")
                         }.pickerStyle(.inline).labelsHidden()
-                        if action == "process", !courseID.isEmpty {
-                            PendingFiles(courseID: courseID).id(courseID)
-                        }
+                        if action != "scan", !courseID.isEmpty { fileSummary }
                     } footer: {
                         Text(action == "scan"
                              ? "Refresh the file list, linked downloads and automatic week assignments from your Mac."
+                             : action == "selected" ? "This run uses only your selection. The Mac checks holds and page ranges. Assisted mode prepares a plan for review."
                              : "Your desktop checks which files are eligible. Assisted mode prepares a plan for review in Sources.")
                     }
                     Section {
@@ -278,13 +290,13 @@ struct NewCourseJob: View {
                         Task { await start() }
                     } label: {
                         HStack {
-                            Text(action == "scan" ? "Start scan" : "Start processing").bold()
+                            Text(startTitle).bold()
                             if board.sending { ProgressView() }
                         }.frame(maxWidth: .infinity).foregroundStyle(Color(uiColor: .systemBackground))
                     }
                     .buttonStyle(.borderedProminent).controlSize(.large).tint(Color.brand)
                     .listRowBackground(Color.clear).listRowInsets(EdgeInsets())
-                    .disabled(busy || !board.available || !courses.contains { $0.id == courseID })
+                    .disabled(!validSelection || busy || !board.available || !courses.contains { $0.id == courseID })
                 }
             }
             .disabled(board.sending)
@@ -292,32 +304,69 @@ struct NewCourseJob: View {
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(board.sending) } }
             .interactiveDismissDisabled(board.sending)
             .onChange(of: [courseID, action, target]) { requestID = UUID(); error = nil }
+            .onChange(of: courseID) { files = nil; picked = [:]; readFailed = false }
+            .onChange(of: picked) { requestID = UUID(); error = nil }
+            .task(id: FileQuery(course: courseID, sync: app.sync.lastSyncedAt)) { await loadFiles() }
+            .sheet(isPresented: $picking) {
+                PhoneCourseFilePicker(files: files ?? [], picked: $picked)
+            }
         }
     }
 
-    private func start() async {
-        let id = requestID.uuidString.lowercased()
-        error = nil
+    private struct FileQuery: Equatable { let course: String; let sync: Date? }
+
+    private func loadFiles() async {
+        let id = courseID
+        guard !id.isEmpty else { return }
         do {
-            try await board.send("/api/jobs/course-requests", ["courseId": courseID, "target": target, "action": action, "requestId": id])
-            started("job_" + id)
+            let list = try await app.database.writer.read { db in try PhoneCourseFile.load(db, course: id) }
+            guard !Task.isCancelled, courseID == id else { return }
+            files = list
+            readFailed = false
         } catch {
-            self.error = error.localizedDescription
+            guard !Task.isCancelled else { return }
+            files = nil
+            readFailed = true
         }
     }
-}
 
-/// Mirrors pendingFiles in sources.ts. The desktop applies its own week and
-/// file filters, so a stale or empty local count must never block a request.
-private struct PendingFiles: View {
-    @Environment(AppModel.self) private var app
-    let courseID: String
-    @State private var counts: [String: Int]?
-    @State private var failed = false
+    private var startTitle: String {
+        if action == "scan" { return "Start scan" }
+        if action == "selected" && !picked.isEmpty {
+            return picked.count == 1 ? "Process 1 file" : "Process \(picked.count) files"
+        }
+        return "Start processing"
+    }
 
-    var body: some View {
-        Group {
-            if let counts {
+    @ViewBuilder private var fileSummary: some View {
+        if let files {
+            if action == "selected" {
+                if files.isEmpty {
+                    Text("No synced files. Scan the folder first.").foregroundStyle(Color.quiet)
+                } else {
+                    Button {
+                        picking = true
+                    } label: {
+                        LabeledContent("Choose files", value: "\(picked.count) selected")
+                    }
+                    let chosen = selected
+                    if picked.count > 1000 {
+                        Text("Choose up to 1,000 files per run.").foregroundStyle(Color.warning)
+                    } else if chosen.count != picked.count {
+                        Text("A selected file changed or disappeared. Clear the selection and choose again.").foregroundStyle(Color.warning)
+                    }
+                    if !chosen.isEmpty {
+                        VStack(alignment: .leading, spacing: 5) {
+                            ForEach(chosen.prefix(3)) { file in Text(file.path).lineLimit(2) }
+                            if chosen.count > 3 { Text("And \(chosen.count - 3) more") }
+                            if chosen.contains(where: { $0.state == "processed" }) {
+                                Text("Previously processed files will be read again.").foregroundStyle(Color.warning)
+                            }
+                        }.font(.subheadline).foregroundStyle(Color.quiet)
+                    }
+                }
+            } else {
+                let counts = Dictionary(grouping: files.filter { $0.state != "processed" }, by: \.state).mapValues(\.count)
                 let total = counts.values.reduce(0, +)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(total == 1 ? "1 pending file" : "\(total) pending files").font(.headline)
@@ -329,27 +378,28 @@ private struct PendingFiles: View {
                         Text("No pending files synced. Scan the folder to look for changes.").font(.footnote)
                     }
                 }
-            } else if failed {
-                Text("File count unavailable. Check Sources on your Mac.").foregroundStyle(Color.warning)
-            } else {
-                ProgressView("Checking synced files…")
             }
+        } else if readFailed {
+            Button("Reload synced files") { Task { await loadFiles() } }
+        } else {
+            ProgressView("Checking synced files…")
         }
-        .task(id: app.sync.lastSyncedAt) {
-            let id = courseID
-            do {
-                let result = try await app.database.writer.read { db in
-                    let rows = try Row.fetchAll(db, sql: """
-                        SELECT json_extract(data, '$.state') AS state, count(*) AS n FROM entity
-                        WHERE kind = 'source' AND notebookId = ? AND deleted = 0
-                        GROUP BY state HAVING state IN ('new', 'changed', 'failed')
-                        """, arguments: [id])
-                    return Dictionary(uniqueKeysWithValues: rows.map { ($0["state"] as String, $0["n"] as Int) })
-                }
-                if !Task.isCancelled { counts = result }
-            } catch {
-                if !Task.isCancelled { counts = nil; failed = true }
+    }
+
+    private func start() async {
+        guard validSelection else { return }
+        let id = requestID.uuidString.lowercased()
+        error = nil
+        do {
+            var payload: [String: Any] = ["courseId": courseID, "target": target, "requestId": id,
+                                          "action": action == "scan" ? "scan" : "process"]
+            if action == "selected" {
+                payload["files"] = selected.map { ["id": $0.id, "fingerprint": $0.fingerprint] }
             }
+            try await board.send("/api/jobs/course-requests", payload)
+            started("job_" + id)
+        } catch {
+            self.error = error.localizedDescription
         }
     }
 }

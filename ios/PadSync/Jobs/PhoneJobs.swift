@@ -9,7 +9,7 @@ struct PhoneJob: Decodable, Identifiable {
     }
     struct Progress: Decodable {
         let status, caption: String
-        let position, file, task, model, message: String?
+        let position, file, task, model, message, sourceId: String?
         let done, total, failed: Int?
     }
     struct Failure: Decodable { let name, error: String }
@@ -24,6 +24,7 @@ struct PhoneJob: Decodable, Identifiable {
     let skip: [Int]?
     let instructions, primary, limit, reason: String?
     let failures: [Failure]?
+    let selectedCount: Int?
 
     var active: Bool { ["uploading", "queued", "running"].contains(status) }
     var ongoing: Bool { active || !subtasks.isEmpty }
@@ -41,7 +42,9 @@ struct PhoneJob: Decodable, Identifiable {
     var recoveryAdvice: String {
         switch retryAction {
         case "scan": "Check that the folder is available in Sources on your Mac, then retry the scan."
-        case "process": "Check Sources on your Mac. Retrying uses the files still pending and your current course settings."
+        case "process": selectedCount != nil
+            ? "Retry opens your original selection. Review any files that have changed before starting."
+            : "Check Sources on your Mac. Retrying uses the files still pending and your current course settings."
         default:
             switch kind {
             case "chat": "Open this conversation and resend the message with its attachments."
@@ -60,7 +63,9 @@ struct PhoneJob: Decodable, Identifiable {
             case "concepts": "Propose topics"
             case "plan": "Plan source reading"
             case "pages": "Update study pages"
-            default: "Process files"
+            default:
+                if let selectedCount { selectedCount == 1 ? "Process 1 file" : "Process \(selectedCount) files" }
+                else { "Process files" }
             }
         default: "AI task"
         }
@@ -204,6 +209,11 @@ final class PhoneJobs {
             throw error
         }
         await refresh()
+    }
+
+    func activity(id: String, includeFiles: Bool) async throws -> PhoneJobActivity {
+        let data = try await request("/api/jobs/\(id)/activity" + (includeFiles ? "?files=1" : ""))
+        return try JSONDecoder().decode(PhoneJobActivity.self, from: data)
     }
 
     func models() async throws -> [Model] {

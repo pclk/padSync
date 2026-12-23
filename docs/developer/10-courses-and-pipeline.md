@@ -101,8 +101,17 @@ page selections, holds, processing preset and model preferences. Approve the
 topics first. Pending proposals, reading plans or changes to existing pages
 can block processing. Assisted mode produces a plan to approve in Sources.
 
+For a single run, **Process selected files → Choose files** works like the
+desktop’s direct file action. Choose up to 1,000 synced files, including
+previously processed ones. The choice can override a scheduled week filter.
+The desktop still checks holds, page ranges, duplicate handling and the
+lecture group. It stops the request if any selected version is missing,
+changed or blocked. Existing course evidence can still inform page writing.
+The saved schedule and source choices stay unchanged.
+
 The phone defaults to **Mac app**. Choose **Desktop browser** for a course
-managed in a browser profile. Keep the intended profile open because the
+managed in a browser profile. Reload an older tab to pick up support for
+selected files. Keep the intended profile open because the
 first eligible desktop of that type to prepare the request owns the result.
 `src/lib/course-jobs.ts` waits for sync, saves the information it needs for
 review, then supplies inputs for the same job id. If the reply gets lost,

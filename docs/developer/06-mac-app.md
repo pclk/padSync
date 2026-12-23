@@ -24,8 +24,9 @@ views to limit throttling. *Keeping the page awake*, below,
 has the timings.
 
 When **Jobs** on iPhone requests work from **Mac app**, `MacAppModel`
-starts the background web service if needed. The native window stays on
-the current screen. The service prepares the course inputs, collects the
+starts the background web service if needed. If the cached service predates
+file selection, the Mac updates it before checking for requests. The native
+window stays on the current screen. The service prepares the course inputs, collects the
 result and keeps the desktop’s usual review rules. The shared web view uses
 `inactiveSchedulingPolicy = .none` so its job and sync timers can run even
 before the view is attached to a window. Document previews keep their own settings.

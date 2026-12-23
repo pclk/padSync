@@ -605,6 +605,10 @@ describe("phone job controls", () => {
     expect((await call(t, "GET", "/api/jobs/overview", undefined, { bearer: bridgeA.token })).status).toBe(403);
     expect((await call(t, "POST", "/api/jobs/course-requests", {}, { bearer: bridgeA.token })).status).toBe(403);
     const id = await askId();
+    const activity = "/api/jobs/" + id + "/activity";
+    expect((await t.fetch(activity)).status).toBe(401);
+    expect((await call(t, "GET", activity, undefined, { bearer: bridgeA.token })).status).toBe(403);
+    expect((await call(t, "GET", activity)).status).toBe(404);
     await claimAs(bridgeA);
     await update(bridgeA, id, { output: "private reply" });
     const thread = (await call(t, "POST", "/api/chat/threads", { notebookId: "nb2", agent: "claude" })).body.thread;
@@ -649,6 +653,72 @@ describe("phone job controls", () => {
     expect((await prepare(id, { job })).status).toBe(409);
     expect((await fetchJob(id)).courseOwner).toBe(owner);
     expect((await claimAs(bridgeA, ["claude"], ["sources"])).id).toBe(id);
+  });
+
+  const chosen = { id: "one", fingerprint: "original" };
+  const selected = (files: object[], requestId = crypto.randomUUID(), action = "process") =>
+    call(t, "POST", "/api/jobs/course-requests", { requestId, action, courseId: "nb1", target: "mac", files });
+  function seedFiles() {
+    for (const [seq, id, course] of [[2, "one", "nb1"], [3, "two", "nb1"], [4, "other", "nb2"]] as const) {
+      t.room.sql.exec("insert into entities(id,kind,notebook_id,data,hlc,seq) values(?,'source',?,?,'1',?)",
+        id, course, JSON.stringify({ path: id + ".pdf", state: "new", fingerprint: "original" }), seq);
+    }
+  }
+  const prepared = (only?: string[]) => ({
+    kind: "pipeline", agent: "claude", notebookId: "nb1", question: "Process", options: { pipelineStep: "process" },
+    files: [{ path: "pipeline.json", mime: "application/json", text: JSON.stringify({
+      step: "process", only, sourceWeeks: { one: 3 }, pageRanges: { one: "2-5" }, instructions: "private instructions",
+      sources: ["one", "two"].map(id => ({ id, path: id + ".pdf", fingerprint: "original", state: "new" })),
+    }) }],
+  });
+
+  it("rejects empty, duplicate, stale and cross-course picks and never widens a retry", async () => {
+    seedFiles();
+    expect((await selected([])).status).toBe(400);
+    expect((await selected([chosen, chosen])).status).toBe(400);
+    expect((await selected([chosen], crypto.randomUUID(), "scan")).status).toBe(400);
+    expect((await selected([{ ...chosen, fingerprint: "old" }])).status).toBe(409);
+    expect((await selected([{ ...chosen, id: "other" }])).status).toBe(409);
+    const request = crypto.randomUUID();
+    const { id } = (await selected([chosen], request)).body;
+    expect(id).toBeTruthy();
+    expect((await selected([chosen], request)).body.id).toBe(id);
+    expect((await remote(request, "process")).status).toBe(409);
+    expect((await selected([{ ...chosen, id: "two" }], request)).status).toBe(409);
+    const url = "/api/jobs/course-requests?target=mac";
+    expect((await call(t, "GET", url)).body.requests).toEqual([]);
+    expect((await call(t, "GET", url + "&selection=1")).body.requests).toMatchObject([{ id, files: [chosen] }]);
+    expect((await prepare(id, { job: prepared(["one", "two"]) })).body.queued).toBe(false);
+    expect((await overview())[0]).toMatchObject({ selectedCount: 1, status: "error" });
+    const next = (await selected([chosen])).body.id;
+    t.room.sql.exec("update entities set deleted=1 where id='one'");
+    expect((await prepare(next, { job: prepared(["one"]) })).body.queued).toBe(false);
+    expect(await claimAs(bridgeA, ["claude"], ["pipeline"])).toBeNull();
+  });
+
+  it("shows live steps, the selected scope and results without full inputs or model transcripts", async () => {
+    seedFiles();
+    const { id } = (await selected([chosen])).body;
+    const path = "/api/jobs/" + id + "/activity";
+    expect((await call(t, "GET", path + "?files=1")).body.files).toEqual([{ ...chosen, path: "one.pdf" }]);
+    expect((await prepare(id, { job: prepared(["one"]) })).body.queued).toBe(true);
+    const { claimId } = await claimAs(bridgeA, ["claude"], ["pipeline"]);
+    const step = { id: "a1", title: "Read pages", phase: "maths", source: { id: "one", name: "one.pdf" },
+      status: "running", account: "claude", model: "opus", agent: "claude", createdAt: 1, thinking: "private thoughts", output: "private draft" };
+    await call(t, "POST", "/api/bridge/jobs/" + id + "/steps", { claimId, steps: [step] }, { bearer: bridgeA.token });
+    await update(bridgeA, id, { claimId, output: "Reading\n(1/1) one.pdf" });
+    const report = (await call(t, "GET", path + "?files=1")).body;
+    expect(report.files).toEqual([{ ...chosen, path: "one.pdf", week: 3, pages: "2-5" }]);
+    expect(report.steps).toMatchObject([{ phase: "Reading maths", source: "one.pdf", model: "opus" }]);
+    expect(report.lines).toEqual(["(1/1) one.pdf", "Reading"]);
+    expect(JSON.stringify(report)).not.toMatch(/two.pdf|private/);
+    expect((await call(t, "GET", path)).body.files).toBeUndefined();
+    await update(bridgeA, id, { claimId, status: "done", files: [{ path: "result.json", mime: "application/json",
+      text: JSON.stringify({ processed: [{ id: "one", units: 7 }], pages: [{ html: "private page" }] }) }] });
+    const done = (await call(t, "GET", path + "?files=1")).body;
+    expect(done.files).toMatchObject([{ id: "one", result: "Processed", note: "7 units" }]);
+    expect(done.steps).toEqual([]);
+    expect(JSON.stringify(done)).not.toContain("private");
   });
 
   it("honours cancellation during preparation and reports a review gate without queuing", async () => {
