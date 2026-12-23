@@ -9,12 +9,14 @@
 //   node .claude/skills/merge-threads/scripts/merge-threads.mjs branches [--cleanup --yes]       # every branch: merged or not; delete the merged ones
 //
 // Thread ids (full or a prefix of 8+) are looked up in T3's local state (read-only). Never pushes:
-// shipping is the ship skill's job.
+// shipping is the ship skill's job. To land the thread you are in, use the land skill instead.
 
-import { existsSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { emit, git, HOME, parseArgs, REPO, run } from "../../_lib/padsync.mjs";
+import { setupWorktree } from "../../_lib/worktree.mjs";
+import { catchUp } from "../../land/scripts/land-lib.mjs";
 
 const T3_DB = path.join(HOME, ".t3/userdata/statev2.sqlite");
 
@@ -58,12 +60,10 @@ async function checkedOutAt(branch) {
   return blocks.map((b) => ({ p: /^worktree (.+)$/m.exec(b)?.[1], b: /^branch refs\/heads\/(.+)$/m.exec(b)?.[1] })).find((w) => w.b === branch)?.p ?? null;
 }
 
-async function verifyIn(wt) {
-  // The temp worktree has no node_modules: borrow the main checkout's.
-  for (const d of ["node_modules", "worker/node_modules", "bridge/node_modules"]) {
-    if (existsSync(path.join(REPO, d)) && !existsSync(path.join(wt, d))) symlinkSync(path.join(REPO, d), path.join(wt, d));
-  }
-  const r = await run(process.execPath, [path.join(REPO, ".claude/skills/verify/scripts/verify.mjs"), "--run", "--base", INTO(), "--json-only"], { cwd: wt, env: { PADSYNC_REPO: wt }, timeout: 60 * 60_000 });
+async function verifyIn(wt, base) {
+  const s = await setupWorktree({ repo: wt });
+  if (!s.ok) return s;
+  const r = await run(process.execPath, [path.join(REPO, ".claude/skills/verify/scripts/verify.mjs"), "--run", "--base", base, "--json-only"], { cwd: wt, env: { PADSYNC_REPO: wt }, timeout: 60 * 60_000 });
   try { return JSON.parse(r.stdout.trim().split("\n").pop()); } catch { return { ok: false, steps: [{ name: "verify", ok: false, detail: r.stderr.slice(-500) }] }; }
 }
 
@@ -93,7 +93,9 @@ const [cmd, ...rest] = a._;
 const into = INTO();
 
 // A stale local main makes every branch look unmerged: bring it up to origin when it is strictly behind.
+// If a checkout has it open (the shared one always does), merge onto origin's instead; finish moves both.
 const syncSteps = [];
+let base = into;
 if (["plan", "merge", "branches"].includes(cmd)) {
   await git(["fetch", "origin", into, "--quiet"], { timeout: 60_000 });
   const local = (await git(["rev-parse", into])).out;
@@ -104,7 +106,8 @@ if (["plan", "merge", "branches"].includes(cmd)) {
     if (behind && !(await checkedOutAt(into))) {
       const u = await git(["update-ref", `refs/heads/${into}`, remote, local]);
       syncSteps.push({ name: `${into} → origin/${into}`, ok: u.code === 0, detail: `fast-forwarded ${local.slice(0, 8)} → ${remote.slice(0, 8)}` });
-    } else if (!behind) syncSteps.push({ name: `${into} vs origin/${into}`, ok: "skipped", detail: `local ${into} has commits origin lacks (${local.slice(0, 8)} vs ${remote.slice(0, 8)}): merging onto local ${into}` });
+    } else if (behind) base = `origin/${into}`;
+    else syncSteps.push({ name: `${into} vs origin/${into}`, ok: "skipped", detail: `local ${into} has commits origin lacks (${local.slice(0, 8)} vs ${remote.slice(0, 8)}): merging onto local ${into}` });
   }
 }
 const _emit = emit;
@@ -112,7 +115,7 @@ const emitAll = (r) => _emit({ ...r, steps: [...syncSteps, ...(r.steps ?? [])] }
 
 if (cmd === "plan" || cmd === "merge") {
   const items = [];
-  for (const x of rest) items.push(await resolve(x, into));
+  for (const x of rest) items.push(await resolve(x, base));
   const usable = items.filter((i) => i.branch && !i.problem);
   const blocked = items.filter((i) => i.uncommitted?.length);
   if (cmd === "plan" || blocked.length || !usable.length) {
@@ -124,26 +127,22 @@ if (cmd === "plan" || cmd === "merge") {
         ...blocked.map((i) => `${i.branch} has ${i.uncommitted.length} uncommitted files in ${i.worktree}. Commit them there first (or ask the thread to), then merge.`),
         ...items.filter((i) => i.problem).map((i) => `${i.input}: ${i.problem}.`),
       ],
-      next: cmd === "plan" && usable.length && !blocked.length ? [`node .claude/skills/merge-threads/scripts/merge-threads.mjs merge ${rest.join(" ")} --verify`] : [],
+      next: cmd === "plan" && usable.length && !blocked.length ? [`node .claude/skills/merge-threads/scripts/merge-threads.mjs merge ${rest.join(" ")}`] : [],
     });
     process.exit(0);
   }
-  if (await checkedOutAt(into)) {
-    emitAll({ ok: false, needsUser: [`${into} is checked out at ${await checkedOutAt(into)}; merging would move it under that checkout. Switch that checkout to another branch first, or merge there by hand.`] });
-    process.exit(1);
-  }
   const wt = mkdtempSync(path.join(os.tmpdir(), "padsync-merge-"));
-  const add = await git(["worktree", "add", "--detach", wt, into]);
+  const add = await git(["worktree", "add", "--detach", wt, base]);
   if (add.code !== 0) { emitAll({ ok: false, steps: [{ name: "temp worktree", ok: false, detail: add.stderr }] }); process.exit(1); }
   const queue = usable.filter((i) => i.ahead.length);
-  const state = { into, base: (await git(["rev-parse", into])).out, merged: queue.map((q) => q.branch), items: queue };
+  const state = { into, base: (await git(["rev-parse", base])).out, merged: queue.map((q) => q.branch), items: queue };
   const res = await mergeAll(wt, queue, state);
   const steps = [{ name: "temp worktree", ok: true, detail: wt }, ...res.steps, ...usable.filter((i) => !i.ahead.length).map((i) => ({ name: `merge ${i.branch}`, ok: "skipped", detail: "already in main" }))];
   if (res.stopped) {
     emitAll({ ok: false, worktree: wt, conflicts: res.conflicts, steps, next: [`Resolve the conflicts in ${wt} keeping both sides' intent (git -C ${wt} diff), git -C ${wt} add <files> && git -C ${wt} commit --no-edit, then: node .claude/skills/merge-threads/scripts/merge-threads.mjs continue ${wt} --verify`] });
     process.exit(1);
   }
-  const v = a.verify ? await verifyIn(wt) : null;
+  const v = a.verify ? await verifyIn(wt, state.base) : null;
   if (v) steps.push({ name: "quick checks in the merged tree", ok: v.ok, detail: (v.steps ?? []).filter((s) => s.ok === false).map((s) => `${s.name}: ${s.detail}`).join(" | ") || "passed" });
   emitAll({ ok: !v || v.ok, worktree: wt, steps, next: [!v || v.ok ? `node .claude/skills/merge-threads/scripts/merge-threads.mjs finish ${wt}` : `Fix in ${wt}, commit, then continue ${wt} --verify`] });
 } else if (cmd === "continue") {
@@ -156,7 +155,7 @@ if (cmd === "plan" || cmd === "merge") {
   const queue = state.items.filter((i) => state.pending.includes(i.input));
   const res = await mergeAll(wt, queue, state);
   if (res.stopped) { emitAll({ ok: false, worktree: wt, conflicts: res.conflicts, steps: res.steps, next: [`Resolve in ${wt}, commit, then continue again`] }); process.exit(1); }
-  const v = a.verify ? await verifyIn(wt) : null;
+  const v = a.verify ? await verifyIn(wt, state.base) : null;
   if (v) res.steps.push({ name: "quick checks in the merged tree", ok: v.ok, detail: (v.steps ?? []).filter((s) => s.ok === false).map((s) => `${s.name}: ${s.detail}`).join(" | ") || "passed" });
   emitAll({ ok: !v || v.ok, worktree: wt, steps: res.steps, next: [`node .claude/skills/merge-threads/scripts/merge-threads.mjs finish ${wt}`] });
 } else if (cmd === "finish") {
@@ -172,10 +171,12 @@ if (cmd === "plan" || cmd === "merge") {
     emitAll({ ok: false, needsUser: [`${state.into} moved since the merge started (${now.slice(0, 8)}). Run: git -C ${wt} merge ${state.into}, resolve, then finish again.`] });
     process.exit(1);
   }
-  if (await checkedOutAt(state.into)) { emitAll({ ok: false, needsUser: [`${state.into} is now checked out at ${await checkedOutAt(state.into)}; fast-forward it there: git -C <that checkout> merge --ff-only ${head}`] }); process.exit(1); }
-  const upd = await git(["update-ref", `refs/heads/${state.into}`, head, now]);
+  // Where a checkout has main open, moving the ref alone would show its files as changed: fast-forward it there.
+  const open = await checkedOutAt(state.into);
+  const moved = open ? await catchUp(open, head, state.into) : null;
+  const upd = moved ? { code: moved.ok === true ? 0 : 1 } : await git(["update-ref", `refs/heads/${state.into}`, head, now]);
   const rm = upd.code === 0 ? await git(["worktree", "remove", "--force", wt]) : { code: 1 };
-  emitAll({ ok: upd.code === 0, steps: [{ name: `fast-forward ${state.into}`, ok: upd.code === 0, detail: `${now.slice(0, 8)} → ${head.slice(0, 8)}` }, { name: "remove temp worktree", ok: rm.code === 0 }], merged: state.merged, next: [`Ship it with the ship skill (pushes ${state.into} → deploy) when the user asks; then: merge-threads.mjs branches --cleanup`] });
+  emitAll({ ok: upd.code === 0, steps: [{ name: `fast-forward ${state.into}`, ok: upd.code === 0, detail: moved && upd.code !== 0 ? moved.detail : `${now.slice(0, 8)} → ${head.slice(0, 8)}` }, { name: "remove temp worktree", ok: upd.code === 0 ? rm.code === 0 : "skipped", detail: upd.code === 0 ? "" : `kept at ${wt}` }], merged: state.merged, next: upd.code === 0 ? [`When the user asked to deploy: node ${path.join(open ?? REPO, ".claude/skills/ship/scripts/ship.mjs")} --targets auto   (pushes ${state.into}); then: merge-threads.mjs branches --cleanup`] : [] });
 } else if (cmd === "branches") {
   const branches = (await git(["for-each-ref", "--format=%(refname:short)", "refs/heads"])).out.split("\n").filter((b) => b && b !== into);
   const wts = (await git(["worktree", "list", "--porcelain"])).out.split("\n\n").map((b) => ({ p: /^worktree (.+)$/m.exec(b)?.[1], b: /^branch refs\/heads\/(.+)$/m.exec(b)?.[1] }));

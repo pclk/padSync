@@ -351,26 +351,26 @@ with `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. Changes limited to
 iOS, Mac, docs or Markdown skip deployment except `docs/developer/`. This guide
 deploys to the web and ships in the next Mac build.
 
-For a branch, fetch `origin/main` and integrate in a temporary worktree.
-Set `branch` to the task branch and `worktree` to the printed path. After a
-clean merge a typecheck is enough. After resolving conflicts in code, test the
-files you resolved.
+To finish a branch, run one command in its worktree:
 
 ```bash
-git fetch origin main
-node .claude/skills/merge-threads/scripts/merge-threads.mjs plan "$branch"
-node .claude/skills/merge-threads/scripts/merge-threads.mjs merge "$branch"
-(cd "$worktree" && npm run typecheck)
-node .claude/skills/merge-threads/scripts/merge-threads.mjs finish "$worktree"
+node .claude/skills/land/scripts/land.mjs --commit "<message>" --add <new files>
 ```
 
-If another checkout has `main` open, the script can decline to move it.
-Integrate the task in an isolated checkout and
-fast-forward `main` in its own checkout. Keep unrelated edits intact.
-If the remote advances, integrate again and push. The tests don't need repeating.
+It commits, merges the latest `origin/main` into the branch and pushes the
+result to `main` without force. If both sides changed TypeScript it runs the
+typecheck first, and if both changed an app's Swift it builds that app. When
+another push gets there first, it merges again. Then it fast-forwards the
+shared `main` checkout and ships what the landed files need. Conflicts stay in
+the worktree: resolve them, test those files and run it again.
 
-From the integrated `main` checkout, inspect the targets and ship the ones
-affected. This example updates the online guide and the installed Mac copy.
+A new worktree lacks the npm packages, `worker/.dev.vars` and the signing team.
+`node scripts/setup-worktree.mjs` brings them over from the main checkout.
+To merge other threads' branches, use the `merge-threads` skill.
+
+To redeploy or reinstall what is already on `main`, inspect the targets and
+ship the ones affected. This example updates the online guide and the
+installed Mac copy.
 
 ```bash
 node .claude/skills/ship/scripts/ship.mjs --targets auto --dry-run
@@ -378,7 +378,8 @@ node .claude/skills/ship/scripts/ship.mjs --targets worker,mac --config Release
 ```
 
 - Ship the **Worker** before clients that send a new kind or job format.
-  An unknown entity kind can cause rejection of the entire upload. Check
+  An unknown entity kind can cause rejection of the entire upload. In one run,
+  apps build during the deploy and install after it. Check
   the remote commit and the deployed version, then reload stale browser tabs.
 - Restart the **bridge** for changes to the running Mac process. Check the
   bridge status and its diagnostic log.

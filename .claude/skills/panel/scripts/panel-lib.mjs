@@ -11,7 +11,8 @@ export const ROSTER = JSON.parse(readFileSync(path.join(HERE, "../roster.json"),
 const norm = (s) => s.toLowerCase().replace(/[\s.\-_]/g, "");
 
 /** "6.2 astra high, neon 4 medium, 3x 6.1 sol high" → [{ id, providerInstanceId, model, options, label, n }] */
-export function resolveRoster(text, roster = ROSTER) {
+export function resolveRoster(spoken, roster = ROSTER) {
+  const text = spoken.replace(/\b(extra|x)[\s-]*high\b/gi, "xhigh");
   const out = [];
   const unknown = [];
   const effortRe = new RegExp(`\\b(${roster.efforts.join("|")})\\b`, "ig");

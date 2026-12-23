@@ -1,4 +1,10 @@
-// Pure decisions for ship.mjs (tested in tests/agent-skills.test.ts).
+// Pure decisions for ship.mjs (tested in tests/agent-skills.test.ts and tests/land.test.ts).
+import { readFileSync } from "node:fs";
+import path from "node:path";
+
+const RULES = JSON.parse(readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), "../../verify/verify-rules.json"), "utf8"));
+/** iOS files that are compiled into the Mac app too, as the verify rules list them. */
+const MAC_SHARES = RULES.rules.filter((r) => r.paths?.startsWith("^ios/") && r.checks.includes("mac-build")).map((r) => new RegExp(r.paths));
 
 /** Does a push of these files run deploy.yml? Mirrors its `paths:` filter (last match wins). */
 export function deployWillRun(files) {
@@ -15,7 +21,7 @@ export function targetsFor(files) {
   if (deployWillRun(files)) t.add("worker");
   if (files.some((f) => f.startsWith("bridge/"))) t.add("bridge");
   if (files.some((f) => f.startsWith("ios/") && !f.endsWith(".md"))) { t.add("ipad"); t.add("iphone"); }
-  if (files.some((f) => f.startsWith("mac/") && !f.endsWith(".md"))) t.add("mac");
+  if (files.some((f) => !f.endsWith(".md") && (f.startsWith("mac/") || MAC_SHARES.some((re) => re.test(f))))) t.add("mac");
   return [...t];
 }
 
