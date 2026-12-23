@@ -17,6 +17,7 @@ export interface PageUnit {
   id: string;
   kind: "passage" | "problem" | "exercise" | "figure";
   concepts: string[];
+  sourceWeek?: number;
   page?: number;
   quote: string;
   title?: string;

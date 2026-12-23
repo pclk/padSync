@@ -3,10 +3,11 @@ import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { runPipeline, type PipelineSource, type AgentTask } from "../bridge/pipeline";
+import { BREAKDOWN_VERSION, runPipeline, writeJson, type PipelineSource, type AgentTask } from "../bridge/pipeline";
 import {
   indexText,
   mapPassages,
+  nearbySources,
   visualTopics,
   lectureClips,
   protectedSource,
@@ -393,4 +394,92 @@ it("sends only the flagged image to the reviewer and retries a failed review on 
   expect((await writeWeek(options)).composed.get("C1")?.body).toHaveLength(2);
   await writeWeek(options);
   expect(stages).toEqual(["write","check","write","check"]);
+});
+
+it("shares only matching instructional evidence from the same week's parent and siblings", () => {
+  const child = { id: "C1.1", parent: "C1", label: "Binary search" };
+  const sibling = { ...child, id: "C1.2" };
+  const later = { ...child, id: "C1.3", week: 2 };
+  const candidates: PageUnit[] = [
+    unit, { ...unit, id: "clip", sourceClass: "video", concepts: [sibling.id], t: 90 },
+    { ...unit, id: "already", concepts: [topic.id, child.id] },
+    { ...unit, id: "later", concepts: [later.id] },
+    { ...unit, id: "unrelated", concepts: ["C2"] },
+    { ...unit, id: "off-topic", quote: "Insertion sort" },
+    { ...unit, id: "question", kind: "problem" },
+    { ...unit, id: "key", kind: "figure", visual: "answer" },
+    { ...unit, id: "solutions", sourcePath: "solutions.pdf" },
+    { ...unit, id: "unverified", originalPage: true },
+  ];
+  const nearby = nearbySources([topic, child, sibling, later, { ...second, week: 1 }], candidates,
+    id => id === later.id ? 2 : 1, new Map());
+  expect(nearby.get(child.id)?.map(u => u.id)).toEqual(["u", "clip"]);
+  expect(nearby.get(later.id)).toEqual([]);
+  expect(unit.concepts).toEqual(["C1"]);
+});
+
+it.each(["balanced", "learning"])("rebuilds outline children from saved originals with local citations in %s", async teaching => {
+  const work = join(root, "T1", ".padsync");
+  const fp = source.fingerprint;
+  const pages = ["Vectors and matrices", "Velocity is a vector\nprivate routing hint", "Vectors as arrows", "Vectors out of range"];
+  const units = pages.map((_, i) => ({
+    id: "u" + i, kind: "figure", quote: "", visual: "page", page: i + 1, sourceWeek: 1,
+    concepts: i ? ["C1"] : ["C1", "C1.1", "C1.4"], image: fp.slice(0,16) + "-v" + (i+1) + ".jpg",
+  }));
+  await writeJson(join(work, "text", fp + ".json"), { pages });
+  await writeJson(join(work, "units", fp + ".json"), { version: BREAKDOWN_VERSION, fingerprint: fp, units, solutionsWhole: true });
+  await mkdir(join(work, "figures"));
+  for (const u of units) await writeFile(join(work, "figures", u.image), Buffer.from([u.page]));
+  const req = {
+    version: 3, course: "T1", step: "pages", teaching, weeks: [{ n: 1 }], weeksToRender: [1], weekScope: [1],
+    sources: [{ ...source, state: "processed", processed: fp }], sourceWeeks: { a: 1 }, pageRanges: { a: "1-3" },
+    concepts: [{ id: "C1", label: "Vectors" }, { id: "C1.1", label: "Geometric vectors", parent: "C1" },
+      { id: "C1.4", label: "Matrices", parent: "C1" }],
+  };
+  const agent = vi.fn<AgentTask>(async task => {
+    expect(task.phase).toBe("write");
+    expect(task.images).toHaveLength(3);
+    expect(task.files["concepts.json"]).not.toContain("private routing hint");
+    const [parent, vectors, matrices] = JSON.parse(String(task.files["concepts.json"]));
+    expect(vectors.sources).toEqual(parent.sources.map((s: object) => ({ ...s, mainly_about: "C1" })));
+    expect(matrices.sources).toEqual([vectors.sources[0]]);
+    expect(task.prompt("dir")).toContain("outline_only");
+    return {
+      C1: { body: [{ t: "say", text: "Introduction.", cite: ["s1"] }] },
+      "C1.1": { body: [{ t: "say", text: "Velocity has direction.", cite: ["s2", "s3"] }] },
+      "C1.4": { body: [{ t: "say", text: "The outline lists matrices.", cite: ["s1"] },
+        { t: "say", text: "Borrowed an invalid ID.", cite: ["s2"] }] },
+      missing: [{ concept: "C1.4", kind: "outline_only", cite: ["s1"] }],
+    };
+  });
+  for (let i = 0; i < 2; i++) {
+    const result = await runPipeline(req, { root, progress, agent, extract: async () => { throw Error("unexpected reread"); } });
+    const reference = result.pages.find(p => p.kind === "reference")!;
+    expect(result.warnings.join(" ")).toContain("C1.4 · Matrices · Mentioned only in notes.pdf, p. 1");
+    expect(result.warnings.join(" ")).not.toMatch(/missing evidence|showed no sources/);
+    expect(reference.html).toContain("Velocity has direction.");
+    expect(JSON.stringify(reference.semantic)).toContain('"units":["u1","u2"]');
+    expect(reference.html).not.toContain("Borrowed an invalid ID");
+  }
+  expect(agent).toHaveBeenCalledOnce();
+});
+
+it("reports an outline once without a second failure and clears it when another batch teaches the topic", async () => {
+  const slides: PageUnit[] = Array.from({length:13}, (_, i) => ({
+    ...unit, id: "slide" + i, page: i+1, kind: "figure", quote: "", visual: "page", image: "x",
+  }));
+  const options = {
+    teaching: "balanced" as const, concepts: [topic], tree, cacheDir: root, label: "w", progress,
+    inspect: async () => Buffer.from("image"),
+    agent: (async task => task.images?.length === 12
+      ? { missing: [{ concept: "C1", kind: "outline_only", cite: ["s1"] }] }
+      : { C1: { body: [{ t: "say", text: "Halve the interval.", cite: ["s13"] }] } }) as AgentTask,
+  };
+  const warnings: string[] = [];
+  await writeWeek({ ...options, units: () => slides.slice(0,12), warnings });
+  expect(warnings).toEqual([expect.stringContaining("Mentioned only")]);
+  const next: string[] = [];
+  const written = await writeWeek({ ...options, units: () => slides, warnings: next });
+  expect(written.composed.get("C1")?.body).toHaveLength(1);
+  expect(next).toEqual([]);
 });

@@ -437,8 +437,21 @@ Synonyms and sparse headings can still need the outline reader.
 The writer can request one follow-up with up to four lookups and two images.
 It can search the current concept, expand a checked excerpt, inspect a figure
 or crop, look for related problems, consult retained explanations and check a
-supported equation. Only local evidence IDs resolve. The model cannot select
-another path or page. Missing evidence appears in the run warnings.
+supported equation. Only IDs supplied for that concept resolve. The model
+cannot select another path or page.
+
+In Balanced and Learning-first, a subtopic can also cite up to six matching
+passages, clips or slides filed under its parent or siblings in the same week.
+They use spare room in its evidence budget. The Mac matches the subtopic label
+against headings and text within the allowed sources and page ranges. Extracted
+slide text helps find a match. The writer sees the original image and cites its
+original page. Practice questions and answer sheets stay with their own topics.
+**Render again** can use these matches from saved readings.
+
+When the writer can cite only an announcement of a topic, the run points to the
+outline and suggests checking later lessons. It cannot tell whether the class
+has reached that topic. Missing evidence, such as unreadable givens or a
+missing key, still appears separately in the run warnings.
 
 **Keep plan capacity free** sets a reserve between model calls. The bridge uses
 reported usage windows and known reset times, tries only configured alternatives

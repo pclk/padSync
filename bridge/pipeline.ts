@@ -19,7 +19,7 @@
 import { callPool, readSources } from "./source-queue.ts";
 import { addressedParts, resolveSpan, spanPrompt, type Span } from "./source-spans.ts";
 import { changedPassages, type ChangedPassage } from "./evidence.ts";
-import { lectureClips, mapPassages, visualTopics, protectedSource, protectedText, type Inspect, type ReadPage } from "./source-library.ts";
+import { lectureClips, mapPassages, nearbySources, visualTopics, protectedSource, protectedText, type Inspect, type ReadPage } from "./source-library.ts";
 import { teachingReviewer, cachedComposed, writeForYou, writeWeek, type ForYou, type StudyOpen, type WeekWriting } from "./compose.ts";
 import { pageEntry, pageKeys, prosePrefix, type PageEntry, type PageLayout } from "./page-reuse.ts";
 import { batchReadings } from "./reading-batches.ts";
@@ -2098,13 +2098,39 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
   // ── Pages: every unit in use, under each concept it serves ──
   const { byConcept, unitById } = await indexEvidence(true);
   // A model can refer to an admitted unit, never supply a path or page number.
+  const sourcesById = new Map(req.sources.map(s => [s.id, s]));
   const admitted = (u:PageUnit) => {
-    const s=req.sources.find(s=>s.id===u.sourceId);
+    const s = sourcesById.get(u.sourceId);
     if(!s || !done.has(s.id) || !inScope(conceptWeek(u.concepts[0],byId)) ||
        (scope && req.sourceWeeks?.[s.id] && !scope.includes(req.sourceWeeks[s.id])))return;
     if(req.pageRanges?.[s.id] && (!u.page || !pageNumbers(pageRanges(req.pageRanges[s.id])).has(u.page)))return;
     return s;
   };
+  // Reuse only admitted material, including on a page-only rebuild of old
+  // readings. Load each slide deck's search hints at most once.
+  const weekOf = (id: string) => conceptWeek(id, byId);
+  let nearby = new Map<string, PageUnit[]>();
+  if (teaching && req.commentary !== false && !req.plainFirst && !req.studio && req.concepts.some(c => c.parent)) {
+    const candidates: PageUnit[] = [];
+    const hints = new Map<string, string>();
+    const slides = new Map<PipelineSource, PageUnit[]>();
+    for (const u of unitById.values()) {
+      const week = weekOf(u.concepts[0]);
+      const s = admitted(u);
+      if (!s || (req.sourceWeeks?.[s.id] && req.sourceWeeks[s.id] !== week) ||
+          (u.sourceWeek && u.sourceWeek !== week)) continue;
+      candidates.push(u);
+      if (u.visual === "page" && u.page) {
+        if (!slides.has(s)) slides.set(s, []);
+        slides.get(s)!.push(u);
+      }
+    }
+    for (const [s, pages] of slides) {
+      const text = await cachedText(s);
+      for (const u of pages) hints.set(u.id, text?.pages[u.page! - 1]?.slice(0, 1200) ?? "");
+    }
+    nearby = nearbySources(req.concepts, candidates, weekOf, hints);
+  }
   // Nearby prose gives the writer context. Only the checked unit can be
   // cited. A problem never gains hidden solution text from the page.
   const readPage: ReadPage = async u=>{
@@ -2211,7 +2237,8 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     // "(k/n)" lets devices show how far the run is, with a time left (src/lib/course-jobs.ts runFraction).
     deps.progress(`(${k + 1}/${weekOrder.length}) Week ${week}`);
     const concepts = sortConcepts(req.concepts.filter((c) => conceptWeek(c.id, byId) === week &&
-      (primary(c.id).length || (teaching && byConcept.get(c.id)?.some(u=>u.visual && u.image)))));
+      (primary(c.id).length || (teaching && byConcept.get(c.id)?.some(u => (u.visual && u.image) ||
+        (u.kind === "passage" && nearby.get(c.id)?.length))))));
     if (!concepts.length) {
       // Nothing left in the week: an empty page, so its old sections go to the orphan tray.
       for (const kind of ["reference", "overview"] as const) {
@@ -2244,7 +2271,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     const notes = direction ? Object.fromEntries(concepts.map(c => [c.id, [req.notes?.[c.id], direction].filter(Boolean).join("\n")])) : req.notes;
     if (writeNow) {
       try {
-        writing = await writeWeek({ teaching, inspect, readPage, ink: deps.ink, concepts, tree: byId, units: (id) => byConcept.get(id) ?? [], agent: deps.agent, cacheDir: work, reviewer: deps.reviewer ?? JSON.stringify(req.roles?.reviewer), progress: deps.progress, warnings: result.warnings, label, outcome: deps.outcome, cacheOnly, reviewOnly, preview, notes, ...(writers ? { writers } : {}) });
+        writing = await writeWeek({ teaching, inspect, readPage, ink: deps.ink, concepts, tree: byId, nearby, units: (id) => byConcept.get(id) ?? [], agent: deps.agent, cacheDir: work, reviewer: deps.reviewer ?? JSON.stringify(req.roles?.reviewer), progress: deps.progress, warnings: result.warnings, label, outcome: deps.outcome, cacheOnly, reviewOnly, preview, notes, ...(writers ? { writers } : {}) });
         missing.push(...(writing.missing ?? []));
       } catch (e) {
         aborted();
@@ -2294,7 +2321,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     for (const [id] of [...leans].sort((a, b) => b[1] - a[1])) {
       const w = conceptWeek(id, byId);
       if (!byId.has(id) || w >= week) continue;
-      if (!earlierWriting.has(id)) earlierWriting.set(id, await cachedComposed(byId.get(id)!, byConcept.get(id) ?? [], byId, work, req.notes?.[id], teachingReviewer(teaching, deps.reviewer ?? JSON.stringify(req.roles?.reviewer))));
+      if (!earlierWriting.has(id)) earlierWriting.set(id, await cachedComposed(byId.get(id)!, byConcept.get(id) ?? [], byId, work, req.notes?.[id], teachingReviewer(teaching, deps.reviewer ?? JSON.stringify(req.roles?.reviewer)), nearby.get(id)));
       const r = earlierWriting.get(id)?.recall[0];
       buildsOn.push({ id, week: w, ...(r ? { q: r.q, a: r.text, cite: r.cite } : {}) });
       if (buildsOn.length >= 6) break;
