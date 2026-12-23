@@ -129,7 +129,8 @@ Markdown, [[KaTeX|katex]] maths, code, study blocks and HTML pages.
   using the web components built from `ios/renderer/` by `npm run build:ios-renderer`.
   Worker route `/api/artifacts/<rev>` stores the vector PDF and geometry, including block tops,
   tap regions (reveals, citations and “Work on it on its sheet”) and text
-  runs for search and AI.
+  runs for search and AI. A page is always one PDF page, however tall. What's inside a closed
+  drop-down is measured with no size, so it leaves no stray tap region.
 - **iPad.** `Render/ArtifactView.swift` draws visible `CATiledLayer` tiles
   over a small full-page preview to bound memory and avoid blanks while
   scrolling. `PageActionsView` maps tap regions to controls that pass Pencil
@@ -145,6 +146,12 @@ Markdown, [[KaTeX|katex]] maths, code, study blocks and HTML pages.
 
 Reveals never move a page, on the Mac or the iPad: answers, reasons, definitions and HTML fold-outs
 open in a card over the page, so ink written beside them stays attached (plan step 4.0).
+
+The artifact shows a page with its drop-downs closed. Tapping one opens `PageFoldCard`
+(`PageActionsView.swift`) with what the page's own HTML has behind it: pictures, maths and any
+drop-downs inside. PadModel's `PageFold` finds it by its place among the page's summaries, as
+`src/lib/page-folds.ts` does on the web. The Pencil writes and the page scrolls while the card is
+open. Tap the summary again to close it.
 
 Card faces and solutions use the native **flow renderer** in `Render/RichText.swift`, with
 SwiftMath and padSync's colour macros. Rich chat answers use the same offline reader as the Mac.

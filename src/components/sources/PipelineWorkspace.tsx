@@ -21,7 +21,8 @@ import { renderMarkdown } from "@/lib/markdown";
 import { pipelineProgress, progressLines, type PipelineProgress } from "@/lib/pipeline-progress";
 import { courseNotebooks } from "@/lib/sources";
 import { useLecternHost } from "@/lib/lectern";
-import { parseHtmlPage } from "@/lib/html-page";
+import { MAX_COURSE_PAGE_CHARS, parseHtmlPage } from "@/lib/html-page";
+import { withoutPictures, withPictures } from "@/lib/run-pictures";
 import {
   changeControls,
   finishedPages,
@@ -334,14 +335,25 @@ function Run({ course, sources, run, live, queued, output, ...board }: Props & {
   const current = publishedId ? savedPage : early ? undefined : snapshots[key];
   const page = current?.page;
   const book = books?.find((b) => b.data.doc === page?.doc && !!page);
+  // The run's pictures come after its words.
+  const [pictured, setPictured] = useState<{ of: string; html: string }>();
+  useEffect(() => {
+    if (!id || !page || stored) return;
+    const controller = new AbortController();
+    void withPictures(id, page.html, controller.signal).then(
+      (html) => controller.signal.aborted || setPictured({ of: page.html, html }),
+      (e: Error) => controller.signal.aborted || fail(e.message),
+    );
+    return () => controller.abort();
+  }, [id, page, stored]);
   const sections = useMemo(() => {
     try {
       if (stored) return { sections: stored.rows.map((s) => s.data) };
-      return page ? parseHtmlPage(page.html, page.title) : null;
+      return page ? parseHtmlPage(pictured?.of === page.html ? pictured.html : withoutPictures(page.html), page.title, MAX_COURSE_PAGE_CHARS) : null;
     } catch (e) {
       return (e as Error).message;
     }
-  }, [page, stored]);
+  }, [page, pictured, stored]);
   const cited = useMemo(() => firstCitation(page?.html), [page?.html]);
   const reading = !page && !pick && !publishedId ? readingPreview(progress, steps) : undefined;
   const matches = reading ? sources.filter(s => reading.sourceId ? s.id === reading.sourceId : s.data.name === reading.file || s.data.path === reading.file) : [];
@@ -435,7 +447,7 @@ function Run({ course, sources, run, live, queued, output, ...board }: Props & {
       if (!current) return;
       review({
         jobId: "revision-" + crypto.randomUUID(),
-        result: pageRevision(code, current, replacement),
+        result: pageRevision(code, id!, current, replacement),
       });
     });
   const warnings = Object.values(snapshots).filter((s) => s.warnings.length);
@@ -1187,7 +1199,9 @@ function PreviewSection({
       ref={ref}
       onClick={(e) => {
         select(html.concept ?? "");
-        const source = (e.target as HTMLElement).closest<HTMLElement>("[data-source]");
+        const at = e.target as HTMLElement;
+        // Opening a drop-down only opens it.
+        const source = at.closest("summary") ? null : at.closest<HTMLElement>("[data-source]");
         if (source) show(source);
       }}
     >

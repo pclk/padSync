@@ -56,6 +56,22 @@ public struct ArtifactGeometry: Sendable, Equatable {
         }
     }
 
+    /// A drop-down on the page: where its summary is, and which of the page's drop-downs it is.
+    public struct Fold: Sendable, Equatable {
+        public var x: Double, y: Double, w: Double, h: Double
+        /// Its place among the page's `<summary>`s (PageFold.read, src/lib/page-folds.ts `foldAt`).
+        public var n: Int
+        public var title: String
+    }
+
+    /// The drop-downs that show on the page. Every summary was measured, in the page's order; one
+    /// inside a closed drop-down has no size, and opens inside the other's card.
+    public var folds: [Fold] {
+        actions.filter { $0.kind == "fold" }.enumerated().compactMap { n, a in
+            a.w > 0 && a.h > 0 ? Fold(x: a.x, y: a.y, w: a.w, h: a.h, n: n, title: a.data["text"]?.string ?? "") : nil
+        }
+    }
+
     public var json: JSONValue {
         func n(_ d: Double) -> JSONValue { d.rounded() == d && abs(d) < 1e15 ? .int(Int64(d)) : .double(d) }
         var actionsJSON: [JSONValue] = []

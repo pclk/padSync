@@ -315,14 +315,17 @@ pre,
 :where(.html-page) :where(ol) { list-style: decimal; padding-left: 1.4em; }
 :where(.html-page) :where(blockquote) { border-left: 3px solid var(--prose-rule); padding-left: 0.8em; color: var(--prose-muted); }
 :where(.html-page) :where(img, svg, video) { max-width: 100%; height: auto; }
-/* A disclosure opens over the page, not into it (page-taps.ts toggleDisclosure, docs/native-app-plan.md §6.5):
-   its content floats where it would start, so nothing below it moves and ink stays attached. */
+/* A disclosure opens over the page, not into it (docs/native-app-plan.md §6.5), so nothing below it
+   moves and ink stays attached: its contents show in a card above the ink (FoldCard.tsx). One that
+   started open keeps the room it took (page-taps.ts toggleDisclosure). */
 .html-page details[data-fixed-reveal] { position: relative; }
 .html-page details[data-fixed-reveal] > [data-reveal-card] {
   position: absolute; left: 0; right: 0; z-index: 20;
   background: #fff; border: 1px solid var(--prose-rule); border-radius: 0.75rem;
   padding: 0.5em 0.9em; box-shadow: 0 10px 30px rgb(15 23 42 / 0.15);
 }
+.html-page[data-fold-page] { contain: style; overflow: visible; padding: 12px 16px 16px; }
+.html-page [data-fold-body] { margin: 0; }
 :where(.html-page) :where(code) { font-size: 0.9em; background: var(--prose-code-bg); border-radius: 4px; padding: 0.05em 0.3em; }
 :where(.html-page) :where(summary) { cursor: pointer; }
 /* Pinned in the problem's corner, so a sheet imported later adds the link without moving a line of

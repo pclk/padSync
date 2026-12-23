@@ -45,7 +45,7 @@ export async function planCourseRefresh(courseId: string, jobId: string, r: Pipe
   const course = (await db.entities.get(courseId)) as FolderEntity | undefined;
   const alreadyApplied = !!course?.data.course?.applied?.includes(jobId);
   const pages: PagePlan[] = [];
-  if (!alreadyApplied) for (const page of r.pages) { const p = await planPage(courseId, page, now); if (p) pages.push(p); }
+  if (!alreadyApplied) for (const page of r.pages) { const p = await planPage(courseId, page, now, r.picturesFrom ?? jobId); if (p) pages.push(p); }
   const rows = new Map((await courseSources(courseId)).map((s) => [s.id, s]));
   const sources: CourseRefreshPlan["sources"] = [];
   for (const p of r.processed) { const s = rows.get(p.id); if (s && s.data.fingerprint === p.fingerprint) sources.push({ id: s.id, name: s.data.name, state: "processed" }); }

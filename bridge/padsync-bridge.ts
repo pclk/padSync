@@ -61,6 +61,7 @@ import {
   type JobFile,
   VOICE_PATH_RE,
   vocabularyHint,
+  sendPictures,
 } from "./lib.ts";
 import type { RecoveryControls, RecoveryStatus } from "./live-routing.ts";
 import { liveRoute, login, pipelineChoices, providerFailure, providerRefusal, ProviderUnavailable, RetryWithFiles, RouteChanged, resumablePipeline, type Choice } from "./pipeline-fallback.ts";
@@ -88,6 +89,8 @@ import { HarnessHub, type HarnessSession } from "./harness.ts";
 import { StepLog } from "./steps.ts";
 import { harnessGuide } from "./harness-tools.ts";
 import { resolvePolicy } from "./subagent-policy.ts";
+import { shrinkPictures } from "./pictures.ts";
+import { bookTools } from "./week-book.ts";
 import type { RunResult } from "./lib.ts";
 import { VoicePool, probeClaudeFlags } from "./voice-pool.ts";
 import { CodexAppClient } from "./codex-app-client.ts";
@@ -763,6 +766,7 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
     const initial = resolve();
     const supportsImages = !!initial.byRole || [...initial.choices, ...initial.mechanicalChoices ?? []].some(c => c.agent !== "antigravity");
     const cal = cfg.calendar;
+    const uvBin = (cfg.speech && cfg.speech.uvBin) || undefined;
     const result = await runPipeline(req, {
       controls,
       resumedJobCreatedAt: restored && job.createdAt ? Date.parse(job.createdAt) : undefined,
@@ -785,6 +789,8 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
       pdfPages: !supportsImages ? undefined : (file, pages, side, crops) => renderPdfPages(file, pages, cfg.speech ? cfg.speech.uvBin : undefined, abort.signal, side, crops),
       extract: (file) => extractPages(file, cfg.speech ? cfg.speech.uvBin : undefined, abort.signal),
       extractBatch: (files) => extractOfficeBatch(files, cfg.speech ? cfg.speech.uvBin : undefined, abort.signal),
+      pictures: { send: (pics) => sendPictures(() => api.pictures(job.id, pics), abort.signal), shrink: shrinkPictures(uvBin, abort.signal) },
+      books: bookTools(uvBin, abort.signal),
       figure: (file, page, out) => renderFigure(file, page, out, cfg.speech ? cfg.speech.uvBin : undefined, abort.signal),
       frame: (file, t, out) => keyFrame(file, t, out, "ffmpeg", abort.signal),
       ...(lectureSpeech ? { transcribe: (file: string) => lectureSpeech!.transcribeTimed(file, abort.signal) } : {}),

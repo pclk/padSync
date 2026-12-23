@@ -20,6 +20,7 @@ Git history contains the original design notes and implementation sequence.
 | From 11 Dec | The Mac gained a native shell with lazy WebKit startup, then native navigation, notebooks, chat, course controls, settings and an offline guide. |
 | 19–20 Dec | Direct page generation and handwriting review became separate workflows. |
 | 21 Dec | The native Mac canvas added paste and drop for text and images, with resizing and image cropping. |
+| 23 Dec | Study pages became complete by themselves: their pictures travel apart from the 2 MB result that used to drop them, each sentence opens its source in place, and the textbook joins each week in blocks of its own. |
 
 ## Why it is built this way
 

@@ -195,9 +195,8 @@ recheck selected weeks. Manual scans never launch updates.
 
 Matching covers the full approved syllabus. The Mac uses local extraction,
 OCR and saved transcripts, skipping new maths and speech transcription.
-It skips admin and held files. For books in book folders, select pages
-or enter **all** if the preset permits whole books. Chapter samples stay
-within selected pages.
+It skips admin and held files. A textbook needs no week and no page range
+(see *The textbook*, below). Chapter samples stay within selected pages.
 
 `bridge/week-assignment.ts` groups identical fingerprints and page ranges.
 Ordinary matching batches up to 12 files with 1,440 characters per file.
@@ -262,9 +261,9 @@ Open **Customize** under **Processing & estimate** (Mac) or **Study pages**
 and apply to the next and scheduled updates.
 
 - **Leave out PDFs in Books, Textbooks, Readings and References folders**
-  also covers singular names, nested folders and short chapters. Estimates
-  count exclusions. Excluded files remain available later and processed
-  books can still supply citations.
+  also covers singular names, nested folders and short chapters. It keeps a
+  textbook off the pages too. Estimates count exclusions. Excluded files
+  remain available later and processed books can still supply citations.
 - **Hold PDFs when at least half the pages needed OCR** can catch good scans.
   Inspect the original, replace with a searchable PDF or disable the hold
   and reselect.
@@ -856,15 +855,14 @@ What the pages contain:
 
 | | **Reference** (`cs1231s/w05/reference`) | **Overview** (`cs1231s/w05/overview`) |
 | --- | --- | --- |
-| Top | A key: shaded blocks are sources word for word; plain text is the AI's, from the sources it names | *Week N at a glance*: summary, why it matters, *Short on time?* (three questions to guess, in weeks with more than three), a map of the week's concepts and the earlier ones they build on, one refresh question per earlier concept, and the week's biggest past-paper question, not to try yet |
-| Per concept | The blended explanation (lecture clips with their key frame and a ▶ that plays it in the Lecture tab), *Check yourself* (answers folded), *Problems* with folded solutions, *More from your sources*, *Also uses* | The preview, a figure or key frame, *Guess before the lecture*, *Watch for in the lecture*, *Your questions* |
-| Last section | **Consolidation and Review** (`review-wNN`): the week's idea, how concepts connect, what past papers ask, *Can you do these now?*, and a problem from each earlier concept | — |
+| Top | A key: shaded blocks are sources word for word; plain text is the AI's, with the slide or passage it rests on under it; amber blocks are the textbook | *Week N at a glance*: summary, why it matters, *Short on time?* (three questions to guess, in weeks with more than three), a map of the week's concepts and the earlier ones they build on, one refresh question per earlier concept, and the week's biggest past-paper question, not to try yet |
+| Per concept | The blended explanation (lecture clips with their key frame and a ▶ that plays it in the Lecture tab), *From the book*, *Check yourself* (answers folded), *Problems* with folded solutions, *More from your sources*, *Also uses* | The preview, a figure, key frame or drawing, *Guess before the lecture* with *Check your guess* under it, *Watch for in the lecture*, *Your questions* |
+| Last section | **Consolidation and Review** (`review-wNN`): the week's idea, how concepts connect, what past papers ask, *Can you do these now?* with each question in its drop-down, a problem from each earlier concept, and the week's book pages that belong to no single concept | — |
 | Solutions | Checked source solutions can become grading keys. Practice derivations remain labelled separately. | — |
 
-In a flexible writing mode, the Reference shows the drawings beside the text and links to the other
-page originals. If a page's pictures exceed its size budget, the bridge keeps four drawings per
-section, then two, then drops the Reference's pictures, then all of them. One warning on the run
-names what was left out.
+Every picture of a week is on its pages: there is no size to fit (see *Nothing to look up*, below).
+Only an app that still needs pictures inside the page has a limit. There a section keeps four
+drawings, then two, then none, and one warning on the run names what was left out.
 
 Without writing (turned off, or it failed), a concept shows its sources as they are: figures, every
 passage, then its problems.
@@ -881,10 +879,13 @@ with the writing, so a week rendered again from the cache reports the same thing
 
 On the Reference, each concept's section ends with:
 
-- **Not in your sources: …** (only when something is missing), naming what is missing and where to
-  look: one of its own sources folded under *More from your sources*, else the nearest concept that
-  has one (one its sources also need, a linked concept, its parent, then what the week builds on),
-  else the Recite dialogue. Code writes this line; the model never fills a gap.
+- **What was missing, found** (only when its own sources lack something). Code looks in the
+  concept's other files, then the nearest concept that has it (one its sources also need, a linked
+  concept, its parent, then what the week builds on), and puts that piece here in a drop-down. The
+  textbook's block counts too, and in Balanced and Learning-first the writer adds a short example of
+  its own when the sources work none. Only what the section really lacks gets a line: *Your course's
+  files have no worked example for this.* A slide shown whole may well have it, and nothing read it
+  for that, so a concept with one gets no such line.
 - **How this section was made** (folded): how many sources the writing was given and how many more
   were folded away or merged as near-copies, how many claims the check rejected and sentences were
   left out for citing nothing, and the reading time. What was taken out is **counted, never quoted**:
@@ -892,6 +893,64 @@ On the Reference, each concept's section ends with:
   support. The words and the check's reasons are on the run's steps (see *Watching a run*).
 
 The Overview's *at a glance* section has the same fold for the week's summary.
+
+### Nothing to look up
+
+You never have to leave a study page to find what it talks about. The page has it in sight, or in a
+drop-down right where it's needed:
+
+- **Sources.** Under each AI sentence, a drop-down holds the slides, passages or questions it rests
+  on, one drop-down per file. Each source appears once in a section, where it's first needed. A
+  sentence that points at a picture ("the diagram") has the drawing beside it, or the whole page
+  above it when it rests on one or two. A cut-out drawing never replaces its page, which still opens
+  under the sentence.
+- **Slides and solution sheets** are shown as pictures of the page, never as "see the original".
+- **Questions** keep their answers beside them: *Check your guess* is on the Overview itself, and
+  *Refresh first* has each earlier concept's question with its answer.
+- **Wording.** Every writer is told the page must stand alone. `bridge/self-contained.ts` then
+  removes words that only send you elsewhere ("see slide 14", "ask your tutor"), and lists anything
+  left, such as a sentence about a picture that isn't there, in the run's notes.
+
+A week's pictures come to several megabytes, more than the 2 MB one result can carry, so they
+**travel apart from the page** (`bridge/pictures.ts`). The page names each picture by its content
+(`src="#picture-…"`). The bridge sends it once to `/api/bridge/jobs/:id/pictures`, and the app puts
+it back through `/api/jobs/:id/pictures` (`src/lib/run-pictures.ts`) before the page is previewed
+or saved. The notebook then holds every picture itself, offline too. If one can't be had, the page
+isn't saved without it: the job reports it and can be tried again.
+
+A picture in sight is a JPEG up to 1,100 pixels wide, because the page's printed PDF can keep a
+JPEG as it is. One that starts in a drop-down is a smaller WebP. A section over 2 MB continues in
+another (`C1~2`) that sits right after it.
+
+### The textbook
+
+A textbook covers every week, so it is never read as one more file. Put it anywhere in the course
+folder. Nobody files it under a week or types a page range (`bridge/week-book.ts`,
+`bridge/textbook.ts`).
+
+1. **Finding it.** A PDF of 150 pages or more whose name isn't for one week or lecture is a book if
+   it has numbered sections or bookmarks. In a Books, Textbooks, Readings or References folder 80
+   pages are enough. Slides, admin files and answers never are. The Sources list then shows
+   *Textbook · matched to every week it covers*. **Hold** keeps it off the pages. Source-faithful runs
+   treat it as an ordinary file.
+2. **Reading it once.** The Mac takes its sections from the bookmarks and the running heads. A scan
+   gets local OCR. No model is called.
+3. **Matching a week.** The same numbered result in both ("Theorem 1.2.12") counts most, because a
+   lecturer who teaches from a book keeps its numbers. Otherwise code compares the words. A week takes
+   at most two books and 120 of their pages.
+4. **Choosing the parts.** A model sees those sections' numbered lines and what each concept lacks,
+   and names the lines worth having: a definition the slides skip, a proof they only state, a worked
+   example, exercises with the answers printed at the back. The choice is cached.
+5. **Showing them.** Code crops those lines out of the book's own pages. Nothing is retyped, so a
+   scan's garbled formulas never reach your notes.
+
+They go under **From the book**, in amber blocks apart from the course's material. Definitions,
+explanations, examples and practice are in sight. Proofs and extras are folded, and so are the full
+pages of the matched sections, up to 12 to a drop-down. These pictures are part of the notebook, so
+the page never opens the book's own file, on any device.
+
+*How this page was made* names the book, its sections and how many pages. If the writing time ran
+out first, the week is queued again.
 
 ### For you
 
@@ -928,7 +987,7 @@ Calculate impact before modifying existing work.
   for `ProcessedInfo` on its row, including units, rejected quotes and reasons,
   maths retained as images, OCR pages and skipped textbook pages.
 - **Result.** A typical summary reads `3 processed, 1 failed · Week 5 Reference: 2 new, 4 updated · calendar: 3 added`.
-  Use **Render weeks …** for weeks omitted by the 2 MB result cap.
+  Use **Render weeks …** for weeks omitted by the 2 MB result cap (pictures don't count towards it).
   A week too large on its own omits pictures and reports the omission.
 
 **The semantic tree.** `bridge/page-tree.ts` and `bridge/pages.ts` distinguish
@@ -1035,6 +1094,8 @@ verification and the writing cache. Drafts cannot create notebooks.
   and 16,300,000 for `control`. A rejected write can leave a gap in history.
   History includes text inputs and binary sizes. Cleanup prunes completed
   workspaces after 30 days.
+- **Pictures.** `pipeline_pictures` holds a run's pictures by name, at most 160 million characters a
+  run, for the same 30 days.
 - **Publication.** Under the job lock, the submitting client creates and syncs
   notebooks from checked snapshots. Older bridges fall back to final results.
   If the client closes, work and previews continue but publication and
@@ -1147,8 +1208,9 @@ Rules for what a page may contain:
   and the iPad renderer capture it like any other content. Scripts, frames, forms, event handlers and
   `javascript:` links are removed by [[DOMPurify|dompurify]] on import and again on every render. Fold-out
   `<details>` and links to a problem's sheet do respond to taps on the web. A fold opens **over** the
-  page, in a card under its summary, instead of pushing the rest down, so handwriting near it never
-  moves; one that starts open keeps its room when closed. The study blocks' Show chips (answers,
+  page, in a card by its summary (`FoldCard.tsx`), instead of pushing the rest down, so handwriting
+  near it never moves. The card scrolls, and stays open while you write beside it. One that starts
+  open keeps its room when closed. The study blocks' Show chips (answers,
   reasons, definitions, recall) work the same way (`src/lib/page-taps.ts`, `StudyBlocks.tsx`).
 - **CSS is scoped** to the page column with [[CSS scoping|scope-css]] (`@scope (.html-page)`), so a page can't
   restyle padSync. `html`, `body` and `:root` selectors mean the page column; `@import` is dropped;

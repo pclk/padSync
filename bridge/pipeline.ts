@@ -20,7 +20,7 @@ import { callPool, readSources } from "./source-queue.ts";
 import { addressedParts, resolveSpan, spanPrompt, type Span } from "./source-spans.ts";
 import { changedPassages, type ChangedPassage } from "./evidence.ts";
 import { lectureClips, mapPassages, nearbySources, visualTopics, protectedSource, protectedText, type Inspect, type ReadPage } from "./source-library.ts";
-import { type Composed, teachingReviewer, cachedComposed, writeForYou, writeWeek, type ForYou, type StudyOpen, type WeekWriting } from "./compose.ts";
+import { teachingReviewer, cachedComposed, writeForYou, writeWeek, type Composed, type ForYou, type StudyOpen, type WeekWriting } from "./compose.ts";
 import { pageEntry, pageKeys, prosePrefix, type PageEntry, type PageLayout } from "./page-reuse.ts";
 import { batchReadings } from "./reading-batches.ts";
 import { attachInk, handwriting, packReviews, type InkRun, type InkReview, type InkDecision, type VerificationMode } from "./handwriting.ts";
@@ -42,8 +42,12 @@ import { fileURLToPath } from "node:url";
 import { clock, cutKey, overviewPage, referencePage, type PageSection, type PageUnit, type WeekExtras } from "./pages.ts";
 import type { PageSemantic } from "./page-tree.ts";
 import { COURSE_RE, type SourceClass } from "./sources.ts";
+import { selfContainedGaps } from "./self-contained.ts";
+import { toHtml } from "./page-tree.ts";
 import { conceptPractice, type PracticeItem } from "./practice.ts";
 import type { RunPhase } from "./steps.ts";
+import { inlinePictures, RunPictures, type PictureTools } from "./pictures.ts";
+import { CourseBooks, type BookTools, type WeekBook } from "./week-book.ts";
 import { conceptReport, sourceReport, weekRejected, type GenerationReport, type SourceReport, type WeekReport } from "./report.ts";
 
 // ── What padSync sends ───────────────────────────────────────────────────────────────────────
@@ -145,6 +149,10 @@ export interface PipelineRequest {
   inkWeeks?: number[];
   /** What students still found hard in a concept's section, to write it again with (plan 4.1; src/lib/struggle.ts). */
   notes?: Record<string, string>;
+  /** The app puts pages' pictures back itself (src/lib/run-pictures.ts), so they can travel apart from result.json. */
+  pictures?: boolean;
+  /** Textbooks not to show on the weeks' pages: held files, or left out by the preset (bridge/week-book.ts). */
+  skipBooks?: string[];
 }
 
 /** Minutes of writing a run does before the rest waits for the next job (plan 3.1). */
@@ -200,6 +208,8 @@ export interface PipelineResult {
   /** concepts: the proposed tree (approved ids kept as they were) and the ids it adds. */
   proposal?: { concepts: Concept[]; weeks: Week[]; added: string[] };
   processed: { id: string; fingerprint: string; parts?: string[]; units: number; dropped: number; events: number }[];
+  /** The course's textbooks among its files, by content: used on every week they cover, never read as one (bridge/week-book.ts). */
+  books?: { id: string; fingerprint: string }[];
   failed: { id: string; error: string }[];
   skipped: { id: string; reason: string }[];
   pages: PageOut[];
@@ -648,9 +658,9 @@ export interface Extracted {
 }
 
 /** Runs bridge/extract.py with its pinned packages (pypdf for text, pdfium for figures, ocrmac for scans). */
-export function runExtract(args: string[], uvBin: string, signal?: AbortSignal): Promise<string> {
+export function runExtract(args: string[], uvBin: string, signal?: AbortSignal, timeoutMs?: number): Promise<string> {
   const withs = PY_PACKAGES.flatMap((p) => ["--with", p]);
-  return runGroup(uvBin, ["run", "--no-project", "--quiet", "--python", "3.12", ...withs, "python", EXTRACT, ...args], { signal })
+  return runGroup(uvBin, ["run", "--no-project", "--quiet", "--python", "3.12", ...withs, "python", EXTRACT, ...args], { signal, ...(timeoutMs ? { timeoutMs } : {}) })
     .catch((e: Error) => {
       throw (e as NodeJS.ErrnoException).code === "ENOENT" ? new Error("Reading PDFs needs uv on this Mac (brew install uv).") : e;
     });
@@ -1063,6 +1073,10 @@ export interface PipelineDeps {
   calendarOff?: string;
   signal?: AbortSignal;
   now?: () => number;
+  /** Sends a page's pictures ahead of it (bridge/pictures.ts); absent, or an older app: they stay in the page. */
+  pictures?: PictureTools;
+  /** Reading textbooks (bridge/week-book.ts); absent: long PDFs are read like any other file. */
+  books?: BookTools;
   /** What code kept of each model call's output, for its card in padSync (bridge/steps.ts). */
   outcome?: StepOutcome;
   /** A week's writing calls side by side (bridge.json sources.writers; bridge/compose.ts WRITERS). */
@@ -1239,6 +1253,14 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
   }
 
   if (!req.concepts.length) throw new Error("Approve the course's concept tree first.");
+  // The course's textbooks, found among its files: no week, page range or folder needed.
+  const pictures = req.pictures && deps.pictures ? new RunPictures(deps.pictures, join(work, "figures", "sent")) : undefined;
+  const books = pictures && deps.books && !req.studio ? new CourseBooks(deps.books, work, (line) => result.warnings.push(line)) : undefined;
+  if (books) {
+    await books.find(req.sources, { fileOf, pageCount: async (s) => (await cachedText(s))?.pages.length, skip: req.skipBooks });
+    aborted();
+    if (books.size) result.books = req.sources.filter((s) => books.has(s.id)).map(({ id, fingerprint }) => ({ id, fingerprint }));
+  }
   const scope = req.weekScope;
   if (scope !== undefined && (!Array.isArray(scope) || !scope.length || scope.some(w=>!Number.isSafeInteger(w) || w < 1)))
     throw new Error("Choose at least one valid teaching week.");
@@ -1246,7 +1268,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
   if (req.step === "assign") {
     if (scope) throw new Error("Assign weeks separately from a limited page update.");
     const picked = req.only && new Set(req.only);
-    const sources = req.sources.filter(s => (!picked || picked.has(s.id)) &&
+    const sources = req.sources.filter(s => (!picked || picked.has(s.id)) && !books?.has(s.id) &&
       s.class !== "admin" && s.state !== "processed" && s.state !== "deleted");
     const topics = req.concepts.map(({id, label}) => ({id, label, week: conceptWeek(id, byId)}))
       .filter(t => Number.isSafeInteger(t.week) && t.week > 0);
@@ -1261,6 +1283,8 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
   }
   const teaching = req.teaching === "learning" || req.teaching === "balanced" ? req.teaching : undefined;
   const inScope = (week:number) => !scope || scope.includes(week);
+  /** A textbook goes on every week it covers rather than being read as one week's file, unless you chose its pages. */
+  const asBook = (s: PipelineSource) => !!teaching && !!books?.has(s.id) && !req.pageRanges?.[s.id];
   const topics = req.concepts.filter(c=>inScope(conceptWeek(c.id, byId)));
   const unplaced = teaching ? req.concepts.filter(c=>!conceptWeek(c.id, byId)) : [];
   const undatedIds = new Set(unplaced.map(c=>c.id));
@@ -1296,6 +1320,8 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     ...b, inkPages:[...new Set([...(a.inkPages??[]),...(b.inkPages??[])])], units:[...a.units,...b.units], events:[...a.events,...b.events], dropped:[...a.dropped,...b.dropped],
   });
   for (const s of req.sources) {
+    // Read whole by an earlier padSync: its pages now come beside the week's own files, not among them.
+    if (asBook(s) && !s.readParts?.length) continue;
     if (s.state !== "deleted" && s.processed === s.fingerprint && s.readParts?.length) {
       for (const range of s.readParts) {
         const b = await loadBreakdown(work, partKey(s.fingerprint, pageRanges(range)));
@@ -1383,14 +1409,22 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
       return range ? partKey(s.fingerprint,range) : s.fingerprint;
     };
     // Apply before prefetch, file hashing, OCR, mathematical readings and retries.
-    const todo = req.sources.filter((s) => (!scope || (req.sourceWeeks && scope.includes(req.sourceWeeks[s.id]))) && (want ? want.has(s.id) : s.state === "new" || s.state === "changed" || s.state === "failed") && s.state !== "deleted");
-    const planning = req.planning;
+    const wanted = (s: PipelineSource) => (want ? want.has(s.id) : s.state === "new" || s.state === "changed" || s.state === "failed") && s.state !== "deleted";
+    const newBooks = req.sources.filter((s) => asBook(s) && wanted(s));
+    const todo = req.sources.filter((s) => !asBook(s) && (!scope || (req.sourceWeeks && scope.includes(req.sourceWeeks[s.id]))) && wanted(s));
+    // A textbook needs no reading plan: a run of only books goes straight to the pages.
+    if (req.step === "plan" && req.planning && !todo.length && newBooks.length) {
+      result.sourcePlan = { strategy: req.planning.strategy, criteria: req.planning.criteria, files: [] };
+      return result;
+    }
+    const planning = todo.length || !newBooks.length ? req.planning : undefined;
     const coverageTopics = (scope && unplaced.length ? [...topics,...unplaced] : topics)
       .map(c => ({id:c.id, parent:c.parent, label:c.label, week:conceptWeek(c.id, byId)}));
     const summarize = async () => evidenceSummary(coverageTopics, (await indexEvidence(false)).unitById.values());
     if (req.step === "plan" && !planning) throw new Error("Choose Assisted or Autonomous processing first.");
     if (planning) {
-      result.sourcePlan = planning.approved ?? await proposeSources(todo, coverageTopics, planning, async s => ({
+      const approved = planning.approved && { ...planning.approved, files: planning.approved.files.filter((f) => !newBooks.some((b) => b.id === f.id)) };
+      result.sourcePlan = approved ?? await proposeSources(todo, coverageTopics, planning, async s => ({
         week: req.sourceWeeks?.[s.id], pages: rangeOf(s), cached: await cachedText(s),
       }), deps, await summarize(), req.quality);
       checkProposal(result.sourcePlan, todo, req.pageRanges, req.sourceWeeks);
@@ -2045,6 +2079,10 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
       deps.progress("Retrying " + failed.size + " failed file(s)");
       await execute(todo.filter(s => failed.has(s.id)), true);
     }
+    for (const s of newBooks) {
+      result.processed.push({ id: s.id, fingerprint: s.fingerprint, units: 0, dropped: 0, events: 0 });
+      deps.progress(`${s.name}: a textbook, used on every week it covers`);
+    }
     const order = new Map(req.sources.map((s, i) => [s.id, i]));
     const bySource = (a: { id: string }, b: { id: string }) => order.get(a.id)! - order.get(b.id)!;
     result.processed.sort(bySource);
@@ -2079,6 +2117,30 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
         firstWeek.set(id,Math.min(firstWeek.get(id) ?? Infinity,u.sourceWeek));
     }
     if (firstWeek.size) for (const c of unplaced) byId.set(c.id,{...c,week:firstWeek.get(c.id) ?? 0});
+  }
+  /** What a week's own files say, page by page: what a textbook's sections are matched to. */
+  const weekTexts = async (week: number) => {
+    const out: string[] = [];
+    for (const s of req.sources) {
+      const b = done.get(s.id);
+      if (!b || s.class === "admin" || books?.has(s.id)) continue;
+      const mine = b.units.filter((u) => conceptWeek(u.concepts[0], byId) === week && (!u.sourceWeek || u.sourceWeek === week));
+      if (!mine.length) continue;
+      const text = await cachedText(s);
+      // A file that runs over several weeks counts only for the pages this week uses.
+      const own = new Set(mine.flatMap((u) => (u.page ? [u.page] : [])));
+      if (!text) out.push(...mine.map((u) => u.quote));
+      else out.push(...text.pages.filter((_, i) => mine.length === b.units.length || req.sourceWeeks?.[s.id] === week || own.has(i + 1)));
+    }
+    return out;
+  };
+  const labelsOf = (week: number) => req.concepts.filter((c) => conceptWeek(c.id, byId) === week).map((c) => c.label);
+  // A book that is new or changed belongs on every week it covers, not only the weeks with new files.
+  if (books && req.step === "process" && result.processed.some((p) => books.has(p.id))) {
+    for (const week of new Set([...done.values()].flatMap((b) => b.units.map((u) => conceptWeek(u.concepts[0], byId))))) {
+      if (week && inScope(week) && !weeksTouched.has(week) && (await books.match(await weekTexts(week), labelsOf(week))).length) weeksTouched.add(week);
+    }
+    aborted();
   }
   let reviewBytes=0;
   if(deps.ink && !req.studio){
@@ -2213,6 +2275,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     const pool = [...unitById.values()].filter(u => u.concepts.some(c => conceptWeek(c,byId)===week));
     const focused = spec.section ? pool.filter(u=>u.concepts.includes(spec.section!)) : [];
     const {page,warnings} = await studioPage(spec,week,docId(req.course,week,spec.kind),focused.length?focused:pool,deps);
+    if (pictures) page.html = await pictures.page(page.html);
     const cost = pageCost([page]);
     if(size + cost > PAGE_BUDGET) throw new Error("Page is too large. Try a shorter activity.");
     size += cost;
@@ -2305,7 +2368,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
         const doc = docId(req.course, week, kind);
         const ctx = { course: req.course, week, doc, weekInfo: req.weeks.find(w => w.n === week), concepts, tree: byId, units: byConcept, byId: unitById, writing: draft };
         const page = kind === "reference" ? referencePage(ctx) : overviewPage(ctx);
-        await deps.snapshot!({ doc, week, kind, title: pageTitle(req.course, week, kind, req.weeks), html: page.html, solutions: {} }, "draft", []);
+        await deps.snapshot!({ doc, week, kind, title: pageTitle(req.course, week, kind, req.weeks), html: pictures ? await pictures.page(page.html) : inlinePictures(page.html), solutions: {} }, "draft", []);
       }
     } : undefined;
     const direction = [control?.instructions, policy?.instructions, guidance.get(week)].filter(Boolean).join("\n");
@@ -2392,23 +2455,60 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
       concepts: concepts.map((c) => conceptReport(c, { writing: writing?.concepts.find((x) => x.concept === c.id), composed: writing?.composed.get(c.id), units: byConcept.get(c.id) ?? [], byId: unitById, near: near(c) })),
       rejected: weekRejected(writing?.week.report),
     };
+    // The textbook, last: what the week's own files and the writing already cover decides what it adds.
+    let book: WeekBook | undefined;
+    if (books?.size && pictures) {
+      try {
+        const reports = new Map(weekReport.concepts.map((r) => [r.concept, r]));
+        book = await books.week({
+          week, label, agent: deps.agent, cacheOnly: !writeNow || cacheOnly, progress: deps.progress, outcome: deps.outcome,
+          texts: await weekTexts(week), add: (data, mime) => pictures.add(data, mime),
+          concepts: concepts.map((c) => ({ id: c.id, label: c.label, missing: reports.get(c.id)?.missing ?? [], taught: taught(writing?.composed.get(c.id), primary(c.id)) })),
+        });
+      } catch (e) {
+        aborted();
+        result.warnings.push(`${label}: the textbook's pages are missing (${(e as Error).message})`);
+      }
+      if (book?.waiting && cacheOnly && !reviewOnly) {
+        result.deferredWeeks.push(week);
+        deps.progress(`${label}: waits for the next job (the run's writing time is used up)`);
+        continue;
+      }
+      if (book) weekReport.book = book.used.map(({ name, sections, pages, parts }) => ({ name, sections, pages, parts }));
+    }
     deps.progress(`${label}: pages`);
     const priority = req.priority?.length ? new Map(req.priority.map((p, rank) => [p.id, { rank, level: p.level }])) : undefined;
-    const ctx = { course: req.course, week, writing, extras, report: weekReport, ...(forYou?.size ? { forYou } : {}), byId: unitById, weekInfo: req.weeks.find((w) => w.n === week), concepts, tree: byId, units: byConcept, ...(priority ? { priority } : {}), cutouts: await cutDrawings(writing?.composed.values() ?? []) };
-    // Pictures make pages big. A week that doesn't fit keeps the first drawings of each section, then
-    // drops the Reference's pictures, then the Overview's.
+    const ctx = { course: req.course, week, writing, extras, report: weekReport, ...(book ? { book } : {}), ...(forYou?.size ? { forYou } : {}), byId: unitById, weekInfo: req.weeks.find((w) => w.n === week), concepts, tree: byId, units: byConcept, ...(priority ? { priority } : {}), cutouts: await cutDrawings(writing?.composed.values() ?? []) };
+    const own = (html: string) => (pictures ? html : inlinePictures(html));
+    let gaps: string[] = [];
     const render = (refPictures: boolean, overviewPictures: boolean, drawings?: number): PageOut[] => {
       const ref = referencePage({ ...ctx, doc: docId(req.course, week, "reference"), pictures: refPictures, drawings });
       const overview = overviewPage({ ...ctx, doc: docId(req.course, week, "overview"), pictures: overviewPictures });
+      gaps = [["Reference", ref.sections] as const, ["Overview", overview.sections] as const].flatMap(([page, sections]) =>
+        selfContainedGaps(sections.map(({ semantic, tree }) => ({ semantic, html: toHtml(tree) }))).map((g) => `${label}: ${page} ${g}`));
       return [
-        { doc: docId(req.course, week, "reference"), week, kind: "reference", title: pageTitle(req.course, week, "reference", req.weeks), html: ref.html, solutions: ref.solutions, semantic: semantics(ref.sections) },
-        { doc: docId(req.course, week, "overview"), week, kind: "overview", title: pageTitle(req.course, week, "overview", req.weeks), html: overview.html, solutions: {}, semantic: semantics(overview.sections) },
+        { doc: docId(req.course, week, "reference"), week, kind: "reference", title: pageTitle(req.course, week, "reference", req.weeks), html: own(ref.html), solutions: ref.solutions, semantic: semantics(ref.sections) },
+        { doc: docId(req.course, week, "overview"), week, kind: "overview", title: pageTitle(req.course, week, "overview", req.weeks), html: own(overview.html), solutions: {}, semantic: semantics(overview.sections) },
       ];
     };
     let pages = render(true, true);
+    if (pictures) {
+      // Every picture arrives before its page does: a page is never shown without them.
+      try {
+        for (const page of pages) page.html = await pictures.page(page.html);
+      } catch (e) {
+        aborted();
+        if (!result.pages.length) throw new Error(`${label}: its pictures couldn't be sent (${(e as Error).message})`);
+        result.deferredWeeks.push(week);
+        result.warnings.push(`${label}: waits for the next job because its pictures couldn't be sent (${(e as Error).message})`);
+        continue;
+      }
+    }
     let cost = pageCost(pages);
     let left = "";
-    for (const [r, o, drawings, note] of [[true, true, 4, "some of the Reference's drawings"], [true, true, 2, "most of the Reference's drawings"],
+    // An older padSync can't take pictures apart from the page. A week too big for one result keeps the
+    // first drawings of each section there, then drops the Reference's pictures, then the Overview's.
+    for (const [r, o, drawings, note] of pictures ? [] : [[true, true, 4, "some of the Reference's drawings"], [true, true, 2, "most of the Reference's drawings"],
       [false, true, 0, "the Reference's pictures"], [false, false, 0, "its pictures"]] as const) {
       if (cost + reviewBytes <= PAGE_BUDGET) break;
       pages = render(r, o, drawings);
@@ -2421,6 +2521,8 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
       continue;
     }
     size += cost;
+    // Anything a page would still leave you to look up is a fault of the run, said with its other notes.
+    result.warnings.push(...gaps.slice(0, 6), ...(gaps.length > 6 ? [`${label}: ${gaps.length - 6} more like these`] : []));
     if (deps.snapshot) for (const page of pages) await deps.snapshot(page, "ready", result.warnings.slice(warningsFrom));
     result.pages.push(...pages);
     const activity = activities.get(week);
@@ -2441,6 +2543,13 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
   }
   result.assessments = [...assessments.values()].sort((a, b) => a.start.localeCompare(b.start));
   return result;
+}
+
+/** What a concept's section already says, briefly, so the book's parts add to it instead of repeating it. */
+function taught(writing: Composed | undefined, units: PageUnit[]) {
+  const said = writing?.body.flatMap((b) => ("text" in b && b.text ? [b.text] : [])).join(" ");
+  const shown = units.flatMap((u) => (u.title ? [u.title] : [])).slice(0, 12).join("; ");
+  return `${(said ?? units.filter((u) => u.kind === "passage").map((u) => u.quote).join(" ")).replace(/\s+/g, " ").slice(0, 900)}${shown ? ` [Shows: ${shown}]` : ""}`.trim();
 }
 
 /** What the quote check kept of a breakdown, for its step's card (bridge/steps.ts). */
@@ -2496,7 +2605,7 @@ export function resultSummary(r: PipelineResult, names: Map<string, string>) {
     lines.push(`Assigned weeks to ${n} files. ${r.assignments.length - n} need review.`);
   }
   if (r.proposal) lines.push(`Proposed ${r.proposal.concepts.length} concepts${r.proposal.added.length ? `, ${r.proposal.added.length} new` : ""}.`);
-  if (r.processed.length) lines.push(`Processed ${r.processed.length}: ${r.processed.map((p) => `${name(p.id)} (${p.units} piece${p.units === 1 ? "" : "s"})`).join(", ")}.`);
+  if (r.processed.length) lines.push(`Processed ${r.processed.length}: ${r.processed.map((p) => `${name(p.id)} (${!p.units && r.books?.some((b) => b.id === p.id) ? "textbook" : `${p.units} piece${p.units === 1 ? "" : "s"}`})`).join(", ")}.`);
   if (r.failed.length) lines.push(`Failed ${r.failed.length}: ${r.failed.map((f) => `${name(f.id)}: ${f.error}`).join("; ")}.`);
   for (const s of r.skipped) lines.push(`Skipped ${name(s.id)} · ${s.reason}`);
   if (r.pages.length) lines.push(`Pages: ${[...new Set(r.pages.map((p) => p.week))].map((w) => (w ? `week ${w}` : "unscheduled")).join(", ")}${r.touched.length ? `; sections ${r.touched.join(", ")}` : ""}.`);

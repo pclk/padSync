@@ -18,7 +18,7 @@ import type { LassoAction } from "@/lib/lasso-settings";
 import { PdfBackground } from "./PdfBackground";
 import { ArtifactPage, useForeignArtifact } from "./ArtifactPage";
 import { CourseTool } from "./CourseTool";
-import { Blocks, HtmlBackdrop, HtmlColumn, MarginColumn, SectionHeader } from "./SectionContent";
+import { Blocks, HtmlBackdrop, HtmlColumn, MarginColumn, SectionHeader, htmlPx } from "./SectionContent";
 import { CropFrame } from "./CropFrame";
 import { LayerContext } from "./LayerContext";
 import { FeedbackContext } from "./ExamBar";
@@ -29,6 +29,8 @@ import { questionsFor, slotConcepts, type SlotQuestion } from "@/lib/your-questi
 import { db } from "@/lib/db";
 import { courseSheetProblems, matchOrigins, openOrigin, readReferenceProblems } from "@/lib/reference-practice";
 import { isTap, pageTapTarget, toggleDisclosure, type PageTap } from "@/lib/page-taps";
+import { foldOf, type PageFold } from "@/lib/page-folds";
+import { FoldCard } from "./FoldCard";
 import { FollowUpRecord, TransferCheck } from "./PageChecks";
 
 interface Props {
@@ -87,6 +89,8 @@ export const SectionView = memo(function SectionView(p: Props) {
   // problem's sheet), handed to them when it lifts as a tap; the Pencil always writes (FT-036).
   const pageTap = useRef<{ tap: PageTap; x: number; y: number; id: number } | null>(null);
   const isHtml = !!section.data.html;
+  // The drop-down open over the page, for as long as the page is the one it came from.
+  const [opened, setOpened] = useState<{ fold: PageFold; from: HTMLElement; body: string; y: number; room: number } | null>(null);
   // Problem pages of the course's sheets, to find the Reference's problems on them.
   const courseSheets = useLiveQuery(async () => {
     if (!isHtml) return [];
@@ -129,6 +133,18 @@ export const SectionView = memo(function SectionView(p: Props) {
     }
     return () => made.forEach((b) => b.remove());
   }, [courseSheets, htmlBody]);
+  const open = opened && opened.body === htmlBody ? opened : null;
+  const pressSummary = (summary: HTMLElement) => {
+    const details = summary.parentElement as HTMLDetailsElement;
+    // One that started open closes and opens in the room it has.
+    if (details.open || details.hasAttribute("data-fixed-reveal")) { toggleDisclosure(summary); return; }
+    if (open?.from === details) { setOpened(null); return; }
+    const fold = foldOf(details), page = surfaceRef.current?.getBoundingClientRect();
+    if (!fold || !page) return;
+    const unit = page.width / PAGE_WIDTH;
+    setOpened({ fold, from: details, body: htmlBody ?? "", y: (summary.getBoundingClientRect().bottom - page.top) / unit + 4, room: (window.innerHeight * 0.75) / unit });
+  };
+  const openSheet = (el: HTMLElement) => openOrigin({ notebookId: el.dataset.originNotebook!, sectionId: el.dataset.openOrigin! }, section.notebookId, (href) => navigate(href));
   const [contentH, setContentH] = useState(0);
 
   useLayoutEffect(() => {
@@ -196,7 +212,12 @@ export const SectionView = memo(function SectionView(p: Props) {
         // A padSync HTML page: the page on the left, the pad (the rest of the section) on the right.
         <>
           <HtmlBackdrop html={section.data.html} />
-          <div ref={contentRef} className="section-content absolute left-0 top-0" style={{ visibility: foreign ? "hidden" : undefined }}>
+          {/* The ink surface takes the taps; a click that lands here is the keyboard's or VoiceOver's. */}
+          <div ref={contentRef} className="section-content absolute left-0 top-0" style={{ visibility: foreign ? "hidden" : undefined }}
+            onClick={(e) => {
+              const summary = (e.target as Element).closest<HTMLElement>("summary");
+              if (summary) { e.preventDefault(); pressSummary(summary); }
+            }}>
             <HtmlColumn html={section.data.html} questions={questions} />
           </div>
         </>
@@ -206,7 +227,7 @@ export const SectionView = memo(function SectionView(p: Props) {
           <Blocks blocks={section.data.blocks} />
         </div>
       )}
-      {foreign && <ArtifactPage art={foreign} blocks={section.data.blocks} zoom={p.zoom} />}
+      {foreign && <ArtifactPage art={foreign} blocks={section.data.blocks} html={section.data.html} zoom={p.zoom} />}
 
       {/* Pictures sit under the ink, so they can be written on. */}
       {images.map((im) => (
@@ -258,8 +279,8 @@ export const SectionView = memo(function SectionView(p: Props) {
           if (t && t.id === e.pointerId) {
             pageTap.current = null;
             if (!isTap(t, { x: e.clientX, y: e.clientY })) return;
-            if (t.tap.kind === "summary") toggleDisclosure(t.tap.el);
-            else openOrigin({ notebookId: t.tap.el.dataset.originNotebook!, sectionId: t.tap.el.dataset.openOrigin! }, section.notebookId, (href) => navigate(href));
+            if (t.tap.kind === "summary") pressSummary(t.tap.el);
+            else openSheet(t.tap.el);
             return;
           }
           controller.up(e.nativeEvent, handle);
@@ -268,6 +289,11 @@ export const SectionView = memo(function SectionView(p: Props) {
         onLostPointerCapture={(e) => controller.lostCapture(e.nativeEvent, handle)}
         onPointerLeave={() => controller.leave()}
       />
+
+      {open && !foreign && section.data.html && (
+        <FoldCard fold={open.fold} css={section.data.html.css} x={16} y={open.y} width={Math.max(480, htmlPx(section.data.html) - 32)} maxHeight={open.room}
+          onClose={() => setOpened(null)} onOrigin={openSheet} />
+      )}
 
       {textboxes.map((tb) => (
         <TextBox

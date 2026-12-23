@@ -6,6 +6,11 @@
   … python extract.py pages <file.pdf> <out dir> <longest side px> <page>…
   … python extract.py batch-office <file.pptx|.docx>…
   … python extract.py crop <file.pdf> <page> <x> <y> <w> <h> <dpi> <longest side px> <out.png>
+  … python extract.py outline <file.pdf>
+  … python extract.py booktext <file.pdf>
+  … python extract.py lines <file.pdf> <page>…
+  … python extract.py clips <file.pdf> <out dir> <jpg|webp> <page width px> <quality> <page>[:<x0>:<y0>:<x1>:<y1>]…
+  … python extract.py shrink <out dir> <jpg|webp> <longest width px> <quality> <image>…
 
 Text: prints {"pages": ["…", …], "figures": [n, …], "ocr": [page, …]}: one string per PDF page or
 PPTX slide (one for a DOCX); for a PDF, how many pictures and drawings each page has, and which
@@ -23,6 +28,19 @@ Crop: renders the part of a PDF page in a box given as fractions of the page (0.
 left) straight from its vectors as a PNG, at up to 300 dpi and at most 2048 px on the longer side
 (bridge/visual-compiler.ts). The pixel count is checked before anything is rendered. Prints
 {"width", "height", "pageWidth", "pageHeight"} (pixels, then points).
+
+Outline: a PDF's length, whether its pages are slides (wider than tall) and its bookmarks, {"pages": n,
+"wide": false, "toc": [{"title", "page", "level"}, …]}, without reading its text (is it a textbook?
+bridge/textbook.ts).
+
+Booktext: {"pages": ["…", …]} of a whole textbook, quickly: only for finding its sections, never quoted.
+
+Lines: each page's printed lines in reading order with their boxes as fractions of the page from the
+top left, {"36": [{"t", "x0", "y0", "x1", "y1"}, …]}, so a proof or an exercise can be named by its
+lines and shown as the page printed it. A page without text is read by OCR.
+
+Clips: pages, or boxes on them, as pictures `<n>.jpg` or `<n>.webp` (in the order asked) for a study
+page. Shrink: pictures already made, the same way, no wider than asked.
 
 Figure: renders the drawings and pictures on one PDF page (their bounding box, or the whole page
 when it is a slide or has none), or a PPTX slide's largest picture, as a JPEG at most 900 px wide.
@@ -364,7 +382,134 @@ def page_layouts(path, numbers):
     print(json.dumps(result))
 
 
+def outline(path):
+    import pypdfium2
+    doc = pypdfium2.PdfDocument(path)
+    toc = []
+    for item in doc.get_toc():
+        if item.page_index is not None and (item.title or "").strip():
+            toc.append({"title": item.title.strip()[:200], "page": item.page_index + 1, "level": item.level})
+    # The cover is often its own shape: a page from the middle says what the rest are.
+    width, height = doc[len(doc) // 2].get_size()
+    print(json.dumps({"pages": len(doc), "wide": width > height, "toc": toc[:3000]}))
+    doc.close()
+
+
+def book_text(path):
+    import pypdfium2
+    doc = pypdfium2.PdfDocument(path)
+    pages = []
+    for i in range(len(doc)):
+        page = doc[i]
+        text = page.get_textpage()
+        words = text.get_text_bounded().replace("\r\n", "\n").replace("\r", "\n")
+        text.close()
+        if len(words.strip()) < 30:
+            try:
+                from ocrmac import ocrmac
+                found = ocrmac.OCR(page.render(scale=1.5).to_pil(), recognition_level="fast").recognize()
+                found.sort(key=lambda r: (-round(r[2][1] + r[2][3], 2), r[2][0]))
+                words = "\n".join(r[0] for r in found)
+            except Exception as e:  # noqa: BLE001 - a page OCR can't read stays empty
+                print(f"ocr page {i + 1}: {e}", file=sys.stderr)
+        pages.append(words)
+        page.close()
+    doc.close()
+    print(json.dumps({"pages": pages}))
+
+
+def page_lines(page):
+    """The page's words joined into printed lines, in the file's own reading order (which follows columns)."""
+    width, height = page.get_size()
+    text = page.get_textpage()
+    lines = []
+    for i in range(text.count_rects()):
+        left, bottom, right, top = text.get_rect(i)
+        words = re.sub(r"\s+", " ", text.get_text_bounded(left, bottom, right, top)).strip()
+        if not words:
+            continue
+        x0, y0, x1, y1 = left / width, 1 - top / height, right / width, 1 - bottom / height
+        last = lines[-1] if lines else None
+        # The same line: level with it, and next along it. A wide gap is another column.
+        if last:
+            level = min(last["y1"], y1) - max(last["y0"], y0)
+            if level >= 0.4 * min(last["y1"] - last["y0"], y1 - y0) and -0.01 <= x0 - last["x1"] <= 0.06:
+                last["t"] += " " + words
+                last.update(x1=max(last["x1"], x1), y0=min(last["y0"], y0), y1=max(last["y1"], y1))
+                continue
+        lines.append({"t": words, "x0": x0, "y0": y0, "x1": x1, "y1": y1})
+    text.close()
+    if not lines:
+        from ocrmac import ocrmac
+        found = ocrmac.OCR(page.render(scale=2).to_pil(), recognition_level="accurate").recognize()
+        # Vision's boxes are (x, y, width, height) from the bottom left.
+        found.sort(key=lambda r: (-round(r[2][1] + r[2][3], 2), r[2][0]))
+        lines = [{"t": t, "x0": x, "y0": 1 - y - h, "x1": x + w, "y1": 1 - y} for t, _, (x, y, w, h) in found]
+    for line in lines:
+        for k in ("x0", "y0", "x1", "y1"):
+            line[k] = round(min(1.0, max(0.0, line[k])), 4)
+    return lines
+
+
+def lines_of(path, numbers):
+    import pypdfium2
+    doc = pypdfium2.PdfDocument(path)
+    print(json.dumps({n: page_lines(doc[n - 1]) for n in numbers}))
+    doc.close()
+
+
+def save_picture(image, out, i, kind, quality):
+    from pathlib import Path
+    if kind == "webp":
+        image.save(Path(out) / f"{i}.webp", "WEBP", quality=quality, method=6)
+    else:
+        image.save(Path(out) / f"{i}.jpg", "JPEG", quality=quality, optimize=True)
+
+
+def clips(path, out, kind, width, quality, specs):
+    import pypdfium2
+    doc = pypdfium2.PdfDocument(path)
+    last = None
+    for i, spec in enumerate(specs):
+        number, *box = spec.split(":")
+        # Boxes on one page come together: it is drawn once.
+        if last is None or last[0] != number:
+            page = doc[int(number) - 1]
+            last = (number, page.render(scale=min(5, width / page.get_width())).to_pil().convert("RGB"))
+            page.close()
+        image = last[1]
+        if box:
+            x0, y0, x1, y1 = (min(1.0, max(0.0, float(v))) for v in box)
+            if x1 - x0 < 0.01 or y1 - y0 < 0.004:
+                raise ValueError("empty box")
+            image = image.crop((round(x0 * image.width), round(y0 * image.height), round(x1 * image.width), round(y1 * image.height)))
+        else:
+            image = trim_white_margins(image)
+        save_picture(image, out, i, kind, quality)
+    doc.close()
+
+
+def shrink(out, kind, width, quality, files):
+    from PIL import Image
+    for i, file in enumerate(files):
+        with Image.open(file) as source:
+            image = source.convert("RGB")
+        if image.width > width:
+            image = image.resize((width, max(1, round(image.height * width / image.width))), Image.LANCZOS)
+        save_picture(image, out, i, kind, quality)
+
+
 def main(argv):
+    if argv[1] == "outline":
+        return outline(argv[2])
+    if argv[1] == "booktext":
+        return book_text(argv[2])
+    if argv[1] == "lines":
+        return lines_of(argv[2], [int(n) for n in argv[3:]])
+    if argv[1] == "clips":
+        return clips(argv[2], argv[3], argv[4], int(argv[5]), int(argv[6]), argv[7:])
+    if argv[1] == "shrink":
+        return shrink(argv[2], argv[3], int(argv[4]), int(argv[5]), argv[6:])
     if argv[1] == "layouts":
         return page_layouts(argv[2], map(int, argv[3:]))
     if argv[1] == "inspect":

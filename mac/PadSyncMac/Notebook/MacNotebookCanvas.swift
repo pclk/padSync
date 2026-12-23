@@ -1,5 +1,7 @@
 import AppKit
 import CoreGraphics
+import PadData
+import PadModel
 import QuartzCore
 import SwiftUI
 
@@ -437,8 +439,20 @@ final class NotebookColumnView: NSView, NSMenuItemValidation {
         sectionsById[target.page]?.objects.last { $0.frame.contains(target.point) }
     }
 
+    /// A page's drop-down under a click (MacNotebookModel.fold).
+    var foldAt: ((String, CGPoint) -> (page: Entity, fold: ArtifactGeometry.Fold)?)?
+
+    /// Opens the drop-down at a click, unless something placed on the page is over it.
+    private func openFold(at p: CGPoint) -> Bool {
+        guard editor?.crop == nil, let target = target(at: p), object(at: target) == nil,
+              let (page, fold) = foldAt?(target.page, target.point), let view = mountedPageViews[target.page] else { return false }
+        NotebookFold.toggle(page: page, fold: fold, from: view, at: NSRect(x: fold.x, y: fold.y, width: fold.w, height: fold.h))
+        return true
+    }
+
     override func mouseDown(with event: NSEvent) {
         if event.modifierFlags.contains(.control) { rightMouseDown(with: event); return }
+        if event.clickCount == 1, openFold(at: convert(event.locationInWindow, from: nil)) { return }
         editor?.mouseDown(convert(event.locationInWindow, from: nil), double: event.clickCount == 2)
     }
 

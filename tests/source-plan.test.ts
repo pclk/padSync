@@ -3,8 +3,11 @@ import {
   defaultPlan,
   handwritingSettings,
   editPlan,
+  estimateFiles,
   inferWeek,
+  isTextbook,
   pickerWeeks,
+  skippedBooks,
   sourceSelection,
   syllabusKey,
   type SourcePlan,
@@ -34,6 +37,31 @@ describe("Source review", () => {
     row("c", "Lecture01_Intro.pdf"),
     row("d", "Books/Shared.pdf"),
   ];
+  it("needs no week for a textbook: it goes with every week it covers", () => {
+    const week = row("w", "Week 01/Slides.pdf");
+    const book = row("b", "Contemporary linear algebra.pdf");
+    const pick = (p: SourcePlan, exclude = false) => {
+      const { rows, files } = sourceSelection([week, book], p, course, undefined, exclude);
+      const r = rows.find((x) => x.id === "b")!;
+      return { reason: r.reason, assignment: r.assignment, textbook: r.textbook, files: files.map((f) => f.id) };
+    };
+    expect(pick(plan)).toMatchObject({ textbook: false, files: ["w"] });
+    book.data.textbook = book.data.fingerprint;
+    expect(pick(plan)).toMatchObject({ reason: "", assignment: "Textbook · matched to every week it covers", files: ["w", "b"] });
+    // It isn't read as a file, so it adds nothing to the estimate's.
+    expect(estimateFiles(sourceSelection([week, book], plan, course)).map((f) => f.id)).toEqual(["w"]);
+    expect(skippedBooks([week, book], plan)).toEqual([]);
+    // Held, or left out by the preset: off the pages.
+    const held = { ...plan, files: { b: { fingerprint: "b", role: "hold" as const } } };
+    expect(pick(held).reason).toBe("On hold");
+    expect(skippedBooks([week, book], held)).toEqual(["b"]);
+    expect(pick(plan, true).reason).toBe("Books excluded by preset");
+    expect(skippedBooks([week, book], plan, true)).toEqual(["b"]);
+    // Changed since, or a run that shows files as they are: an ordinary file again.
+    expect(pick({ ...plan, teaching: "faithful" }).textbook).toBe(false);
+    book.data.fingerprint = "b2";
+    expect(isTextbook(book.data)).toBe(false);
+  });
   it("deduplicates only eligible copies in the same week and remembers a processed twin", () => {
     const a = row("a","Week 01/Slides.pdf","same");
     const b = row("b","Week 01/Copy.pdf","same");

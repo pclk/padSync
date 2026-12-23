@@ -1,6 +1,7 @@
 import Foundation
 import GRDB
 import Observation
+import PadModel
 import SwiftUI
 import WebKit
 
@@ -394,6 +395,8 @@ private struct CoursePipelinePreview: View {
     @State private var note = ""
     @State private var message = ""
     @State private var cursor = 0
+    /// Pictures of the pages looked at so far, by the name the page gives them.
+    @State private var pictures: [String: String] = [:]
     private var path: String { "/api/jobs/\(job.id)/workspace" }
 
     var body: some View {
@@ -422,7 +425,8 @@ private struct CoursePipelinePreview: View {
                             Button("Hold for review") { Task { await review(item.page.doc, "hold") } }
                         }.buttonStyle(.bordered)
                     }
-                    CourseDraftView(html: item.page.html)
+                    CourseDraftView(html: RunPictures.page(item.page.html, with: pictures))
+                        .task(id: item.page.html) { await loadPictures(item.page.html) }
                 } else {
                     ContentUnavailableView("No pages yet", systemImage: "doc.text", description: Text("Pages appear as the Mac writes them."))
                 }
@@ -454,6 +458,23 @@ private struct CoursePipelinePreview: View {
                 cursor = row.revision
             }
         } catch { message = "Unable to refresh previews. Check your connection." }
+    }
+
+    /// A run's page names its pictures; the server has them apart from it.
+    private func loadPictures(_ html: String) async {
+        var missing = RunPictures.names(in: html).filter { pictures[$0] == nil }
+        while !missing.isEmpty, !Task.isCancelled {
+            let names = missing.prefix(RunPictures.batch).joined(separator: ",")
+            guard let (data, response) = try? await URLSession.shared.data(for: await Server.request("/api/jobs/\(job.id)/pictures?ids=\(names)")),
+                  (response as? HTTPURLResponse)?.statusCode == 200,
+                  let answer = try? JSONDecoder().decode(RunPictures.Answer.self, from: data), !answer.pictures.isEmpty
+            else {
+                if !Task.isCancelled { message = "Some of this page's pictures couldn't be loaded." }
+                return
+            }
+            pictures.merge(answer.pictures.mapValues(\.url)) { _, new in new }
+            missing.removeAll { pictures[$0] != nil }
+        }
     }
 
     private func review(_ doc: String, _ decision: String) async {

@@ -131,6 +131,18 @@ export function fileChoice(plan: SourcePlan, s: SourceEntity) {
   return entry;
 }
 
+/** A textbook the Mac recognised. It needs no week or page range: its sections are matched to every week. */
+export const isTextbook = (d: Pick<SourceEntity["data"], "textbook" | "fingerprint">) => !!d.textbook && d.textbook === d.fingerprint;
+
+/** Textbooks to leave off the pages: held ones, and every one when the preset leaves books out. */
+export function skippedBooks(sources: SourceEntity[], plan: SourcePlan, excludeBooks = false) {
+  return sources.filter((s) => {
+    const { role, pages } = fileChoice(plan, s);
+    if (s.deleted || !/\.pdf$/i.test(s.data.path)) return false;
+    return role === "hold" || role === "replace" || (excludeBooks && !pages && (bookPdf(s.data.path) || isTextbook(s.data)));
+  }).map((s) => s.id);
+}
+
 // Related links, study activity and page edits do not change the syllabus.
 export function syllabusKey(course: CourseData) {
   return JSON.stringify([
@@ -236,11 +248,14 @@ export function sourceSelection(
           reason = (e as Error).message;
         }
       } else if (read?.length && choice.pages !== "all") reason = "Choose more pages or enter all";
+      // On every week it covers, unless you chose its pages or an ordinary reading of it.
+      const textbook = plan.teaching !== "faithful" && isTextbook(d) && !pages && !reason;
       // Matching is a separate course-wide pass over unassigned files. Keep every
       // other gate, including explicit "Leave unassigned" and previously read pages.
       const outsideGroup = !inLectureGroup(plan, d.path);
       const canAssign =
         !outsideGroup &&
+        !textbook &&
         !!weeks.length &&
         !reason &&
         !choice.role &&
@@ -251,8 +266,9 @@ export function sourceSelection(
         d.state !== "processed" &&
         d.size > 0 &&
         (!bookPdf(d.path) || !!pages || (!excludeBooks && choice.pages === "all"));
-      const assignment =
-        choice.week == null && match
+      const assignment = textbook
+        ? "Textbook · matched to every week it covers"
+        : choice.week == null && match
           ? segments
             ? "AI · " + segments.map((p) => "Week " + p.week + " pp. " + p.from + "–" + p.to).join(" · ")
             : match.week
@@ -263,11 +279,12 @@ export function sourceSelection(
       // Direct file actions take precedence over the scheduled week filter.
       // Never expand a multi-week page selection or override a file hold.
       const explicit = direct && want?.has(s.id) && !segments;
-      if (choice.role)
+      if (choice.role && !(textbook && choice.role === "reference"))
         reason =
           choice.role === "reference" ? "Reference only" : choice.role === "replace" ? "Waiting for replacement" : "On hold";
       else if (want && !want.has(s.id)) reason = "Not selected";
       else if (outsideGroup) reason = "Outside selected lecture group · L" + lectureGroup(d.path);
+      else if (textbook) reason = excludeBooks ? "Books excluded by preset" : "";
       else if (!explicit && !scope && !week && match && choice.week == null && !plan.quality?.allowUncertain) reason = "Check uncertain week match";
       else if (!explicit && scope && !week) reason = "Assign a week";
       else if (!explicit && scope && (plan.mode === "only" ? week !== plan.week : week > plan.week)) reason = "Outside selected weeks";
@@ -293,6 +310,7 @@ export function sourceSelection(
         reason,
         video: d.class === "video",
         book: bookPdf(d.path),
+        textbook,
       };
     });
   // Deduplicate only among eligible copies, after all holds, week and range choices.
@@ -317,7 +335,7 @@ export function sourceSelection(
   }
   const included = rows.filter((row) => !row.reason);
   const ids = new Set(included.map((r) => r.id));
-  const outsideScope = direct && scope && included.some(row=>!scope.includes(row.week));
+  const outsideScope = direct && scope && included.some(row=>!row.textbook && !scope.includes(row.week));
   return {
     rows,
     groups: [...groups].sort((a, b) => a - b),
@@ -350,5 +368,7 @@ export function editPlan(plan: SourcePlan, edit: PlanEdit, sources: SourceEntity
 
 // Share the exact same list with the presets. Each preset then applies its own book preference.
 export function estimateFiles(selection: ReturnType<typeof sourceSelection>) {
-  return selection.files.map((s) => (selection.pageRanges[s.id] ? { ...s, readingPages: selection.pageRanges[s.id] } : s));
+  // A textbook isn't read as a file: a few sections of it go to one or two calls a week.
+  const books = new Set(selection.rows.filter((r) => r.textbook).map((r) => r.id));
+  return selection.files.filter((s) => !books.has(s.id)).map((s) => (selection.pageRanges[s.id] ? { ...s, readingPages: selection.pageRanges[s.id] } : s));
 }

@@ -201,6 +201,11 @@ try {
   const job = (await claimPipeline()).value;
   await mac.page.goto(BASE + "/sources?course=" + id + "&panel=workspace");
   const page = { doc: "cs1231s/w01/reference", week: 1, kind: "reference", title: "Live reference", solutions: {} };
+  // The page's picture goes ahead of it, by name; the app puts it back (src/lib/run-pictures.ts).
+  const picture = "0123456789abcdef".repeat(2), gif = "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+  await api("/api/bridge/jobs/" + job.id + "/pictures", {
+    claimId: job.claimId, pictures: [{ id: picture, mime: "image/png", data: gif }],
+  }, token);
   const send = (state, provisional = false) =>
     api(
       "/api/bridge/jobs/" + job.id + "/workspace",
@@ -214,7 +219,7 @@ try {
             ...page,
             provisional,
             tools: { C1: '<button onclick="this.textContent=1+1">Calculate</button>' },
-            html: `<section data-concept="C1"><p>Proof ${state}</p></section>`,
+            html: `<section data-concept="C1"><p>Proof ${state}</p><img src="#picture-${picture}" alt="Slide 5"></section>`,
           },
         }),
       },
@@ -296,6 +301,7 @@ try {
   await send("ready");
   await mac.page.locator(".pw-preview").getByText("Proof ready").waitFor({ timeout: 20000 });
   assert.equal(await mac.page.getByText("Open notebook ↗").count(), 0);
+  assert.ok(await until(async () => (await mac.page.locator('.pw-preview img[alt="Slide 5"]').getAttribute("src")) === "data:image/png;base64," + gif, 10000), "the preview has the page's picture");
   await ipad.page.goto(BASE + "/sources?course=" + id + "&panel=workspace");
   await ipad.page.locator(".pw-preview").getByText("Proof ready").waitFor({ timeout: 20000 });
   await ipad.page.getByRole("button", {name: "Inspector & chat"}).click();
@@ -308,7 +314,7 @@ try {
   await ipad.page.goto(BASE + "/notebook?id=" + notebook);
   assert.ok(
     await until(
-      async () => (await rows(ipad.page, notebook, "section")).some((s) => s.data.html?.body.includes("Proof ready")),
+      async () => (await rows(ipad.page, notebook, "section")).some((s) => s.data.html?.body.includes("Proof ready") && s.data.html.body.includes("data:image/png;base64," + gif)),
       25000,
     ),
   );

@@ -17,6 +17,7 @@ import { reasoningRisk, type Reasoning } from "./reasoning-review.ts";
 import { formulaTokens } from "./math-pages.ts";
 import { shingleCache, shingleOverlap } from "./pairs.ts";
 import { byPriority, type PageUnit } from "./pages.ts";
+import { SELF_CONTAINED } from "./self-contained.ts";
 import type { AgentTask, Concept, StepOutcome } from "./pipeline.ts";
 
 /** Bumped when the prompt or the shape changes, so cached writing is made again. */
@@ -121,6 +122,7 @@ export function clusterUnits(units: PageUnit[]): PageUnit[] {
 const MAX_EVIDENCE = 36;
 const MAX_IMAGES = 12;
 const MAX_DRAWINGS = 5;
+const CROP_AIR = 0.025;
 const imageName = (u: PageUnit) => "page-" + hash(u.id).slice(0,12) + ".jpg";
 const QUOTE_CHARS = 1600;
 
@@ -201,13 +203,13 @@ export function composePrompt(file: string, mode?: TeachingMode, summary=false, 
       'For your own working use {"t":"say","origin":"derived","text":"…","cite":["p1"]}. Derive only from explicit givens, state assumptions. Use origin "generated" for an original example or analogy. Both require relevant citations, including the question ID for an unsolved problem. Never attribute these to the lecturer or supply a marking key. Overview and recall must be directly supported.',
       "Keep each proof with its statement in a single block. For a consequential claim that still needs independent review add uncertain:true to its block. Omit unreadable givens and report them as missing. Do not request routine checks.",
       ...(originals ? [
-        "The attached originals are listed in image order in pages.json. pageIndex is the 1-based position in that list. Each image is shared, with local citation IDs under each concept. Read them directly, using course notes and textbooks as context. Choose the best concept for each idea. Omit unrelated concepts. The student doesn't see them.",
-        `Where a page has a drawing, graph or diagram that carries the idea, put it beside the sentence that explains it with {"t":"show","id":"s1","crop":[left,top,right,bottom]}, the crop as fractions of the page tight around the whole drawing and its labels, with none of the text beside it. At most ${MAX_DRAWINGS} per concept. Never show a page for its text.`,
-        'A long concept arrives in parts ("part":"2 of 3") that are written separately and joined in order. Cover only the pages you are given, without introducing the whole concept. Give this part its own one-sentence preview, prequestion and watch.',
+        "The attached originals are listed in image order in pages.json. pageIndex is the 1-based position in that list. Each image is shared, with local citation IDs under each concept. Read them directly, using course notes and textbooks as context. Choose the best concept for each idea. Omit unrelated concepts. Each one you cite opens under the sentence that cites it.",
+        `When an idea rests on a drawing, graph, diagram, table or screenshot on one, or your words are about it, put it in sight just before those words with {"t":"show","id":"s1","crop":[left,top,right,bottom]}, the crop as fractions of the page tight around the whole drawing and its labels, with none of the text beside it. At most ${MAX_DRAWINGS} per concept. Never describe a picture without showing it, and never show a page for its text, or an answer sheet.`,
+        'A long concept arrives in parts ("part":"2 of 3") that are written separately and joined in order. Cover only the pages you are given. The student never sees the parts, so never number, name or introduce one, or the whole concept. Give this part its own one-sentence preview, prequestion and watch.',
         'For every distinct exercise on a question sheet, once across this batch, use {"t":"say","origin":"derived","question":"number if given and exact problem with givens","text":"your complete working and result","cite":["s1"]}. Cite the question page first. Solve it yourself, including intermediate steps and domain restrictions. Cover each part, even when the key is missing.',
         "An answer sheet is context only. Match by actual problem, expression and conditions, never by number alone. If versions differ, solve the question as printed, flag the difference in missing and do not use that answer. Do not transcribe handwriting or treat it as authoritative.",
       ] : []),
-      'The Reference is read from top to bottom to master the material. For each idea give the picture or intuition, then the statement, then why it holds. For every method or formula, work one example with numbers. Then set a different one to try beside it, with {"t":"say","origin":"derived","question":"the exact problem","text":"the full working","cite":["s1"]}. Take examples and problems from as many of the supplied sources as offer them before writing your own.',
+      'The Reference is read from top to bottom to master the material. For each idea give the picture or intuition, then the statement, then why it holds. For every method or formula, work one example with numbers. Then set a different one to try beside it, with {"t":"say","origin":"derived","question":"the exact problem","text":"the full working","cite":["s1"]}. Give any other idea whose sources have no example a short one of your own, with origin "generated". Take examples and problems from as many of the supplied sources as offer them before writing your own.',
       "Text may use Markdown: ### headings between ideas, lists, tables and fenced code. Put each on lines of its own.",
       mode==="learning" ? "Prefer a worked derivation or fresh example when it teaches a useful idea." : "Add your own reasoning where it fills a real teaching gap. Avoid redundant alternatives.",
       "A source mainly_about a parent or sibling may also teach this concept. Use it only if directly relevant, with this concept's own citation ID. Explain the specific idea under the child and keep the parent overview brief. Never infer a definition from a heading.",
@@ -221,6 +223,7 @@ export function composePrompt(file: string, mode?: TeachingMode, summary=false, 
     "Respect scope. For definition give only the definition and a plain explanation. For worked examples show a solved problem and explain only its demonstrated steps. For direct evidence stay with what the extracts teach. For explanation connect supported steps. No invented examples or repeated claims.",
     ]),
     ...(summary ? ['Include a top-level "week" object with summary, why and oneIdea, each {"text":"…","cite":["C1"]}. Cite concept IDs with previews only. Summarize only what those previews say.'] : []),
+    SELF_CONTAINED,
     "For update write only new blocks and recall from these excerpts. Retained paragraphs are added automatically. Address reader_feedback only where supported.",
     "Give 1–2 distinct recall questions and order remaining problems easiest first. Overview fields are optional: a two-sentence preview, a prequestion to guess before class, and one condition to watch. The prequestion asks for a hypothesis the student can reason towards without having studied the topic, such as what would happen, which is larger or whether something is always possible. Never ask one that its heading, preview or watch line answers. Recall asks why, how or what would change, not for a name in the heading, and never repeats the prequestion. Use concise first-year prose with inline \\( … \\) or display \\[ … \\] maths.",
     'Write `out/composed.json`: `{ "C5.1": { "body": [ … ], "recall": [ {"q":"…","a":"…","cite":["s2"]} ], "problems": ["p3","p1"], "preview": {"text":"…","cite":["s1"]}, "prequestion": {"q":"…","a":"…","cite":["s2"]}, "watch": {"text":"…","cite":["s4"]} }, … }`, one entry per concept in the file.',
@@ -237,6 +240,7 @@ export function weekPrompt(file: string) {
     '- `why`: {"text","cite"}: one or two sentences on why this week matters: what it lets the student do, or where it is used later, as the previews say.',
     '- `oneIdea`: {"text","cite"}: the single idea of the week in one sentence, for the review at the end of the Reference.',
     "`cite` lists the concept ids whose previews support the text. Use only what the previews say. Maths in LaTeX inside \\( … \\).",
+    SELF_CONTAINED,
   ].join("\n");
 }
 
@@ -267,8 +271,6 @@ export const VERIFY_RECIPE = [
 
 // ── Checking what came back ─────────────────────────────────────────────────────────────────
 
-const text = (v: unknown, max: number) => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : undefined);
-
 /** Room for a statement with its proof, or a problem's full working. */
 const EXPLANATION = 3000;
 
@@ -285,15 +287,25 @@ export function wholeText(v: unknown, max = EXPLANATION) {
   const at = ends.reverse().find((i) => closed(t.slice(0, i)));
   return at ? t.slice(0, at).trim() : undefined;
 }
+
+/** A question's or a reason's words. One too long, with no sentence to end at, stops at a word outside a formula. */
+export function text(v: unknown, max: number) {
+  const whole = wholeText(v, max);
+  if (whole || typeof v !== "string" || !v.trim()) return whole;
+  const cut = v.trim().slice(0, max);
+  const open = Math.max(cut.lastIndexOf("\\("), cut.lastIndexOf("\\["));
+  const words = open > Math.max(cut.lastIndexOf("\\)"), cut.lastIndexOf("\\]")) ? cut.slice(0, open) : cut;
+  return words.replace(/\s+\S*$/, "").trim() || undefined;
+}
 const cites = (v: unknown, ok: (id: string) => boolean) => (Array.isArray(v) ? [...new Set(v.filter((x): x is string => typeof x === "string" && ok(x)))] : []);
 
-/** A box around a drawing with a little air, or nothing if it isn't one (the whole page is shown). */
+/** A box around a drawing, or nothing if it isn't one (the whole page is shown). With some air: a box read off a page is a little out, and a label cut in half is worse than a sliver of the next line. */
 function cropOf(v: unknown): number[] | undefined {
   if (!Array.isArray(v) || v.length !== 4 || !v.every((x) => typeof x === "number" && x >= 0 && x <= 1)) return undefined;
   const [l, t, r, b] = v as number[];
   if (r - l < 0.08 || b - t < 0.05) return undefined;
   const near = (x: number) => Math.round(Math.min(1, Math.max(0, x)) * 1000) / 1000;
-  return [near(l - 0.01), near(t - 0.01), near(r + 0.01), near(b + 0.01)];
+  return [near(l - CROP_AIR), near(t - CROP_AIR), near(r + CROP_AIR), near(b + CROP_AIR)];
 }
 
 /** One concept's writing, kept only where its citations are real; ids become unit ids. */
@@ -302,7 +314,7 @@ export function checkComposed(raw: unknown, concept: string, ev: Evidence, dropp
   const unit = (id: string) => ev.ids.get(id);
   const isSource = (id: string) => /^s\d+$/.test(id) && ev.ids.has(id);
   const flexible = teaching === "balanced" || teaching === "learning";
-  const said = (v: unknown, max = 700, field?: "explanation" | "preview"): Said | undefined => {
+  const said = (v: unknown, max = 1200, field?: "explanation" | "preview"): Said | undefined => {
     const x = (v ?? {}) as Record<string, unknown>;
     const t = wholeText(x.text, field === "explanation" && flexible ? EXPLANATION : max);
     const origin = field === "explanation" && flexible &&
@@ -344,7 +356,7 @@ export function checkComposed(raw: unknown, concept: string, ev: Evidence, dropp
       shown.add(x.id);
       body.push({ t: "show", id: unit(x.id)!.id, ...(!teaching && text(x.why, 120) ? { why: text(x.why, 120) } : {}) });
     } else if (x.t === "say" || x.t === "pitfall") {
-      const s = said(x, 700, x.t === "say" ? "explanation" : undefined);
+      const s = said(x, 1800, x.t === "say" ? "explanation" : undefined);
       if(s) body.push({t:x.t,...s});
     }
     else if (x.t === "compare") {
@@ -372,7 +384,7 @@ export function checkComposed(raw: unknown, concept: string, ev: Evidence, dropp
   const preview = said(r.preview, 500, "preview");
   const watch = said(r.watch, 500);
   const preQ = text(pre.q, 400);
-  const preA = said({ text: pre.a, cite: pre.cite, uncertain:pre.uncertain }, 700);
+  const preA = said({ text: pre.a, cite: pre.cite, uncertain:pre.uncertain });
   return {
     concept, body, recall, problems,
     ...(preview ? { preview } : {}),
@@ -1222,6 +1234,7 @@ export function forYouPrompt(file: string) {
     "Rules:",
     "- Everything must be supported by the sources you cite. If the sources don't answer an item, leave that item out rather than guess.",
     "- Don't repeat the student's words back as if they were right; don't mention padSync or dialogues.",
+    `- ${SELF_CONTAINED}`,
     "- Maths in LaTeX inside \\( … \\) or \\[ … \\]. Plain, direct sentences.",
     "",
     'Write `out/for-you.json`: `{ "C5.1": { "body": [ … ], "recall": [ {"q":"…","a":"…","cite":["s2"]} ] }, … }`, only for concepts you can help from the sources.',

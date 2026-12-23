@@ -187,11 +187,11 @@ describe("the rendered-page cache (PS-101)", () => {
   it("bounds the characters kept however big the pages", () => {
     clearHtmlCache();
     const big = "<p>" + "a".repeat(1_000_000) + "</p>";
-    for (let i = 0; i < 20; i++) renderHtmlBody(body(i, big));
+    for (let i = 0; i < 40; i++) renderHtmlBody(body(i, big));
     const misses = htmlCacheStats.misses;
-    // About 2 MB per page (input and output): only the newest few fit under the cap.
+    // About 2 MB per page (input and output): only the newest fit under the cap.
     const kept = Math.floor(MAX_HTML_CACHE_CHARS / 2_000_100);
-    for (let i = 19; i > 19 - kept; i--) renderHtmlBody(body(i, big));
+    for (let i = 39; i > 39 - kept; i--) renderHtmlBody(body(i, big));
     expect(htmlCacheStats.misses).toBe(misses);
     renderHtmlBody(body(0, big));
     expect(htmlCacheStats.misses).toBe(misses + 1);

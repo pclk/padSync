@@ -1337,6 +1337,11 @@ export class BridgeApi {
     return this.call<{ rows: {data: string}[] }>("POST", `/api/bridge/jobs/${encodeURIComponent(jobId)}/workspace`, { ...this.lease(jobId), key, data }, { timeoutMs: 8000 });
   }
 
+  /** Pictures of a course run's pages, named by content; the pages carry only their names (bridge/pictures.ts). */
+  pictures(jobId: string, pictures: { id: string; mime: string; data: string }[]) {
+    return this.call<{ ok: true }>("POST", `/api/bridge/jobs/${encodeURIComponent(jobId)}/pictures`, { ...this.lease(jobId), pictures });
+  }
+
   steps(jobId: string, steps: unknown[]) {
     return this.call<{ ok: true }>("POST", `/api/bridge/jobs/${encodeURIComponent(jobId)}/steps`, { ...this.lease(jobId), steps });
   }
@@ -1399,6 +1404,18 @@ export async function deliverFinal(api: Pick<BridgeApi, "update">, jobId: string
         const t = setTimeout(resolve, wait);
         opts.signal?.addEventListener("abort", () => (clearTimeout(t), resolve()), { once: true });
       });
+    }
+  }
+}
+
+/** Sends a course run's pictures, again after a dropped connection: their names are their contents, so a repeat changes nothing. */
+export async function sendPictures(send: () => Promise<unknown>, signal?: AbortSignal, waits = [1000, 4000, 10_000]) {
+  for (let i = 0; ; i++) {
+    try {
+      return await send();
+    } catch (e) {
+      if (signal?.aborted || i >= waits.length || !isTransient(e)) throw e;
+      await new Promise((r) => setTimeout(r, waits[i]));
     }
   }
 }

@@ -28,6 +28,17 @@ function rel(r: DOMRect, origin: DOMRect) {
   return { x: round(r.left - origin.left), y: round(r.top - origin.top), w: round(r.width), h: round(r.height) };
 }
 
+/** Whether an element is inside a closed drop-down, which the page's PDF doesn't draw. Browsers that hide
+ *  one with content-visibility still give what's in it a place, over what comes after it. */
+export function folded(el: Element): boolean {
+  for (let d = el.closest("details:not([open])"); d; d = d.parentElement?.closest("details:not([open])") ?? null) {
+    if (!d.querySelector(":scope > summary")?.contains(el)) return true;
+  }
+  return false;
+}
+
+const NOWHERE = { x: 0, y: 0, w: 0, h: 0 };
+
 /** Each text node's lines: the node's words grouped by the line box each one landed on. */
 function textLines(root: Element, origin: DOMRect, out: GeometryText[], limit: number) {
   const walker = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_TEXT);
@@ -36,7 +47,7 @@ function textLines(root: Element, origin: DOMRect, out: GeometryText[], limit: n
     const text = node.data;
     if (!text.trim()) continue;
     const parent = node.parentElement;
-    if (!parent || parent.closest("[data-reveal-card], style, script, [aria-hidden='true'] .katex-mathml, .katex-mathml")) continue;
+    if (!parent || parent.closest("[data-reveal-card], style, script, [aria-hidden='true'] .katex-mathml, .katex-mathml") || folded(parent)) continue;
     range.selectNodeContents(node);
     const rects = [...range.getClientRects()].filter((r) => r.width > 0 && r.height > 0);
     if (!rects.length) continue;
@@ -97,20 +108,22 @@ export function measureGeometry(opts: {
   }
   for (const el of opts.section.querySelectorAll("a[href]")) {
     const href = el.getAttribute("href") ?? "";
-    if (!href || href.startsWith("javascript:")) continue;
+    if (!href || href.startsWith("javascript:") || folded(el)) continue;
     for (const r of el.getClientRects()) actions.push({ kind: "link", ...rel(r, origin), data: { href, ...dataOf(el), block: blockOf(el) } });
   }
-  // HTML pages: folds, sources, clips and other marked controls keep their data for the device.
+  // HTML pages: folds, sources, clips and other marked controls keep their data for the device. One in
+  // a closed drop-down is kept without a size, so the nth fold here is the page's nth (page-folds.ts).
   for (const el of opts.section.querySelectorAll("summary, [data-source], [data-clip], [data-cite], [data-sheet], [data-concept]")) {
     const kind = el.tagName === "SUMMARY" ? "fold" : el.hasAttribute("data-clip") ? "clip" : el.hasAttribute("data-cite") || el.hasAttribute("data-source") ? "source" : el.hasAttribute("data-sheet") ? "sheet" : "concept";
     // A fold's hidden part isn't in the PDF (it's drawn closed): its text travels with the action.
     const details = el.tagName === "SUMMARY" ? el.parentElement : null;
     const hidden = details ? [...details.childNodes].filter((n) => n !== el).map((n) => n.textContent ?? "").join(" ").replace(/\s+/g, " ").trim().slice(0, 4000) : undefined;
-    actions.push({ kind, ...rel(el.getBoundingClientRect(), origin), data: { ...dataOf(el), text: (el.textContent ?? "").trim().slice(0, 300), block: blockOf(el), ...(hidden ? { body: hidden } : {}) } });
+    actions.push({ kind, ...(folded(el) ? NOWHERE : rel(el.getBoundingClientRect(), origin)), data: { ...dataOf(el), text: (el.textContent ?? "").trim().slice(0, 300), block: blockOf(el), ...(hidden ? { body: hidden } : {}) } });
   }
   // A Reference page's problems (FT-036): each device finds its sheet page by the wording and puts
   // "Work on it on its sheet" in the problem's corner (src/lib/reference-practice.ts).
   for (const el of opts.section.querySelectorAll<HTMLElement>(".problem[data-unit]")) {
+    if (folded(el)) continue;
     const question = [...el.querySelectorAll(":scope > blockquote, :scope > figure blockquote, :scope > p:not(.qtitle):not(.cite)")].map((x) => x.textContent ?? "").join("\n").trim();
     actions.push({ kind: "problem", ...rel(el.getBoundingClientRect(), origin), data: { unit: el.dataset.unit, title: el.querySelector(".qtitle")?.textContent?.trim() ?? "", text: question.slice(0, 4000), block: blockOf(el) } });
   }

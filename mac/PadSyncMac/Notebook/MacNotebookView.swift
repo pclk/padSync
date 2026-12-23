@@ -439,6 +439,7 @@ struct MacNotebookView: View {
                         model.column = column
                         model.editor.column = column
                         column.editor = model.editor
+                        column.foldAt = { [weak model] in model?.fold(on: $0, at: $1) }
                     },
                     onVisibleSectionChanged: { secId in
                         if model.remoteFollowTarget == nil && scrollTarget == nil { model.activeSectionId = secId }

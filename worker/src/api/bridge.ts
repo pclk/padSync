@@ -5,7 +5,7 @@ import type { AccountUsage, CatalogAccount, CatalogResponse, Turn, UsageResponse
 import { MAX_STEP_OUTCOME, MAX_STEP_OUTPUT, MAX_STEP_THINKING, RUN_PHASES } from "../../../src/lib/run-steps";
 import type { SyncConfig } from "../../../src/lib/sync-policy";
 import { equal, makeToken, sign } from "../auth";
-import { AGENTS, BRIDGE_FEATURES, claimIdSchema, iso, jobUpdateSchema, parse, type ClaimedJob, type UpdateResult } from "./jobs";
+import { AGENTS, BRIDGE_FEATURES, claimIdSchema, iso, jobUpdateSchema, parse, picturesSchema, type ClaimedJob, type UpdateResult } from "./jobs";
 import { bearerToken, hashToken, isWellFormedToken, type DeviceToken } from "./tokens";
 import { error, json, type ApiContext, type Area, type Env, type RoomContext } from "./types";
 
@@ -341,6 +341,16 @@ export const bridge: Area = {
         if (!b.success || (b.data.data && new TextEncoder().encode(b.data.data).length > 1_950_000)) return error(400, "Invalid pipeline artifact");
         const r = await ctx.room("jobs", "workspace", { id: ctx.params.id, deviceId: device(ctx).deviceId, ...b.data });
         return r ? json(r) : error(409, "Workspace storage full or job no longer claimed");
+      },
+    },
+    {
+      // A course run's pictures, apart from its pages (bridge/pictures.ts).
+      method: "POST", path: "/api/bridge/jobs/:id/pictures", auth: "device",
+      async handler(ctx) {
+        const b = z.object({ claimId: claimIdSchema, pictures: picturesSchema }).safeParse(await ctx.req.json().catch(() => null));
+        if (!b.success) return error(400, b.error.message);
+        const r = await ctx.room("jobs", "addPictures", { id: ctx.params.id, deviceId: device(ctx).deviceId, ...b.data });
+        return r ? json(r) : error(409, "Picture storage full or job no longer claimed");
       },
     },
     {

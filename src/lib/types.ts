@@ -353,6 +353,8 @@ export interface SourceData {
   /** Whose word it is when sources disagree (FT-029; src/lib/evidence-check.ts sourceAuthority):
    *  set on the Sources page when the guess from its path is wrong. */
   authority?: "lecturer" | "course" | "textbook" | "external";
+  /** The fingerprint the Mac found to be a textbook (bridge/week-book.ts): on every week it covers, never one week's file. */
+  textbook?: string;
 }
 
 /** The scheduler's state for one thing a card asks; id `${cardId}:${n}`, parentId the card's id. */

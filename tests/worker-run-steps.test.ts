@@ -96,17 +96,21 @@ describe("the Worker", () => {
     expect((await call(t, "GET", "/api/jobs/nope/steps")).status).toBe(404);
   });
 
-  it("keeps a finished run's steps for STEP_DAYS, then housekeeping removes them", async () => {
+  it("keeps a finished run's steps and pictures for STEP_DAYS, then housekeeping removes them", async () => {
     const { id, claimId } = await claimedPipeline();
     await call(t, "POST", `/api/bridge/jobs/${id}/steps`, { claimId, steps: [step("a1")] }, { bearer: bridge.token });
+    await call(t, "POST", `/api/bridge/jobs/${id}/pictures`, { claimId, pictures: [{ id: "a".repeat(32), mime: "image/jpeg", data: "QUJD" }] }, { bearer: bridge.token });
+    const pictures = () => t.room.sql.exec<{ n: number }>("select count(*) n from pipeline_pictures").toArray()[0].n;
     await call(t, "POST", `/api/bridge/jobs/${id}`, { claimId, status: "done", output: "ok", files: [{ path: "result.json", mime: "application/json", text: "{}" }] }, { bearer: bridge.token });
     const finished = t.room.sql.exec<{ finished_at: number }>("select finished_at from jobs where id = ?", id).toArray()[0].finished_at;
     const jobs = (await import("../worker/src/api/jobs")).jobs;
     t.setNow(finished + (STEP_DAYS - 1) * 86_400_000);
     jobs.housekeeping!(t.room as never);
     expect((await call(t, "GET", `/api/jobs/${id}/steps`)).body.steps).toHaveLength(1);
+    expect(pictures()).toBe(1);
     t.setNow(finished + (STEP_DAYS + 1) * 86_400_000);
     jobs.housekeeping!(t.room as never);
     expect((await call(t, "GET", `/api/jobs/${id}/steps`)).body.steps).toHaveLength(0);
+    expect(pictures()).toBe(0);
   });
 });

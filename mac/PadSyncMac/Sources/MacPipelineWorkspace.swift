@@ -240,8 +240,14 @@ struct MacPipelineWorkspace: View {
         generation += 1
         let version = generation
         do {
-            let result = try await request("status", ["step": step, "fullSteps": tab == "Run log" || tab == "Activity"])
+            var result = try await request("status", ["step": step, "fullSteps": tab == "Run log" || tab == "Activity",
+                                                      "showing": current.str("showing")])
             guard version == generation, before == key else { return }
+            // The page on screen is unchanged: it wasn't sent again.
+            if var selected = result["selected"], selected.yes("same") {
+                for key in ["sections", "comparison", "citation"] { selected[key] = current[key] }
+                result["selected"] = selected
+            }
             if result.str("jobId") != data.str("jobId") { step = "" }
             if result["selected"]?.str("doc") != current.str("doc") {
                 section = ""

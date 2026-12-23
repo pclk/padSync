@@ -45,7 +45,9 @@ import {
 } from "./sources";
 import { liveSections } from "./store";
 import { PAGE_WIDTH } from "./types";
-import { htmlWidth, parseHtmlPage, renderHtmlBody, scopeCss, sideText } from "./html-page";
+import { htmlWidth, MAX_COURSE_PAGE_CHARS, parseHtmlPage, renderHtmlBody, scopeCss, sideText } from "./html-page";
+import { withoutPictures, withPictures } from "./run-pictures";
+import { contentHash } from "./context";
 import { courseStudy, officeHours } from "./study";
 import { priorities } from "./priority";
 import { cardStates, liveCards } from "./cards";
@@ -67,6 +69,8 @@ interface NativeRequest {
   time?: string;
   week?: number;
   signature?: string;
+  /** What the app has on screen (`selected.showing`), so an unchanged page isn't sent again. */
+  showing?: string;
   step?: string;
   fullSteps?: boolean;
   to?: string;
@@ -194,12 +198,12 @@ export async function nativeSources(r: NativeRequest) {
             warnings: entry.result.warnings,
             signature,
             pages: plan.pages.map((p) => ({ title: p.title, sections: p.sections, change: p.change })),
-            preview: entry.result.pages.map((p) => ({
+            preview: await Promise.all(entry.result.pages.map(async (p) => ({
               title: p.title,
-              markup: parseHtmlPage(p.html)
+              markup: parseHtmlPage(await withPictures(entry.result.picturesFrom ?? entry.jobId, p.html), p.title, MAX_COURSE_PAGE_CHARS)
                 .sections.map((s) => (s.html ? display(s.html).markup : ""))
                 .join(""),
-            })),
+            }))),
           };
         if (signature !== r.signature) throw new Error("The notebook changed. Preview the impact again.");
         await recordApplied(id, await applyCourseRefresh(plan, entry.result), entry.result);
@@ -282,17 +286,24 @@ export async function nativeSources(r: NativeRequest) {
     const s = r.doc ? run.pages.get(r.doc) : early ? undefined : latest;
     const book = books.find((b) => (r.book ? b.id === r.book : b.data.doc === s?.page.doc));
     if (r.book && !book) throw new Error("This notebook is no longer in the course.");
-    const published = book
-      ? (await liveSections(book.id))
-          .filter((s) => s.data.html?.concept && !s.data.orphaned)
-          .map((s) => display(s.data.html!))
-      : [];
+    const rows = book ? (await liveSections(book.id)).filter((s) => s.data.html?.concept && !s.data.orphaned) : [];
+    // A week with its pictures is several megabytes: the page the Mac app already shows isn't sent again.
+    const showing = contentHash(JSON.stringify([r.book, jobId, s?.page.doc, s?.state, r.book ? "" : s?.page.html, rows.map((x) => [x.id, x.hlc])]));
+    const same = r.op === "status" && !!r.showing && r.showing === showing;
+    const published = same ? [] : rows.map((x) => display(x.data.html!));
     const match = book?.data.doc?.match(/\/w(\d+)\/(reference|overview|custom-[a-z0-9-]+)$/);
     const draft = s?.page;
+    // Without its pictures a page is still worth reading while the run goes on.
+    let whole = true;
+    const draftHtml = draft && !r.book && !same ? await withPictures(jobId!, draft.html).catch((e: Error) => {
+      whole = false;
+      warning ||= e.message;
+      return withoutPictures(draft.html);
+    }) : "";
     const sections = r.book
       ? published
-      : draft
-        ? parseHtmlPage(draft.html, draft.title).sections.flatMap((x) =>
+      : draft && !same
+        ? parseHtmlPage(draftHtml, draft.title, MAX_COURSE_PAGE_CHARS).sections.flatMap((x) =>
             x.html
               ? [display({ ...x.html, tool: s?.state === "ready" ? draft.tools?.[x.html.concept ?? ""] : undefined })]
               : [],
@@ -317,7 +328,7 @@ export async function nativeSources(r: NativeRequest) {
       if (!s || r.book) throw new Error("Choose a checked page from a run.");
       const entry = {
         jobId: "revision-" + crypto.randomUUID(),
-        result: pageRevision(c.code, s, r.section ? { concept: r.section, body: r.note ?? "" } : undefined),
+        result: pageRevision(c.code, jobId!, s, r.section ? { concept: r.section, body: r.note ?? "" } : undefined),
       };
       await queueReview(id, entry);
       return entry.jobId;
@@ -361,13 +372,16 @@ export async function nativeSources(r: NativeRequest) {
       })),
       selected: {
         provisional: !r.book && draft?.provisional,
-        citation: firstCitation(r.book ? sections.map(s => s.markup).join("") : draft?.html),
+        citation: same ? undefined : firstCitation(r.book ? sections.map(s => s.markup).join("") : draft?.html),
         doc: r.book ? book?.data.doc : draft?.doc,
         book: book?.id,
         title: r.book ? book?.data.title : draft?.title,
         week: r.book ? Number(match?.[1]) : draft?.week,
         state: r.book ? "published" : s?.state,
         warnings: r.book ? (run.pages.get(book?.data.doc ?? "")?.warnings ?? []) : s?.warnings,
+        // Pictures that couldn't be fetched are asked for again next time.
+        showing: whole ? showing : "",
+        same,
         sections,
         comparison: r.book ? [] : published,
       },

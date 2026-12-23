@@ -25,7 +25,7 @@ describe("coverage", () => {
     const near = [{ id: "C0", label: "Sets", units: [unit("e", { concepts: ["C0"], kind: "problem", solution: "s" })] }];
     expect(leadsFor(["intuition", "example", "definition"], { own, shown: new Set(["shown"]), near })).toEqual([
       { role: "intuition", unit: { id: "hidden", sourceName: "Notes.pdf", page: 4 } },
-      { role: "example", concept: { id: "C0", label: "Sets" } },
+      { role: "example", concept: { id: "C0", label: "Sets" }, unit: { id: "e", sourceName: "Notes.pdf" } },
       { role: "definition" },
     ]);
   });

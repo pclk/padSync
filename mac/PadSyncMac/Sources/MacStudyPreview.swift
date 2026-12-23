@@ -28,6 +28,8 @@ struct MacStudyPreview: NSViewRepresentable {
                 });
                 addEventListener('resize', fit);
                 addEventListener('click', e => {
+                  // A drop-down opens where it is, also inside a cited source.
+                  if (e.target.closest('summary')) return;
                   const el = e.target.closest('[data-source]');
                   if (!el) return;
                   e.preventDefault();

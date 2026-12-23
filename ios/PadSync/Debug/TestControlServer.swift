@@ -275,12 +275,12 @@ final class TestControlServer {
             guard let action = v.action(at: CGPoint(x: x, y: y)) else { return ["action": NSNull()] }
             let done = v.perform(action)
             try? await Task.sleep(for: .milliseconds(600))
-            return ["action": action.kind, "performed": done, "shown": v.lastPresentedAction ?? NSNull()]
+            return ["action": action.kind, "performed": done, "shown": v.lastPresentedAction ?? NSNull(), "pictures": v.lastPresentedPictures]
         case "dismissPresented":
             // Only the topmost card: dismissing from the root would take the notebook with it.
             var top = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow?.rootViewController }.first
             while let next = top?.presentedViewController { top = next }
-            if top?.presentingViewController != nil, top is UIHostingController<PageActionCard> { top?.dismiss(animated: false) }
+            if top?.presentingViewController != nil, top is UIHostingController<PageActionCard> || top is UIHostingController<PageFoldCard> { top?.dismiss(animated: false) }
             return [:]
         case "closeNotebook":
             model.openNotebook = nil

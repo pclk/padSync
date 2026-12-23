@@ -23,8 +23,8 @@ export type Sem =
   | { k: "problem"; unit: string; source: string; cite: string; title: string; text: string; marks?: number; pastYear?: boolean; practice?: { via: string; kind: string; week?: number } }
   /** A problem's solution, folded; `source` when it came from a paired answer file. */
   | { k: "solution"; cite: string; text: string; open: boolean; source?: string }
-  /** Something folded away: an answer, more sources, how the section was made, a clip as said. */
-  | { k: "disclosure"; role: "answer" | "more" | "made" | "verbatim"; summary: string; open: boolean; text?: string }
+  /** Something folded away: an answer, a sentence's source, more sources, how the section was made, a clip as said. */
+  | { k: "disclosure"; role: "answer" | "more" | "made" | "verbatim" | "source"; summary: string; open: boolean; text?: string }
   /** Pieces side by side (a comparison). */
   | { k: "columns" }
   | { k: "question"; role: "recall" | "predict" | "refresh"; text: string }
@@ -154,7 +154,7 @@ function textOf(n: SemNode, out: string[]) {
     }
     case "figure":
       out.push(`[Figure${n.caption ? `: ${n.caption}` : ""} — ${n.cite}]`);
-      return;
+      return kids();
     case "problem": {
       // The title already says marks and "past year".
       const tag = n.practice ? `practice, ${n.practice.kind}${n.practice.week !== undefined ? `, week ${n.practice.week}` : ""}` : "";

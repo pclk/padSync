@@ -218,7 +218,10 @@ device's work. See `mac/PadSyncMacTests/NotebookEditingTests.swift`.
   the iPad. Scroll here to pause following, then use Resume to rejoin it.
 - **Review AI results** in the chat. Inspect proposed card and page changes before applying
   them. If another device edited an item, reload the review before trying again.
-- **Export as PDF** with ⌘E. A missing PDF or failed page stops export so you can
+- **Open a drop-down** on a printed page by clicking it. `NotebookFold.swift` shows what's behind it,
+  pictures included, in a popover, and the page keeps its layout.
+- **Export as PDF** with ⌘E. After each page that has drop-downs comes a page with all of them
+  opened. A missing PDF or failed page stops export so you can
   retry without saving an incomplete document. `MacPDFPageCache.swift` serialises
   drawing for each PDF document.
 - **Account** offers sync recovery and **Manage devices**. Signing out another device stops
@@ -258,7 +261,8 @@ preferences that belong to the optional writing editor.
 - **Printed layouts.** `mac/PadSyncMac/Web/ArtifactMaker.swift` runs the bundled
   renderer at canonical width in two dedicated offscreen web views. Native
   callers use the vector PDF bytes and geometry directly. Web callers receive
-  base64 via `padsyncMacArtifact`. See [The iOS app](#md-the-ios-app).
+  base64 via `padsyncMacArtifact`. WebKit splits a page over 14,400 units into
+  several, so taller ones are printed in strips and joined into one. See [The iOS app](#md-the-ios-app).
 
 ## Building and testing
 

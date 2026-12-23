@@ -533,6 +533,31 @@ describe("pipeline jobs (Process sources)", () => {
     expect(await claimAs(bridgeB, ["claude"], ["pipeline"])).toBeNull();
   });
 
+  it("keep their pictures apart from their pages, for the app to put in", async () => {
+    const id = (await process()).body.job.id as string;
+    const { claimId } = await claimAs(bridgeA, ["claude"], ["pipeline"]);
+    const name = (n: number) => n.toString(16).padStart(32, "0");
+    const picture = (n: number, chars = 8) => ({ id: name(n), mime: "image/webp", data: "A".repeat(chars) });
+    const send = (b: { token: string }, pictures: unknown[], claim = claimId) => call(t, "POST", `/api/bridge/jobs/${id}/pictures`, { claimId: claim, pictures }, { bearer: b.token });
+    const get = (...ns: (number | string)[]) => call(t, "GET", `/api/jobs/${id}/pictures?ids=${ns.map((n) => (typeof n === "string" ? n : name(n))).join(",")}`);
+    expect((await send(bridgeA, [picture(1), picture(2, 1_000_000)])).status).toBe(200);
+    // Named by content: sent twice, kept once.
+    expect((await send(bridgeA, [picture(1), picture(3, 1_000_000)])).status).toBe(200);
+    expect(t.room.sql.exec<{ n: number }>("select count(*) n from pipeline_pictures where job_id = ?", id).toArray()[0].n).toBe(3);
+    // One answer holds what fits; the app asks again for the rest, and one it doesn't have is left out.
+    const first = (await get(1, 2, 3, 9)).body.pictures;
+    expect(Object.keys(first)).toEqual([name(1), name(2)]);
+    expect(first[name(1)]).toEqual({ mime: "image/webp", data: "AAAAAAAA" });
+    expect(Object.keys((await get(3, 9)).body.pictures)).toEqual([name(3)]);
+    // Only the bridge running it may add, and only pictures.
+    expect((await send(bridgeB, [picture(4)])).status).toBe(409);
+    expect((await send(bridgeA, [picture(4)], "clm_another")).status).toBe(409);
+    for (const bad of [{ ...picture(4), mime: "text/html" }, { ...picture(4), data: "<svg>" }, { ...picture(4), id: "../4" }, picture(4, 1_900_000)]) expect((await send(bridgeA, [bad])).status).toBe(400);
+    expect((await get("nope")).status).toBe(400);
+    await call(t, "POST", `/api/jobs/${id}/cancel`);
+    expect((await send(bridgeA, [picture(4)])).status).toBe(409);
+  });
+
   it("go only to a bridge with the pipeline that runs the agent named", async () => {
     const id = (await process()).body.job.id as string;
     expect(await claimAs(bridgeA, ["claude"], ["chat", "sources"])).toBeNull();
