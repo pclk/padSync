@@ -89,7 +89,7 @@
     },
     "Wait for the Mac to ask for it (realtime wake, else its poll)": {
       "owner": "worker/src/api/jobs.ts + bridge realtime (bridge/padsync-bridge.ts)",
-      "lever": "realtime live? else the bridge's poll interval (POLL_MS); Mac asleep?"
+      "lever": "realtime live? else the bridge's poll interval (POLL_MS); Mac asleep? Anything awaited before api.claim in the loop (~/Library/Logs/padsync-bridge.log says `claimed … s after it was asked`)"
     },
     "Job reaches the Mac": {
       "owner": "worker/src/api/jobs.ts claim → bridge/padsync-bridge.ts",
