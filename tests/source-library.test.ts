@@ -358,11 +358,11 @@ it("bounds a long worksheet without losing later questions or caching a partial 
       }))}};
     }) as AgentTask
   };
-  expect((await writeWeek(opts)).composed.get("C1")?.body.length).toBe(12);
+  expect((await writeWeek(opts)).composed.get("C1")?.body.length).toBe(7);
   broken=false;
   seen.length=0;
   const recovered=await writeWeek(opts);
-  expect(seen.map(v=>v.length)).toEqual([12,2]);
+  expect(seen.map(v=>v.length)).toEqual([7,7]);
   expect(seen.flat().sort((a,b)=>a-b)).toEqual(units.map(u=>u.page));
   expect(recovered.composed.get("C1")?.body.length).toBe(14);
   await writeWeek(opts);
@@ -471,7 +471,7 @@ it("reports an outline once without a second failure and clears it when another 
   const options = {
     teaching: "balanced" as const, concepts: [topic], tree, cacheDir: root, label: "w", progress,
     inspect: async () => Buffer.from("image"),
-    agent: (async task => task.images?.length === 12
+    agent: (async task => String(task.files["concepts.json"]).includes('"id":"s1"')
       ? { missing: [{ concept: "C1", kind: "outline_only", cite: ["s1"] }] }
       : { C1: { body: [{ t: "say", text: "Halve the interval.", cite: ["s13"] }] } }) as AgentTask,
   };

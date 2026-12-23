@@ -16,6 +16,7 @@ import typescript from "highlight.js/lib/languages/typescript";
 import xml from "highlight.js/lib/languages/xml";
 import yaml from "highlight.js/lib/languages/yaml";
 import { Marked, type MarkedExtension, type Token, type TokenizerAndRendererExtension } from "marked";
+import { chatDialect, chatMath } from "./chat-math";
 import { DASH_COLUMNS, dedent, parseDashTable, parseGridTable, preformattedLines } from "./pandoc-blocks";
 import { MD_COLORS, tex } from "./tex";
 import { widgetDocument } from "./widget";
@@ -174,7 +175,8 @@ const marked = new Marked({ gfm: true, breaks: false }, BASE);
  * sandboxed frame (src/lib/widget.ts; Message.tsx sizes it and passes the theme). A block still
  * being written shows as a placeholder, so a half-written script never runs.
  */
-const chatMarked = new Marked({ gfm: true, breaks: false }, BASE, {
+const makeChat = () => new Marked({ gfm: true }, { ...BASE, extensions: [...chatMath, colorSpan, callout] }, chatDialect);
+const chatMarked = makeChat().use({
   renderer: {
     code({ text, lang, raw }) {
       const info = (lang ?? "").trim();
@@ -194,6 +196,21 @@ const chatMarked = new Marked({ gfm: true, breaks: false }, BASE, {
     },
   },
 });
+
+/** A local answer has no web app or widget bridge. Citation links route back
+ * to the enclosing native viewer, which resolves them against this turn. */
+export function nativeChatRenderer() {
+  const reader = makeChat().use({
+    renderer: {
+      link({ href, tokens }) {
+        if (!/^padsync-cite:[a-zA-Z0-9_-]{1,32}$/.test(href)) return false;
+        return `<a href="${href}">${this.parser.parseInline(tokens)}</a>`;
+      },
+    },
+  });
+  const done = new Lru(100);
+  return (src: string, streaming: boolean) => streaming ? renderStreaming(reader, done, src) : reader.parse(src, { async: false });
+}
 
 /** Whole documents: finished chat turns, sections, cards. Streaming text never goes in. */
 const chatCache = new Lru(500);

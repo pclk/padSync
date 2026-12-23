@@ -2,6 +2,7 @@
 # not committed. See ios/README.md. One app for iPad (the editor) and iPhone (reader and cards).
 name: PadSync
 options:
+  preGenCommand: node ../scripts/build-chat-reader.mjs
   bundleIdPrefix: com.weiheng
   deploymentTarget:
     iOS: "26.0"
@@ -28,6 +29,9 @@ targets:
     type: application
     platform: iOS
     sources:
+      - path: ChatReader
+        type: folder
+        buildPhase: resources
       - path: ../src/notebook/Notebook.xcassets
       - path: Shared
       - path: PadSync

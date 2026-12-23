@@ -1,0 +1,115 @@
+/* Chat only. A long row scrolls from its first entry, without widening the
+   conversation or making short equations hug the left side. */
+.chat-prose {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  -webkit-touch-callout: default;
+}
+.chat-prose > :first-child { margin-top: 0; }
+.chat-prose > :last-child { margin-bottom: 0; }
+.chat-prose :is(h1,h2,h3,h4,h5,h6) {
+  margin: 1.35em 0 .45em;
+  font-weight: 650;
+  line-height: 1.32;
+  text-wrap: balance;
+}
+.chat-prose h1 { font-size: 1.36em; }
+.chat-prose h2 { font-size: 1.2em; }
+.chat-prose h3 { font-size: 1.08em; }
+.chat-prose li + li { margin-top: .3em; }
+.chat-prose li::marker { color: var(--prose-muted); font-weight: 550; }
+.chat-prose hr { margin: 1.25em 0; border-color: var(--prose-rule); }
+.chat-prose :is(.chat-table, .chat-formula, pre > code) {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+}
+.chat-prose .chat-table {
+  margin: .85em 0;
+  border: 1px solid var(--prose-rule);
+  border-radius: .6em;
+}
+.chat-prose .chat-table table { margin: 0; width: 100%; font-size: .94em; }
+.chat-prose .chat-table :is(th,td) {
+  padding: .5em .7em;
+  border: 0;
+  vertical-align: top;
+  overflow-wrap: normal;
+}
+.chat-prose th { background: var(--prose-code-bg); }
+.chat-prose th:not([align]) { text-align: left; }
+.chat-prose tbody tr { border-top: 1px solid var(--prose-rule); }
+.chat-prose pre.hljs {
+  font-size: 1em;
+  padding: .85em;
+  max-width: 100%;
+}
+.chat-prose .math-block {
+  display: block;
+  position: relative;
+  background: color-mix(in srgb, var(--prose-code-bg) 60%, transparent);
+  border-radius: .6em;
+  margin: .75em 0;
+  padding: .8em .55em;
+  overflow: visible;
+}
+.chat-prose .katex { font-size: 1.12em; }
+.chat-prose .katex-display {
+  margin: 0 auto;
+  width: max-content;
+  padding: .25em .1em;
+}
+.chat-prose :not(.katex-display) > .katex {
+  display: inline-block;
+  vertical-align: middle;
+  max-width: 100%;
+  overflow-x: auto;
+  padding-block: .08em;
+}
+.chat-prose .katex-error {
+  color: var(--prose-muted) !important;
+  font: .9em/1.6 ui-monospace, monospace;
+  white-space: pre-wrap;
+}
+.chat-prose .math-block.chat-wide { padding-bottom: 1.65em; }
+.chat-prose .math-block.chat-wide::after {
+  content: "↔ Scroll";
+  color: var(--prose-muted);
+  font-size: .75em;
+  position: absolute;
+  left: .85em;
+  bottom: .25em;
+}
+.chat-prose .chat-code-copy {
+  cursor: pointer;
+  font: 500 12px/1.5 system-ui, sans-serif;
+  color: var(--prose-muted);
+  background: var(--prose-code-bg);
+  border: 1px solid var(--prose-rule);
+  user-select: none;
+  -webkit-user-select: none;
+}
+.chat-prose .math-block .chat-code-copy { top: auto; right: .4em; bottom: .25em; }
+.chat-prose .math-block:hover .chat-code-copy { opacity: 1; }
+@media (hover: none) {
+  .chat-prose .math-block:has(button) { padding-bottom: 2.1em; }
+  .chat-prose pre:has(button) { padding-top: 2.25em; }
+}
+
+[data-theme="dark"] .chat-prose pre.hljs {
+  color: var(--prose-fg);
+  background: var(--prose-code-bg);
+}
+[data-theme="dark"] .chat-prose :is(.hljs-string, .hljs-regexp, .hljs-attr) { color: var(--md-teal); }
+[data-theme="dark"] .chat-prose :is(.hljs-keyword, .hljs-type, .hljs-selector-tag) { color: var(--md-pink); }
+[data-theme="dark"] .chat-prose :is(.hljs-title, .hljs-built_in, .hljs-variable) { color: var(--md-orange); }
+[data-theme="dark"] .chat-prose :is(.hljs-literal, .hljs-number, .hljs-symbol, .hljs-attribute) { color: var(--md-blue); }
+[data-theme="dark"] .chat-prose :is(.hljs-comment, .hljs-quote) { color: var(--prose-muted); }
+
+.chat-prose[data-streaming] .chat-unfinished pre { display: none; }
+.chat-prose[data-streaming] .chat-unfinished::before {
+  content: "Typesetting equation…";
+  color: var(--prose-muted);
+  font-size: .875em;
+}

@@ -5,7 +5,7 @@ import SwiftUI
 
 /// Native SwiftUI AI Chat & Spoken Dialogue panel for macOS.
 /// Replaces the heavy `ScopedWebView("/notebook?id=...")` side panel so opening a notebook
-/// requires zero WebKit boot, zero duplicate `NotebookEditor`, and zero second IndexedDB/WebSocket.
+/// does not boot another notebook editor, IndexedDB or WebSocket.
 struct MacChatView: View {
     @Environment(MacSettingsModel.self) private var settings
     @Bindable var model: MacChatModel
@@ -321,8 +321,7 @@ struct MacChatView: View {
                 if turn["options"]?["dialogue"]?.bool == true {
                     DialogueReply(turn: turn, size: CGFloat(readingSize))
                 } else {
-                    MacRichTextView(markdown: output, fontSize: CGFloat(readingSize))
-                        .lineSpacing(4)
+                    MacChatAnswer(markdown: output, fontSize: CGFloat(readingSize), streaming: live)
                 }
             }
 
@@ -594,7 +593,7 @@ private struct DialogueReply: View {
                 VStack(alignment: .leading, spacing: 12) {
                     Label("Visual reference", systemImage: "book.pages")
                         .font(Pad.baseMedium).foregroundStyle(Pad.brand700)
-                    MacRichTextView(markdown: reference, fontSize: size).lineSpacing(4)
+                    MacChatAnswer(markdown: reference, fontSize: size)
                 }
                 .padding(14)
                 .background(Pad.slate50, in: RoundedRectangle(cornerRadius: 14))
@@ -679,7 +678,7 @@ private struct ActivityLine: View {
                         Button("Stop helper · \(name)") { Task { await model.stopHelper(job: job, task: id) } }
                     }
                     DisclosureGroup {
-                        MacRichTextView(markdown: result, fontSize: size).lineSpacing(3)
+                        MacChatAnswer(markdown: result, fontSize: size, streaming: live)
                     } label: {
                         VStack(alignment: .leading, spacing: 3) {
                             Text(name).font(Pad.baseMedium)
@@ -689,7 +688,7 @@ private struct ActivityLine: View {
                     }
                     .disabled(result.isEmpty)
                 }
-                if !thinking.isEmpty { MacRichTextView(markdown: thinking, fontSize: size).lineSpacing(3) }
+                if !thinking.isEmpty { MacChatAnswer(markdown: thinking, fontSize: size, streaming: live) }
             } else if live && !thinking.isEmpty && (turn["output"]?.string ?? "").isEmpty {
                 Text(String(thinking.suffix(480)).trimmingCharacters(in: .whitespacesAndNewlines))
                     .font(.system(size: size)).lineSpacing(3).lineLimit(4).truncationMode(.head)
@@ -731,6 +730,51 @@ private struct VoiceButton: View {
         case .recording: "Hearing you"
         case .thinking: "Thinking"
         case .speaking: "Speaking"
+        }
+    }
+}
+
+/// A widget owns its isolated web view. Only send the surrounding Markdown
+/// to the answer reader, whose security policy does not allow user scripts.
+struct MacChatAnswer: View {
+    let markdown: String
+    let fontSize: CGFloat
+    var streaming = false
+
+    enum Part: Equatable {
+        case text(String)
+        case widget(String)
+    }
+
+    private static let fences = try! NSRegularExpression(
+        pattern: #"(?m)^ {0,3}(`{3,}|~{3,})([^\n]*)\n[\s\S]*?^ {0,3}\1[ \t]*$"#
+    )
+
+    static func parts(_ markdown: String) -> [Part] {
+        guard markdown.contains("```interactive") else { return [.text(markdown)] }
+        let text = markdown as NSString
+        var parts: [Part] = []
+        var start = 0
+        for fence in fences.matches(in: markdown, range: NSRange(location: 0, length: text.length)) {
+            guard text.substring(with: fence.range(at: 1)) == "```",
+                  text.substring(with: fence.range(at: 2)).trimmingCharacters(in: .whitespaces) == "interactive" else { continue }
+            let before = text.substring(with: NSRange(location: start, length: fence.range.location - start))
+            if !before.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { parts.append(.text(before)) }
+            parts.append(.widget(text.substring(with: fence.range)))
+            start = NSMaxRange(fence.range)
+        }
+        let after = text.substring(from: start)
+        if !after.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { parts.append(.text(after)) }
+        return parts
+    }
+
+    var body: some View {
+        let parts = Self.parts(markdown)
+        ForEach(Array(parts.enumerated()), id: \.offset) { _, part in
+            switch part {
+            case .text(let text): ChatAnswer(markdown: text, fontSize: fontSize, streaming: streaming)
+            case .widget(let block): MacRichTextView(markdown: block, fontSize: fontSize)
+            }
         }
     }
 }

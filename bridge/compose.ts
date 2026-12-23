@@ -35,7 +35,8 @@ export interface Said {
 
 export type Block =
   | ({ t: "say" } & Said)
-  | { t: "show"; id: string; why?: string }
+  /** A source as it is; for a whole page, the drawing on it (`crop`: left, top, right, bottom as fractions). */
+  | { t: "show"; id: string; why?: string; crop?: number[] }
   | ({ t: "compare"; ids: string[] } & Said)
   | ({ t: "pitfall" } & Said)
   | { t: "example"; id: string };
@@ -59,7 +60,11 @@ export interface Composed {
   problems: string[];
   preview?: Said;
   prequestion?: Said & { q: string };
+  /** More to guess before class, from the later parts of a section written in parts. */
+  guesses?: (Said & { q: string })[];
   watch?: Said;
+  /** Written in this many parts, joined (appendBlocks): more page originals than one call may take. */
+  parts?: number;
 }
 
 export interface WeekComposed {
@@ -115,6 +120,7 @@ export function clusterUnits(units: PageUnit[]): PageUnit[] {
 
 const MAX_EVIDENCE = 36;
 const MAX_IMAGES = 12;
+const MAX_DRAWINGS = 5;
 const imageName = (u: PageUnit) => "page-" + hash(u.id).slice(0,12) + ".jpg";
 const QUOTE_CHARS = 1600;
 
@@ -195,10 +201,14 @@ export function composePrompt(file: string, mode?: TeachingMode, summary=false, 
       'For your own working use {"t":"say","origin":"derived","text":"…","cite":["p1"]}. Derive only from explicit givens, state assumptions. Use origin "generated" for an original example or analogy. Both require relevant citations, including the question ID for an unsolved problem. Never attribute these to the lecturer or supply a marking key. Overview and recall must be directly supported.',
       "Keep each proof with its statement in a single block. For a consequential claim that still needs independent review add uncertain:true to its block. Omit unreadable givens and report them as missing. Do not request routine checks.",
       ...(originals ? [
-        "The attached originals are listed in image order in pages.json. pageIndex is the 1-based position in that list. Each image is shared, with local citation IDs under each concept. Read them directly, using course notes and textbooks as context. Choose the best concept for each idea. Omit unrelated concepts. Originals are already displayed so do not show them again.",
+        "The attached originals are listed in image order in pages.json. pageIndex is the 1-based position in that list. Each image is shared, with local citation IDs under each concept. Read them directly, using course notes and textbooks as context. Choose the best concept for each idea. Omit unrelated concepts. The student doesn't see them.",
+        `Where a page has a drawing, graph or diagram that carries the idea, put it beside the sentence that explains it with {"t":"show","id":"s1","crop":[left,top,right,bottom]}, the crop as fractions of the page tight around the whole drawing and its labels, with none of the text beside it. At most ${MAX_DRAWINGS} per concept. Never show a page for its text.`,
+        'A long concept arrives in parts ("part":"2 of 3") that are written separately and joined in order. Cover only the pages you are given, without introducing the whole concept. Give this part its own one-sentence preview, prequestion and watch.',
         'For every distinct exercise on a question sheet, once across this batch, use {"t":"say","origin":"derived","question":"number if given and exact problem with givens","text":"your complete working and result","cite":["s1"]}. Cite the question page first. Solve it yourself, including intermediate steps and domain restrictions. Cover each part, even when the key is missing.',
         "An answer sheet is context only. Match by actual problem, expression and conditions, never by number alone. If versions differ, solve the question as printed, flag the difference in missing and do not use that answer. Do not transcribe handwriting or treat it as authoritative.",
       ] : []),
+      'The Reference is read from top to bottom to master the material. For each idea give the picture or intuition, then the statement, then why it holds. For every method or formula, work one example with numbers. Then set a different one to try beside it, with {"t":"say","origin":"derived","question":"the exact problem","text":"the full working","cite":["s1"]}. Take examples and problems from as many of the supplied sources as offer them before writing your own.',
+      "Text may use Markdown: ### headings between ideas, lists, tables and fenced code. Put each on lines of its own.",
       mode==="learning" ? "Prefer a worked derivation or fresh example when it teaches a useful idea." : "Add your own reasoning where it fills a real teaching gap. Avoid redundant alternatives.",
       "A source mainly_about a parent or sibling may also teach this concept. Use it only if directly relevant, with this concept's own citation ID. Explain the specific idea under the child and keep the parent overview brief. Never infer a definition from a heading.",
       'Check whether a topic is only announced in an outline or promised later, especially for check_outline topics. If so, use {"concept":"C1.4","kind":"outline_only","cite":["s1"]} in missing. Cite the announcement, omit unsupported teaching and do not guess when it will be taught. An unrelated page alone is not an announcement.',
@@ -212,7 +222,7 @@ export function composePrompt(file: string, mode?: TeachingMode, summary=false, 
     ]),
     ...(summary ? ['Include a top-level "week" object with summary, why and oneIdea, each {"text":"…","cite":["C1"]}. Cite concept IDs with previews only. Summarize only what those previews say.'] : []),
     "For update write only new blocks and recall from these excerpts. Retained paragraphs are added automatically. Address reader_feedback only where supported.",
-    "Give 1–2 distinct recall questions and order remaining problems easiest first. Overview fields are optional: a two-sentence preview, a prequestion to guess before class, and one condition to watch. Use concise first-year prose with inline \\( … \\) or display \\[ … \\] maths.",
+    "Give 1–2 distinct recall questions and order remaining problems easiest first. Overview fields are optional: a two-sentence preview, a prequestion to guess before class, and one condition to watch. The prequestion asks for a hypothesis the student can reason towards without having studied the topic, such as what would happen, which is larger or whether something is always possible. Never ask one that its heading, preview or watch line answers. Recall asks why, how or what would change, not for a name in the heading, and never repeats the prequestion. Use concise first-year prose with inline \\( … \\) or display \\[ … \\] maths.",
     'Write `out/composed.json`: `{ "C5.1": { "body": [ … ], "recall": [ {"q":"…","a":"…","cite":["s2"]} ], "problems": ["p3","p1"], "preview": {"text":"…","cite":["s1"]}, "prequestion": {"q":"…","a":"…","cite":["s2"]}, "watch": {"text":"…","cite":["s4"]} }, … }`, one entry per concept in the file.',
   ].join("\n");
 }
@@ -258,7 +268,33 @@ export const VERIFY_RECIPE = [
 // ── Checking what came back ─────────────────────────────────────────────────────────────────
 
 const text = (v: unknown, max: number) => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : undefined);
+
+/** Room for a statement with its proof, or a problem's full working. */
+const EXPLANATION = 3000;
+
+/**
+ * An explanation's words, whole. One past the limit ends at its last whole paragraph or sentence:
+ * cut mid-formula, a sound proof fails its check and its theorem goes with it.
+ */
+export function wholeText(v: unknown, max = EXPLANATION) {
+  if (typeof v !== "string" || !v.trim()) return undefined;
+  const t = v.trim();
+  if (t.length <= max) return t;
+  const closed = (x: string) => x.split(/\\[([]/).length === x.split(/\\[)\]]/).length && x.split("```").length % 2 === 1;
+  const ends = [...t.slice(0, max).matchAll(/\n\s*\n|[.!?](?=\s)/g)].map((m) => m.index + (m[0].trim() ? 1 : 0));
+  const at = ends.reverse().find((i) => closed(t.slice(0, i)));
+  return at ? t.slice(0, at).trim() : undefined;
+}
 const cites = (v: unknown, ok: (id: string) => boolean) => (Array.isArray(v) ? [...new Set(v.filter((x): x is string => typeof x === "string" && ok(x)))] : []);
+
+/** A box around a drawing with a little air, or nothing if it isn't one (the whole page is shown). */
+function cropOf(v: unknown): number[] | undefined {
+  if (!Array.isArray(v) || v.length !== 4 || !v.every((x) => typeof x === "number" && x >= 0 && x <= 1)) return undefined;
+  const [l, t, r, b] = v as number[];
+  if (r - l < 0.08 || b - t < 0.05) return undefined;
+  const near = (x: number) => Math.round(Math.min(1, Math.max(0, x)) * 1000) / 1000;
+  return [near(l - 0.01), near(t - 0.01), near(r + 0.01), near(b + 0.01)];
+}
 
 /** One concept's writing, kept only where its citations are real; ids become unit ids. */
 export function checkComposed(raw: unknown, concept: string, ev: Evidence, dropped: string[], teaching?:TeachingMode): Composed {
@@ -268,7 +304,7 @@ export function checkComposed(raw: unknown, concept: string, ev: Evidence, dropp
   const flexible = teaching === "balanced" || teaching === "learning";
   const said = (v: unknown, max = 700, field?: "explanation" | "preview"): Said | undefined => {
     const x = (v ?? {}) as Record<string, unknown>;
-    const t = text(x.text, max);
+    const t = wholeText(x.text, field === "explanation" && flexible ? EXPLANATION : max);
     const origin = field === "explanation" && flexible &&
       (x.origin === "generated" || x.origin === "derived") ? x.origin : undefined;
     // An unanswered prompt is evidence of its givens, not an answer.
@@ -292,13 +328,23 @@ export function checkComposed(raw: unknown, concept: string, ev: Evidence, dropp
   };
   const body: Block[] = [];
   const shown = new Set<string>();
+  let drawings = 0;
   for (const b of Array.isArray(r.body) ? r.body : []) {
     const x = (b ?? {}) as Record<string, unknown>;
-    if (x.t === "show" && typeof x.id === "string" && !unit(x.id)?.visual && isSource(x.id) && !shown.has(x.id)) {
+    if (x.t === "show" && typeof x.id === "string" && unit(x.id)?.visual) {
+      const u = unit(x.id)!;
+      const crop = cropOf(x.crop);
+      // One page can hold several drawings.
+      const drawing = `${x.id}@${crop}`;
+      if (!flexible || u.visual === "answer" || shown.has(drawing) || drawings >= MAX_DRAWINGS) continue;
+      shown.add(drawing);
+      drawings++;
+      body.push({ t: "show", id: u.id, ...(crop ? { crop } : {}) });
+    } else if (x.t === "show" && typeof x.id === "string" && isSource(x.id) && !shown.has(x.id)) {
       shown.add(x.id);
       body.push({ t: "show", id: unit(x.id)!.id, ...(!teaching && text(x.why, 120) ? { why: text(x.why, 120) } : {}) });
     } else if (x.t === "say" || x.t === "pitfall") {
-      const s = said(x, x.origin ? 1800 : 700, x.t === "say" ? "explanation" : undefined);
+      const s = said(x, 700, x.t === "say" ? "explanation" : undefined);
       if(s) body.push({t:x.t,...s});
     }
     else if (x.t === "compare") {
@@ -324,13 +370,14 @@ export function checkComposed(raw: unknown, concept: string, ev: Evidence, dropp
   const problems = [...ordered, ...allProblems.filter((id) => !ordered.includes(id) && !shown.has(id))].map((id) => unit(id)!.id);
   const pre = (r.prequestion ?? {}) as Record<string, unknown>;
   const preview = said(r.preview, 500, "preview");
+  const watch = said(r.watch, 500);
   const preQ = text(pre.q, 400);
   const preA = said({ text: pre.a, cite: pre.cite, uncertain:pre.uncertain }, 700);
   return {
     concept, body, recall, problems,
     ...(preview ? { preview } : {}),
     ...(preQ && preA ? { prequestion: { q: preQ, ...preA } } : {}),
-    ...(said(r.watch, 300) ? { watch: said(r.watch, 300) } : {}),
+    ...(watch ? { watch } : {}),
   };
 }
 
@@ -368,6 +415,7 @@ export function claimsOf(composed: Composed[], week: WeekComposed, units: Map<st
     c.recall.forEach((r, i) => add(`${c.concept}/recall/${i}`, `Q: ${r.q}\nA: ${r.text}`, r.cite, undefined, r.uncertain));
     if (c.preview) add(`${c.concept}/preview`, c.preview.text, c.preview.cite, undefined, c.preview.uncertain);
     if (c.prequestion) add(`${c.concept}/prequestion`, `Q: ${c.prequestion.q}\nA: ${c.prequestion.text}`, c.prequestion.cite, undefined, c.prequestion.uncertain);
+    c.guesses?.forEach((g, i) => add(`${c.concept}/guess/${i}`, `Q: ${g.q}\nA: ${g.text}`, g.cite, undefined, g.uncertain));
     if (c.watch) add(`${c.concept}/watch`, c.watch.text, c.watch.cite, undefined, c.watch.uncertain);
   }
   for (const k of ["summary", "why", "oneIdea"] as const) {
@@ -477,6 +525,11 @@ export function applyVerdict(composed: Composed[], week: WeekComposed, reject: S
     const r = c.recall.length;
     c.recall = c.recall.filter((_, i) => !reject.has(`${c.concept}/recall/${i}`));
     n += r - c.recall.length;
+    if (c.guesses) {
+      const g = c.guesses.length;
+      c.guesses = c.guesses.filter((_, i) => !reject.has(`${c.concept}/guess/${i}`));
+      n += g - c.guesses.length;
+    }
     for (const k of ["preview", "prequestion", "watch"] as const) {
       if (c[k] && reject.has(`${c.concept}/${k}`)) {
         delete c[k];
@@ -578,6 +631,9 @@ function updateSection(ev: Evidence, prior: SavedSection, stamps: Record<string,
   if (old.preview?.cite.every(stable)) keep.preview = old.preview;
   if (old.prequestion?.cite.every(stable)) keep.prequestion = old.prequestion;
   if (old.watch?.cite.every(stable)) keep.watch = old.watch;
+  const guesses = old.guesses?.filter(g => g.cite.every(stable));
+  if (guesses?.length) keep.guesses = guesses;
+  if (old.parts) keep.parts = old.parts;
   const data = ev.json as { sources: {id: string}[]; problems: {id: string; solution?: string}[] };
   const changed = data.sources.filter(s => !stable(ev.ids.get(s.id)!.id));
   // Revisit changed working when an explanation used the original answer.
@@ -589,11 +645,41 @@ function updateSection(ev: Evidence, prior: SavedSection, stamps: Record<string,
   const delta: Evidence = { ids, rest: [], json: { ...data, sources: changed, problems: revised, update: true } };
   return { keep, delta };
 }
-function appendBlocks(keep: Composed | undefined, fresh: Composed) {
+/** Two parts' sentences as one claim, resting on everything either cites. */
+function joinSaid(a: Said | undefined, b: Said | undefined, max: number): Said | undefined {
+  if (!a || !b) return a ?? b;
+  if (a.text.includes(b.text) || a.text.length + b.text.length + 1 > max) return a;
+  return { text: `${a.text} ${b.text}`, cite: [...new Set([...a.cite, ...b.cite])], ...(a.uncertain || b.uncertain ? { uncertain: true } : {}) };
+}
+
+/** At most `max` of a list, taken evenly from start to end, so no part of a long section loses its own. */
+const spread = <T>(xs: T[], max: number) =>
+  xs.length <= max ? xs : Array.from({ length: max }, (_, i) => xs[Math.floor((i * xs.length) / max)]);
+
+/**
+ * A section's writing with what a later part, or a changed source, adds to it. Each part sees only
+ * its own pages, so the Overview needs all of their previews: keeping one would describe one part
+ * as if it were the topic, and the week's summary is written from the previews.
+ */
+export function appendBlocks(keep: Composed | undefined, fresh: Composed): Composed {
   if (!keep) return fresh;
   const shown = new Set(fresh.body.flatMap(b => b.t === "example" ? [b.id] : []));
-  return { ...keep, ...fresh, body: [...keep.body, ...fresh.body], problems: keep.problems.filter(id => !shown.has(id)),
-    recall: [...keep.recall, ...fresh.recall].slice(-4) };
+  const preview = joinSaid(keep.preview, fresh.preview, 1500);
+  const watch = joinSaid(keep.watch, fresh.watch, 900);
+  const asked = [keep.prequestion, ...(keep.guesses ?? []), fresh.prequestion, ...(fresh.guesses ?? [])].filter(g => g !== undefined);
+  const [prequestion, ...guesses] = spread(asked.filter((g, i) => asked.findIndex(x => x.q === g.q) === i), 3);
+  return { concept: keep.concept, body: [...keep.body, ...fresh.body], problems: keep.problems.filter(id => !shown.has(id)),
+    recall: spread([...keep.recall, ...fresh.recall], 8),
+    ...(fresh.report ?? keep.report ? { report: fresh.report ?? keep.report } : {}),
+    ...(preview ? { preview } : {}), ...(watch ? { watch } : {}),
+    ...(prequestion ? { prequestion } : {}), ...(guesses.length ? { guesses } : {}),
+    ...(keep.parts ? { parts: keep.parts } : {}) };
+}
+
+/** How many parts a concept's page originals take, when one call can't hold them all. */
+function partsOf(ev: Evidence) {
+  const images = new Set([...ev.ids.values()].filter(u => u.visual).map(imageName)).size;
+  return images > MAX_IMAGES ? Math.ceil(images / MAX_IMAGES) : undefined;
 }
 
 /** A concept's checked writing if it is cached (another week's concept, for its refresh question). */
@@ -717,8 +803,12 @@ export async function writeWeek(o: {
     rest.set(c.id, ev.rest);
     for (const u of [...ev.ids.values(), ...ev.rest]) if (u.alsoIn?.length) alsoIn.set(u.id, u.alsoIn);
     const {key, slot, stamps} = sectionKeys(ev, o.reviewer);
+    // A section joined from parts before every part's preview was kept describes only its last pages.
+    // It is written once more, except in a run that may only read the cache.
+    const parts = partsOf(ev);
+    const whole = (c?: Composed | null) => !parts || !!c?.parts || !!o.cacheOnly || !!o.reviewOnly;
     const cached = await readCache<Composed>(join(o.cacheDir, "compose", `${key}.json`));
-    if (cached) {
+    if (cached && whole(cached)) {
       composed.set(c.id, cached);
       cachedIds.add(c.id);
       continue;
@@ -726,7 +816,7 @@ export async function writeWeek(o: {
     if (legacy) {
       const oldKey = sectionKeys(ev, legacy).key;
       const draft = await readCache<Composed>(join(o.cacheDir, "compose", `${oldKey}.json`));
-      if (draft?.concept === c.id) {
+      if (draft?.concept === c.id && whole(draft)) {
         fresh.push({ c, key, composed: draft });
         continue;
       }
@@ -742,7 +832,7 @@ export async function writeWeek(o: {
     }
     const prior = (await readCache<SavedSection>(join(o.cacheDir, "sections", slot + ".json"))) ??
       (o.reviewOnly && o.teaching ? await readCache<SavedSection>(join(o.cacheDir,"sections",sectionKeys(ev,previousReviewer).slot+".json")) : null);
-    const patch = prior && prior.key !== key && prior.section?.concept === c.id && prior.stamps
+    const patch = prior && prior.key !== key && prior.section?.concept === c.id && prior.stamps && whole(prior.section)
       ? updateSection(ev, prior, stamps) : undefined;
     if (o.reviewOnly) {
       if (patch) {
@@ -778,14 +868,16 @@ export async function writeWeek(o: {
     const images = originals(group);
     if (images.length <= MAX_IMAGES) return [group];
     const parts: (typeof todo)[] = [];
-    for (let i=0; i<images.length; i+=MAX_IMAGES) {
-      const names = new Set(images.slice(i,i+MAX_IMAGES).map(([name])=>name));
+    // Even parts: a last one with a single page would teach that page again from the start.
+    const count = Math.ceil(images.length/MAX_IMAGES);
+    for (let i=0; i<count; i++) {
+      const names = new Set(images.slice(Math.round(i*images.length/count),Math.round((i+1)*images.length/count)).map(([name])=>name));
       parts.push(group.flatMap(t=>{
         const ids = new Map([...t.ev.ids].filter(([,u])=>u.visual ? names.has(imageName(u)) : !i));
         if(!ids.size)return [];
         const data = t.ev.json as {sources:{id:string}[]; problems:unknown[]};
         const json = {...data, sources:data.sources.filter(s=>ids.has(s.id)), problems:i ? [] : data.problems,
-          ...(i ? {update:true} : {})};
+          part:`${i+1} of ${count}`, ...(i ? {update:true} : {})};
         return [{...t, keep:i ? undefined : t.keep, ev:{ids,json,rest:[]}}];
       }));
     }
@@ -909,6 +1001,10 @@ export async function writeWeek(o: {
     }
     dropped.push(...s.dropped);
   }
+  for (const f of fresh) {
+    const parts = partsOf(evs.get(f.c.id)!);
+    if (parts) f.composed.parts = parts;
+  }
   // Another batch may have supplied the actual lesson after the outline.
   for (const c of o.concepts) {
     const section = composed.get(c.id) ?? fresh.find(f => f.c.id === c.id)?.composed;
@@ -946,7 +1042,7 @@ export async function writeWeek(o: {
       const ok = (id: string) => previews.has(id);
       const said = (v: unknown, max: number): Said | undefined => {
         const x = (v ?? {}) as Record<string, unknown>;
-        const t = text(x.text, max);
+        const t = wholeText(x.text, max);
         const c = cites(x.cite, ok);
         return t && c.length ? { text: t, cite: c } : undefined;
       };
