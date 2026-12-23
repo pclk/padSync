@@ -749,7 +749,9 @@ weeks served by new units or a changed file's old units using all active units.
 - **Overview** (before lecture, Survey and Question) orders concepts by the
   priorities sent with each page job and flags **High priority** topics.
 - **Reference** (after lecture, Read, Recite, Review) combines sources into
-  one explanation per concept followed by its problems.
+  one explanation per concept followed by its problems. It is read from top to
+  bottom to master the week, so worked examples from as many of the supplied
+  sources as offer them sit next to the idea they show.
 
 Balanced and Learning-first batch up to seven concepts within the evidence
 budget. One fresh batch can include the weekly summary. Larger updates,
@@ -762,6 +764,17 @@ partial rewrites or missing summaries require a separate call.
    **pitfalls**; a **worked example**; then 1 or 2 **check yourself** questions and the problems,
    easiest first. For the Overview: a two-sentence **preview**, a **question to guess** before the
    lecture (answered in the Reference) and what to **watch for**.
+
+   A concept with more than twelve page originals is written in even **parts**. `appendBlocks` joins
+   them, so the preview, guesses, watch lines and *check yourself* questions cover every part. A
+   retained section that large with no part count is written once more. An explanation may use
+   Markdown, including headings, lists, tables and code. If it runs over 3,000 characters,
+   `wholeText` ends it at the last whole paragraph or sentence, never inside a formula.
+
+   In Balanced and Learning-first, the writer can also place up to five **drawings**. Each is a
+   tight crop of a supplied page, set beside the sentence that explains it. Answer pages are never
+   cropped. `cutDrawings` in `bridge/pipeline.ts` cuts them from the PDF and keeps them in the
+   course's `.padsync/figures` folder.
 2. **The week**: a summary, why it matters, and the week's one idea.
 3. **Checks** match citations to the supplied material locally. Balanced and
    Learning-first also run supported symbolic checks on derivations. A detected
@@ -828,10 +841,15 @@ What the pages contain:
 
 | | **Reference** (`cs1231s/w05/reference`) | **Overview** (`cs1231s/w05/overview`) |
 | --- | --- | --- |
-| Top | A key: shaded blocks are sources word for word; plain text is the AI's, from the sources it names | *Week N at a glance*: summary, why it matters, a map of the week's concepts and the earlier ones they build on, one refresh question per earlier concept, and the week's biggest past-paper question, not to try yet |
+| Top | A key: shaded blocks are sources word for word; plain text is the AI's, from the sources it names | *Week N at a glance*: summary, why it matters, *Short on time?* (three questions to guess, in weeks with more than three), a map of the week's concepts and the earlier ones they build on, one refresh question per earlier concept, and the week's biggest past-paper question, not to try yet |
 | Per concept | The blended explanation (lecture clips with their key frame and a ▶ that plays it in the Lecture tab), *Check yourself* (answers folded), *Problems* with folded solutions, *More from your sources*, *Also uses* | The preview, a figure or key frame, *Guess before the lecture*, *Watch for in the lecture*, *Your questions* |
 | Last section | **Consolidation and Review** (`review-wNN`): the week's idea, how concepts connect, what past papers ask, *Can you do these now?*, and a problem from each earlier concept | — |
 | Solutions | Checked source solutions can become grading keys. Practice derivations remain labelled separately. | — |
+
+In a flexible writing mode, the Reference shows the drawings beside the text and links to the other
+page originals. If a page's pictures exceed its size budget, the bridge keeps four drawings per
+section, then two, then drops the Reference's pictures, then all of them. One warning on the run
+names what was left out.
 
 Without writing (turned off, or it failed), a concept shows its sources as they are: figures, every
 passage, then its problems.
@@ -842,7 +860,8 @@ Each run builds a **generation report** (`bridge/report.ts`) that the pages, the
 evaluation all read, so they never disagree. For each concept it records what the writing was given,
 what code and the check took out (sentences citing nothing, claims rejected with the check's
 reason), and the concept's **coverage**: whether its own sources have a definition, an intuition (a
-figure or lecture clip counts), a worked example and a problem to practise. The reasons are cached
+figure or lecture clip counts), a worked example and a problem to practise. Coverage is left out when
+a source is a whole page image, since code can't tell what the page holds. The reasons are cached
 with the writing, so a week rendered again from the cache reports the same thing, byte for byte.
 
 On the Reference, each concept's section ends with:

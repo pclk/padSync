@@ -20,7 +20,7 @@ import { callPool, readSources } from "./source-queue.ts";
 import { addressedParts, resolveSpan, spanPrompt, type Span } from "./source-spans.ts";
 import { changedPassages, type ChangedPassage } from "./evidence.ts";
 import { lectureClips, mapPassages, nearbySources, visualTopics, protectedSource, protectedText, type Inspect, type ReadPage } from "./source-library.ts";
-import { teachingReviewer, cachedComposed, writeForYou, writeWeek, type ForYou, type StudyOpen, type WeekWriting } from "./compose.ts";
+import { type Composed, teachingReviewer, cachedComposed, writeForYou, writeWeek, type ForYou, type StudyOpen, type WeekWriting } from "./compose.ts";
 import { pageEntry, pageKeys, prosePrefix, type PageEntry, type PageLayout } from "./page-reuse.ts";
 import { batchReadings } from "./reading-batches.ts";
 import { attachInk, handwriting, packReviews, type InkRun, type InkReview, type InkDecision, type VerificationMode } from "./handwriting.ts";
@@ -39,7 +39,7 @@ import { createReadStream } from "node:fs";
 import { mkdir, mkdtemp, rm, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { clock, overviewPage, referencePage, type PageSection, type PageUnit, type WeekExtras } from "./pages.ts";
+import { clock, cutKey, overviewPage, referencePage, type PageSection, type PageUnit, type WeekExtras } from "./pages.ts";
 import type { PageSemantic } from "./page-tree.ts";
 import { COURSE_RE, type SourceClass } from "./sources.ts";
 import { conceptPractice, type PracticeItem } from "./practice.ts";
@@ -2158,6 +2158,47 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     }
     if(image)return Buffer.from(image,"base64");
   };
+  /**
+   * The drawings the writing cut out of whole pages, from a sharper render than the one it read.
+   * Kept in .padsync/figures, so rendering the pages again cuts nothing. A drawing that can't be cut
+   * is left out of the map, and its whole page is shown.
+   */
+  const cutDrawings = async (composed: Iterable<Composed>) => {
+    const out = new Map<string, string>();
+    const wanted = new Map<PipelineSource, { key: string; page: number; crop: number[]; file: string; image: string }[]>();
+    for (const c of composed) for (const b of c.body) {
+      const u = b.t === "show" && b.crop ? unitById.get(b.id) : undefined;
+      const s = u && admitted(u);
+      if (b.t !== "show" || !b.crop || !u?.image || !u.page || !s) continue;
+      const key = cutKey(u.id, b.crop);
+      const name = `${s.fingerprint.slice(0, 16)}-c${u.page}-${createHash("sha256").update(b.crop.join(",")).digest("hex").slice(0, 8)}.jpg`;
+      const file = join(work, "figures", name);
+      const have = await readFile(file).catch(() => null);
+      if (have) out.set(key, `data:image/jpeg;base64,${have.toString("base64")}`);
+      else wanted.set(s, [...(wanted.get(s) ?? []), { key, page: u.page, crop: b.crop, file, image: u.image.split(",")[1] }]);
+    }
+    if (!deps.ink) return out;
+    for (const [s, cuts] of wanted) {
+      try {
+        const sharp = deps.pdfPages && /\.pdf$/i.test(s.path) && (req.step === "pages" || result.processed.some((r) => r.id === s.id))
+          ? await deps.pdfPages(await fileOf(s), [...new Set(cuts.map((c) => c.page))], 2400) : {};
+        const images = await deps.ink<string[]>({ crops: cuts.map((c) => {
+          const page = sharp[`page-${c.page}.jpg`];
+          return { image: page ? Buffer.from(page).toString("base64") : c.image, rect: c.crop, side: 1000 };
+        }) });
+        await mkdir(join(work, "figures"), { recursive: true });
+        for (const [i, c] of cuts.entries()) {
+          if (typeof images[i] !== "string") continue;
+          out.set(c.key, `data:image/jpeg;base64,${images[i]}`);
+          await writeFile(c.file, Buffer.from(images[i], "base64"));
+        }
+      } catch (e) {
+        aborted();
+        result.warnings.push(`${s.name}: its drawings are shown as whole pages (${(e as Error).message})`);
+      }
+    }
+    return out;
+  };
   const primary = (id: string) => (byConcept.get(id) ?? []).filter((u) => u.concepts[0] === id);
   /** Writing for concepts of other weeks, read from the cache only (for the refresh questions). */
   const earlierWriting = new Map<string, Awaited<ReturnType<typeof cachedComposed>>>();
@@ -2353,10 +2394,11 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     };
     deps.progress(`${label}: pages`);
     const priority = req.priority?.length ? new Map(req.priority.map((p, rank) => [p.id, { rank, level: p.level }])) : undefined;
-    const ctx = { course: req.course, week, writing, extras, report: weekReport, ...(forYou?.size ? { forYou } : {}), byId: unitById, weekInfo: req.weeks.find((w) => w.n === week), concepts, tree: byId, units: byConcept, ...(priority ? { priority } : {}) };
-    // Pictures make pages big: a week that doesn't fit drops the Reference's pictures, then the Overview's.
-    const render = (refPictures: boolean, overviewPictures: boolean): PageOut[] => {
-      const ref = referencePage({ ...ctx, doc: docId(req.course, week, "reference"), pictures: refPictures });
+    const ctx = { course: req.course, week, writing, extras, report: weekReport, ...(forYou?.size ? { forYou } : {}), byId: unitById, weekInfo: req.weeks.find((w) => w.n === week), concepts, tree: byId, units: byConcept, ...(priority ? { priority } : {}), cutouts: await cutDrawings(writing?.composed.values() ?? []) };
+    // Pictures make pages big. A week that doesn't fit keeps the first drawings of each section, then
+    // drops the Reference's pictures, then the Overview's.
+    const render = (refPictures: boolean, overviewPictures: boolean, drawings?: number): PageOut[] => {
+      const ref = referencePage({ ...ctx, doc: docId(req.course, week, "reference"), pictures: refPictures, drawings });
       const overview = overviewPage({ ...ctx, doc: docId(req.course, week, "overview"), pictures: overviewPictures });
       return [
         { doc: docId(req.course, week, "reference"), week, kind: "reference", title: pageTitle(req.course, week, "reference", req.weeks), html: ref.html, solutions: ref.solutions, semantic: semantics(ref.sections) },
@@ -2365,12 +2407,15 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     };
     let pages = render(true, true);
     let cost = pageCost(pages);
-    for (const [r, o, note] of [[false, true, "the Reference's pictures"], [false, false, "its pictures"]] as const) {
+    let left = "";
+    for (const [r, o, drawings, note] of [[true, true, 4, "some of the Reference's drawings"], [true, true, 2, "most of the Reference's drawings"],
+      [false, true, 0, "the Reference's pictures"], [false, false, 0, "its pictures"]] as const) {
       if (cost + reviewBytes <= PAGE_BUDGET) break;
-      pages = render(r, o);
+      pages = render(r, o, drawings);
       cost = pageCost(pages);
-      result.warnings.push(`Week ${week}: left out ${note} (too big for one result)`);
+      left = note;
     }
+    if (left) result.warnings.push(`Week ${week}: left out ${left} (too big for one result)`);
     if (size + cost > PAGE_BUDGET && result.pages.length) {
       result.deferredWeeks.push(week);
       continue;
