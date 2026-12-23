@@ -490,10 +490,10 @@ figures and question or solution sheets, the writer gets original images without
 a preliminary maths reading or handwriting review. A short list of plausible topics
 in one approved week can share an image. If the scope is wider, a reader can route
 unmatched images from short text hints. Files with unresolved pages stay pending.
-The bridge sends each original once per batch of up to twelve images and splits
-longer lectures into further batches, in the lecture's own order. A topic goes only to
-the batches that hold its own pages, so a definition is written before what uses it.
-The selected writer must accept images.
+The bridge sends each original once per batch. A lecture can use up to 48 slide
+images in one writing call. Other batches, including question sheets, keep their
+limit of twelve images. Longer files split in page order. The selected writer
+must accept images.
 For long books without explicit ranges, a complete match for
 every selected leaf topic can replace outline mapping. Balanced selects up to five
 matching pages per topic, Learning-first up to three. Explicit ranges and the
@@ -807,14 +807,30 @@ helpers run locally with pinned Python packages via `uv`.
 `bridge/compose.ts` indexes each unit under every concept it names. Rebuild
 weeks served by new units or a changed file's old units using all active units.
 
-- **Overview** (before lecture, Survey and Question) orders concepts by the
-  priorities sent with each page job and flags **High priority** topics.
+- **Overview** (before lecture, Survey and Question) flags **High priority** topics.
+  It follows the Lesson's section order for weeks with flexible headings and the
+  supplied priorities for other weeks.
 - **Lesson** (after lecture) brings the sources and problems for each concept
   together. Its code name is `reference`, in ids such as `linalg/w01/reference`.
 
-Balanced and Learning-first batch up to seven concepts within the evidence
-budget. One fresh batch can include the weekly summary. Larger updates,
-partial rewrites or missing summaries require a separate call.
+In Balanced and Learning-first, `bridge/lecture-decks.ts` groups approved slide
+images by file within a week. Each lecture gets its own writer call and its own
+source IDs. File names, the first slide heading, course name and topic labels
+help identify the subject. For example, a linear algebra lecture and a MATLAB
+lecture in the same week can use different layouts.
+
+- For maths, the writer chooses headings, order and which approved concepts
+  each section covers. A concept can appear under several headings. Each
+  heading appears once on a relevant concept's pad. Other tagged concepts
+  point back to it. When a topic returns and has no other suitable pad, its
+  sections stay together. The approved IDs still anchor ink and study history.
+- MATLAB and other technical references keep the supplied concept headings.
+  Other recognised decks default to this layout. Question sheets, solutions
+  and book material keep their separate handling.
+
+The weekly summary draws on the assembled previews. Other material can share
+a call across up to seven concepts within the evidence budget. A single fresh
+batch outside the lecture path can include the summary in the same call.
 
 1. **Per concept**, the writer gets the sources, problems, your feedback and any instructions you
    entered for the job. Near-duplicate sources appear once with an "also in" note. In Balanced and
@@ -827,13 +843,18 @@ partial rewrites or missing summaries require a separate call.
    with a hidden answer and a line about what to watch for. In Balanced and Learning-first each
    exercise on a course question sheet still gets its own solution. A hint, when supplied,
    opens separately from the answer. The reviewer rejects a hint only if it is false.
+   Both derived and original AI practice questions keep the prompt visible and
+   the working folded. Neither supplies a grading key. The writer's valid recall
+   questions survive both section parsing and joining long sections.
 
-   A concept with more than twelve page originals is written in **parts** of about the same length.
+   A deck over 48 slides or another batch over twelve originals is written in
+   **parts** of about the same length.
    `bridge/parts.ts` moves each cut a page or two, using the slide titles, so that a new idea opens a
    part and a worked example isn't split, with one part more if there is no other way. Each part's writer gets the headings the other parts teach,
-   so it builds on them and doesn't explain them again. `appendBlocks` joins
-   them, so the preview, guesses, watch lines and *check yourself* questions cover every part. A
-   retained section that large with no part count is written once more, and so is one whose parts
+   so it builds on them and doesn't explain them again. Lecture parts retain
+   their separate previews and checks. For other batches `appendBlocks` joins
+   the sections. A retained section that large with no part count is written
+   once more, and so is one whose parts
    weren't in the lecture's order (`outOfOrder`). Its earlier writing stays on the page until the new
    one is written and checked, for example when a usage limit stops the run.
 
@@ -890,6 +911,12 @@ practice sheet can update the questions without rewriting stable paragraphs. Whe
 passages change, the writer receives new excerpts and code retains blocks whose cited
 sources are unchanged. Checked blocks are keyed by the complete evidence, including
 the solution beyond the quoted excerpt, its location and the source file identity.
+
+Each lecture caches its checked sections together. A change to its images,
+layout, topic index, feedback, assessment or reviewer invalidates that entry.
+A later week can reuse the first checked recall question for a topic without
+loading earlier slide images. A failed review leaves the affected writing
+eligible for another attempt.
 
 #### A second look
 
