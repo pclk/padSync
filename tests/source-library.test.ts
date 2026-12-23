@@ -487,6 +487,37 @@ it.each(["balanced", "learning"])("rebuilds outline children from saved original
   expect(agent).toHaveBeenCalledOnce();
 });
 
+// "C1.6: not written (Original unavailable: Chapter2_2026_YISS Week 2.pdf, p. 6)", in a run of Week 1 alone.
+it.each([["a topic it shares", "C1.1"], ["an old topic one of this week's took over", "C1.9"]])(
+  "writes a week without another week's slide, filed under %s", async (_, shared) => {
+    const work = join(root, "T1", ".padsync");
+    const later = { ...source, id: "b", name: "Week 2.pdf", path: "Week 2.pdf", fingerprint: createHash("sha256").update("b").digest("hex") };
+    for (const [s, concepts] of [[source, ["C1.1"]], [later, ["C2.1", shared]]] as const) {
+      const fp = s.fingerprint;
+      const image = fp.slice(0, 16) + "-v1.jpg";
+      await writeJson(join(work, "text", fp + ".json"), { pages: ["Slide of " + s.name] });
+      await writeJson(join(work, "units", fp + ".json"), { version: BREAKDOWN_VERSION, fingerprint: fp, solutionsWhole: true,
+        units: [{ id: "u-" + s.id, kind: "figure", quote: "", visual: "page", page: 1, concepts, image }] });
+      await mkdir(join(work, "figures"), { recursive: true });
+      await writeFile(join(work, "figures", image), Buffer.from(s.id));
+    }
+    const agent = vi.fn<AgentTask>(async task => {
+      if (task.phase === "summary") return {};
+      expect(JSON.stringify(task.files)).not.toContain("Week 2.pdf");
+      return { "C1.1": { body: [{ t: "say", text: "An arrow has a direction.", cite: ["s1"] }], preview: { text: "Arrows.", cite: ["s1"] } } };
+    });
+    const result = await runPipeline({
+      version: 3, course: "T1", step: "pages", teaching: "balanced", weeks: [{ n: 1 }, { n: 2 }], weeksToRender: [1], weekScope: [1],
+      sources: [source, later].map(s => ({ ...s, state: "processed", processed: s.fingerprint })), sourceWeeks: { a: 1, b: 2 },
+      concepts: [{ id: "C1", label: "Vectors", week: 1 }, { id: "C1.1", label: "Arrows", parent: "C1" },
+        { id: "C2", label: "Systems", week: 2 }, { id: "C2.1", label: "Augmented matrices", parent: "C2" }], retired: { "C1.9": ["C1.1"] },
+    }, { root, progress, agent, extract: async () => { throw Error("unexpected reread"); } });
+    expect(result.warnings.join(" ")).not.toMatch(/not written|unavailable/);
+    const { html } = result.pages.find(p => p.kind === "reference")!;
+    expect(html).toContain("An arrow has a direction.");
+    expect(html).not.toContain("Week 2.pdf");
+  });
+
 it("reports an outline once without a second failure and clears it when another batch teaches the topic", async () => {
   const slides: PageUnit[] = Array.from({length:13}, (_, i) => ({
     ...unit, id: "slide" + i, page: i+1, kind: "figure", quote: "", visual: "page", image: "x",

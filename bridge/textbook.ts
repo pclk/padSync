@@ -21,7 +21,10 @@ export interface Outline {
 }
 
 /** A printed line and its box, as fractions of the page from the top left (bridge/extract.py lines). */
-export interface Line { t: string; x0: number; y0: number; x1: number; y1: number }
+export interface Rect { x0: number; y0: number; x1: number; y1: number }
+export interface Line extends Rect { t: string }
+/** What a page has: its printed lines, and its drawings, which have no text to be picked by. */
+export interface PageLayout { lines: Line[]; drawings: Rect[] }
 
 export interface BookSection {
   /** "1.2" when the book numbers its sections, else "s7" by order. */
@@ -424,7 +427,13 @@ export async function pickFromBook(o: {
 
 // ── The picture of some lines ───────────────────────────────────────────────────────────────
 
-export interface Box { page: number; x0: number; y0: number; x1: number; y1: number }
+export interface Box extends Rect {
+  page: number;
+  /** Drawings of these lines that reach past the box's top or bottom, shown whole without the text beside them. */
+  also?: Rect[];
+  /** Drawings of the text around them that only reach into the box: left out of the picture. */
+  without?: Rect[];
+}
 
 /** Lines a crop never runs over: words (not just maths), the next exercise. */
 const WORDED = /[A-Za-z]{4}|^\d{1,3}\.\s/;
@@ -437,12 +446,100 @@ const isFooter = (l: Line) => l.y0 > 0.93 && (/^[A-Z]?\s?\d{1,4}$/.test(l.t.trim
 /** Room between a crop's edge and a line it stops at. */
 const CLEAR = 0.004;
 
+/** A figure: its drawings with their caption, by the number the text calls it ("1.2.6", "Ex-7"). */
+export interface Figure { n?: string; rects: Rect[] }
+
+const NUMBER = String.raw`(Ex\s*-\s*[\dD]+|\d[\d.\s]*\d|\d)`;
+const NAMED = new RegExp(String.raw`\b(?:Figures?|Fig\.?)\s*${NUMBER}`, "gi");
+/** "Figure 1.2.6", "Figure 1.1.9 (a)", "Figure 3.4.5 Linearly dependent", but not "Figure 1.1.10 shows how". */
+const CAPTIONED = new RegExp(String.raw`^(?:Figure|Fig\.?)\s*${NUMBER}\s*(?:\([a-z]\)|[.:]|$|(?=\p{Lu}))`, "iu");
+const LOWER = /^(?:Figure|Fig\.?)\s*[\d.\s]+[a-z]?\s*[a-z]/;
+const figureNo = (n: string) => n.replace(/\s+/g, "").replace(/^ex/i, "Ex");
+const captionOf = (l: Line) => (LOWER.test(l.t.trim()) ? undefined : l.t.trim().match(CAPTIONED)?.[1]);
+const meets = (a: Rect, b: Rect) => a.x0 < b.x1 && b.x0 < a.x1;
+const union = (a: Rect, b: Rect): Rect => ({ x0: Math.min(a.x0, b.x0), y0: Math.min(a.y0, b.y0), x1: Math.max(a.x1, b.x1), y1: Math.max(a.y1, b.y1) });
+
+/**
+ * The page's drawings by figure. A caption stands under its drawing, or at the left of a row of them
+ * (among exercises, set in two columns, it is always under it).
+ */
+export function figuresOf({ lines, drawings }: PageLayout): Figure[] {
+  const captions = lines.flatMap((l) => { const n = captionOf(l); return n ? [{ n: figureNo(n), l }] : []; });
+  const names = new Map<Rect, (typeof captions)[number]>();
+  // From the bottom up, so a drawing over another takes the name of the one under it.
+  for (const d of [...drawings].sort((a, b) => b.y1 - a.y1)) {
+    const under = captions.filter(({ l }) => l.y1 > d.y1 - 0.03 && l.y0 < d.y1 + 0.07);
+    const gap = ({ l }: { l: Line }) => Math.abs(l.y0 - d.y1);
+    const own = under.filter(({ l }) => meets(l, d)).sort((a, b) => gap(a) - gap(b))[0]
+      ?? under.filter(({ n, l }) => !n.startsWith("Ex") && l.x1 <= d.x0 + 0.02).sort((a, b) => b.l.x1 - a.l.x1)[0]
+      ?? names.get([...names.keys()].filter((o) => !names.get(o)!.n.startsWith("Ex") && meets(o, d) && o.y0 > d.y0 && o.y0 - d.y1 < 0.05).sort((a, b) => a.y0 - b.y0)[0]);
+    if (own) names.set(d, own);
+  }
+  const out: Figure[] = drawings.filter((d) => !names.has(d)).map((d) => ({ rects: [d] }));
+  // A caption the scan's text lacks: the one number missing between two others here is the one drawing without a name.
+  const here = new Set([...names.values()].map((c) => c.n));
+  const beside = (n: string, by: number) => n.replace(/\d+$/, (k) => String(Number(k) + by));
+  const lost = [...named(lines)].filter((n) => !here.has(n) && here.has(beside(n, -1)) && here.has(beside(n, 1)));
+  if (lost.length === 1 && out.length === 1) out[0].n = lost[0];
+  for (const c of new Set(names.values())) {
+    const own = drawings.filter((d) => names.get(d) === c);
+    const over = own.find((d) => meets(d, c.l) && !own.some((o) => o !== d && meets(o, c.l) && o.y1 > d.y1));
+    out.push({ n: c.n, rects: over ? own.map((d) => (d === over ? union(d, c.l) : d)) : [...own, c.l] });
+  }
+  return out;
+}
+
+/** The figures some lines speak of: by number, or the "accompanying figure" of the exercises among them. */
+function named(lines: Line[]) {
+  const text = lines.map((l) => l.t).join(" ").replace(/-\s+/g, "-").replace(/\bFig-ure/g, "Figure");
+  const out = new Set([...text.matchAll(NAMED)].map((m) => figureNo(m[1])));
+  if (/\bfigures?\b/i.test(text)) for (const l of lines) { const n = l.t.match(/^\s*(D?\d{1,3})\s?\.\s/)?.[1]; if (n) out.add(`Ex-${n}`); }
+  return out;
+}
+
+const holds = (b: Rect, r: Rect) => r.y0 >= b.y0 - 0.006 && r.y1 <= b.y1 + 0.006;
+/** Figures the text names that aren't on its page: more than this would bury it. */
+const MOST_NAMED = 2;
+
 /**
  * The boxes of a whole part, in order. Where it runs on from one page to the next, everything between
- * the two belongs to it, even what the scan's text doesn't have (an equation, a drawing).
+ * the two belongs to it, even what the scan's text doesn't have (an equation, a drawing). A drawing
+ * that a box would cut comes whole, unless it is another paragraph's, and so do the figures the lines speak of, from another page too.
  */
-export function partBoxes(spans: Span[], lines: Map<number, Line[]>): Box[] {
-  return spans.flatMap((x, i) => boxesFor(x, lines.get(x.page) ?? [], { from: spans[i - 1]?.page === x.page - 1, on: spans[i + 1]?.page === x.page + 1 }));
+export function partBoxes(spans: Span[], lines: Map<number, Line[]>, drawings: Map<number, Rect[]> = new Map()): Box[] {
+  const figures = new Map([...drawings].map(([page, d]) => [page, figuresOf({ lines: lines.get(page) ?? [], drawings: d })]));
+  const boxes = spans.map((x, i) => boxesFor(x, lines.get(x.page) ?? [], { from: spans[i - 1]?.page === x.page - 1, on: spans[i + 1]?.page === x.page + 1 }));
+  const all = () => boxes.flat();
+  const has = (page: number, f: Figure) => f.rects.every((r) => all().some((b) => b.page === page && b.x0 < r.x1 && r.x0 < b.x1 && (holds(b, r) || b.also?.includes(r))));
+  const add = (b: Box, f: Figure) => { const more = f.rects.filter((r) => !holds(b, r) && !b.also?.includes(r)); if (more.length) b.also = [...(b.also ?? []), ...more]; };
+  for (const [i, x] of spans.entries()) {
+    const chosen = (lines.get(x.page) ?? []).slice(x.a, x.b + 1);
+    const spoken = named(chosen);
+    for (const b of boxes[i]) for (const f of figures.get(x.page) ?? []) {
+      const inside = (r: Rect) => Math.min(b.y1, r.y1) - Math.max(b.y0, r.y0);
+      const here = f.rects.filter((r) => Math.min(b.x1, r.x1) - Math.max(b.x0, r.x0) > (r.x1 - r.x0) / 2);
+      if (!here.some((r) => inside(r) > 0.004) || here.every((r) => holds(b, r))) continue;
+      const all = f.rects.reduce(union);
+      const theirs = f.n && !spoken.has(f.n) && inside(all) < (all.y1 - all.y0) * 0.4 &&
+        !chosen.some((l) => WORDED.test(l.t) && !captionOf(l) && meets(l, all) && l.y0 < all.y1 && l.y1 > all.y0);
+      if (theirs) b.without = [...(b.without ?? []), ...f.rects];
+      else add(b, f);
+    }
+  }
+  let away = 0;
+  for (const [i, x] of spans.entries()) for (const n of named((lines.get(x.page) ?? []).slice(x.a, x.b + 1))) {
+    const pages = [...figures.keys()].filter((p) => figures.get(p)!.some((f) => f.n === n)).sort((a, b) => Math.abs(a - x.page) - Math.abs(b - x.page));
+    const page = n.startsWith("Ex") ? pages.find((p) => Math.abs(p - x.page) < 2) : pages[0];
+    const f = page && figures.get(page)!.find((f) => f.n === n);
+    if (!f || has(page, f)) continue;
+    const at = page === x.page && boxes[i].find((b) => f.rects.every((r) => b.x0 < r.x1 && r.x0 < b.x1));
+    if (at) add(at, f);
+    else if (away++ < MOST_NAMED) {
+      const r = f.rects.reduce(union);
+      boxes[i].push({ page, x0: Math.max(0, r.x0 - 0.012), y0: Math.max(0, r.y0 - 0.006), x1: Math.min(1, r.x1 + 0.012), y1: Math.min(1, r.y1 + 0.006) });
+    }
+  }
+  return all();
 }
 
 /**

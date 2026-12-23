@@ -1071,6 +1071,8 @@ export async function writeWeek(o: {
     lacking: new Map<string, string[]>(),
   }));
   const incomplete = new Set<string>();
+  /** Lectures whose own writing fell short. Another call's failure on a shared topic says nothing about them. */
+  const unfinished = new Set<DeckJob>();
   const emptySections = new Set<string>();
   const provisional = new Map<string, Composed>();
   const preview = async (week: WeekComposed = {}) => {
@@ -1213,6 +1215,7 @@ export async function writeWeek(o: {
         for (const {c} of batch) if (!covered.has(c.id) && !outlines.has(c.id)) {
           emptySections.add(c.id);
           incomplete.add(c.id);
+          unfinished.add(job);
           why.set(c.id,"the lecture returned no supported section");
         }
         o.outcome?.(label,job.readings.map(r=>"- **"+r.title+"** ("+r.topics.join(", ")+") "+blockLine(r)).join("\n"));
@@ -1240,7 +1243,7 @@ export async function writeWeek(o: {
       }
       o.outcome?.(label, ["Code checked every citation against the concept's sources:", ...lines, ...(o.teaching ? [] : ["", "Next: the check against the sources."])].join("\n"));
     } catch (e) {
-      if (job) job.readings = [];
+      if (job) { job.readings = []; unfinished.add(job); }
       for (const t of batch) incomplete.add(t.c.id);
       for (const t of batch) why.set(t.c.id, `the writing failed (${(e as Error).message})`);
       o.warnings.push(`${ids}: not written (${(e as Error).message}); ${batch.every(t => earlier.has(t.c.id)) ? "the earlier writing is kept" : "the sources are shown as they are"}`);
@@ -1405,10 +1408,8 @@ export async function writeWeek(o: {
     await writeCache(join(o.cacheDir, "compose", `${f.key}.json`), f.composed);
     await writeCache(anyFile(o.cacheDir, [o.reviewer, evs.get(f.c.id)!.json, stamps]), { version: COMPOSE_VERSION, composed: f.composed });
   }
-  for (const {path,readings,batch,outlines,notes} of pending) {
-    if (batch.some(t=>incomplete.has(t.c.id)) || readings.some(r=>incomplete.has(r.concept))) continue;
-    await writeCache(path,{readings,outlines,notes});
-  }
+  for (const job of pending) if (job.readings.some(r=>incomplete.has(r.concept))) unfinished.add(job);
+  for (const job of pending) if (!unfinished.has(job)) await writeCache(job.path,{readings:job.readings,outlines:job.outlines,notes:job.notes});
   if (weekFresh && !incomplete.size) {
     await writeCache(join(o.cacheDir, "compose", `week-${weekKey}.json`), week);
     await writeCache(anyFile(o.cacheDir, ["week", o.reviewer, weekInput]), { version: COMPOSE_VERSION, composed: week });
@@ -1416,9 +1417,9 @@ export async function writeWeek(o: {
   const printed = assembled(composed);
   // Later weeks load only a refresh question. Index it by the original topic evidence,
   // since a later job need not have loaded the lecture's images or its other topics.
-  if (pending.length && !incomplete.size) {
-    const readings = lectures.flatMap(l=>l.readings);
-    const topics = new Set(readings.flatMap(r=>r.topics));
+  if (pending.length || lectures.length && batches.length) {
+    const readings = lectures.flatMap(l=>unfinished.has(l) ? [] : l.readings);
+    const topics = new Set(readings.flatMap(r=>r.topics).filter(id=>!incomplete.has(id)));
     for (const c of o.concepts) if (topics.has(c.id)) {
       const first = printed.get(c.id)?.recall[0] ?? readings.find(r=>r.topics.includes(c.id) && r.recall.length)?.recall[0];
       const ev = evidenceFor(c,o.units(c.id),o.tree,o.notes?.[c.id],o.nearby?.get(c.id),o.assessment);

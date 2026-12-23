@@ -212,7 +212,7 @@ gives new topics numbers never used before, and records which topics took over e
 changes until you choose **Approve only** or **Approve and rewrite Week N**. Then
 `approveWeekTopics` in `src/lib/week-topics.ts` moves cards, study records, writing notes and saved
 week matches to the new topics. `course.retired` keeps the old ids, so passages read before still
-have a place. The week's files are marked to be read again. To read a week again without changing
+have a place. A page mainly about another week's topic isn't moved into this week. The week's files are marked to be read again. To read a week again without changing
 its topics, select its files and choose **Reprocess**.
 
 ## Step 2: processing the files
@@ -839,6 +839,10 @@ lecture in the same week can use different layouts.
   Other recognised decks default to this layout. Question sheets, solutions
   and book material keep their separate handling.
 
+Each finished lecture is saved on its own, even when another call in the week fails. A run limited
+to some weeks doesn't write from another week's pages, even those filed under one of its topics. That
+page's own week teaches it.
+
 The weekly summary draws on the assembled previews. Other material can share
 a call across up to seven concepts within the evidence budget. A single fresh
 batch outside the lecture path can include the summary in the same call.
@@ -1050,9 +1054,13 @@ folder. Nobody files it under a week or types a page range (`bridge/week-book.ts
 5. **Showing them.** Code crops those lines out of the book's own pages. Nothing is retyped, so a
    scan's garbled formulas never reach your notes. A scan's text can miss an equation or a drawing
    altogether, so the model can't name it. Where a part runs on to the next page or column, the crop
-   reaches the page's edge unless other text is in between, and a figure's caption brings the drawing
-   above it. An edge that would slice a matrix or a fraction moves out to the next blank row. Blank
-   space above and below is trimmed off.
+   reaches the page's edge unless other text is in between. An edge that would slice a matrix or a
+   fraction moves out to the next blank row. Blank space above and below is trimmed off.
+6. **Keeping drawings whole.** `drawings_in` in `bridge/extract.py` finds each page's drawings by
+   their ink, and `figuresOf` gives each its caption. A drawing the crop would cut is shown whole,
+   without the text beside it. If only its edge reaches in and the chosen lines never name it, it is
+   left out. A figure the lines do name ("Figure 1.2.6", or an exercise's "accompanying figure")
+   comes along from elsewhere on the page. Up to two come from the matched sections' other pages.
 
 They go under **From the book**, in amber blocks apart from the course's material. Definitions,
 explanations, examples and practice are in sight. Proofs and extras are folded, and so are the full

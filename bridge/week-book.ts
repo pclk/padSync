@@ -14,14 +14,14 @@ import type { BookPages, BookPart } from "./pages.ts";
 import { cleanText, runExtract, type AgentTask, type PipelineSource, type StepOutcome } from "./pipeline.ts";
 import {
   BOOK_FOLDER, bookName, bookSections, partBoxes, isBook, matchSections, maybeBook, pickFromBook, printedNumbers, titleMatch,
-  type Book, type BookConcept, type BookPick, type Box, type Line, type Outline, type SectionMatch, type Span,
+  type Book, type BookConcept, type BookPick, type Box, type Outline, type PageLayout, type Rect, type SectionMatch, type Span,
 } from "./textbook.ts";
 
 /** Reading a book's file (bridge/extract.py outline, booktext, lines, clips). */
 export interface BookTools {
   outline: (file: string) => Promise<Outline>;
   text: (file: string) => Promise<string[]>;
-  lines: (file: string, pages: number[]) => Promise<Record<string, Line[]>>;
+  lines: (file: string, pages: number[]) => Promise<Record<string, PageLayout>>;
   clips: (file: string, specs: string[], o: { kind: PictureKind; width: number; quality: number }) => Promise<Uint8Array[]>;
 }
 
@@ -33,7 +33,7 @@ export function bookTools(uvBin = "uv", signal?: AbortSignal): BookTools {
   return {
     outline: (file) => run<Outline>(["outline", file]),
     text: async (file) => (await run<{ pages: string[] }>(["booktext", file], BOOK_TEXT_MS)).pages.map(cleanText),
-    lines: (file, pages) => run<Record<string, Line[]>>(["lines", file, ...pages.map(String)]),
+    lines: (file, pages) => run<Record<string, PageLayout>>(["lines", file, ...pages.map(String)]),
     clips: clipPages(uvBin, signal),
   };
 }
@@ -187,7 +187,9 @@ export class CourseBooks {
       if (!matches.length) continue;
       const s = found.source;
       const pageNumbers = [...new Set(matches.flatMap(({ section: x }) => range(x.from, x.to)))].sort((a, b) => a - b);
-      const lines = await this.#lines(found, [...new Set([...pageNumbers, ...matches.flatMap((m) => m.section.answers ?? [])])]);
+      const layouts = await this.#layouts(found, [...new Set([...pageNumbers, ...matches.flatMap((m) => m.section.answers ?? [])])]);
+      const lines = new Map([...layouts].map(([p, l]) => [p, l.lines]));
+      const drawings = new Map([...layouts].map(([p, l]) => [p, l.drawings]));
       let picks: BookPick[] = [];
       const filed = new Map<number, string>();
       try {
@@ -209,7 +211,7 @@ export class CourseBooks {
       // Every picture in one go: opening a 280 MB scan is most of the time a clip takes.
       const open: string[] = [];
       const folded: string[] = pageNumbers.map(String);
-      const specs = (spans: Span[] | undefined, hidden: boolean) => partBoxes(spans ?? [], lines).map((b) => {
+      const specs = (spans: Span[] | undefined, hidden: boolean) => partBoxes(spans ?? [], lines, drawings).map((b) => {
         const spec = specOf(b);
         (hidden ? folded : open).push(spec);
         return { spec, hidden };
@@ -260,20 +262,21 @@ export class CourseBooks {
     return out.used.length ? out : undefined;
   }
 
-  async #lines(f: Found, pages: number[]) {
-    const out = new Map<number, Line[]>();
-    const file = (p: number) => join(this.#folder(f.source), "lines", `${p}.json`);
+  async #layouts(f: Found, pages: number[]) {
+    const out = new Map<number, PageLayout>();
+    const file = (p: number) => join(this.#folder(f.source), "layout", `${p}.json`);
     const missing: number[] = [];
     for (const p of pages) {
-      const have = await readJson<Line[]>(file(p));
+      const have = await readJson<PageLayout>(file(p));
       if (have) out.set(p, have); else missing.push(p);
     }
     if (missing.length) {
       const got = await this.#tools.lines(f.file, missing);
-      await mkdir(join(this.#folder(f.source), "lines"), { recursive: true });
+      await mkdir(join(this.#folder(f.source), "layout"), { recursive: true });
       for (const p of missing) {
-        out.set(p, got[p] ?? []);
-        await writeFile(file(p), JSON.stringify(got[p] ?? []));
+        const layout = got[p] ?? { lines: [], drawings: [] };
+        out.set(p, layout);
+        await writeFile(file(p), JSON.stringify(layout));
       }
     }
     return out;
@@ -306,7 +309,8 @@ export class CourseBooks {
 }
 
 const range = (from: number, to: number) => Array.from({ length: Math.max(0, to - from + 1) }, (_, i) => from + i);
-const specOf = (b: Box) => [b.page, ...[b.x0, b.y0, b.x1, b.y1].map((v) => v.toFixed(4))].join(":");
+const corners = (r: Rect) => [r.x0, r.y0, r.x1, r.y1].map((v) => v.toFixed(4)).join(":");
+const specOf = (b: Box) => `${b.page}:${corners(b)}${(b.also ?? []).map((r) => `+${corners(r)}`).join("")}${(b.without ?? []).map((r) => `-${corners(r)}`).join("")}`;
 const sectionLabel = (s: { id: string; title: string }) => (/^\d/.test(s.id) ? `§${s.id}` : s.title);
 
 /** "p. 24", "pp. 21–24", "pp. 21, 24" or "p. A11": as printed on the pages, else the PDF's own count. */

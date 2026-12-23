@@ -110,6 +110,30 @@ it("drops failed claims and dependent summaries, and retries when the check coul
   expect((await writeWeek({...one,cacheOnly:true})).composed.get("C1")?.body).toHaveLength(1);
 });
 
+it("saves a finished lecture though another call on one of its topics failed",async()=>{
+  // A handout filed under C1.1 whose original can't be opened (Chapter2 Week 2, p. 6 in a Week 1 run).
+  const handout:PageUnit={...vectors[0],id:"handout",concepts:["C1.1"],visual:"question",sourceId:"handout",sourceName:"Handout.pdf",sourcePath:"Handout.pdf"};
+  const writer=vi.fn(async (task:Parameters<AgentTask>[0])=>{
+    if (task.phase==="summary") return {summary:{text:"This week.",cite:["C1"]}};
+    if (task.images?.length===25) return algebra;
+    return task.images?.length===16 ? technical : {"C1.1":{body:[say("From the handout.")]}};
+  });
+  const decks=()=>writer.mock.calls.filter(([t])=>t.phase==="write" && (t.images?.length??0)>1).length;
+  let open=false;
+  const o={...await options(writer),units:(id:string)=>[...units(id),...(id==="C1.1" ? [handout] : [])],
+    inspect:async(u:PageUnit)=>u.id==="handout" && !open ? undefined : Buffer.from("slide")};
+  await writeWeek(o);
+  expect(o.warnings).toContainEqual(expect.stringContaining("Original unavailable"));
+  expect(decks()).toBe(2);
+  const refresh=(id:string,list=o.units(id))=>cachedComposed(tree.get(id)!,list,tree,cacheDir,undefined,teachingReviewer("balanced"));
+  expect((await refresh("C1"))?.recall).toHaveLength(1);
+  open=true;
+  const again=await writeWeek({...o,warnings:[]});
+  expect(decks()).toBe(2);
+  expect(again.composed.get("C1.1")?.body.some(b=>b.t==="say" && b.text==="From the handout.")).toBe(true);
+  expect((await refresh("C1.1"))?.recall).toHaveLength(1);
+});
+
 it("accepts a section repair but never lets the writer invent a pad, cite an absent slide or lead with an answer",async()=>{
   const [deck]=await lectureDecks("LinAlg",concepts,vectors,title);
   expect(validExtraction({R1:{body:[]}},"write")).toBe(true);

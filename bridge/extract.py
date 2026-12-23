@@ -9,7 +9,7 @@
   … python extract.py outline <file.pdf>
   … python extract.py booktext <file.pdf>
   … python extract.py lines <file.pdf> <page>…
-  … python extract.py clips <file.pdf> <out dir> <jpg|webp> <page width px> <quality> <page>[:<x0>:<y0>:<x1>:<y1>]…
+  … python extract.py clips <file.pdf> <out dir> <jpg|webp> <page width px> <quality> <page>[:<x0>:<y0>:<x1>:<y1>[+|-<x0>:<y0>:<x1>:<y1>]…]…
   … python extract.py shrink <out dir> <jpg|webp> <longest width px> <quality> <image>…
 
 Text: prints {"pages": ["…", …], "figures": [n, …], "ocr": [page, …]}: one string per PDF page or
@@ -36,11 +36,14 @@ bridge/textbook.ts).
 Booktext: {"pages": ["…", …]} of a whole textbook, quickly: only for finding its sections, never quoted.
 
 Lines: each page's printed lines in reading order with their boxes as fractions of the page from the
-top left, {"36": [{"t", "x0", "y0", "x1", "y1"}, …]}, so a proof or an exercise can be named by its
-lines and shown as the page printed it. A page without text is read by OCR.
+top left, {"36": {"lines": [{"t", "x0", "y0", "x1", "y1"}, …], "drawings": [{"x0", …}, …]}}, so a proof
+or an exercise can be named by its lines and shown as the page printed it, its drawings whole. A page
+without text is read by OCR.
 
 Clips: pages, or boxes on them, as pictures `<n>.jpg` or `<n>.webp` (in the order asked) for a study
-page. The blank over and under what's printed in a box is trimmed; its width stays, for one scale. Shrink: pictures already made, the same way, no wider than asked.
+page. The blank over and under what's printed in a box is trimmed; its width stays, for one scale. What
+follows a "+" is a drawing that belongs to the box but reaches past its top or bottom: it is shown whole,
+without the text beside it; what follows a "-" is one that belongs to other text, and is left out. Shrink: pictures already made, the same way, no wider than asked.
 
 Figure: renders the drawings and pictures on one PDF page (their bounding box, or the whole page
 when it is a slide or has none), or a PPTX slide's largest picture, as a JPEG at most 900 px wide.
@@ -486,11 +489,114 @@ def page_lines(page):
     return lines
 
 
+def drawings_in(image, lines):
+    """Boxes of the drawings on a page, found by their ink: a scan's text has none of them. Strokes that
+    touch make one piece; a piece far taller than a line of print is a drawing, with the labels around it."""
+    width = 600
+    small = image.convert("L").resize((width, max(1, round(image.height * width / image.width))))
+    height = small.height
+    ink = small.point(lambda v: 1 if v < 200 else 0).tobytes()
+    parent, boxes, above = [], [], []
+    join = lambda p, q: (min(p[0], q[0]), min(p[1], q[1]), max(p[2], q[2]), max(p[3], q[3]))
+    near = lambda p, q, dx, dy: p[0] - dx < q[2] and q[0] < p[2] + dx and p[1] - dy < q[3] and q[1] < p[3] + dy
+
+    def root(i):
+        while parent[i] != i:
+            i = parent[i]
+        return i
+
+    for y in range(height):
+        row, k = [], 0
+        for run in re.finditer(rb"\x01+", ink[y * width:(y + 1) * width]):
+            a, b = run.span()
+            while k < len(above) and above[k][1] < a:
+                k += 1
+            touching = {root(piece) for start, _, piece in above[k:k + b - a + 2] if start <= b}
+            piece, box = min(touching, default=len(parent)), (a, y, b, y + 1)
+            if not touching:
+                parent.append(piece)
+                boxes.append(box)
+            for other in touching:
+                parent[other] = piece
+                box = join(box, boxes[other])
+            boxes[piece] = box
+            row.append((a, b, piece))
+        above = row
+    pieces = [box for i, box in enumerate(boxes) if parent[i] == i]
+
+    def merged(some, dx, dy):
+        out = []
+        for box in some:
+            while near_one := next((o for o in out if near(box, o, dx, dy)), None):
+                out.remove(near_one)
+                box = join(box, near_one)
+            out.append(box)
+        return out
+
+    # Not a rule, a bracket, a page's frame or the header.
+    big = [p for p in pieces if 0.04 * width <= p[2] - p[0] <= 0.95 * width and 0.03 * height <= p[3] - p[1] <= 0.6 * height and p[1] > 0.06 * height]
+    # A drawing's labels are short; a sentence beside it isn't one. (A garbled scan can put a "line" over a whole drawing.)
+    printed = [(l["x0"] * width, l["y0"] * height, l["x1"] * width, l["y1"] * height) for l in lines if l["y1"] - l["y0"] < 0.025]
+    said = [q for q in printed if q[2] - q[0] > 0.15 * width]
+    beside = lambda p: any(q[0] - 2 <= (p[0] + p[2]) / 2 <= q[2] + 2 and q[1] - 1 <= (p[1] + p[3]) / 2 <= q[3] + 1 for q in said)
+    loose = [q for q in printed if q not in said] + [p for p in pieces if p not in big and p[3] - p[1] < 0.06 * height and not beside(p)]
+    out = []
+    for box in merged(big, 0.01 * width, 0.006 * height):
+        for dx, dy in ((0.018, 0.01), (0.012, 0.006)):
+            for p in [p for p in loose if near(box, p, dx * width, dy * height)]:
+                box = join(box, p)
+        out.append(box)
+    return [{"x0": round(b[0] / width, 4), "y0": round(b[1] / height, 4), "x1": round(b[2] / width, 4), "y1": round(b[3] / height, 4)}
+            for b in sorted(merged(out, 0, 0), key=lambda b: (b[1], b[0]))]
+
+
 def lines_of(path, numbers):
     import pypdfium2
     doc = pypdfium2.PdfDocument(path)
-    print(json.dumps({n: page_lines(doc[n - 1]) for n in numbers}))
+    out = {}
+    for n in numbers:
+        page = doc[n - 1]
+        lines = page_lines(page)
+        out[n] = {"lines": lines, "drawings": drawings_in(page.render(scale=900 / page.get_width()).to_pil(), lines)}
+        page.close()
+    print(json.dumps(out))
     doc.close()
+
+
+def with_drawings(page, box, drawings):
+    """A clip and the drawings that reach past its top or bottom, the text beside them there left out."""
+    from PIL import Image
+    left, top, right, bottom = box
+    bands = {True: [], False: []}  # over the clip, under it
+    for x0, y0, x1, y1 in drawings:
+        if y0 < top:
+            bands[True].append((x0, y0, x1, min(y1, top)))
+        if y1 > bottom:
+            bands[False].append((x0, max(y0, bottom), x1, y1))
+    gap = round(page.height * 0.008)
+
+    def band(parts):
+        first, last = min(p[1] for p in parts), max(p[3] for p in parts)
+        image = Image.new("RGB", (right - left, last - first), "white")
+        for x0, y0, x1, y1 in parts:
+            x0, x1 = max(left, x0), min(right, x1)
+            if x1 > x0:
+                image.paste(page.crop((x0, y0, x1, y1)), (x0 - left, y0 - first))
+        return image
+
+    clip = page.crop(box)
+    stack = [clip]
+    if bands[True]:
+        stack[:0] = [band(bands[True])] + ([gap] if max(p[3] for p in bands[True]) < top else [])
+    if bands[False]:
+        stack += ([gap] if min(p[1] for p in bands[False]) > bottom else []) + [band(bands[False])]
+    size = lambda part: part if isinstance(part, int) else part.height
+    out, y = Image.new("RGB", (right - left, sum(map(size, stack))), "white"), 0
+    for part in stack:
+        if not isinstance(part, int):
+            out.paste(part, (0, y))
+        y += size(part)
+    return out
 
 
 def save_picture(image, out, i, kind, quality):
@@ -506,7 +612,8 @@ def clips(path, out, kind, width, quality, specs):
     doc = pypdfium2.PdfDocument(path)
     last = None
     for i, spec in enumerate(specs):
-        number, *box = spec.split(":")
+        asked, *drawings = re.split(r"(?=[+-])", spec)
+        number, *box = asked.split(":")
         # Boxes on one page come together: it is drawn once.
         if last is None or last[0] != number:
             page = doc[int(number) - 1]
@@ -519,7 +626,15 @@ def clips(path, out, kind, width, quality, specs):
                 raise ValueError("empty box")
             left, right = round(x0 * image.width), round(x1 * image.width)
             top, bottom = clear_of_ink(image, round(y0 * image.height), round(y1 * image.height), left, right)
-            image = trim_blank_rows(image.crop((left, top, right, bottom)))
+            sides = (image.width, image.height, image.width, image.height)
+            whole = {"+": [], "-": []}
+            for d in drawings:
+                whole[d[0]].append(tuple(round(min(1.0, max(0.0, float(v))) * n) for v, n in zip(d[1:].split(":"), sides)))
+            if whole["-"]:
+                image = image.copy()  # the next box may be on the same page
+                for x0, y0, x1, y1 in whole["-"]:
+                    image.paste("white", (x0 - 3, y0 - 3, x1 + 3, y1 + 3))
+            image = trim_blank_rows(with_drawings(image, (left, top, right, bottom), whole["+"]))
         else:
             image = trim_white_margins(image)
         save_picture(image, out, i, kind, quality)

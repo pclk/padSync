@@ -201,6 +201,28 @@ it.skipIf(!hasUv)("lets the rest of a matrix into a clip whose edge would slice 
   expect(got).toBe("(380, 520) (400, 525) (380, 460) (545, 600) (380, 535)");
 }, 120_000);
 
+// The cube and the axes beside it on p. 21 of Anton & Busby, under the text of an example.
+it.skipIf(!hasUv)("finds a page's drawings with their labels, and shows a clip's own one whole without its neighbours", () => {
+  const got = python([
+    "from PIL import ImageDraw",
+    "from extract import drawings_in, with_drawings",
+    "page = Image.new('RGB', (1200, 1600), 'white'); g = ImageDraw.Draw(page)",
+    "g.rectangle((300, 800, 500, 1000), outline='black', width=4); g.line((300, 1000, 500, 800), fill='black', width=4)", // a drawing
+    "g.rectangle((516, 890, 530, 910), fill='black')", // a label the scan's text doesn't have
+    "g.rectangle((700, 820, 1100, 840), fill='black')", // a sentence beside it
+    "g.rectangle((100, 300, 110, 420), fill='black')", // a bracket
+    "lines = [{'t': 'A sentence beside the drawing', 'x0': 700/1200, 'y0': 820/1600, 'x1': 1100/1200, 'y1': 840/1600}, {'t': 'Side', 'x0': 240/1200, 'y0': 890/1600, 'x1': 290/1200, 'y1': 910/1600}]",
+    "found = drawings_in(page, lines); d = found[0]",
+    "at = [round(d['x0']*1200), round(d['y0']*1600), round(d['x1']*1200), round(d['y1']*1600)]",
+    "print(len(found), [abs(a - b) <= 4 for a, b in zip(at, (240, 800, 530, 1002))])",
+    "clip = with_drawings(page, (0, 700, 1200, 810), [(240, 800, 530, 1002)])",
+    // Its foot is there, 192 rows under the clip; the sentence level with it isn't.
+    "print(clip.size, clip.getpixel((400, 299)) == (0, 0, 0), clip.getpixel((900, 130)))",
+    "print(with_drawings(page, (0, 100, 1200, 200), [(240, 800, 530, 1002)]).height)",
+  ]);
+  expect(got.split("\n")).toEqual(["1 [True, True, True, True]", "(1200, 302) True (255, 255, 255)", "315"]);
+}, 120_000);
+
 function python(lines: string[]) {
   const code = ["import sys; sys.path.insert(0, sys.argv[1])", "from PIL import Image", ...lines].join("\n");
   const r = spawnSync("uv", ["run", "--no-project", "--quiet", "--python", "3.12", "--with", PY_PACKAGES.find((p) => p.startsWith("pillow"))!, "python", "-B", "-c", code, join(__dirname, "../bridge")], { encoding: "utf8" });

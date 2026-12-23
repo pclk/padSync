@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import type { PipelineSource } from "../bridge/pipeline";
-import { bookName, bookSections, boxesFor, checkPicks, isBook, matchSections, maybeBook, partBoxes, printedNumbers, type Line, type Outline } from "../bridge/textbook";
+import { bookName, bookSections, boxesFor, checkPicks, figuresOf, isBook, matchSections, maybeBook, partBoxes, printedNumbers, type Line, type Outline, type Rect } from "../bridge/textbook";
 import { CourseBooks, type BookTools } from "../bridge/week-book";
 
 // A course's textbook beside its weekly files (bridge/textbook.ts, bridge/week-book.ts): found and
@@ -176,6 +176,60 @@ describe("a part that runs over a page break", () => {
   });
 });
 
+// Page 21 (PDF 33) of Anton & Busby: the scan's text has no caption for the cube, and one label on it.
+describe("a drawing a box would cut", () => {
+  const cube: Rect = { x0: 0.357, y0: 0.626, x1: 0.557, y1: 0.785 };
+  const axes: Rect = { x0: 0.69, y0: 0.598, x1: 0.887, y1: 0.783 };
+  const triangle: Rect = { x0: 0.093, y0: 0.076, x1: 0.243, y1: 0.152 };
+  const page = [
+    line("Figure 1.2.5", 0.155, 0.09, 0.18), line("nonzero vectors are perpendicular if and only if their dot product is zero.", 0.24, 0.29, 0.95),
+    line("Solution Assume that the cube has side a, and introduce a coordinate system as shown in", 0.34, 0.29, 0.95), line("Figure 1 . 2 . 6 . In this coordinate system the vector", 0.36, 0.29, 0.64),
+    line("Thus, with the help of a calculating utility,", 0.52, 0.29, 0.59), line("(0, 0, a)", 0.63, 0.41, 0.46),
+    line("Figure 1 . 2 . 7", 0.785, 0.69, 0.77), line("Find a nonzero vector that is perpendicular to v (Figure 1.2.7).", 0.82, 0.29, 0.86),
+  ];
+  const drawings = [triangle, axes, cube];
+  const cut = (a: number, b: number, more: [number, Line[], Rect[]][] = []) =>
+    partBoxes([{ page: 33, a, b }], new Map([[33, page], ...more.map(([p, l]) => [p, l] as const)]), new Map([[33, drawings], ...more.map(([p, , d]) => [p, d] as const)]));
+
+  it("knows each figure by its caption, and the one whose caption the scan's text lacks", () => {
+    expect(figuresOf({ lines: page, drawings }).map((f) => f.n).sort()).toEqual(["1.2.5", "1.2.6", "1.2.7"]);
+    // Figure 1.1.8 (p. 4): one caption at the left of a row. Figure 1.3.5 (p. 32): one under two drawings.
+    const row: Rect[] = [0.27, 0.5, 0.75].map((x) => ({ x0: x, y0: 0.35, x1: x + 0.18, y1: 0.45 }));
+    expect(figuresOf({ lines: [line("Figure 1. 1.8", 0.46, 0.16, 0.25)], drawings: row })).toEqual([{ n: "1.1.8", rects: [...row, expect.anything()] }]);
+    const over: Rect[] = [{ x0: 0.05, y0: 0.4, x1: 0.24, y1: 0.56 }, { x0: 0.05, y0: 0.58, x1: 0.21, y1: 0.69 }];
+    const [stacked] = figuresOf({ lines: [line("Figure 1.3.5", 0.695, 0.05, 0.13)], drawings: over });
+    expect(stacked.rects[0]).toEqual(over[0]);
+    expect(stacked.rects[1].y1).toBeCloseTo(0.715);
+    // Exercises are in two columns: the next column's circuit isn't Figure Ex-3.
+    expect(figuresOf({ lines: [line("Figure Ex-3", 0.5, 0.1, 0.2)], drawings: [{ x0: 0.1, y0: 0.4, x1: 0.4, y1: 0.49 }, { x0: 0.55, y0: 0.4, x1: 0.9, y1: 0.49 }] }).map((f) => f.n)).toEqual([undefined, "Ex-3"]);
+  });
+
+  it("shows it whole, and leaves out the drawing of the next example", () => {
+    const [b] = cut(2, 5);
+    expect(b.y1).toBeLessThan(0.67);
+    expect(b.also).toEqual([cube]);
+    expect(b.without).toHaveLength(1);
+    expect(b.without![0]).toMatchObject({ x0: axes.x0, y0: axes.y0 });
+  });
+
+  it("brings the figure the lines speak of, though the box ends before it", () => {
+    const [b, ...more] = cut(2, 4);
+    expect(more).toEqual([]);
+    expect(b).toMatchObject({ also: [cube] });
+    expect(b.without).toBeUndefined();
+    expect(cut(4, 4)[0].also).toBeUndefined();
+  });
+
+  it("brings one from another page as its own picture, but never a second time", () => {
+    const text = [line("The solution space is a line through the origin (see Figure 1.2.7, for example).", 0.3), line("Its span has the same shape (Figure 1.2.7).", 0.33)];
+    const [own, figure, ...more] = partBoxes([{ page: 40, a: 0, b: 0 }, { page: 40, a: 1, b: 1 }], new Map([[33, page], [40, text]]), new Map([[33, drawings], [40, []]]));
+    expect(own.page).toBe(40);
+    expect(figure.page).toBe(33);
+    expect(figure.y0).toBeLessThan(axes.y0);
+    expect(more.map((b) => b.page)).toEqual([40]);
+  });
+});
+
 describe("the book's part of a week", () => {
   const src = (id: string, path: string, more: Partial<PipelineSource> = {}): PipelineSource =>
     ({ id, path, name: path.split("/").pop()!, class: "readable", state: "new", fingerprint: `${id}-print`, ...more }) as PipelineSource;
@@ -196,7 +250,7 @@ describe("the book's part of a week", () => {
     const tools = {
       outline: vi.fn(async () => outline),
       text: vi.fn(async () => pages),
-      lines: vi.fn(async (_: string, wanted: number[]) => Object.fromEntries(wanted.map((p) => [p, linesOf()]))),
+      lines: vi.fn(async (_: string, wanted: number[]) => Object.fromEntries(wanted.map((p) => [p, { lines: linesOf(), drawings: [] as Rect[] }]))),
       clips: vi.fn(async (_: string, specs: string[]) => specs.map((s) => Buffer.from(s))),
     } satisfies BookTools;
     const warnings: string[] = [];
@@ -235,7 +289,7 @@ describe("the book's part of a week", () => {
   it("shows the model every line with a letter or number in it, and says where answers are as the book does", async () => {
     const maths = ["x + y = 4", "0 = - 6", "1 0 - 2", "5", ".", "-"].map((t, i) => line(t, 0.1 + i * 0.05));
     const t = await setup(async () => picked);
-    t.tools.lines.mockImplementation(async (_: string, wanted: number[]) => Object.fromEntries(wanted.map((p) => [p, p === 16 ? maths : linesOf()])));
+    t.tools.lines.mockImplementation(async (_: string, wanted: number[]) => Object.fromEntries(wanted.map((p) => [p, { lines: p === 16 ? maths : linesOf(), drawings: [] }])));
     t.tools.text.mockResolvedValue(pages.map((x, i) => (i >= 185 ? `19. x = 3\nA${i - 184} Answers\n${x}` : x)));
     const files: Record<string, string>[] = [];
     t.run.mockImplementation((async (task: { files: Record<string, string> }) => { files.push(task.files); return picked; }) as never);

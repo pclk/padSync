@@ -1437,8 +1437,14 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
       seen.add(id);
       return next.flatMap((n) => heirs(n, seen));
     };
+    // Which topic took over was decided from one week's files. A page of another week that only touched
+    // the old topic wasn't among them, so it stays where it is taught.
+    const moved = (concepts: string[]) => {
+      const home = conceptWeek(heirs(concepts[0])[0], byId);
+      return [...new Set(concepts.flatMap((c, i) => heirs(c).filter((h) => !i || h === c || conceptWeek(h, byId) === home)))];
+    };
     for (const [id, b] of done) if (b.units.some((u) => u.concepts.some((c) => !byId.has(c))))
-      done.set(id, { ...b, units: b.units.map((u) => ({ ...u, concepts: [...new Set(u.concepts.flatMap((c) => heirs(c)))] })) });
+      done.set(id, { ...b, units: b.units.map((u) => ({ ...u, concepts: moved(u.concepts) })) });
   }
 
   // Never let file completion order decide duplicate IDs or paired solutions.
@@ -2264,10 +2270,11 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
   const { byConcept, unitById } = await indexEvidence(true);
   // A model can refer to an admitted unit, never supply a path or page number.
   const sourcesById = new Map(req.sources.map(s => [s.id, s]));
+  const taughtIn = (u:PageUnit, weeks?:number[]) => !weeks || (weeks.includes(conceptWeek(u.concepts[0],byId)) &&
+    (!req.sourceWeeks?.[u.sourceId] || weeks.includes(req.sourceWeeks[u.sourceId])));
   const admitted = (u:PageUnit) => {
     const s = sourcesById.get(u.sourceId);
-    if(!s || !done.has(s.id) || !inScope(conceptWeek(u.concepts[0],byId)) ||
-       (scope && req.sourceWeeks?.[s.id] && !scope.includes(req.sourceWeeks[s.id])))return;
+    if(!s || !done.has(s.id) || !taughtIn(u,scope))return;
     if(req.pageRanges?.[s.id] && (!u.page || !pageNumbers(pageRanges(req.pageRanges[s.id])).has(u.page)))return;
     return s;
   };
@@ -2313,6 +2320,8 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     if (!s || u.visual !== "page" || !u.page || protectedSource(s.path)) return;
     return slideTitle((await cachedText(s))?.pages[u.page - 1]);
   };
+  /** What a topic is written from. A page of a week that isn't being made can't be opened: that week teaches it. */
+  const writable = (id: string, weeks = scope) => (byConcept.get(id) ?? []).filter((u) => !u.visual || taughtIn(u,weeks));
   const inspect:Inspect = async (u,region) => {
     const s=admitted(u);
     if(!s)return;
@@ -2451,7 +2460,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     // "(k/n)" lets devices show how far the run is, with a time left (src/lib/course-jobs.ts runFraction).
     deps.progress(`(${k + 1}/${weekOrder.length}) Week ${week}`);
     const concepts = sortConcepts(req.concepts.filter((c) => conceptWeek(c.id, byId) === week &&
-      (primary(c.id).length || (teaching && byConcept.get(c.id)?.some(u => (u.visual && u.image) ||
+      (primary(c.id).length || (teaching && writable(c.id).some(u => (u.visual && u.image) ||
         (u.kind === "passage" && nearby.get(c.id)?.length))))));
     if (!concepts.length) {
       // Nothing left in the week: an empty page, so its old sections go to the orphan tray.
@@ -2489,7 +2498,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
           u.visual === "page" && admitted(u) && weekOf(u.concepts[0]) === week &&
           (!u.sourceWeek || u.sourceWeek === week) && (!req.sourceWeeks?.[u.sourceId] || req.sourceWeeks[u.sourceId] === week)
         ), titleOf) : [];
-        writing = await writeWeek({ lectures, teaching, inspect, readPage, pageTitle: titleOf, ink: deps.ink, concepts, tree: byId, nearby, units: (id) => byConcept.get(id) ?? [], agent: deps.agent, cacheDir: work, reviewer: deps.reviewer ?? JSON.stringify(req.roles?.reviewer), progress: deps.progress, warnings: result.warnings, label, outcome: deps.outcome, cacheOnly, reviewOnly, preview, notes, assessment, ...(writers ? { writers } : {}) });
+        writing = await writeWeek({ lectures, teaching, inspect, readPage, pageTitle: titleOf, ink: deps.ink, concepts, tree: byId, nearby, units: (id) => writable(id), agent: deps.agent, cacheDir: work, reviewer: deps.reviewer ?? JSON.stringify(req.roles?.reviewer), progress: deps.progress, warnings: result.warnings, label, outcome: deps.outcome, cacheOnly, reviewOnly, preview, notes, assessment, ...(writers ? { writers } : {}) });
         missing.push(...(writing.missing ?? []));
       } catch (e) {
         aborted();
@@ -2539,7 +2548,11 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     for (const [id] of [...leans].sort((a, b) => b[1] - a[1])) {
       const w = conceptWeek(id, byId);
       if (!byId.has(id) || w >= week) continue;
-      if (!earlierWriting.has(id)) earlierWriting.set(id, await cachedComposed(byId.get(id)!, byConcept.get(id) ?? [], byId, work, req.notes?.[id], teachingReviewer(teaching, deps.reviewer ?? JSON.stringify(req.roles?.reviewer)), nearby.get(id), assessment));
+      if (!earlierWriting.has(id)) {
+        const saved = (units: PageUnit[]) => cachedComposed(byId.get(id)!, units, byId, work, req.notes?.[id], teachingReviewer(teaching, deps.reviewer ?? JSON.stringify(req.roles?.reviewer)), nearby.get(id), assessment);
+        // Its week may have been made with others, or on its own.
+        earlierWriting.set(id, await saved(byConcept.get(id) ?? []) ?? await saved(writable(id, [w])));
+      }
       const r = earlierWriting.get(id)?.recall[0];
       buildsOn.push({ id, week: w, ...(r ? { q: r.q, a: r.text, cite: r.cite } : {}) });
       if (buildsOn.length >= 6) break;
