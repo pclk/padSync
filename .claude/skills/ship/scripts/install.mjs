@@ -9,7 +9,7 @@
 // every 10 s until --wait-unlock seconds pass. Each install is recorded in ~/.padsync/installs.json
 // with its provisioning profile's expiry date, which expiry.mjs reads.
 
-import { existsSync, mkdirSync, readdirSync, renameSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, renameSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { cap, config, devices, emit, git, parseArgs, pickDevice, readState, REPO, run, wait, writeState } from "../../_lib/padsync.mjs";
@@ -85,13 +85,11 @@ async function setAsideExpiringProfiles(now = Date.now()) {
   return moved.length ? { name: "renew signature", ok: true, detail: `set aside ${moved.length} expiring profile(s); Xcode fetches new ones` } : null;
 }
 
-async function xcodegenIfStale(dir) {
-  const yml = path.join(dir, "project.yml");
-  const proj = readdirSync(dir).find((f) => f.endsWith(".xcodeproj"));
-  const pbx = proj && path.join(dir, proj, "project.pbxproj");
-  if (pbx && existsSync(pbx) && statSync(pbx).mtimeMs >= statSync(yml).mtimeMs) return { name: "xcodegen", ok: "skipped", detail: "project is current" };
-  const r = await run("xcodegen", [], { cwd: dir, timeout: 120_000 });
-  return { name: "xcodegen", ok: r.code === 0, detail: r.code === 0 ? "regenerated" : cap(r.stderr || r.stdout, 400) };
+/** By the list of source files, not project.yml alone: a merge can bring new Swift files (ship.mjs does the same for the Mac). */
+async function xcodegenIfStale() {
+  const r = await run(process.execPath, [path.join(REPO, "scripts/xcodegen-if-stale.mjs"), "ios"], { cwd: REPO, timeout: 120_000 });
+  const made = /Created project/.test(r.stdout + r.stderr);
+  return { name: "xcodegen", ok: r.code !== 0 ? false : made ? true : "skipped", detail: r.code !== 0 ? cap(r.stderr || r.stdout, 400) : made ? "regenerated" : "project is current" };
 }
 
 /**
@@ -129,7 +127,7 @@ export async function installTo(want, { configuration = "Debug", build = true, l
   const derived = path.join(ios, "build");
   const app = path.join(derived, `Build/Products/${configuration}-iphoneos/padSync.app`);
   if (build) {
-    steps.push(await xcodegenIfStale(ios));
+    steps.push(await xcodegenIfStale());
     const renewed = await setAsideExpiringProfiles();
     if (renewed) steps.push(renewed);
     const r = await run(path.join(REPO, "scripts/apple-build.sh"), [
