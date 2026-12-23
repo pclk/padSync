@@ -1,49 +1,30 @@
 import { useState } from "react";
 import type { FolderEntity } from "@/lib/types";
 import type { PipelineResult } from "@/lib/pipeline";
-import { approveWaitingWeek, proposedTopics, rereadWeek, saveAssessment, startWeekTopics, topicsOf } from "@/lib/week-topics";
+import { approveWaitingWeek, proposedTopics, saveAssessment, startWeekTopics } from "@/lib/week-topics";
 
-// A week at a time (src/lib/week-topics.ts): its topics worked out again from what its files teach,
-// and its files read and written again.
+// One week's topics worked out again from what its files teach (src/lib/week-topics.ts).
 
-/** The weeks that have topics, what is in each, and what can be done again. */
-export function CourseWeeks({ course, busy, waiting, onError }: { course: FolderEntity; busy: boolean; waiting: boolean; onError(message: string): void }) {
+/** Proposes a week's topics again. Processing files never does: it files them under the topics you approved. */
+export function TopicsAgain({ course, weeks, disabled, onError }: { course: FolderEntity; weeks: number[]; disabled: boolean; onError(message: string): void }) {
   const [starting, setStarting] = useState(false);
-  const concepts = course.data.course?.concepts ?? [];
-  const weeks = [...new Set(concepts.flatMap((c) => (c.week ? [c.week] : [])))].sort((a, b) => a - b);
-  const run = async (fn: () => Promise<unknown>) => {
+  const start = async (week: number) => {
     setStarting(true);
-    try { await fn(); } catch (e) { onError((e as Error).message); } finally { setStarting(false); }
+    try { await startWeekTopics(course, week); } catch (e) { onError((e as Error).message); } finally { setStarting(false); }
   };
   if (!weeks.length) return null;
-  const off = busy || starting || waiting;
   return (
-    <div className="mt-3" data-testid="course-weeks">
-      <h3 className="text-xs font-semibold text-slate-500">Weeks</h3>
-      <ul className="divide-y divide-slate-100">
-        {weeks.map((week) => {
-          const topics = topicsOf(concepts, week);
-          return (
-            <li key={week} className="flex flex-wrap items-center gap-2 py-1.5">
-              <details className="min-w-0 flex-1">
-                <summary className="cursor-pointer text-slate-700">Week {week} · {topics.length} topic{topics.length === 1 ? "" : "s"}</summary>
-                <ol className="mt-1 space-y-0.5 text-xs text-slate-600">{topics.map((c) => <li key={c.id}>{c.label}</li>)}</ol>
-              </details>
-              <button className="btn btn-ghost btn-sm" disabled={off} title="The Mac reads how every slide of this week begins and proposes its topics again. You review them first."
-                onClick={() => void run(() => startWeekTopics(course, week))}>Work out topics again</button>
-              <button className="btn btn-ghost btn-sm" disabled={off} title="Read this week's files again and write its Overview and Lesson again"
-                onClick={() => void run(() => rereadWeek(course, week))}>Read files again</button>
-            </li>
-          );
-        })}
-      </ul>
-      <Assessment key={course.data.course?.assessment ?? ""} course={course} />
+    <div className="mt-2 flex flex-wrap items-center gap-1 text-xs text-slate-500" role="group" aria-label="Work out topics again" data-testid="topics-again">
+      <span title="The Mac reads how every slide of the week begins and proposes its topics again. You review them first.">Work out topics again</span>
+      {weeks.map((week) => (
+        <button key={week} className="btn btn-ghost btn-sm" disabled={disabled || starting} onClick={() => void start(week)}>Week {week}</button>
+      ))}
     </div>
   );
 }
 
 /** How you're assessed, for the examples and practice on the Lesson pages. */
-function Assessment({ course }: { course: FolderEntity }) {
+export function Assessment({ course }: { course: FolderEntity }) {
   const saved = course.data.course?.assessment ?? "";
   const [text, setText] = useState(saved);
   const save = () => {

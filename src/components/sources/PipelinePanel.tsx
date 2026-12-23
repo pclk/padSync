@@ -1,4 +1,4 @@
-import { CourseWeeks, WeekProposal } from "./WeekTopics";
+import { Assessment, TopicsAgain, WeekProposal } from "./WeekTopics";
 import { CourseModelPicker } from "./CourseModelPicker";
 import { CourseWorkflow } from "./CourseWorkflow";
 import { defaultWorkflow } from "../../../bridge/course-workflow";
@@ -6,7 +6,7 @@ import { selectedTopics } from "@/lib/source-plan";
 import { SourceInspection, useSourceSelection } from "./SourceInspection";
 import { RefreshPreview } from "./RefreshPreview";
 import { ProcessingPresets } from "./ProcessingPresets";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useStoredState } from "@/lib/hooks";
 import {
   approveConcepts,
@@ -164,9 +164,11 @@ export function PipelinePanel({ course, sources, onError, picked = [], onPicked 
             Everything is filed under the course&apos;s concepts. Put the syllabus (and the schedule, if it&apos;s separate) in the course folder, Scan folder, then <strong>Propose concepts</strong>.
           </p>
         ) : (
-          <ConceptTree concepts={concepts} course={course} />
+          <ConceptTree concepts={concepts} course={course}>
+            <TopicsAgain course={course} weeks={weeks.filter((n) => n > 0)} disabled={busy || !!proposal || !!refresh || !!pendingPlan} onError={onError} />
+          </ConceptTree>
         )}
-        <CourseWeeks course={course} busy={busy} waiting={!!proposal || !!refresh || !!pendingPlan} onError={onError} />
+        {!!weeks.length && <Assessment key={course.data.course?.assessment ?? ""} course={course} />}
         {last && <p className="mt-2 whitespace-pre-line text-slate-700" data-testid="pipeline-last">{last}</p>}
         {!!videos && <p className="mt-1 text-xs text-slate-500">{videos} of them {videos === 1 ? "is a recording" : "are recordings"}: the Mac transcribes {videos === 1 ? "it" : "them"} first (a few minutes each), then files what the lecturer says under the concepts.</p>}
         {!!concepts.length && (
@@ -312,7 +314,7 @@ function usePriorities(course: FolderEntity, on: boolean) {
   return list;
 }
 
-function ConceptTree({ concepts, course }: { concepts: CourseConcept[]; course: FolderEntity }) {
+function ConceptTree({ concepts, course, children }: { concepts: CourseConcept[]; course: FolderEntity; children?: ReactNode }) {
   const [open, setOpen] = useState(false);
   const [view, setView] = useStoredState<"tree" | "priority">(`padsync.concepts.view.${course.id}`, "tree");
   const byId = useMemo(() => new Map(concepts.map((c) => [c.id, c])), [concepts]);
@@ -368,6 +370,7 @@ function ConceptTree({ concepts, course }: { concepts: CourseConcept[]; course: 
           ))}
         </ul>
       )}
+      {open && view === "tree" && children}
     </div>
   );
 }
