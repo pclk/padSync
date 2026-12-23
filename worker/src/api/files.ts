@@ -32,8 +32,12 @@ export const pdfMetadata = z.object({
 /** A PDF first kept on one device only. When that device uploads it, it keeps this id, so the pages
  *  that name it stay as they are (rewriting them could beat an edit another device hasn't sent). */
 const keptId = z.string().regex(/^local-[A-Za-z0-9_-]{1,94}$/);
-const createPdf = pdfMetadata.extend({ id: keptId.optional() });
-const documentId = z.union([z.uuid(), keptId]);
+// Scanned course PDFs share a copy by content, including when renamed or in two courses.
+const sourceId = z.string().regex(/^source-[a-f0-9]{64}$/);
+const createPdf = pdfMetadata.extend({ id: z.union([keptId, sourceId]).optional() })
+  .refine(d => !d.id?.startsWith("source-") ||
+    (d.id === `source-${d.sha256}` && d.size < 50_000_000 && /\.pdf$/i.test(d.name)));
+const documentId = z.union([z.uuid(), keptId, sourceId]);
 
 // A PDF's state, in `notebook_pdfs.ready`. Taking `completing` or `deleting` happens inside the
 // room (one request at a time) before R2 is touched, so a complete and an abort (or a sweep) can
@@ -182,6 +186,8 @@ export const files: Area = {
      * iPad's Recently deleted can restore it (docs/native-app-plan.md 6.7); its tombstone's hlc
      * starts with when it was deleted (ms). A room with no notebooks at all is new or not yet
      * imported, not proof that every notebook is gone, so then only abandoned uploads count.
+     * A source copy belongs to all live courses with that fingerprint. Compute the set once
+     * per sweep, and keep the originals of courses still in Recently deleted.
      */
     unreachable(room: RoomContext, a: { limit: number }) {
       const now = room.now();
@@ -192,9 +198,18 @@ export const files: Area = {
            or (p.ready = ${PDF_PENDING} and p.created_at < ?)
            or (p.ready in (${PDF_PENDING}, ${PDF_READY}) and exists (select 1 from entities e where e.id = p.notebook_id and e.kind = 'notebook' and e.deleted = 1
                and cast(substr(e.hlc, 1, 13) as integer) < ?))
-           or (p.ready in (${PDF_PENDING}, ${PDF_READY}) and p.created_at < ? and not exists (select 1 from entities e where e.id = p.notebook_id)
+           or (p.ready in (${PDF_PENDING}, ${PDF_READY}) and p.id not glob 'source-*' and p.created_at < ? and not exists (select 1 from entities e where e.id = p.notebook_id)
                and exists (select 1 from entities e where e.kind = 'notebook'))
-         order by p.created_at limit ?`, now - STUCK, now - DAY, now - DAY, now - 30 * DAY, now - 30 * DAY, a.limit).toArray().map(toPdf);
+           or (p.ready = ${PDF_READY} and p.id glob 'source-*' and p.created_at < ?
+               and p.sha256 not in (
+                 select coalesce(json_extract(s.data, '$.fingerprint'), '') from entities s
+                 join entities f on f.id = s.notebook_id and f.kind = 'folder'
+                 where s.kind = 'source' and s.deleted = 0 and json_extract(s.data, '$.state') is not 'deleted'
+                   and json_extract(f.data, '$.course.code') is not null
+                   and (f.deleted = 0 or cast(substr(f.hlc, 1, 13) as integer) >= ?)
+               ))
+         order by p.created_at limit ?`, now - STUCK, now - DAY, now - DAY, now - 30 * DAY, now - 30 * DAY,
+        now - 30 * DAY, now - 30 * DAY, a.limit).toArray().map(toPdf);
     },
     /** `unreachable`, each marked deleting in the same transaction, so nothing completes them meanwhile.
      *  Stuck deletes (a sweep or abort that stopped half way) are picked up again. */
@@ -251,7 +266,7 @@ export const files: Area = {
           if (body?.action === "sweep") { sweepLater(ctx); return json({ sweeping: true }); }
           if (body?.action === "create") {
             const parsed = createPdf.safeParse(body);
-            if (!parsed.success) return error(400, "Invalid PDF metadata (maximum 100 MiB, 2000 pages)");
+            if (!parsed.success) return error(400, "Invalid PDF metadata (maximum 100 MiB, 2000 pages, course PDFs under 50 MB)");
             sweepLater(ctx);
             const d = parsed.data, id = d.id ?? crypto.randomUUID(), key = await pdfKey(ctx.caller!.login, id);
             if (d.id) {

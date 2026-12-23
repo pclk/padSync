@@ -121,8 +121,15 @@ sets reading depth. In the browser, use **Study pages** for setup and processing
 The panel also has the inspector, run controls, plan, chat and orphan tray.
 
 The native Mac reads available originals from disk. Its SwiftUI views use PDFKit,
-AVKit and a local document reader. The browser uses the bridge's file server with
-a lecture ticket. It can display PDFs, Markdown with maths and course links,
+AVKit and a local document reader. The signed-in Mac app uploads each scanned
+PDF smaller than 50,000,000 bytes from the default course directory. A rename
+keeps the same server copy. A replacement gets a new one after the next scan.
+This works before processing and does not create a notebook.
+
+On iPad, choose **Library → course → Sources** to read originals.
+The iPad and browser use the shared PDF when available. Other files and
+PDFs awaiting upload use the bridge's file server with a lecture ticket.
+The browser can display PDFs, Markdown with maths and course links,
 images, video and audio. `src/lib/pandoc-blocks.ts` handles converted tables and
 layouts. The Sources chat can include the file list and context from the open
 file, including nearby PDF pages. Check that selection before asking a question.

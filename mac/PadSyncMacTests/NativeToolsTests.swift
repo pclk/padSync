@@ -246,6 +246,54 @@ final class NativeToolsTests: XCTestCase {
         XCTAssertEqual(count, before)
     }
 
+    func testCourseOriginalsUploadByFingerprintAfterScan() async throws {
+        let db = try AppDatabase.inMemory(), server = PDFServer(), bytes = try onePage()
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).resolvingSymlinksInPath()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let folder = try MacSourcesModel.courseDirectory("CS", home: home)
+        let file = folder.appendingPathComponent("L1.PDF")
+        let digest = try NativeBridge.extractPDF(data: bytes).sha256
+        let id = "source-" + digest
+        let uploads = MacPDFUploads(database: db, client: MacChatClient(transport: { try await server.answer($0) }),
+                                    home: home, signedIn: { true })
+        func original(_ name: String, _ state: String = "new") -> Entity {
+            row(name, .source, .object(["path": .string(name), "state": .string(state), "origin": "folder",
+                                         "size": .int(Int64(bytes.count)), "fingerprint": .string(digest)]))
+        }
+        let course = row("math", .folder, .object(["course": .object(["code": "CS"])]))
+        try bytes.write(to: home.appendingPathComponent("private.pdf"))
+        try FileManager.default.createSymbolicLink(at: file, withDestinationURL: home.appendingPathComponent("private.pdf"))
+        try db.save([course, original("L1.PDF"), original("private.pdf", "deleted"), original("../private.pdf")])
+        _ = await uploads.pass()
+        let linked = await server.created
+        XCTAssertTrue(linked.isEmpty)
+        try FileManager.default.removeItem(at: file)
+        try Data(repeating: 0, count: bytes.count).write(to: file)
+        _ = await uploads.pass()
+        let changed = await server.created
+        XCTAssertTrue(changed.isEmpty, "same size, different version")
+        try bytes.write(to: file)
+        await server.set(online: false)
+        let offline = await uploads.pass()
+        XCTAssertFalse(offline)
+        await server.set(online: true)
+        _ = await uploads.pass()
+        _ = await uploads.pass()
+        let stored = await server.stored
+        let created = await server.created
+        XCTAssertEqual(stored, [id])
+        XCTAssertEqual(created.count, 1)
+        XCTAssertEqual(created.first?.str("notebookId"), "math")
+        XCTAssertNil(uploads.status)
+
+        try db.save([original("L1.PDF", "deleted")])
+        _ = await uploads.pass()
+        try db.save([original("L1.PDF")])
+        _ = await uploads.pass()
+        let afterRestore = await server.created
+        XCTAssertEqual(afterRestore.count, 2, "check again in case the server swept the unreferenced file")
+    }
+
     func testDeletedNotebooksAndOtherMacsPDFsAreNotSent() async throws {
         let db = try AppDatabase.inMemory(), server = PDFServer()
         let here = "local-\(UUID().uuidString)"

@@ -10,6 +10,7 @@
 // than the ~4 minutes after which WebKit throttles a hidden page hard (docs/mac-app-plan.md §7).
 // MAC_APP points at a built padSync.app; without it the Debug build in mac/build is updated incrementally
 // (xcodegen and Xcode). The app's window appears on this Mac while the check runs.
+import { createHash } from "node:crypto";
 import { execFileSync, spawn } from "node:child_process";
 import { rmSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import os from "node:os";
@@ -443,7 +444,7 @@ try {
   app = spawn(binary, ["-nativeShell", "-testControlPort", String(PORT), "-noBridgeMenu", "-ApplePersistenceIgnoreState", "YES",
     "-padsync.notebook.outline", "YES", "-padsync.mac.showChat", "YES"], {
     // The bridge set-up below writes its config here, never to ~/.config/padsync.
-    env: { ...process.env, PADSYNC_TEST_BASE_URL: BASE, PADSYNC_TEST_SESSION: sessionToken(), PADSYNC_BRIDGE_CONFIG: path.join(work, "bridge.json") },
+    env: { ...process.env, PADSYNC_TEST_BASE_URL: BASE, PADSYNC_TEST_SESSION: sessionToken(), PADSYNC_TEST_HOME: work, PADSYNC_BRIDGE_CONFIG: path.join(work, "bridge.json") },
     stdio: ["ignore", "ignore", "pipe"],
   });
   app.stderr.on("data", (d) => { if (process.env.DEBUG) process.stderr.write(d); });
@@ -640,8 +641,32 @@ try {
     }
   }
 
+  // Add a scanned original after launch. Only the native Mac has the file.
+  const course = "course-" + notebook, source = "original-" + notebook;
+  const folder = path.join(work, "padSync", "Courses", "CS1231", "Week 2");
+  const bytes = pdf("Course original " + notebook), fingerprint = createHash("sha256").update(bytes).digest("hex");
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(path.join(folder, "Notes.PDF"), bytes);
+  const now = Date.now();
+  await api("POST", "/api/sync", { since: 0, events: [], changes: [{
+    id: source, kind: "source", notebookId: course, parentId: "", deleted: 0, hlc: `${now}-0001-maccheck`,
+    data: { name: "Notes.PDF", path: "Week 2/Notes.PDF", size: bytes.length, state: "new", class: "readable", origin: "folder",
+      fingerprint, modifiedAt: now, addedAt: now, seenAt: now },
+  }] });
+  const stored = await until(async () => {
+    const res = await fetch(`${BASE}/api/pdfs?id=source-${fingerprint}`, { headers: { cookie: `padsync_session=${sessionToken()}` } });
+    return res.ok && (await res.json()).sha256 === fingerprint;
+  }, 20_000);
+  check(!!stored, "Mac automatically uploads the scanned PDF without processing the course");
   await closeApp();
   await opensOnIpad(imported);
+  if (stored) {
+    await ipad.page.goto(`${BASE}/sources?course=${course}`);
+    await ipad.page.getByLabel("Original file", { exact: true }).selectOption(source, { timeout: 20_000 });
+    const preview = ipad.page.locator("[data-pdf-preview] canvas").first();
+    await preview.waitFor({ state: "attached", timeout: 20_000 });
+    check(await preview.evaluate(canvas => canvas.width > 0), "a signed-in tablet reads the course PDF with the Mac closed");
+  }
 } finally {
   await closeApp();
   process.off("exit", stopApp);

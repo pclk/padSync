@@ -281,6 +281,7 @@ final class MacAppModel {
         self.thumbs = MacThumbnails(store: store)
 
         webController.onCourseJobs = { [weak self] in self?.sources.updateJobs($0) }
+        sources.onFilesChanged = { [weak store] in store?.courseFilesChanged() }
         sources.chat.openCitation = { [weak self] in self?.openCitation($0) }
         let cards = self.cards
         cards.remote.socket = store.socket

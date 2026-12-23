@@ -5,12 +5,12 @@ import SwiftUI
 import WebKit
 
 /// A course for offline study on this device (plan 6.4, port of src/lib/course-offline.ts): its
-/// notebooks, pages, cards and the PDFs its pages are drawn on. Readiness comes from what this
+/// notebooks, pages, cards, PDF backgrounds and small course originals. Readiness comes from what this
 /// device holds, so a PDF added later, or one the download couldn't get, is named. The record is
 /// kept in this device's meta under the web's key; nothing here syncs. Course set-up and jobs stay
 /// on the Mac: their status shows read-only.
 @MainActor @Observable
-final class CourseOffline {
+final class CourseOffline: Identifiable {
     struct MissingPdf: Sendable, Equatable, Identifiable {
         var documentId: String
         var name: String
@@ -38,6 +38,7 @@ final class CourseOffline {
     }
 
     let courseId: String
+    private(set) var sources: [CourseSource] = []
     private(set) var readiness: Readiness?
     private(set) var progress: (done: Int, total: Int, current: String?)?
     private(set) var jobs: [Job] = []
@@ -123,10 +124,23 @@ final class CourseOffline {
         return out
     }
 
+    nonisolated static func originals(_ db: Database, courseId: String) throws -> [CourseSource] {
+        guard let course = try Entity.fetchOne(db, key: courseId), course.kind == .folder, !course.deleted,
+              let code = course.data["course"]?["code"]?.string else { return [] }
+        return try Entity.fetchAll(db, sql: "SELECT * FROM entity WHERE kind = 'source' AND notebookId = ? AND deleted = 0",
+                                   arguments: [courseId])
+            .compactMap { CourseSource($0, code: code) }
+            .sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
+    }
+
     /// `inspectCourseReadiness`.
     func inspect() async {
         let courseId = courseId
-        guard let (c, record) = try? await database.writer.read({ db in (try Self.contents(db, courseId: courseId), try AppDatabase.meta(db, Self.recordKey(courseId))) }) else { return }
+        guard let (c, record, files) = try? await database.writer.read({ db in
+            (try Self.contents(db, courseId: courseId), try AppDatabase.meta(db, Self.recordKey(courseId)),
+             try Self.originals(db, courseId: courseId))
+        }) else { return }
+        sources = files
         let titles = Dictionary(c.notebooks.map { ($0.id, $0.title) }, uniquingKeysWith: { a, _ in a })
         activities = (try? await database.writer.read { db in
             try Row.fetchAll(db, sql: """
@@ -138,8 +152,13 @@ final class CourseOffline {
                     return Activity(id: row["id"], title: book + " · " + ((row["title"] as String?) ?? "Activity"), code: code)
                 }
         }) ?? []
-        let all = c.pdfs.map { MissingPdf(documentId: $0.documentId, name: $0.name, notebookId: $0.notebookId, notebookTitle: titles[$0.notebookId] ?? "Untitled") }
+        var all = c.pdfs.map { MissingPdf(documentId: $0.documentId, name: $0.name, notebookId: $0.notebookId, notebookTitle: titles[$0.notebookId] ?? "Untitled") }
             .sorted { Library.localeCompare($0.notebookTitle, $1.notebookTitle) != 0 ? Library.localeCompare($0.notebookTitle, $1.notebookTitle) < 0 : Library.localeCompare($0.name, $1.name) < 0 }
+        var seen = Set(all.map(\.documentId))
+        for file in files {
+            guard let id = file.documentId, seen.insert(id).inserted else { continue }
+            all.append(MissingPdf(documentId: id, name: file.path, notebookId: courseId, notebookTitle: "Sources"))
+        }
         let failures = record?["failures"]?.object ?? [:]
         let missing = all.filter { !hasPdf($0.documentId) }.map { p -> MissingPdf in
             var p = p
@@ -271,6 +290,9 @@ struct CourseBar: View {
                     .accessibilityLabel("Course options")
                 }
                 if let current = course.progress?.current { Text("Downloading \(current)…").font(.caption).foregroundStyle(.secondary) }
+                Button("Sources (\(course.sources.count))", systemImage: "doc.on.doc") { model.sourceCourse = course }
+                    .buttonStyle(.bordered)
+                    .accessibilityIdentifier("course-sources")
                 if !course.activities.isEmpty {
                     Menu {
                         ForEach(course.activities) { item in

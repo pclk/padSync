@@ -2,9 +2,13 @@ import type { BundleFile } from "./context";
 import type { LecternHost } from "./lectern";
 import type { SourceEntity } from "./types";
 
-// The Sources page's preview and chat (components/sources): a course's files stay on the Mac and are
-// read from the bridge's server (bridge/lectern.ts, /files/<course>/<path>) with the same ticket as
-// the lectures.
+// The Mac app publishes each small PDF under its scanned fingerprint. Other files
+// and PDFs awaiting upload use the bridge with the same ticket as the lectures.
+export function sourcePdfId(source: SourceEntity): string | undefined {
+  const { path, state, size, fingerprint } = source.data;
+  return !source.deleted && state !== "deleted" && /\.pdf$/i.test(path) && size >= 5 && size < 50_000_000 && /^[a-f0-9]{64}$/.test(fingerprint)
+    ? `source-${fingerprint}` : undefined;
+}
 
 export type PreviewKind = "pdf" | "image" | "video" | "audio" | "markdown" | "text" | "none";
 

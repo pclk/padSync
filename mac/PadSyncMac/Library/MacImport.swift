@@ -62,9 +62,16 @@ enum MacImportFile {
     /// already use it, which the server then stores it under; otherwise the server picks the id.
     @MainActor static func upload(_ data: Data, _ pdf: NativeBridge.ExtractedPDF, name: String, notebook: String, id kept: String? = nil,
                                   client: MacChatClient = .init(), progress: (String) -> Void) async throws -> String {
+        try await upload(data, sha256: pdf.sha256, pageCount: pdf.pages.count, name: name, notebook: notebook, id: kept,
+                         client: client, progress: progress)
+    }
+
+    /// Course originals need only a page count, never a full extraction of every page's text.
+    @MainActor static func upload(_ data: Data, sha256: String, pageCount: Int, name: String, notebook: String, id kept: String?,
+                                  client: MacChatClient, progress: (String) -> Void) async throws -> String {
         var create: [String: JSONValue] = [
             "action":"create", "notebookId":.string(notebook), "name":.string(name), "size":.int(Int64(data.count)),
-            "pageCount":.int(Int64(pdf.pages.count)), "sha256":.string(pdf.sha256)
+            "pageCount":.int(Int64(pageCount)), "sha256":.string(sha256)
         ]
         if let kept { create["id"] = .string(kept) }
         let response = try await client.json("/api/pdfs", method: "POST", body: .object(create))

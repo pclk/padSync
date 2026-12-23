@@ -235,8 +235,7 @@ count Unicode code points. See [Chat, sub-agents and voice](#md-chat-sub-agents-
 
 ![A 19 MiB PDF uses two 8 MiB parts and a 3 MiB final part. Completion checks part sizes, total length and the PDF signature.](figures/upload-parts.svg)
 
-`api/files.ts` keys [[R2|r2]] objects by login hash and server-generated
-random id, independent of filenames.
+`api/files.ts` keys [[R2|r2]] objects by login hash and document id, independent of filenames.
 
 - **Upload.** A [[multipart upload|multipart-upload]] uses one-hour
   [[signed URLs|presigned-url]] for `PUT /api/pdfs/:id/parts/:n`. The Worker
@@ -246,6 +245,10 @@ random id, independent of filenames.
 - **Kept PDFs.** A PDF saved on one device only has a `local-` id. When that device
   uploads it, `create` takes that id, so no page changes. A repeat returns `ready`.
   Different bytes under the same id are refused.
+- **Course PDFs.** The id is `source-` followed by the scan's SHA-256 fingerprint.
+  Each must be smaller than 50,000,000 bytes. Two courses can share the same
+  file. Cleanup considers copies older than 30 days and checks every course
+  for a matching live source, including courses still in Recently deleted.
 - **Download.** `/api/pdfs/:id/file` supports ranges for five minutes per URL.
   Verify the original before caching.
 - **Cleanup.** Reclaim abandoned uploads after a day. Allow 30 days for completed

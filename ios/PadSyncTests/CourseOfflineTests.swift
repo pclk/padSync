@@ -80,3 +80,38 @@ extension CourseOfflineTests {
         #expect(revs == [LayoutRevision.revision(printed, index: 1)])
     }
 }
+
+extension CourseOfflineTests {
+    @Test func scannedOriginalsUsePerFileLimitAndShareOfflineCopies() async throws {
+        let db = try seed()
+        let files = Files(), hash = String(repeating: "a", count: 64), next = String(repeating: "b", count: 64)
+        let c = course(db, files)
+        func source(_ path: String, _ size: Int64, _ fingerprint: String, state: String = "new", course: String = "course") -> Entity {
+            Entity(id: path, kind: .source, notebookId: course, parentId: "",
+                   data: .object(["path": .string(path), "origin": "folder", "state": .string(state),
+                                  "size": .int(size), "fingerprint": .string(fingerprint)]),
+                   hlc: "", deleted: false, dirty: true)
+        }
+        try db.save([source("L10.pdf", 49_999_999, hash), source("L2.PDF", 35_000_000, next),
+                     source("Slides/L2.pdf", 35_000_000, next), source("Big.pdf", 50_000_000, next),
+                     source("Video.mp4", 500, hash), source("Wrong.pdf", 500, hash, course: "other"),
+                     source("Gone.pdf", 500, hash, state: "deleted"), source("../outside.pdf", 500, hash)])
+        await c.inspect()
+        #expect(c.sources.map(\.path) == ["Big.pdf", "L2.PDF", "L10.pdf", "Slides/L2.pdf", "Video.mp4"])
+        #expect(c.sources.compactMap(\.documentId) == ["source-" + next, "source-" + hash, "source-" + next])
+        #expect(c.readiness?.pdfsTotal == 5)
+        files.fail = ["source-" + hash]
+        c.download()
+        while c.busy { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(c.readiness?.missing.map(\.name) == ["L10.pdf"])
+        #expect(files.fetched.filter { $0 == "source-" + next }.count == 1)
+        files.fail = []
+        c.download()
+        while c.busy { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(c.readiness?.status == .ready)
+        try db.save([source("L10.pdf", 1_000, String(repeating: "c", count: 64), state: "changed")])
+        await c.inspect()
+        #expect(c.readiness?.status == .partial)
+        #expect(c.readiness?.missing.first?.documentId == "source-" + String(repeating: "c", count: 64))
+    }
+}

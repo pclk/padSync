@@ -40,6 +40,7 @@ struct CitationViewer: View {
     @State private var resolution: Citations.Resolution?
     @State private var host: LecternHost?
     @State private var section: Entity?
+    @State private var original: URL?
 
     /// Opens a notebook page through the one route (padsync://notebook/<id>?section=…).
     static func openPage(_ notebookId: String, _ sectionId: String) {
@@ -120,6 +121,7 @@ struct CitationViewer: View {
     }
 
     private func pdfSource(_ via: String) -> URL? {
+        if let original { return original }
         if via == "cached-pdf", let id = anchor["documentId"]?.string { return PDFFiles.fileURL(for: id) }
         if via == "bridge-file", let host, let course = anchor["course"]?.string, let path = anchor["path"]?.string { return host.file(course: course, path: path) }
         return nil
@@ -128,13 +130,21 @@ struct CitationViewer: View {
     private func resolve() async {
         let kind = anchor["kind"]?.string
         let needsHost = kind == "recording" || (kind != "section" && anchor["course"]?.string != nil && anchor["path"]?.string != nil)
-        if needsHost { host = await LecternHost.fetch() }
         let sourceId = anchor["sourceId"]?.string
         let sectionId = anchor["sectionId"]?.string
         let (source, sec) = (try? await database.writer.read { db in
             (try sourceId.flatMap { try Entity.filter(key: $0).fetchOne(db) }, try sectionId.flatMap { try Entity.filter(key: $0).fetchOne(db) })
         }) ?? (nil, nil)
         section = sec
+        if (kind == "pdf" || kind == "slide"), let source,
+           let code = anchor["course"]?.string, let file = CourseSource(source, code: code),
+           let id = file.documentId, anchor["documentId"]?.string == nil,
+           (try? await PDFStore.shared.prefetch(id)) != nil {
+            original = PDFFiles.localURL(id)
+            resolution = .ready("cached-pdf")
+            return
+        }
+        if needsHost { host = await LecternHost.fetch() }
         let env = Citations.Env(
             sourceState: { _ in source.map { $0.deleted || $0.data["state"]?.string == "deleted" ? "deleted" : "live" } },
             pdfCached: { PDFFiles.hasLocalFile($0) },
@@ -190,7 +200,7 @@ private struct PDFPageView: View {
 }
 
 /// A recording from the cited moment.
-private struct RecordingView: View {
+struct RecordingView: View {
     let url: URL
     let start: Double
     @State private var player: AVPlayer?

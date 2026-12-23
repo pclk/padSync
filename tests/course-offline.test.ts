@@ -55,6 +55,19 @@ beforeEach(async () => {
 });
 
 describe("readiness", () => {
+  it("includes the scanned PDF originals below 50 MB once per fingerprint", async () => {
+    const { adapter, fetched } = fakePdfs();
+    const source = (path: string, size: number, hash: string, state = "new") =>
+      newEntity("source", COURSE, "", { path, name: path, origin: "folder", state, size, fingerprint: hash.repeat(64) });
+    await putEntities([source("L1.PDF", 49_999_999, "a"), source("Again.pdf", 49_999_999, "a"),
+      source("L2.pdf", 49_999_999, "b"), source("Book.pdf", 50_000_000, "c"), source("Gone.pdf", 123, "d", "deleted"),
+      source("Audio.mp3", 345, "e")]);
+    const r = await downloadCourseOffline(COURSE, { pdfs: adapter });
+    expect(r.pdfsTotal).toBe(5);
+    expect(fetched.filter(id => id.startsWith("source-")).sort()).toEqual(["source-" + "a".repeat(64), "source-" + "b".repeat(64)]);
+  });
+
+
   it("counts the course's notebooks, PDFs (each once) and cards, and nothing outside it", async () => {
     const { adapter } = fakePdfs();
     const r = await inspectCourseReadiness(COURSE, { pdfs: adapter });

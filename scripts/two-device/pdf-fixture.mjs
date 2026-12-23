@@ -32,9 +32,9 @@ export async function api(path, init = {}) {
 }
 
 /** Uploads a PDF as the import does: create, its parts, complete. Returns its document id. */
-export async function upload(bytes, name, notebookId) {
+export async function upload(bytes, name, notebookId, { source = false } = {}) {
   const sha256 = createHash("sha256").update(bytes).digest("hex");
-  const made = await api("/api/pdfs", { method: "POST", body: JSON.stringify({ action: "create", notebookId, name, size: bytes.length, pageCount: 1, sha256 }) });
+  const made = await api("/api/pdfs", { method: "POST", body: JSON.stringify({ action: "create", notebookId, name, size: bytes.length, pageCount: 1, sha256, ...(source ? { id: "source-" + sha256 } : {}) }) });
   for (const url of made.urls) {
     const res = await fetch(new URL(url, BASE), { method: "PUT", body: bytes });
     assert.ok(res.ok, `part ${res.status}`);

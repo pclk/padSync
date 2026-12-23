@@ -108,7 +108,10 @@ final class MacStore {
             makeRequest: { await Server.syncSocketRequest() }
         )
         notebookConnection = NotebookConnection(link: self.socket.nearby, key: "padsync.mac.nearby")
-        pdfUploads = MacPDFUploads(database: self.database)
+        // A local test room must never publish files from the real course library.
+        let home = Server.testBase == nil ? FileManager.default.homeDirectoryForCurrentUser
+            : URL(fileURLWithPath: ProcessInfo.processInfo.environment["PADSYNC_TEST_HOME"] ?? "/nonexistent")
+        pdfUploads = MacPDFUploads(database: self.database, home: home)
         wireSocket()
         observePendingCards()
     }
@@ -126,6 +129,10 @@ final class MacStore {
         sync.start()
         socket.active = true
         pdfUploads.start() // also when WebSockets are blocked and the room never goes live
+    }
+
+    func courseFilesChanged() {
+        if started { pdfUploads.start() }
     }
 
     private func ensureStaleStrokeCleanerRunning() {

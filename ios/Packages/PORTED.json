@@ -75,7 +75,7 @@
     {
       "ts": "src/lib/chat-api.ts",
       "swift": "ios/Packages/PadModel/Sources/PadModel/ChatTurns.swift",
-      "sha256": "382d22f1567d643a00431f26aa49f920119d96e0981e5fbc49031914ab51b7e7"
+      "sha256": "b58d896837be291816b913368382e61dbd37193c3cd28346fac06e4388f3d648"
     },
     {
       "ts": "src/lib/hints.ts",

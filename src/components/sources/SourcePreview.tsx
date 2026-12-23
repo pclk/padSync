@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import type { PDFDocumentProxy } from "pdfjs-dist";
-import { pdfEngine } from "@/lib/pdf";
-import { previewKind, sourceFileUrl } from "@/lib/source-files";
+import { loadPdfBlob, pdfEngine } from "@/lib/pdf";
+import { previewKind, sourceFileUrl, sourcePdfId } from "@/lib/source-files";
 import { MarkdownPreview } from "./MarkdownPreview";
 import type { LecternHost } from "@/lib/lectern";
 import type { SourceEntity } from "@/lib/types";
 
-// The Sources page's middle (SourcesView): the file picked on the left, read from the Mac's bridge.
+// The Sources page's middle (SourcesView): the file picked on the left, read from the PDF store or the Mac's bridge.
 // PDFs render page by page as they scroll into view; the page on screen and its text go to the
 // chat (`onText`). Text shows as it is, Markdown as a document (MarkdownPreview), pictures, videos and
 // audio play from the bridge; anything else says what it is.
@@ -16,23 +16,26 @@ export type PreviewText = { label: string; body: string } | null;
 
 export function SourcePreview({ host, course, source, onText, onOpenPath, location }: {
   location?: {page?: number; seconds?: number};
-  host: LecternHost;
+  host: LecternHost | null;
   course: string;
   source: SourceEntity;
   onText(t: PreviewText): void;
   /** Opens another course file (a Markdown link to it); false when there is none at that path. */
   onOpenPath?(path: string): boolean;
 }) {
-  const url = sourceFileUrl(host, course, source.data.path);
   const media = useRef<HTMLMediaElement | null>(null);
   useEffect(() => {
     if (media.current && location?.seconds != null) media.current.currentTime = location.seconds;
   }, [location]);
   const kind = previewKind(source.data.name);
   if (source.data.state === "deleted") return <Empty>This file is gone from the course folder on the Mac.</Empty>;
+  const url = host ? sourceFileUrl(host, course, source.data.path) : "";
+  if (kind === "pdf") {
+    const id = sourcePdfId(source);
+    return <PdfPreview key={`${id}:${url}`} id={id} url={url} onText={onText} location={location} />;
+  }
+  if (!host) return <Empty>Connect the Mac bridge to view this file.</Empty>;
   switch (kind) {
-    case "pdf":
-      return <PdfPreview key={url} url={url} onText={onText} location={location} />;
     case "markdown":
     case "text":
       return (
@@ -113,7 +116,7 @@ function TextPreview({ url, markdown, onText, children }: { url: string; markdow
 /** Pages either side of the one on screen that the chat also gets. */
 const CONTEXT_PAGES = 1;
 
-function PdfPreview({ url, onText, location }: { location?: {page?:number}; url: string; onText(t: PreviewText): void }) {
+function PdfPreview({ id, url, onText, location }: { id?: string; location?: {page?:number}; url: string; onText(t: PreviewText): void }) {
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null);
   const [ratio, setRatio] = useState(1.294);
   const [error, setError] = useState("");
@@ -124,8 +127,19 @@ function PdfPreview({ url, onText, location }: { location?: {page?:number}; url:
   useEffect(() => {
     let live = true;
     let loaded: PDFDocumentProxy | null = null;
+    const controller = new AbortController();
     void pdfEngine()
-      .then((pdf) => pdf.getDocument({ url, disableAutoFetch: true }).promise)
+      .then(async (pdf) => {
+        if (id) {
+          try {
+            const data = await (await loadPdfBlob(id, controller.signal)).arrayBuffer();
+            return pdf.getDocument({ data }).promise;
+          } catch {
+            if (!url || !live) throw new Error("Open padSync on the Mac to finish uploading this file.");
+          }
+        }
+        return pdf.getDocument({ url, disableAutoFetch: true }).promise;
+      })
       .then(async (d) => {
         loaded = d;
         if (!live) return void d.loadingTask.destroy();
@@ -136,9 +150,10 @@ function PdfPreview({ url, onText, location }: { location?: {page?:number}; url:
       .catch((e: Error) => live && setError(`Couldn't open the PDF: ${e.message}`));
     return () => {
       live = false;
+      controller.abort();
       void loaded?.loadingTask.destroy();
     };
-  }, [url]);
+  }, [id, url]);
 
   useEffect(() => {
     const el = scroller.current;
@@ -175,7 +190,7 @@ function PdfPreview({ url, onText, location }: { location?: {page?:number}; url:
   }, [doc, page, onText]);
 
   if (error) return <Empty>{error}</Empty>;
-  if (!doc) return <Empty>Opening the PDF from the Mac…</Empty>;
+  if (!doc) return <Empty>Opening the PDF…</Empty>;
   const jump = (n: number) => scroller.current?.querySelector(`[data-page="${Math.min(doc.numPages, Math.max(1, n))}"]`)?.scrollIntoView();
   return (
     <div className="relative h-full">
