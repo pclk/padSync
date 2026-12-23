@@ -5,7 +5,7 @@ import Testing
 struct LibraryTests {
     private func folders(_ v: JSONValue?) -> [String: LibraryFolder] {
         Dictionary(uniqueKeysWithValues: (v?.array ?? []).map { f in
-            (f["id"]!.string!, LibraryFolder(id: f["id"]!.string!, name: f["name"]!.string!, folderId: f["folderId"]?.string))
+            (f["id"]!.string!, LibraryFolder(id: f["id"]!.string!, name: f["name"]!.string!, folderId: f["folderId"]?.string, archivedAt: f["archivedAt"]?.int))
         })
     }
 
@@ -31,6 +31,11 @@ struct LibraryTests {
                 #expect(got == (c.output.array ?? []).compactMap(\.string), "\(c.name)")
             case "isWithin":
                 #expect(Library.isWithin(input["id"]!.string!, input["ancestor"]!.string!, folders: folders(input["folders"])) == c.output.bool, "\(c.name)")
+            case "archivedFolders":
+                #expect(Library.archivedFolders(folders(input["folders"])).sorted() == (c.output.array ?? []).compactMap(\.string), "\(c.name)")
+            case "isHidden":
+                let all = folders(input["folders"])
+                #expect(Library.isHidden(input["id"]!.string!, from: input["open"]!.string!, archived: Library.archivedFolders(all), folders: all) == c.output.bool, "\(c.name)")
             case "edited":
                 let got = Library.edited(input["at"]!.int!, now: input["now"]!.int!)
                 if case .date = got { #expect(c.output.string == "date", "\(c.name)") } else { #expect(got.text == c.output.string, "\(c.name)") }

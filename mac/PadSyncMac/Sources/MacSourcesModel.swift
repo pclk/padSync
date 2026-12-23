@@ -190,9 +190,11 @@ final class MacSourcesModel {
 
     nonisolated static func read(_ db: Database) throws -> ([LibraryFolder], [String: [SourceItem]], [String: Materials]) {
         let folderRows = try Entity.fetchAll(db, sql: "SELECT * FROM entity WHERE kind = 'folder' AND deleted = 0")
-        let courses = Library.sortFolders(
-            folderRows.map { LibraryFolder(id: $0.id, data: $0.data) }.filter { $0.courseCode != nil }
-        )
+        let folders = Dictionary(folderRows.map { ($0.id, LibraryFolder(id: $0.id, data: $0.data)) }, uniquingKeysWith: { a, _ in a })
+        // Archived courses go last, so the first course is one in use.
+        let archived = Library.archivedFolders(folders)
+        let all = Library.sortFolders(folders.values.filter { $0.courseCode != nil })
+        let courses = all.filter { !archived.contains($0.id) } + all.filter { archived.contains($0.id) }
 
         let sourceRows = try Entity.fetchAll(db, sql: "SELECT * FROM entity WHERE kind = 'source' AND deleted = 0")
         var grouped: [String: [SourceItem]] = [:]

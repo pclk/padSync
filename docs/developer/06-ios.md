@@ -15,8 +15,9 @@ Printed pages use shared [[layout artifacts|artifact]] or native layouts.
 
 ## How the app is put together
 
-The iPad sidebar opens Library, Books, Today, Cards and folders. The iPhone
-opens on Cards with tabs for Capture and Jobs. `NotebookScreen` hosts the
+The iPad sidebar opens Library, Books, Today, Cards and folders. Touch and hold a folder
+to archive it. **Archive** then appears in the sidebar, and at the end of the iPhone's
+read-only Library. The iPhone opens on Cards with tabs for Capture and Jobs. `NotebookScreen` hosts the
 full-screen notebook. Both use the same native account and PadData store
 (`entity`, `event`, `meta` and `revision`). The share extension and widgets
 exchange files and state through the app group.

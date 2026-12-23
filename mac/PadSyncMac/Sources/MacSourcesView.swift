@@ -217,7 +217,7 @@ struct MacSourcesView: View {
         let counts = Dictionary(grouping: files.filter(\.needsProcessing), by: { assignments[$0.id] ?? 0 }).mapValues(\.count)
         return VStack(alignment: .leading, spacing: 0) {
             PadMenu {
-                ForEach(model.courses) { c in
+                ForEach(app.library.snapshot.courses) { c in
                     Button((c.courseCode ?? "") + " · " + c.name) { model.selectedCourseId = c.id; browse(nil) }
                 }
                 Divider()

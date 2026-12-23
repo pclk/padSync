@@ -2,7 +2,7 @@ import { useLiveQuery } from "dexie-react-hooks";
 import { Link } from "react-router";
 import { useSyncExternalStore, type DragEvent, type ReactNode } from "react";
 import { isGuest } from "@/lib/guest";
-import { folderOf, sortFolders } from "@/lib/library";
+import { archivedFolders, folderOf, sortFolders } from "@/lib/library";
 import { courseSources, pendingFiles } from "@/lib/sources";
 import { LABELS as JOB_LABELS, useCourseJobs } from "@/lib/course-jobs";
 import type { FolderEntity, NotebookEntity, SourceEntity } from "@/lib/types";
@@ -23,6 +23,8 @@ export interface DropHandlers {
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 /** The library's "folder" when the Books shelf is open (Bookshelf.tsx). */
 export const BOOKS = "books";
+/** The library's "folder" when the Archive is open (ArchiveList.tsx). */
+export const ARCHIVE = "archive";
 export const FOLDER_KEY = "padsync.library.folder";
 export const sourcesHref = (courseId: string) => `/sources?course=${encodeURIComponent(courseId)}`;
 
@@ -32,12 +34,14 @@ const rowClass = (here: boolean, drop: boolean) =>
     : here ? "bg-slate-100 font-medium text-slate-900"
     : "text-slate-700 hover:bg-slate-50"}`;
 
-export function LibrarySidebar({ folders, path, shelf, recent = [], busyCourses, ipad, resume, sync, dropHandlers, dropTarget, onOpen, onOpenNotebook, onNewCourse, onNewFolder }: {
+export function LibrarySidebar({ folders, path, shelf, archive = false, recent = [], busyCourses, ipad, resume, sync, dropHandlers, dropTarget, onOpen, onOpenNotebook, onNewCourse, onNewFolder }: {
   folders: FolderEntity[];
   /** The open folder's path from the top level; empty at the top level. */
   path: FolderEntity[];
   recent?: NotebookEntity[];
   shelf: boolean;
+  /** The Archive is open. */
+  archive?: boolean;
   /** Courses with a job running on the Mac. */
   busyCourses: ReadonlySet<string>;
   /** The notebook open on the iPad, to follow from here. */
@@ -55,15 +59,17 @@ export function LibrarySidebar({ folders, path, shelf, recent = [], busyCourses,
 }) {
   const guest = useSyncExternalStore(noSubscribe, isGuest, () => false);
   const byId = new Map(folders.map((f) => [f.id, f]));
-  const current = shelf ? BOOKS : path.at(-1)?.id ?? "";
+  const archived = archivedFolders(byId);
+  const putAway = path.some((f) => archived.has(f.id));
+  const current = shelf ? BOOKS : archive || putAway ? ARCHIVE : path.at(-1)?.id ?? "";
   const onPath = new Set(path.map((f) => f.id));
-  const top = sortFolders(folders.filter((f) => !folderOf(f, byId)));
+  const top = sortFolders(folders.filter((f) => !folderOf(f, byId) && !archived.has(f.id)));
   // One tree: courses first, then folders (P-16).
   const tree = [...top.filter((f) => f.data.course?.code), ...top.filter((f) => !f.data.course?.code)];
 
   // The open folder's ancestors unfold, so where you are shows in the sidebar too.
   const row = (f: FolderEntity, depth: number): ReactNode => {
-    const children = onPath.has(f.id) ? sortFolders(folders.filter((c) => folderOf(c, byId) === f.id)) : [];
+    const children = onPath.has(f.id) ? sortFolders(folders.filter((c) => folderOf(c, byId) === f.id && !archived.has(c.id))) : [];
     const course = !!f.data.course?.code;
     return (
       <li key={f.id}>
@@ -151,6 +157,11 @@ export function LibrarySidebar({ folders, path, shelf, recent = [], busyCourses,
 
       {/* In guest mode its banner sits in the bottom-left corner: Settings stays clear above it. */}
       <div className={`mt-auto border-t border-slate-200 pt-3${guest ? " pb-12" : ""}`}>
+        {(archived.size > 0 || archive) && (
+          <button type="button" onClick={() => onOpen(ARCHIVE)} aria-current={current === ARCHIVE ? "page" : undefined} className={rowClass(current === ARCHIVE, false)}>
+            <Icon name="archive" className="shrink-0" />Archive
+          </button>
+        )}
         <Link to="/settings" className={rowClass(false, false)}><Icon name="settings" className="shrink-0" />Settings</Link>
       </div>
     </nav>

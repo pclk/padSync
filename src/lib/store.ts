@@ -3,6 +3,8 @@ import { nanoid } from "nanoid";
 import { db, deviceId, writerId } from "./db";
 import { blankPage, withPaper, type PaperChoice } from "./paper";
 import { hlcNow, hlcObserve, hlcWall } from "./hlc";
+import { archivedFolders } from "./library";
+import { onShelf } from "./reading";
 import { HISTORY_KINDS, keepRevisions } from "./revisions";
 import type { SectionChange } from "./roundtrip";
 import { requestEditSync, requestSync } from "./sync";
@@ -258,6 +260,30 @@ export async function restoreFolders(d: FolderDeletion) {
 /** Deletes a folder; what was inside moves up to the folder's parent, so nothing is lost. */
 export async function deleteFolder(folder: FolderEntity) {
   return deleteFolders([folder]);
+}
+
+/**
+ * Archives folders, or brings them back. What's inside goes with a folder without being rewritten
+ * (archivedFolders in library.ts works that out). Returns the ids it changed, for Undo.
+ */
+export async function setArchived(ids: string[], archived: boolean) {
+  return db.transaction("rw", db.entities, async () => {
+    const rows = ((await db.entities.bulkGet(ids)) as (FolderEntity | undefined)[])
+      .filter((e): e is FolderEntity => !!e && !e.deleted && e.kind === "folder" && !!e.data.archivedAt !== archived);
+    await putEntities(rows.map((e) => {
+      const { archivedAt: _old, ...data } = e.data;
+      void _old;
+      return { ...e, data: archived ? { ...data, archivedAt: Date.now() } : data };
+    }));
+    return rows.map((e) => e.id);
+  });
+}
+
+/** Live notebooks outside archived folders: what a picker offers. Books are on their shelf, not in a folder. */
+export async function listCurrentNotebooks() {
+  const [notebooks, folders] = await Promise.all([listNotebooks(), listFolders()]);
+  const archived = archivedFolders(new Map(folders.map((f) => [f.id, f])));
+  return notebooks.filter((n) => onShelf(n.data) || !archived.has(n.data.folderId ?? ""));
 }
 
 /** The child kinds that live under a notebookId and count as editing it (not presence or cardstate). */

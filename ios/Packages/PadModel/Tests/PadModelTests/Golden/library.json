@@ -6972,6 +6972,646 @@
         "fraction": 0,
         "state": "unread"
       }
+    },
+    {
+      "name": "archivedFolders",
+      "input": {
+        "op": "archivedFolders",
+        "folders": [
+          {
+            "id": "y1",
+            "name": "Year 1",
+            "folderId": null,
+            "archivedAt": 5
+          },
+          {
+            "id": "s1",
+            "name": "Semester 1",
+            "folderId": "y1",
+            "archivedAt": null
+          },
+          {
+            "id": "cs",
+            "name": "CS1231S",
+            "folderId": "s1",
+            "archivedAt": 3
+          },
+          {
+            "id": "y2",
+            "name": "Year 2",
+            "folderId": null,
+            "archivedAt": null
+          },
+          {
+            "id": "ma",
+            "name": "MA1521",
+            "folderId": "y2",
+            "archivedAt": 9
+          },
+          {
+            "id": "t",
+            "name": "Tutorials",
+            "folderId": "ma",
+            "archivedAt": null
+          },
+          {
+            "id": "st",
+            "name": "ST2334",
+            "folderId": "y2",
+            "archivedAt": null
+          }
+        ]
+      },
+      "output": [
+        "cs",
+        "ma",
+        "s1",
+        "t",
+        "y1"
+      ]
+    },
+    {
+      "name": "hidden--from-",
+      "input": {
+        "op": "isHidden",
+        "id": "",
+        "open": "",
+        "folders": [
+          {
+            "id": "y1",
+            "name": "Year 1",
+            "folderId": null,
+            "archivedAt": 5
+          },
+          {
+            "id": "s1",
+            "name": "Semester 1",
+            "folderId": "y1",
+            "archivedAt": null
+          },
+          {
+            "id": "cs",
+            "name": "CS1231S",
+            "folderId": "s1",
+            "archivedAt": 3
+          },
+          {
+            "id": "y2",
+            "name": "Year 2",
+            "folderId": null,
+            "archivedAt": null
+          },
+          {
+            "id": "ma",
+            "name": "MA1521",
+            "folderId": "y2",
+            "archivedAt": 9
+          },
+          {
+            "id": "t",
+            "name": "Tutorials",
+            "folderId": "ma",
+            "archivedAt": null
+          },
+          {
+            "id": "st",
+            "name": "ST2334",
+            "folderId": "y2",
+            "archivedAt": null
+          }
+        ]
+      },
+      "output": false
+    },
+    {
+      "name": "hidden-y1-from-",
+      "input": {
+        "op": "isHidden",
+        "id": "y1",
+        "open": "",
+        "folders": [
+          {
+            "id": "y1",
+            "name": "Year 1",
+            "folderId": null,
+            "archivedAt": 5
+          },
+          {
+            "id": "s1",
+            "name": "Semester 1",
+            "folderId": "y1",
+            "archivedAt": null
+          },
+          {
+            "id": "cs",
+            "name": "CS1231S",
+            "folderId": "s1",
+            "archivedAt": 3
+          },
+          {
+            "id": "y2",
+            "name": "Year 2",
+            "folderId": null,
+            "archivedAt": null
+          },
+          {
+            "id": "ma",
+            "name": "MA1521",
+            "folderId": "y2",
+            "archivedAt": 9
+          },
+          {
+            "id": "t",
+            "name": "Tutorials",
+            "folderId": "ma",
+            "archivedAt": null
+          },
+          {
+            "id": "st",
+            "name": "ST2334",
+            "folderId": "y2",
+            "archivedAt": null
+          }
+        ]
+      },
+      "output": true
+    },
+    {
+      "name": "hidden-cs-from-",
+      "input": {
+        "op": "isHidden",
+        "id": "cs",
+        "open": "",
+        "folders": [
+          {
+            "id": "y1",
+            "name": "Year 1",
+            "folderId": null,
+            "archivedAt": 5
+          },
+          {
+            "id": "s1",
+            "name": "Semester 1",
+            "folderId": "y1",
+            "archivedAt": null
+          },
+          {
+            "id": "cs",
+            "name": "CS1231S",
+            "folderId": "s1",
+            "archivedAt": 3
+          },
+          {
+            "id": "y2",
+            "name": "Year 2",
+            "folderId": null,
+            "archivedAt": null
+          },
+          {
+            "id": "ma",
+            "name": "MA1521",
+            "folderId": "y2",
+            "archivedAt": 9
+          },
+          {
+            "id": "t",
+            "name": "Tutorials",
+            "folderId": "ma",
+            "archivedAt": null
+          },
+          {
+            "id": "st",
+            "name": "ST2334",
+            "folderId": "y2",
+            "archivedAt": null
+          }
+        ]
+      },
+      "output": true
+    },
+    {
+      "name": "hidden-st-from-",
+      "input": {
+        "op": "isHidden",
+        "id": "st",
+        "open": "",
+        "folders": [
+          {
+            "id": "y1",
+            "name": "Year 1",
+            "folderId": null,
+            "archivedAt": 5
+          },
+          {
+            "id": "s1",
+            "name": "Semester 1",
+            "folderId": "y1",
+            "archivedAt": null
+          },
+          {
+            "id": "cs",
+            "name": "CS1231S",
+            "folderId": "s1",
+            "archivedAt": 3
+          },
+          {
+            "id": "y2",
+            "name": "Year 2",
+            "folderId": null,
+            "archivedAt": null
+          },
+          {
+            "id": "ma",
+            "name": "MA1521",
+            "folderId": "y2",
+            "archivedAt": 9
+          },
+          {
+            "id": "t",
+            "name": "Tutorials",
+            "folderId": "ma",
+            "archivedAt": null
+          },
+          {
+            "id": "st",
+            "name": "ST2334",
+            "folderId": "y2",
+            "archivedAt": null
+          }
+        ]
+      },
+      "output": false
+    },
+    {
+      "name": "hidden-t-from-y2",
+      "input": {
+        "op": "isHidden",
+        "id": "t",
+        "open": "y2",
+        "folders": [
+          {
+            "id": "y1",
+            "name": "Year 1",
+            "folderId": null,
+            "archivedAt": 5
+          },
+          {
+            "id": "s1",
+            "name": "Semester 1",
+            "folderId": "y1",
+            "archivedAt": null
+          },
+          {
+            "id": "cs",
+            "name": "CS1231S",
+            "folderId": "s1",
+            "archivedAt": 3
+          },
+          {
+            "id": "y2",
+            "name": "Year 2",
+            "folderId": null,
+            "archivedAt": null
+          },
+          {
+            "id": "ma",
+            "name": "MA1521",
+            "folderId": "y2",
+            "archivedAt": 9
+          },
+          {
+            "id": "t",
+            "name": "Tutorials",
+            "folderId": "ma",
+            "archivedAt": null
+          },
+          {
+            "id": "st",
+            "name": "ST2334",
+            "folderId": "y2",
+            "archivedAt": null
+          }
+        ]
+      },
+      "output": true
+    },
+    {
+      "name": "hidden-cs-from-y1",
+      "input": {
+        "op": "isHidden",
+        "id": "cs",
+        "open": "y1",
+        "folders": [
+          {
+            "id": "y1",
+            "name": "Year 1",
+            "folderId": null,
+            "archivedAt": 5
+          },
+          {
+            "id": "s1",
+            "name": "Semester 1",
+            "folderId": "y1",
+            "archivedAt": null
+          },
+          {
+            "id": "cs",
+            "name": "CS1231S",
+            "folderId": "s1",
+            "archivedAt": 3
+          },
+          {
+            "id": "y2",
+            "name": "Year 2",
+            "folderId": null,
+            "archivedAt": null
+          },
+          {
+            "id": "ma",
+            "name": "MA1521",
+            "folderId": "y2",
+            "archivedAt": 9
+          },
+          {
+            "id": "t",
+            "name": "Tutorials",
+            "folderId": "ma",
+            "archivedAt": null
+          },
+          {
+            "id": "st",
+            "name": "ST2334",
+            "folderId": "y2",
+            "archivedAt": null
+          }
+        ]
+      },
+      "output": false
+    },
+    {
+      "name": "hidden-cs-from-s1",
+      "input": {
+        "op": "isHidden",
+        "id": "cs",
+        "open": "s1",
+        "folders": [
+          {
+            "id": "y1",
+            "name": "Year 1",
+            "folderId": null,
+            "archivedAt": 5
+          },
+          {
+            "id": "s1",
+            "name": "Semester 1",
+            "folderId": "y1",
+            "archivedAt": null
+          },
+          {
+            "id": "cs",
+            "name": "CS1231S",
+            "folderId": "s1",
+            "archivedAt": 3
+          },
+          {
+            "id": "y2",
+            "name": "Year 2",
+            "folderId": null,
+            "archivedAt": null
+          },
+          {
+            "id": "ma",
+            "name": "MA1521",
+            "folderId": "y2",
+            "archivedAt": 9
+          },
+          {
+            "id": "t",
+            "name": "Tutorials",
+            "folderId": "ma",
+            "archivedAt": null
+          },
+          {
+            "id": "st",
+            "name": "ST2334",
+            "folderId": "y2",
+            "archivedAt": null
+          }
+        ]
+      },
+      "output": false
+    },
+    {
+      "name": "hidden-t-from-y1",
+      "input": {
+        "op": "isHidden",
+        "id": "t",
+        "open": "y1",
+        "folders": [
+          {
+            "id": "y1",
+            "name": "Year 1",
+            "folderId": null,
+            "archivedAt": 5
+          },
+          {
+            "id": "s1",
+            "name": "Semester 1",
+            "folderId": "y1",
+            "archivedAt": null
+          },
+          {
+            "id": "cs",
+            "name": "CS1231S",
+            "folderId": "s1",
+            "archivedAt": 3
+          },
+          {
+            "id": "y2",
+            "name": "Year 2",
+            "folderId": null,
+            "archivedAt": null
+          },
+          {
+            "id": "ma",
+            "name": "MA1521",
+            "folderId": "y2",
+            "archivedAt": 9
+          },
+          {
+            "id": "t",
+            "name": "Tutorials",
+            "folderId": "ma",
+            "archivedAt": null
+          },
+          {
+            "id": "st",
+            "name": "ST2334",
+            "folderId": "y2",
+            "archivedAt": null
+          }
+        ]
+      },
+      "output": true
+    },
+    {
+      "name": "hidden-y1-from-cs",
+      "input": {
+        "op": "isHidden",
+        "id": "y1",
+        "open": "cs",
+        "folders": [
+          {
+            "id": "y1",
+            "name": "Year 1",
+            "folderId": null,
+            "archivedAt": 5
+          },
+          {
+            "id": "s1",
+            "name": "Semester 1",
+            "folderId": "y1",
+            "archivedAt": null
+          },
+          {
+            "id": "cs",
+            "name": "CS1231S",
+            "folderId": "s1",
+            "archivedAt": 3
+          },
+          {
+            "id": "y2",
+            "name": "Year 2",
+            "folderId": null,
+            "archivedAt": null
+          },
+          {
+            "id": "ma",
+            "name": "MA1521",
+            "folderId": "y2",
+            "archivedAt": 9
+          },
+          {
+            "id": "t",
+            "name": "Tutorials",
+            "folderId": "ma",
+            "archivedAt": null
+          },
+          {
+            "id": "st",
+            "name": "ST2334",
+            "folderId": "y2",
+            "archivedAt": null
+          }
+        ]
+      },
+      "output": true
+    },
+    {
+      "name": "hidden-ma-from-ma",
+      "input": {
+        "op": "isHidden",
+        "id": "ma",
+        "open": "ma",
+        "folders": [
+          {
+            "id": "y1",
+            "name": "Year 1",
+            "folderId": null,
+            "archivedAt": 5
+          },
+          {
+            "id": "s1",
+            "name": "Semester 1",
+            "folderId": "y1",
+            "archivedAt": null
+          },
+          {
+            "id": "cs",
+            "name": "CS1231S",
+            "folderId": "s1",
+            "archivedAt": 3
+          },
+          {
+            "id": "y2",
+            "name": "Year 2",
+            "folderId": null,
+            "archivedAt": null
+          },
+          {
+            "id": "ma",
+            "name": "MA1521",
+            "folderId": "y2",
+            "archivedAt": 9
+          },
+          {
+            "id": "t",
+            "name": "Tutorials",
+            "folderId": "ma",
+            "archivedAt": null
+          },
+          {
+            "id": "st",
+            "name": "ST2334",
+            "folderId": "y2",
+            "archivedAt": null
+          }
+        ]
+      },
+      "output": false
+    },
+    {
+      "name": "hidden-gone-from-",
+      "input": {
+        "op": "isHidden",
+        "id": "gone",
+        "open": "",
+        "folders": [
+          {
+            "id": "y1",
+            "name": "Year 1",
+            "folderId": null,
+            "archivedAt": 5
+          },
+          {
+            "id": "s1",
+            "name": "Semester 1",
+            "folderId": "y1",
+            "archivedAt": null
+          },
+          {
+            "id": "cs",
+            "name": "CS1231S",
+            "folderId": "s1",
+            "archivedAt": 3
+          },
+          {
+            "id": "y2",
+            "name": "Year 2",
+            "folderId": null,
+            "archivedAt": null
+          },
+          {
+            "id": "ma",
+            "name": "MA1521",
+            "folderId": "y2",
+            "archivedAt": 9
+          },
+          {
+            "id": "t",
+            "name": "Tutorials",
+            "folderId": "ma",
+            "archivedAt": null
+          },
+          {
+            "id": "st",
+            "name": "ST2334",
+            "folderId": "y2",
+            "archivedAt": null
+          }
+        ]
+      },
+      "output": false
     }
   ]
 }

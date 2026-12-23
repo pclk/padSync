@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
 /// Gallery and List share the virtualized AppKit document. Preview and search use
 /// the same selection, ordering, commands and dialogs as the document.
 struct MacLibraryView: View {
-    enum Mode { case library, books, deleted }
+    enum Mode { case library, books, archive, deleted }
 
     @Bindable var app: MacAppModel
     let mode: Mode
@@ -72,6 +72,7 @@ struct MacLibraryView: View {
         Group {
             switch mode {
             case .books: MacBookshelfView(app: app, onDelete: { deleteNow($0) }, onRename: { dialog = .rename($0) }, showToast: showToast)
+            case .archive: LibraryArchive(app: app) { setArchived([$0], false) }
             case .deleted: deletedBody
             case .library: libraryBody
             }
@@ -114,7 +115,7 @@ struct MacLibraryView: View {
         let nothingAtAll = model.snapshot.loaded && model.snapshot.nonShelfCount == 0 && model.snapshot.folders.isEmpty
         let home = current.isEmpty && !searching && !isRecent
         let showEmpty = !model.snapshot.loaded || nothingAtAll || (order.isEmpty && !(home && model.snapshot.nonShelfCount > 0))
-        let pinned = home && view == "grid" ? model.presentation.pins.compactMap { model.snapshot.notebookMap[$0] }.filter { !$0.onShelf } : []
+        let pinned = home && view == "grid" ? model.presentation.pins.compactMap { model.snapshot.notebookMap[$0] }.filter { !$0.onShelf && !model.isArchived($0) } : []
 
         let courseItems = courses.map { f in
             let n = model.inside(f.id)
@@ -268,6 +269,17 @@ struct MacLibraryView: View {
             }
             if let error {
                 PadInlineError(message: error, fixTitle: "Dismiss") { self.error = nil }.padding(.horizontal, 32)
+            }
+            if !searching, let gone = model.breadcrumb(for: current).first(where: { $0.archivedAt != nil }) {
+                HStack(spacing: 8) {
+                    Label("“\(gone.name)” is archived", systemImage: "archivebox").lineLimit(1)
+                    Spacer()
+                    Button("Unarchive") { setArchived([gone.id], false) }.buttonStyle(.pad(.secondary, small: true))
+                }
+                .font(Pad.sm).foregroundStyle(Pad.textMuted)
+                .padding(.horizontal, 12).padding(.vertical, 8)
+                .background(Pad.slate100, in: RoundedRectangle(cornerRadius: 10))
+                .padding(.horizontal, 32).padding(.bottom, 10)
             }
             importRow.padding(.horizontal, 32)
             Group {
@@ -640,6 +652,15 @@ struct MacLibraryView: View {
         if !ups.isEmpty {
             Button { if let r = model.moveUp(ids) { movedToast(r.moved, target: r.target, undo: r.undo) } } label: { Label(upLabel, systemImage: "arrow.up") }
         }
+        if !all.isEmpty, all.allSatisfy(\.isFolder) {
+            let own = all.filter { model.snapshot.folderMap[$0.id]?.archivedAt != nil }.count
+            let count = one != nil ? "" : " " + plural(all.count, "Folder")
+            if own == all.count {
+                Button { setArchived(ids, false) } label: { Label("Unarchive" + count, systemImage: "archivebox") }
+            } else if all.allSatisfy({ !model.snapshot.archivedIds.contains($0.id) }) {
+                Button { setArchived(ids, true) } label: { Label("Archive" + count, systemImage: "archivebox") }
+            }
+        }
         Button { dialog = .folderName(under: current, group: ids) } label: { Label(one != nil ? "New Folder with This" : "New Folder with \(plural(all.count, "Item"))", systemImage: "folder.badge.plus") }
         Divider()
         Button(role: .destructive) { deleteNow(ids) } label: { Label(one != nil ? "Delete" : "Delete \(plural(all.count, "Item"))", systemImage: "trash") }
@@ -820,6 +841,14 @@ struct MacLibraryView: View {
                 MoveDialog(model: model, ids: ids, onCancel: close) { to in close(); moveTo(ids, to) }
             }
         }
+    }
+
+    /// Puts folders away with everything inside them, or brings them back, with Undo.
+    private func setArchived(_ ids: [String], _ on: Bool) {
+        let all = model.items(ids)
+        guard let undo = app.setArchived(ids, on) else { return }
+        removeFromSelection(ids)
+        showToast("\(on ? "Archived" : "Unarchived") \(all.count == 1 ? "“\(all[0].name)”" : plural(all.count, "folder"))", undo: undo)
     }
 
     /// Deletes at once, with Undo, and keeps it in Recently deleted for 30 days (P-19): no dialog.

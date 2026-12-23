@@ -20,6 +20,7 @@ the Mac browser chat still uses **Latency trace** and **Copy latency report**.
 | **Sources** | Sources and pipeline, Pipeline | a course's files, study pages and setup | P-38 |
 | **Jobs** | Job manager | the iPhone tab for starting course work and controlling jobs |  |
 | **Course files and jobs** | Pipeline | the link to Sources from elsewhere | L-020 |
+| **Archive** | Archived folders, Hidden | where archived folders wait. The actions are **Archive** and **Unarchive** |  |
 | **Recently deleted** | Trash, Recently Deleted | in navigation and in prose | L-026 |
 | **Settings** → **Account and sync** | Account / Sync split | one section on every device | L-096 |
 | **Today** | Today's study, Today's study session | the daily session | L-098 |

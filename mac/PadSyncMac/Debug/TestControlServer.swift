@@ -283,7 +283,7 @@ final class TestControlServer {
             // Puts the native library in a state to check or screenshot: a folder, a view, a selection, a dialog.
             guard let m = app.appModel else { return (503, ["error": "no native shell"]) }
             if let route = body["route"] as? String {
-                m.route = route == "books" ? .books : route == "deleted" ? .deleted : .library
+                m.route = route == "books" ? .books : route == "archive" ? .archive : route == "deleted" ? .deleted : .library
             }
             if let folder = body["folder"] as? String { m.currentFolderId = folder; m.route = .library }
             if let view = body["view"] as? String, LibraryPersonalization.layoutsAvailable.contains(view) {

@@ -216,7 +216,8 @@ struct NewCourseJob: View {
     }
 
     var body: some View {
-        let courses = app.library.snapshot.folders.filter { $0.courseCode != nil }
+        let library = app.library.snapshot
+        let courses = library.folders.filter { $0.courseCode != nil && (!library.archivedIds.contains($0.id) || $0.id == courseID) }
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         let busy = board.jobs.contains { $0.course && $0.notebookId == courseID && $0.active }
         NavigationStack {
