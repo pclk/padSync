@@ -76,7 +76,7 @@ export async function maybeRefreshForYou(courseId: string, now = Date.now()): Pr
   }));
   const weeks = staleWeeks(course, open, seen, rendered);
   if (!weeks.length) return [];
-  await startPipeline(course, "pages", { weeksToRender: weeks });
+  await startPipeline(course, "pages", { weeksToRender: weeks }, { background: true });
   try {
     localStorage.setItem(key(courseId), JSON.stringify({ at: now, concepts: Object.fromEntries(Object.entries(open).map(([id, o]) => [id, sig(o)])) } satisfies Seen));
   } catch {

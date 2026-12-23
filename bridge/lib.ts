@@ -1408,8 +1408,11 @@ export async function deliverFinal(api: Pick<BridgeApi, "update">, jobId: string
   }
 }
 
-/** Sends a course run's pictures, again after a dropped connection: their names are their contents, so a repeat changes nothing. */
-export async function sendPictures(send: () => Promise<unknown>, signal?: AbortSignal, waits = [1000, 4000, 10_000]) {
+/**
+ * Sends a course run's pictures, again after a dropped connection: their names are their contents, so a
+ * repeat changes nothing. An hour's run doesn't end over a few minutes without a network.
+ */
+export async function sendPictures(send: () => Promise<unknown>, signal?: AbortSignal, waits = [1000, 4000, 10_000, 30_000, 60_000, 120_000]) {
   for (let i = 0; ; i++) {
     try {
       return await send();

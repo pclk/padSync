@@ -82,6 +82,12 @@ assessments and statistics. All nested notebooks belong to the course.
   the collector running. Closing the client can delay publication. Other
   clients can preview without owning the job.
 
+**An open app can be behind.** After a deploy, an open page stays on the old build until it reloads,
+and a run's pages are made for the app that asked. So starting a run checks for a newer build first.
+The browser asks you to press Reload (`src/lib/newer-build.ts`). The Mac app moves its hidden page to
+the new build by itself, then sends the run. If a request still comes from an app too old to put
+pictures back, the bridge refuses it before any model call.
+
 The web collector stores jobs in [[localStorage|localstorage]], coordinates
 same-profile tabs with [[Web Locks|web-locks]] where supported and records
 receipts to prevent duplicate application.
@@ -826,6 +832,20 @@ passages change, the writer receives new excerpts and code retains blocks whose 
 sources are unchanged. Checked blocks are keyed by the complete evidence, including
 the solution beyond the quoted excerpt, its location and the source file identity.
 
+#### A second look
+
+Code reads every new section before the claim check (`bridge/second-look.ts`). One more short call
+fixes a section that has any of these faults:
+
+- a sentence or exercise left out because its citation was wrong
+- a sentence that sends you somewhere else, or says "this part"
+- a picture talked about but not shown
+- 400 characters or more with no worked example, or nothing to try
+
+The model sends only the missing blocks and where they go. Code keeps them if the section then has
+fewer faults and has lost nothing, so a weaker writer is held to the same standard. This runs in
+Balanced and Learning-first, and writing already in the cache isn't looked at again.
+
 A week's concepts are written a few calls at a time (`sources.writers` in `bridge.json`, default 2,
 at most 4); each batch's result is read back in order, so the pages are the same whichever finishes
 first.
@@ -938,8 +958,9 @@ folder. Nobody files it under a week or types a page range (`bridge/week-book.ts
 3. **Matching a week.** The same numbered result in both ("Theorem 1.2.12") counts most, because a
    lecturer who teaches from a book keeps its numbers. Otherwise code compares the words. A week takes
    at most two books and 120 of their pages.
-4. **Choosing the parts.** A model sees those sections' numbered lines and what each concept lacks,
-   and names the lines worth having: a definition the slides skip, a proof they only state, a worked
+4. **Choosing the parts.** A model sees those sections' numbered lines, what each concept's section
+   already covers and works through, and what the writer said the course's own files don't give. It
+   fills those gaps first, and names the lines worth having: a definition the slides skip, a proof they only state, a worked
    example, exercises with the answers printed at the back. The choice is cached.
 5. **Showing them.** Code crops those lines out of the book's own pages. Nothing is retyped, so a
    scan's garbled formulas never reach your notes.
