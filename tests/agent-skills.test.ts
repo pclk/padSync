@@ -184,7 +184,7 @@ describe("verify", () => {
     }
   });
 
-  it("runs both Mac shells once in full verification and keeps quick runs window-free", () => {
+  it("runs both Mac shells once in full verification and keeps default runs window-free", () => {
     const files = ["mac/PadSyncMac/App/AppDelegate.swift", "src/lib/mac-app.ts", "scripts/two-device/mac-native-shell.mjs"];
     const full = select(files);
     expect([...full.selected.keys()].filter((k) => k === "mac-app")).toHaveLength(1);
@@ -214,11 +214,12 @@ describe("verify", () => {
     expect(warnings.some((w: string) => /fallback/.test(w))).toBe(true);
   });
 
-  it("drops slow checks and the full suite in quick mode, and Xcode checks off macOS", () => {
-    const q = select(["ios/PadSync/Store/X.swift", "src/lib/sync.ts"], {}, { quick: true });
-    expect(q.selected.has("unit")).toBe(false);
-    expect(q.selected.has("unit-related")).toBe(true);
-    expect(q.selected.has("upgrade")).toBe(false);
+  it("keeps devices and whole suites out of the default run, and names them as optional", () => {
+    const q = select(["ios/PadSync/Store/X.swift", "src/lib/sync.ts", "src/lib/mac-app.ts", "ios/Packages/PadData/X.swift"], {}, { quick: true });
+    expect([...q.selected.keys()].sort()).toEqual(["build", "golden", "ios-build", "lint", "mac-build", "ported", "typecheck", "unit-related"]);
+    expect(q.optional.map((o: { check: string }) => o.check)).toEqual(expect.arrayContaining(["dev:check", "ios-unit", "native-harness", "upgrade", "mac-app", "mac-unit"]));
+    // Whatever the change, the default never waits for a simulator, a second device or a Mac window.
+    for (const id of q.selected.keys()) for (const kind of ["worker", "simulator", "window"]) expect(RULES.checks[id][kind], `${id} ${kind}`).toBeUndefined();
     const linux = select(["ios/PadSync/App.swift"], {}, { platform: "linux" });
     expect(linux.selected.has("ios-unit")).toBe(false);
     expect(linux.skipped.some((s: { check: string }) => s.check === "ios-unit")).toBe(true);

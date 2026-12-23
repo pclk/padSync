@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
-import { deviceCheckLock, stateDir } from "../host-lock.mjs";
+import { simulatorLane, stateDir } from "../host-lock.mjs";
 
 const simctl = (...args) => execFileSync("xcrun", ["simctl", ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
 const listDevices = () => JSON.parse(simctl("list", "devices", "available", "-j")).devices;
@@ -18,13 +18,13 @@ function liveClone(device) {
   catch (error) { return error.code === "EPERM"; }
 }
 
-async function waitForLegacyRuns() {
+async function waitForLegacyRuns(signal) {
   let devices = listDevices();
   let warned = false;
   while (Object.values(devices).flat().some(liveClone)) {
     if (!warned) console.error("Waiting for an older padSync simulator run. Use sim-suite.mjs -- for older worktrees.");
     warned = true;
-    await wait(2000);
+    await wait(2000, undefined, { signal });
     devices = listDevices();
   }
   return devices;
@@ -57,14 +57,14 @@ function shutdown(udid) {
 
 // A suite owns the lock while its sequential child scenarios borrow the UDID.
 // Explicit devices queue too, but the caller keeps control of their lifecycle.
-export async function acquireSimulator(explicit = process.env.SIMULATOR_ID) {
+export async function acquireSimulator(explicit = process.env.SIMULATOR_ID, { signal } = {}) {
   const borrowed = explicit && explicit === process.env.PADSYNC_SIMULATOR_LEASE;
   if (!borrowed && process.env.SIMULATOR_ID && process.env.SIMULATOR_ID === process.env.PADSYNC_SIMULATOR_LEASE) {
     throw new Error("A nested simulator command must use the device held by its suite");
   }
-  const unlock = borrowed ? null : await deviceCheckLock();
+  const unlock = borrowed ? null : await simulatorLane({ signal });
   try {
-    const devices = borrowed ? null : await waitForLegacyRuns();
+    const devices = borrowed ? null : await waitForLegacyRuns(signal);
     const udid = explicit || managedDevice(devices, "iPad");
     let owned = explicit ? null : udid;
     let released = false;
@@ -78,13 +78,21 @@ export async function acquireSimulator(explicit = process.env.SIMULATOR_ID) {
         owned = managedDevice(listDevices(), "iPhone");
         return owned;
       },
+      // Free the device's memory but keep the lane for the batch's browser checks.
+      stopDevice() {
+        const device = owned;
+        owned = null;
+        try {
+          if (device) shutdown(device);
+        } catch (error) {
+          console.warn("Simulator shutdown failed", error.message);
+        }
+      },
       release() {
         if (released) return;
         released = true;
         try {
-          if (owned) shutdown(owned);
-        } catch (error) {
-          console.warn("Simulator shutdown failed", error.message);
+          this.stopDevice();
         } finally {
           unlock?.();
         }

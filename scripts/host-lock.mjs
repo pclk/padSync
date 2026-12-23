@@ -11,16 +11,17 @@ import path from "node:path";
 
 export const stateDir = path.join(os.homedir(), ".padsync");
 
-export async function hostLock(name) {
+// Aborting `signal` leaves the queue at once.
+export async function hostLock(name, { signal } = {}) {
   mkdirSync(stateDir, { recursive: true });
   const fd = openSync(path.join(stateDir, name + ".lock"), "a", 0o600);
   const waiting = setTimeout(() => console.error(`Waiting for another padSync ${name} run…`), 2000);
   try {
     const child = spawn("/usr/bin/python3", ["-IS", "-c", "import fcntl; fcntl.flock(3, fcntl.LOCK_EX)"], {
-      stdio: ["ignore", "ignore", "inherit", fd],
+      stdio: ["ignore", "ignore", "inherit", fd], signal,
     });
-    const [code, signal] = await once(child, "exit");
-    if (code !== 0) throw new Error(`Cannot lock ${name} (${signal ?? code})`);
+    const [code, killed] = await once(child, "exit");
+    if (code !== 0) throw new Error(`Cannot lock ${name} (${killed ?? code})`);
     return () => closeSync(fd);
   } catch (error) {
     closeSync(fd);
@@ -30,18 +31,15 @@ export async function hostLock(name) {
   }
 }
 
-// Native checks run a Worker and Chromium too. Share one slot with web suites,
-// taking both existing locks in this order for compatibility with older runners.
-export async function deviceCheckLock() {
+// Two lanes, so a 20-second browser check never waits behind a ten-minute iPad
+// run: one batch on the simulator and one in browsers at a time. A batch with
+// both keeps the simulator lane for its browser checks. Take only one lane.
+// Older runners hold both locks, simulator first, and still exclude both lanes.
+function lane(name, options) {
   const { SIMULATOR_ID, PADSYNC_SIMULATOR_LEASE } = process.env;
   if (SIMULATOR_ID && SIMULATOR_ID === PADSYNC_SIMULATOR_LEASE) return () => {};
   if (process.platform !== "darwin") return () => {};
-  const releaseSim = await hostLock("simulator");
-  try {
-    const releaseBrowser = await hostLock("browser-checks");
-    return () => { releaseBrowser(); releaseSim(); };
-  } catch (error) {
-    releaseSim();
-    throw error;
-  }
+  return hostLock(name, options);
 }
+export const simulatorLane = async (options) => lane("simulator", options);
+export const browserLane = async (options) => lane("browser-checks", options);

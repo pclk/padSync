@@ -42,13 +42,10 @@ then `npm run dev --prefix worker`. The Worker serves the last build.
 ## Check a change
 
 ```bash
-npm test
-npm run typecheck
-npm run lint
 node .claude/skills/verify/scripts/verify.mjs --run
 ```
 
-The verifier chooses checks for the changed files. For anything that crosses
-devices, build the site, start `npm run serve:devices` and run
-`npm run check:devices` in another terminal. The suite uses two signed-in
-browser profiles. The Mac and iOS guides describe the native checks.
+This typechecks, lints, runs the unit tests that import the changed files and
+compiles the app they belong to. It lists the device checks that cover those
+files. Run one by name, such as `--run --only dev:ink`, if the change alters
+what it tests. The two-device scenarios use two signed-in browser profiles. The Mac and iOS guides describe the native checks.
