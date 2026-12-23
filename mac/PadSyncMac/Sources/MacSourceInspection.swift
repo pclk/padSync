@@ -51,21 +51,36 @@ struct MacScopePicker: View {
     let data: SourceInspectionData
     let change: ([String: Any]) -> Void
     var body: some View {
-        HStack {
-            Picker("Weeks to update", selection: Binding(get: { data.mode }, set: { mode in
-                let week = data.available.contains(data.week) ? data.week : (data.available.first ?? 1)
-                change(["mode": mode, "week": week])
-            })) {
-                Text("All weeks").tag("all")
-                Text("Only").tag("only").disabled(data.available.isEmpty)
-                Text("Through").tag("through").disabled(data.available.isEmpty)
-            }.labelsHidden().frame(maxWidth: 115)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 5) {
+                ForEach(["all", "only", "through"], id: \.self) { mode in
+                    let selected = data.mode == mode
+                    Button {
+                        let week = data.available.contains(data.week) ? data.week : (data.available.first ?? 1)
+                        change(["mode": mode, "week": week])
+                    } label: {
+                        Text(mode == "all" ? "All weeks" : mode.capitalized).frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.pad(selected ? .primary : .secondary))
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                    .disabled(mode != "all" && data.available.isEmpty)
+                }
+            }.accessibilityElement(children: .contain).accessibilityLabel("Weeks to update")
             if data.mode != "all" {
-                Picker("Teaching week", selection: Binding(get: { data.week }, set: { change(["week": $0]) })) {
-                    ForEach(data.available, id: \.self) { week in Text("Week \(week)").tag(week) }
-                }.labelsHidden().frame(maxWidth: 105)
+                PadDropdown(items: data.available.map { week in
+                    PadDropdownItem(id: String(week), title: "Week \(week)", selected: week == data.week) {
+                        change(["week": week])
+                    }
+                }) {
+                    HStack {
+                        Text("Week \(data.week)")
+                        Spacer()
+                        Image(systemName: "chevron.up.chevron.down")
+                    }.font(Pad.smMedium).padding(.horizontal, 12).frame(height: 38)
+                        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Pad.borderStrong))
+                }.accessibilityLabel("Teaching week, Week \(data.week)")
             }
-        }
+        }.frame(maxWidth: 300)
     }
 }
 

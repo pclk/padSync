@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import type { RecoveryStatus, RunRouting } from "../../../bridge/live-routing";
 import { liveModels } from "@/lib/mac-processing";
 import type { Controls } from "@/lib/pipeline-workspace";
+import { SourceEffort, SourceModelList } from "./SourceModelControls";
 import { Dialog } from "../Dialog";
 
 type Models = ReturnType<typeof liveModels>;
@@ -22,7 +23,7 @@ export function RunRecovery({ control, status, models, reload, update, close }: 
   const find = (id?: string) => models.find(m => m.id === id);
   const primary = find(route.primary);
   const backups = route.fallbacks ?? [];
-  const missing = (route.primary && !primary) ||
+  const missing = (route.primary && !primary) || (route.effort && !primary?.effortOptions.includes(route.effort)) ||
     (route.mechanical && !["auto", "primary"].includes(route.mechanical) && !find(route.mechanical)) ||
     backups.some(id => !find(id));
   const perform = async (work: () => Promise<void>) => {
@@ -39,7 +40,21 @@ export function RunRecovery({ control, status, models, reload, update, close }: 
       close();
     });
   };
-  const options = models.map(m => <option key={m.id} value={m.id}>{m.label}</option>);
+  const [picking, show] = useState<string>();
+  const picker = (title: string, id: string | undefined, choose: (next: string) => void, presets: { id: string; name: string }[],
+    choices = models, disabled = false) => <div className="space-y-2">
+    <button type="button" aria-expanded={picking === title} disabled={disabled} className="btn btn-secondary w-full flex-wrap justify-between !whitespace-normal !text-left"
+      onClick={() => show(picking === title ? undefined : title)}>
+      <span>{title}</span>
+      <span className="text-brand-700">{find(id)?.label ?? presets.find(p => p.id === (id ?? ""))?.name ?? id ?? "Choose a model"}</span>
+    </button>
+    {picking === title && <div className="flex h-72 flex-col">
+      <SourceModelList models={choices} presets={presets} selected={id} choose={next => {
+        show(undefined);
+        if (next !== (id ?? "")) choose(next);
+      }} />
+    </div>}
+  </div>;
   return createPortal(
     <Dialog title="Models & recovery" onClose={() => { if (!busy) close(); }} onSubmit={() => submit()} size="max-w-xl max-h-[94dvh] overflow-y-auto">
       <fieldset disabled={busy} className="mt-3 space-y-3 text-sm">
@@ -52,32 +67,21 @@ export function RunRecovery({ control, status, models, reload, update, close }: 
           {!!status?.fallbacks?.length && <p>Fallback order · {status.fallbacks.join(" → ")}</p>}
           <p className="mt-1 text-slate-600">Changes affect waiting and future calls in this run. Current calls finish on their existing model. Completed work stays in place.</p>
         </div>
-        <button type="button" className="btn btn-secondary btn-sm float-right" onClick={() => void perform(reload)}>Reload models</button>
-        <label className="block">Pipeline model
-          <select aria-label="Pipeline model" className="field mt-1 w-full" value={route.primary ?? ""} onChange={e =>
-            set(e.target.value ? { primary: e.target.value, mechanical: "primary", fallbacks: [], separateReview: false } : {})}>
-            <option value="">Original pipeline model</option>
-            {options}
-          </select>
-        </label>
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="font-semibold">This run only</h3>
+          <button type="button" className="btn btn-secondary" onClick={() => void perform(reload)}>Reload models</button>
+        </div>
+        {picker("Pipeline model", route.primary, primary =>
+          set(primary ? { primary, mechanical: "primary", fallbacks: [], separateReview: false } : {}),
+          [{ id: "", name: "Original pipeline model" }])}
         {primary && <>
+          <SourceEffort model={primary} value={route.effort} choose={effort => set({ ...route, effort: effort || undefined })} />
           <p className="text-xs text-slate-600">Changing the pipeline model resets OCR to the same model and clears fallbacks. Add logins below in the order you want to use them.</p>
           <p className="text-xs text-slate-600">{primary.quota}</p>
-          <label className="block">Effort
-            <select className="field ml-3" value={route.effort ?? ""} onChange={e => set({ ...route, effort: e.target.value || undefined })}>
-              <option value="">Model default</option>
-              {primary.effortOptions.map(e => <option key={e}>{e}</option>)}
-            </select>
-          </label>
         </>}
-        <label className="block">OCR & extraction
-          <select className="field mt-1 w-full" value={route.mechanical ?? ""} onChange={e => set({ ...route, mechanical: e.target.value || undefined })}>
-            <option value="">Original setting</option>
-            <option value="primary">Same as pipeline model</option>
-            <option value="auto">Auto (Sonnet for Opus)</option>
-            {options}
-          </select>
-        </label>
+        {picker("OCR & extraction", route.mechanical, mechanical => set({ ...route, mechanical: mechanical || undefined }), [
+          { id: "", name: "Original setting" }, { id: "primary", name: "Same as pipeline model" }, { id: "auto", name: "Auto (Sonnet for Opus)" },
+        ])}
         {find(route.mechanical) && <p className="text-xs text-slate-600">{find(route.mechanical)?.quota}</p>}
         {route.primary?.startsWith("antigravity:") && <p className="text-amber-800">Choose a Claude or Codex model for image calls, either for OCR or as a fallback.</p>}
         <label className="block">
@@ -95,12 +99,8 @@ export function RunRecovery({ control, status, models, reload, update, close }: 
               <button type="button" className="btn btn-ghost btn-sm" onClick={() => set({ ...route, fallbacks: backups.filter(s => s !== id) })}>Remove</button>
             </div>
           ))}
-          <select aria-label="Add fallback" className="field w-full" value="" disabled={backups.length >= 12}
-            onChange={e => set({ ...route, fallbacks: [...backups, e.target.value] })}>
-            <option value="" disabled>{backups.length ? "Add a fallback…" : "No fallbacks · Add a model…"}</option>
-            {models.filter(m => m.id !== route.primary && !backups.includes(m.id)).map(m =>
-              <option key={m.id} value={m.id}>{m.label} · {m.quota}</option>)}
-          </select>
+          {picker("Add fallback", undefined, id => set({ ...route, fallbacks: [...backups, id] }), [],
+            models.filter(m => m.id !== route.primary && !backups.includes(m.id)), backups.length >= 12)}
         </>}
         <label className="block">
           <input type="checkbox" checked={route.separateReview ?? status?.separateReview ?? false}
