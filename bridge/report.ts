@@ -1,4 +1,4 @@
-// What a course run made and what it took out (docs/course-generation-plan.md, Phases 0.1, 1.1, 2.1): one report
+// What a course run made and what it took out (course generation plan, Phases 0.1, 1.1, 2.1): one report
 // that the evaluation's metrics (scripts/pipeline-eval.ts), each page's "How this page was made"
 // (bridge/pages.ts), the Sources page's dropped quotes and each section's "Not in your sources" line
 // all read, so they never disagree. Code only: nothing here asks a model anything.

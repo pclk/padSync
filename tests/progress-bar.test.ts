@@ -4,7 +4,7 @@ import { createRoot } from "react-dom/client";
 import { describe, expect, it, vi } from "vitest";
 import { mb, ProgressBar, timeLeft } from "@/components/ProgressBar";
 
-// The one progress bar for long work (docs/performance-plan.md §2.3): determinate or not, with Cancel.
+// The one progress bar for long work (performance plan §2.3): determinate or not, with Cancel.
 
 describe("ProgressBar", () => {
   it("shows how far, says what, and cancels", async () => {

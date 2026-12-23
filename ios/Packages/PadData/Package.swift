@@ -1,5 +1,5 @@
 // swift-tools-version: 6.2
-// The native store and its sync (docs/native-app-plan.md §3.2, step 1.1): the GRDB database
+// The native store and its sync (native app plan §3.2, step 1.1): the GRDB database
 // (path and migrations v1–v6 unchanged), the sync engine and socket, page history and the PDF
 // files on disk. No UIKit, WebKit or app code: the app hands in how to reach the server
 // (SyncTransport, a socket ticket), so `swift test` runs it on macOS.

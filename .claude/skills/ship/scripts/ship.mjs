@@ -8,6 +8,7 @@
 //            --no-wait             push and report the deploy run without waiting for it
 //            --force-bridge        restart the bridge even if an agent job is running
 //            --config Release      native build configuration (default Debug)
+//            --since <commit>      these commits are already on origin/main, which was at <commit> before them (land.mjs)
 //            --dry-run             print the plan (targets, reasons, deploy expected) and stop
 //
 // Last line is JSON: { ok, targets: {name: {ok, ms, detail}}, steps, needsUser, next }.
@@ -15,8 +16,9 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { cap, config, emit, git, gitState, parseArgs, readState, REPO, run, until, writeState } from "../../_lib/padsync.mjs";
+import { copyLocalFiles, mainCheckout } from "../../_lib/worktree.mjs";
 import { installTo } from "./install.mjs";
-import { deployWillRun, remindersFor, targetsFor } from "./ship-lib.mjs";
+import { deployWillRun, lastShipped, remindersFor, targetsFor } from "./ship-lib.mjs";
 
 // ---------------------------------------------------------------------------------------------
 // Pure decisions (tested in tests/agent-skills.test.ts).
@@ -32,6 +34,9 @@ const targets = {};
 const shipped = readState("ship.json", {});
 
 const st = await gitState();
+const since = typeof a.since === "string" ? a.since : null;
+/** What this ship starts from: everything after it is new to production. */
+const shipBase = since ?? "origin/main";
 let wanted = String(a.targets ?? "").split(",").map((s) => s.trim()).filter(Boolean);
 if (!wanted.length) {
   console.error("usage: ship.mjs --targets worker,bridge,ipad,iphone,mac|auto [--commit msg] [--no-wait] [--force-bridge] [--config Release] [--dry-run]");
@@ -47,11 +52,10 @@ const changedSince = async (base) => {
 if (wanted.includes("auto")) {
   const reasons = {};
   const auto = new Set();
-  const worker = await changedSince("origin/main");
-  if (deployWillRun(worker) && st.aheadOfMain > 0) { auto.add("worker"); reasons.worker = `${st.aheadOfMain} commits ahead of origin/main`; }
+  const worker = await changedSince(shipBase);
+  if (deployWillRun(worker) && (since || st.aheadOfMain > 0)) { auto.add("worker"); reasons.worker = `${st.aheadOfMain} commits ahead of origin/main`; }
   for (const t of ["bridge", "ipad", "iphone", "mac"]) {
-    const lastInstall = Object.values(readState("installs.json", {})).filter((i) => i.kind === t).sort((x, y) => y.at.localeCompare(x.at))[0];
-    const base = shipped[t]?.sha ?? lastInstall?.sha?.replace(/\+dirty$/, "");
+    const base = lastShipped(t, shipped, readState("installs.json", {}));
     const files = base ? await changedSince(base) : null;
     if (files === null) { reasons[t] = "never shipped through this script; not included (name it to ship it)"; continue; }
     if (targetsFor(files).includes(t)) { auto.add(t); reasons[t] = `${files.filter((f) => targetsFor([f]).includes(t)).length} files changed since ${base.slice(0, 8)}`; }
@@ -60,8 +64,8 @@ if (wanted.includes("auto")) {
   steps.push({ name: "auto targets", ok: true, detail: wanted.join(", ") || "nothing to ship", reasons });
 }
 
-const allChanged = await changedSince("origin/main");
-const diffText = allChanged.length ? (await git(["diff", "origin/main...HEAD", "--", ...allChanged.filter((f) => /sync-policy|auth|bridge\//.test(f))])).out : "";
+const allChanged = await changedSince(shipBase);
+const diffText = allChanged.length ? (await git(["diff", `${shipBase}...HEAD`, "--", ...allChanged.filter((f) => /sync-policy|auth|bridge\//.test(f))])).out : "";
 needsUser.push(...remindersFor(allChanged, diffText));
 
 if (a["dry-run"]) {
@@ -103,20 +107,22 @@ const record = (t, ok, ms, detail) => {
 async function shipWorker() {
   const t0 = Date.now();
   const branch = (await git(["rev-parse", "--abbrev-ref", "HEAD"])).out;
-  if (branch !== "main") {
+  await git(["fetch", "--quiet", "origin", "main"], { timeout: 60_000 });
+  const landed = (await git(["merge-base", "--is-ancestor", sha, "origin/main"])).code === 0;
+  if (!landed && branch !== "main") {
     record("worker", false, 0, `on ${branch}: deploy runs from pushes to main`);
-    needsUser.push(`The Worker deploys from main, and this is ${branch}. Merge first (the merge-threads skill), or ship only device targets from this branch.`);
+    next.push("Land this branch and ship it in one step: node .claude/skills/land/scripts/land.mjs");
     return;
   }
-  const files = await changedSince("origin/main");
-  const push = await git(["push", "origin", "main"], { timeout: 120_000 });
+  const files = await changedSince(shipBase);
+  const push = landed ? { code: 0 } : await git(["push", "origin", "main"], { timeout: 120_000 });
   if (push.code !== 0) {
     record("worker", false, Date.now() - t0, `push failed: ${cap(push.stderr, 400)}`);
-    if (/rejected|fetch first|non-fast-forward/.test(push.stderr)) needsUser.push("origin/main has commits this checkout lacks: pull (rebase) and ship again.");
+    if (/rejected|fetch first|non-fast-forward/.test(push.stderr)) next.push("Another thread pushed first. Merge and push in one step: node .claude/skills/land/scripts/land.mjs");
     return;
   }
-  if (!files.length) steps.push({ name: "push", ok: true, detail: "nothing new on main" });
-  else steps.push({ name: "push", ok: true, detail: `${files.length} files` });
+  if (landed && files.length) steps.push({ name: "push", ok: "skipped", detail: `already on origin/main, ${files.length} files` });
+  else steps.push({ name: "push", ok: true, detail: files.length ? `${files.length} files` : "nothing new on main" });
   if (files.length && !deployWillRun(files)) {
     record("worker", "skipped", Date.now() - t0, "only iOS/Mac/docs changed: deploy.yml doesn't run");
     return;
@@ -140,6 +146,8 @@ async function shipWorker() {
     return j && j.status === "completed" ? j : null;
   }, 40 * 60_000, 15_000);
   if (!final) { record("worker", false, Date.now() - t0, `deploy still running after 40 min: ${runInfo.url}`); return; }
+  // GitHub drops a waiting deploy when a newer push queues behind it; the newer one carries this commit.
+  if (final.conclusion === "cancelled") { await checkVersion(t0, false); return; }
   if (final.conclusion !== "success") {
     const failed = (final.jobs ?? []).filter((j) => j.conclusion && j.conclusion !== "success" && j.conclusion !== "skipped").map((j) => `${j.name}: ${(j.steps ?? []).filter((s) => s.conclusion === "failure").map((s) => s.name).join(", ")}`);
     const log = await run("gh", ["run", "view", String(runInfo.databaseId), "--log-failed"], { quiet: true, timeout: 120_000 });
@@ -150,7 +158,7 @@ async function shipWorker() {
   await checkVersion(t0, false);
 }
 
-/** Polls the site's /version.json (written by deploy.yml) until it names this commit. */
+/** Polls the site's /version.json (written by deploy.yml) until it names this commit or a later one. */
 async function checkVersion(t0, quick) {
   let last = null;
   const got = await until(async () => {
@@ -159,13 +167,15 @@ async function checkVersion(t0, quick) {
       if (!r.ok) { last = `HTTP ${r.status}`; return null; }
       const j = await r.json();
       last = j.sha;
-      return j.sha === sha ? j : null;
+      if (j.sha === sha) return j;
+      await git(["fetch", "--quiet", "origin", "main"], { timeout: 60_000 });
+      return (await git(["merge-base", "--is-ancestor", sha, String(j.sha)])).code === 0 ? j : null;
     } catch (e) {
       last = e.message;
       return null;
     }
   }, quick ? 1 : 5 * 60_000, 10_000);
-  if (got) record("worker", true, Date.now() - t0, `${cfg.prodUrl} serves ${sha.slice(0, 8)}`);
+  if (got) record("worker", true, Date.now() - t0, `${cfg.prodUrl} serves ${got.sha.slice(0, 8)}${got.sha === sha ? "" : `, which includes ${sha.slice(0, 8)}`}`);
   else if (last === "HTTP 404") record("worker", true, Date.now() - t0, "deployed (the site has no /version.json yet: it's written by deploy.yml from the next deploy on)");
   else record("worker", quick ? "skipped" : false, Date.now() - t0, `the site serves ${String(last).slice(0, 12)}, not ${sha.slice(0, 8)}${quick ? "" : " after 5 min (cache? a newer deploy?)"}`);
 }
@@ -200,6 +210,12 @@ async function shipBridge() {
   if (!before.status?.installed) {
     record("bridge", false, 0, "the launch agent isn't installed");
     needsUser.push("Install the bridge once: node bridge/padsync-bridge.ts install");
+    return;
+  }
+  // The launch agent runs the main checkout's files, so a restart only helps once this commit is there.
+  if ((await git(["-C", home, "merge-base", "--is-ancestor", sha, "HEAD"])).code !== 0) {
+    record("bridge", false, 0, `the bridge runs from ${home}, which doesn't have ${sha.slice(0, 8)}`);
+    next.push(`git -C ${home} merge --ff-only ${sha.slice(0, 12)}   (if that's refused, someone's uncommitted edit there is in the way), then ship the bridge again`);
     return;
   }
   if (before.busy.length && !a["force-bridge"]) {
@@ -240,6 +256,7 @@ async function shipMac() {
     return;
   }
   const built = path.join(macDir, "build/Build/Products/Release/padSync.app");
+  await workerDone;
   const install = await run("swift", [path.join(import.meta.dirname, "install-mac.swift"), built, "/Applications/padSync.app"], { timeout: 210_000 });
   if (install.code !== 0) { record("mac", false, Date.now() - t0, `install: ${cap(install.stderr, 500)}`); return; }
   record("mac", true, Date.now() - t0, "built Release, installed in /Applications, relaunched");
@@ -247,20 +264,32 @@ async function shipMac() {
 
 // ---------------------------------------------------------------------------------------------
 
+const home = await mainCheckout();
+const isApp = (t) => t === "mac" || t === "ipad" || t === "iphone" || t.startsWith("device:");
+if (wanted.some(isApp)) {
+  // A new worktree lacks the signing team, which git ignores.
+  const copied = copyLocalFiles(home, REPO);
+  if (copied.length) steps.push({ name: "local settings", ok: true, detail: `copied ${copied.join(", ")} from ${home}` });
+}
+
+// Apps build while the Worker deploys, but nothing is installed or restarted until it has finished:
+// the Worker must accept a new kind of data before any client sends it.
+const workerDone = wanted.includes("worker") ? shipWorker() : Promise.resolve();
+
+async function shipDevice(t) {
+  const want = t.startsWith("device:") ? t.slice(7) : t;
+  const t0 = Date.now();
+  const r = await installTo(want, { configuration: a.config ?? "Debug", beforeInstall: () => workerDone });
+  for (const s of r.steps) steps.push({ ...s, name: `${t}: ${s.name}` });
+  needsUser.push(...r.needsUser);
+  record(t, r.ok, Date.now() - t0, r.ok ? `${r.device.model} "${r.device.name}"` : (r.failure?.type ?? "failed"));
+}
+
+const apps = async () => { for (const t of wanted.filter(isApp)) await (t === "mac" ? shipMac() : shipDevice(t)); };
+const bridge = async () => { await workerDone; if (wanted.includes("bridge")) await shipBridge(); };
+await Promise.all([workerDone, apps(), bridge()]);
 for (const t of wanted) {
-  if (t === "worker") await shipWorker();
-  else if (t === "bridge") await shipBridge();
-  else if (t === "mac") await shipMac();
-  else if (t === "ipad" || t === "iphone" || t.startsWith("device:")) {
-    const want = t.startsWith("device:") ? t.slice(7) : t;
-    const t0 = Date.now();
-    const r = await installTo(want, { configuration: a.config ?? "Debug" });
-    for (const s of r.steps) steps.push({ ...s, name: `${t}: ${s.name}` });
-    needsUser.push(...r.needsUser);
-    record(t, r.ok, Date.now() - t0, r.ok ? `${r.device.model} "${r.device.name}"` : (r.failure?.type ?? "failed"));
-  } else {
-    record(t, false, 0, "unknown target (worker, bridge, ipad, iphone, mac, device:<name>, auto)");
-  }
+  if (!isApp(t) && t !== "worker" && t !== "bridge") record(t, false, 0, "unknown target (worker, bridge, ipad, iphone, mac, device:<name>, auto)");
 }
 
 for (const [t, r] of Object.entries(targets)) steps.push({ name: `ship ${t}`, ok: r.ok, detail: r.detail });

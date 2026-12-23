@@ -1,4 +1,4 @@
-// The For-you blocks on a course's Reference (docs/course-generation-plan.md 2.3): what each studied concept's
+// The For-you blocks on a course's Reference (course generation plan 2.3): what each studied concept's
 // record has open goes to the Mac with every page job (bridge/compose.ts writeForYou), and when a
 // dialogue changes it, the affected weeks are rendered again, at most every REFRESH_MS per course
 // and only while nothing else for the course is queued. The Mac writes only the For-you blocks (the

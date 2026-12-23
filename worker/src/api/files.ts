@@ -192,7 +192,7 @@ export const files: Area = {
     /**
      * PDFs nobody can reach: uploads abandoned for a day, notebooks deleted over 30 days ago, or a
      * notebook that never synced in 30 days. A deleted notebook's PDF is kept for the 30 days the
-     * iPad's Recently deleted can restore it (docs/native-app-plan.md 6.7); its tombstone's hlc
+     * iPad's Recently deleted can restore it (native app plan 6.7); its tombstone's hlc
      * starts with when it was deleted (ms). A room with no notebooks at all is new or not yet
      * imported, not proof that every notebook is gone, so then only abandoned uploads count.
      * A source copy belongs to all live courses with that fingerprint. Compute the set once

@@ -180,7 +180,7 @@ async function setup() {
   console.log(`Saved ${configPath()} (mode 600). Token works: device "${me.device.name}".`);
 }
 
-/** `status --json`: what the Mac app's menu-bar item shows (docs/mac-app-plan.md, 4.4). No token,
+/** `status --json`: what the Mac app's menu-bar item shows (docs/developer/06-mac-app.md). No token,
  *  only whether one is set and works. */
 async function statusJson() {
   const cfg = await loadConfig();

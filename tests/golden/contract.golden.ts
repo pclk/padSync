@@ -3,7 +3,7 @@ import { hlcSupersedes, hlcWall, isValidHlc } from "@/lib/hlc";
 import { MAX_ROW_BYTES, utf8Bytes } from "@/lib/sync";
 import { writeGolden } from "./write";
 
-// The contract corpus (docs/native-app-plan.md 0.6): the rules every runtime must agree on, written
+// The contract corpus (native app plan 0.6): the rules every runtime must agree on, written
 // from the web's implementation and read by the Worker (tests/contract-corpus.test.ts) and the iOS
 // store (ios/PadSyncTests/ContractCorpusTests.swift). Stamps, last-writer-wins with tombstones and
 // malformed historic stamps, and the row byte budget.

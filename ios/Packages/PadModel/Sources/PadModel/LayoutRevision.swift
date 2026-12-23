@@ -1,7 +1,7 @@
 import CryptoKit
 import Foundation
 
-// A section's layout revision (docs/native-app-plan.md §6.2, step 4.2): the hash of everything that
+// A section's layout revision (native app plan §6.2, step 4.2): the hash of everything that
 // decides where its printed content sits under ink. Port of src/lib/layout-revision.ts, held to it
 // by Golden/layout.json: both runtimes must name the same canonical artifact, byte for byte.
 

@@ -115,7 +115,7 @@ export interface CourseData {
   applied?: string[];
   /**
    * What students who read a concept's section still found hard, for the Mac to write it again with
-   * (docs/course-generation-plan.md 4.1, src/lib/struggle.ts). Sent with every page job, so the rewrite stays.
+   * (course generation plan 4.1, src/lib/struggle.ts). Sent with every page job, so the rewrite stays.
    */
   writingNotes?: Record<string, { note: string; at: number }>;
   /** Suggested concept links you turned down ("C5.1>C2.3"), so they aren't suggested again. */
@@ -315,7 +315,7 @@ export type SourceClass = "video" | "readable" | "interactive" | "problem" | "ad
 export type SourceState = "new" | "changed" | "processed" | "failed" | "deleted";
 /**
  * When the pipeline last read a source, and what the check against the file took out of it
- * (bridge/report.ts SourceReport; docs/course-generation-plan.md 1.3). Older rows have only the first two.
+ * (bridge/report.ts SourceReport; course generation plan 1.3). Older rows have only the first two.
  */
 export interface ProcessedInfo {
   /** Separate PDF ranges already checked. More pages can be added later. */

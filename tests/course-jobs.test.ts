@@ -836,7 +836,7 @@ describe("course jobs", () => {
     expect(processButtonLabel({ todoCount: 4, pickedCount: 2 })).toBe("Process 2 ticked");
   });
 
-  // Pages sooner (docs/course-generation-plan.md 3.1, 3.2, 3.4).
+  // Pages sooner (course generation plan 3.1, 3.2, 3.4).
   it("sends the weeks most urgent first and a Process run's new weeks plain first, then queues what a run left", async () => {
     const folder = await makeCourse("CS1231S");
     writeValue(courseKeys(folder.id).workflow,{...defaultWorkflow, mode:"manual"});

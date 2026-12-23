@@ -1,5 +1,5 @@
 {
-  "about": "TypeScript files with a Swift twin (docs/native-app-plan.md §3.1). npm run check:ported fails when a listed TS file changes; review the twin, then node scripts/check-ported.mjs --update.",
+  "about": "TypeScript files with a Swift twin (native app plan §3.1). npm run check:ported fails when a listed TS file changes; review the twin, then node scripts/check-ported.mjs --update.",
   "files": [
     {
       "ts": "src/lib/cards.ts",
@@ -7,7 +7,7 @@
         "ios/Packages/PadModel/Sources/PadModel/Cards.swift",
         "ios/Packages/PadModel/Sources/PadModel/FSRS.swift"
       ],
-      "sha256": "131fd39318521bc9af1fac999730e65d82a4e812d37f2af8365eca8f6db0f400"
+      "sha256": "f657299d323f5d1a96b2194c8e9361d60f3ae5b1f32c5dd3599f702a90241238"
     },
     {
       "ts": "src/lib/library.ts",
@@ -123,7 +123,7 @@
     {
       "ts": "src/lib/layout-revision.ts",
       "swift": "ios/Packages/PadModel/Sources/PadModel/LayoutRevision.swift",
-      "sha256": "60809fe27e9e1547b8e7df8ad9474f5caa5d9b2e4f0fa2278b8e58deb358f7d5"
+      "sha256": "48ca7b722d5761bf0def7dde387cabf39f79d052040be68072f8bdca46c497d6"
     },
     {
       "ts": "src/lib/reference-practice.ts",

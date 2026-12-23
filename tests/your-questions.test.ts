@@ -4,7 +4,7 @@ import { fillQuestionSlots, questionsFor, slotConcepts } from "@/lib/your-questi
 import { questionSlot } from "../bridge/pages";
 import type { StudyData } from "@/lib/types";
 
-// "Your questions" on the Overview, filled live from the study record (docs/course-generation-plan.md 2.2).
+// "Your questions" on the Overview, filled live from the study record (course generation plan 2.2).
 
 const study = (questions: StudyData["questions"]): StudyData => ({ concept: "C5.1", questions, gaps: [], conversations: [], recorded: [], updatedAt: 0 });
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Works through a plan document (docs/*-plan.md) one step at a time, the way
-// docs/developer/12-testing-and-operations.md ("How work is planned") describes.
+// the plan-loop skill describes.
 //
 //   node .claude/skills/plan-loop/scripts/plan.mjs status  <plan.md>            steps, state, next
 //   node .claude/skills/plan-loop/scripts/plan.mjs claim   <plan.md> [--step 3.2] [--steal]
@@ -8,10 +8,10 @@
 //   node .claude/skills/plan-loop/scripts/plan.mjs gate    <plan.md> <step> [--cmd "npm test" ...] [--tick]
 //   node .claude/skills/plan-loop/scripts/plan.mjs handoff <plan.md>
 //
-// Understands the repo's three plan shapes:
-//   - "### 3.1 Title" sections, ticked in "- [x] 3.1 …" checklists (course-generation-plan.md)
-//   - "3.1 **Title.**" paragraphs, with state in a companion "<name>-progress.md" table (native-app-plan.md)
-//   - "**3. Title.**" phase paragraphs (mac-app-plan.md)
+// Understands three plan shapes:
+//   - "### 3.1 Title" sections, ticked in "- [x] 3.1 …" checklists
+//   - "3.1 **Title.**" paragraphs, with state in a companion "<name>-progress.md" table
+//   - "**3. Title.**" phase paragraphs
 // A step is "pending" when its notes say a device, a person or a live model must still check it:
 // those go to the owner's list, never back into the loop.
 

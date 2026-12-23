@@ -1,5 +1,5 @@
 // The shared pieces behind the owner's "quiet" rules (docs/developer/00-philosophy.md, principle 5;
-// docs/ui-redesign-plan.md, step 3). The Mac app's twins are in mac/PadSyncMac/Design/PadQuiet.swift.
+// UI redesign plan, step 3). The Mac app's twins are in mac/PadSyncMac/Design/PadQuiet.swift.
 import { useState, type ReactNode } from "react";
 import { Icon } from "./Icons";
 import { exactDate, shortDate } from "@/lib/dates";

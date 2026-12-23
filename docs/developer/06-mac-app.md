@@ -20,7 +20,8 @@ can start it with `-webShell`. For pen, highlighter and eraser tools use **Write
 
 The native store keeps its own [[WebSocket|websocket]] even when the web editor
 is closed. Hidden browser tabs close their sync socket. The app parks loaded web
-views to limit throttling. See `docs/mac-app-plan.md` for timing measurements.
+views to limit throttling. *Keeping the page awake*, below,
+has the timings.
 
 The Dock badge counts pending card approvals. When the app is out of view,
 notifications report completed jobs, replies and cards awaiting approval.
@@ -105,6 +106,17 @@ click-through (`alphaValue = 0`, `ignoresMouseEvents`). Parking excludes it from
 Mission Control, window cycling and the Window menu. WebKit still considers it onscreen, avoiding
 throttling. The page receives `padsyncCovered` and `padsync-native-cover`,
 an event named for the hybrid iPad app. Restore via Dock, menu bar, notification, link or Handoff.
+
+Measured on macOS 27 in December 2026, with a test page that received a socket
+message every 500 ms and ran a 250 ms timer:
+
+| Window | Timers | Frames | Socket |
+| --- | --- | --- | --- |
+| In front | as asked | 60–85 a second | on time |
+| Minimised, covered or hidden, first 4 minutes | at most 1 a second | none | on time |
+| Minimised, after about 4 minutes | gaps up to 11 s | none | held, then delivered in a burst when shown |
+| Covered, with occlusion detection off | as asked | 60 a second | on time |
+| **Parked** for 5 minutes | 1 a second after the first minute | about 30 a second | on time |
 
 | You do | The app |
 | --- | --- |

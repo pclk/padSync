@@ -1,4 +1,4 @@
-// The Mac app (mac/, docs/mac-app-plan.md) against a local Worker: the real app, a Debug build,
+// The Mac app (mac/, docs/developer/06-mac-app.md) against a local Worker: the real app, a Debug build,
 // signed in through PADSYNC_TEST_*, beside a touch "iPad" browser. The app is driven through its
 // debug control server (mac/PadSyncMac/Debug/TestControlServer.swift); the bridge is played with a
 // device token, as in subagents.mjs.
@@ -7,7 +7,7 @@
 //   node scripts/two-device/mac-app.mjs
 //
 // PARK_MS (default 0, --soak for 10 minutes) is how long the window stays parked before the iPad draws. The soak is longer
-// than the ~4 minutes after which WebKit throttles a hidden page hard (docs/mac-app-plan.md §7).
+// than the ~4 minutes after which WebKit throttles a hidden page hard (docs/developer/06-mac-app.md).
 // MAC_APP points at a built padSync.app; without it the Debug build in mac/build is updated incrementally
 // (xcodegen and Xcode). The app's window appears on this Mac while the check runs.
 import { createHash } from "node:crypto";

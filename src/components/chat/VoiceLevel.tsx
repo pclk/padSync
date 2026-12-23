@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 
-// The microphone's level while you speak (docs/performance-plan.md §2.7), so a recording visibly
+// The microphone's level while you speak (performance plan §2.7), so a recording visibly
 // hears you. Bars are moved straight on the DOM each frame: the composer around it doesn't re-render.
 
 const BARS = 5;

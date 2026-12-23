@@ -6,7 +6,7 @@ import type { CourseData, FolderEntity, StudyEntity } from "@/lib/types";
 
 vi.mock("@/lib/sync", () => ({ requestSync: vi.fn(), requestEditSync: vi.fn() }));
 
-// Pages to improve (docs/course-generation-plan.md 4.1, 4.2).
+// Pages to improve (course generation plan 4.1, 4.2).
 
 const course: CourseData = { code: "CS1231S", concepts: [{ id: "C5", label: "Relations", week: 5 }, { id: "C5.1", label: "Equivalence", parent: "C5" }, { id: "C5.2", label: "Partitions", parent: "C5" }, { id: "C6", label: "Functions", week: 6 }] };
 const study = (concept: string, gaps: { text: string; closedAt?: number; misconception?: boolean; at?: number }[]) =>

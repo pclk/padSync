@@ -4,7 +4,7 @@ import { pdfEngine } from "./pdf";
 import type { ArtifactGeometry } from "./artifact-geometry";
 import type { Block } from "./types";
 
-// The web's side of canonical layout artifacts (docs/native-app-plan.md §6.2, step 4.3): a printed
+// The web's side of canonical layout artifacts (native app plan §6.2, step 4.3): a printed
 // page with ink on it is drawn from its revision's artifact when that artifact isn't this page's own
 // layout (an iPad made it, or another engine, or an older renderer), so the ink, wherever it was
 // written, stays on the line it was written on. A page with no ink, or whose artifact this very

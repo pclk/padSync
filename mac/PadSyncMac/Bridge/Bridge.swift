@@ -1,7 +1,7 @@
 import Foundation
 
 /// The Mac bridge (bridge/ in the repo): a Node program launchd keeps running, which the app only
-/// shows and steers (docs/mac-app-plan.md, 4.4). It stays Node and stays a launchd agent, because it
+/// shows and steers (docs/developer/06-mac-app.md). It stays Node and stays a launchd agent, because it
 /// must run with no window open; the app never runs jobs itself.
 enum Bridge {
     static let label = "sg.padsync.bridge"

@@ -196,7 +196,7 @@ export function PipelinePanel({ course, sources, onError, picked = [], onPicked 
 }
 
 /**
- * The concepts whose sections aren't working (docs/course-generation-plan.md 4.1): what students' dialogues and
+ * The concepts whose sections aren't working (course generation plan 4.1): what students' dialogues and
  * cards say after reading them. Rewrite sends what was hard with the next page job; Undo takes it
  * back. Export gives an evaluation the same numbers, concept ids and scores only (4.2).
  */
