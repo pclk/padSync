@@ -455,13 +455,13 @@ function subtaskMap(rows: { job_id: string; data: string; cancel: number }[]) {
 // The bridge can be in the middle of a multi-hour job when the app updates.
 // Report one current snapshot, even when no artifact changed since the last
 // poll. The partial index skips completed calls and their output.
-function liveProgress(room: RoomContext, id: string) {
+function liveProgress(room: RoomContext, id: string, state?: { control?: { paused: boolean }; recovery?: Parameters<typeof pipelineProgress>[2] }) {
   const job = room.sql.exec<{ output: string; claimed_at: number }>(
     "select output, claimed_at from jobs where id=?", id).toArray()[0];
-  const rows = room.sql.exec<{ key: string; data: string }>(
+  const rows = state ? [] : room.sql.exec<{ key: string; data: string }>(
     "select key, data from pipeline_artifacts where job_id=? and key in ('control','recovery')", id).toArray();
-  const control = parse<{ paused: boolean } | undefined>(rows.find(r => r.key === "control")?.data ?? null, undefined);
-  const recovery = parse<RecoveryStatus | undefined>(rows.find(r => r.key === "recovery")?.data ?? null, undefined);
+  const control = state?.control ?? parse<{ paused: boolean } | undefined>(rows.find(r => r.key === "control")?.data ?? null, undefined);
+  const recovery = state?.recovery ?? parse<RecoveryStatus | undefined>(rows.find(r => r.key === "recovery")?.data ?? null, undefined);
   const calls = room.sql.exec<{ title: string; model: string; account: string; phase?: RunStep["phase"]; source?: string }>(
     `select json_extract(data,'$.title') title, json_extract(data,'$.model') model,
             json_extract(data,'$.account') account, json_extract(data,'$.phase') phase, json_extract(data,'$.source') source
@@ -470,6 +470,149 @@ function liveProgress(room: RoomContext, id: string) {
       order by json_extract(data,'$.createdAt') desc, rowid desc`, id, job.claimed_at).toArray();
   return pipelineProgress(job.output, control, recovery,
     calls.map(c => ({ ...c, source: c.source ? parse<RunStep["source"]>(c.source, undefined) : undefined })));
+}
+
+// A phone asks the desktop that owns the course settings to supply the inputs.
+// Until then the existing upload gate keeps this job out of bridge claims.
+const courseTarget = z.enum(["mac", "browser"]);
+const courseRequest = z.object({
+  requestId: z.string().uuid(), courseId: z.string().min(1).max(100),
+  action: z.enum(["scan", "process"]), target: courseTarget,
+}).strict();
+const prepareCourse = z.object({
+  target: courseTarget, owner: z.string().regex(/^[a-zA-Z0-9_-]{21,64}$/),
+  job: newJobSchema.optional(), error: z.string().min(1).max(1000).optional(),
+}).strict().refine(r => !!r.job !== !!r.error);
+
+function courseCode(room: RoomContext, id: string) {
+  const code = room.sql.exec<{ code: string }>(
+    "select json_extract(data,'$.course.code') code from entities where id=? and kind='folder' and deleted=0", id).toArray()[0]?.code;
+  return typeof code === "string" && code.trim() ? code : undefined;
+}
+
+function courseBusy(room: RoomContext, courseId: string, except = "") {
+  return room.sql.exec(`select 1 from jobs where notebook_id=? and id!=? and kind in ('sources','pipeline')
+    and status in ${ACTIVE_SQL} limit 1`, courseId, except).toArray().length > 0;
+}
+
+export function pendingCourses(room: RoomContext) {
+  return room.sql.exec<{ id: string; courseId: string; kind: string; target: string }>(
+    `select id, notebook_id courseId, kind, course_target target from jobs
+     where status='uploading' and course_target is not null order by created_at`).toArray();
+}
+
+function requestCourse(room: RoomContext, r: z.infer<typeof courseRequest>) {
+  const id = "job_" + r.requestId.toLowerCase();
+  const kind = r.action === "scan" ? "sources" : "pipeline";
+  const existing = one(room, id);
+  if (existing) return existing.kind === kind && existing.notebook_id === r.courseId && existing.course_target === r.target
+    ? { id } : { error: "Request already used." };
+  const code = courseCode(room, r.courseId);
+  if (!code) return { error: "This course is unavailable. Sync your library and try again." };
+  if (courseBusy(room, r.courseId)) return { error: "This course already has a job in progress." };
+  room.transaction(() => {
+    insertJob(room, {
+      id, kind, notebookId: r.courseId, sectionId: null, agent: "claude", status: "uploading",
+      question: (kind === "sources" ? "Scan folder for " : "Process pending files for ") + code,
+      options: kind === "sources" ? "{}" : '{"pipelineStep":"process"}', files: null, uploads: null,
+    });
+    room.sql.exec("update jobs set course_target=? where id=?", r.target, id);
+  });
+  room.sendDevices({ t: "job", jobId: id, courseRequest: r.target });
+  if (r.target === "mac") room.sendBridges({ t: "course" });
+  return { id };
+}
+
+function supplyCourse(room: RoomContext, r: z.infer<typeof prepareCourse> & { id: string }) {
+  const row = one(room, r.id);
+  if (!row || row.course_target !== r.target || row.status !== "uploading") return null;
+  const job = r.job;
+  if (job && (job.kind !== row.kind || job.notebookId !== row.notebook_id ||
+      (job.kind === "pipeline" && !["plan", "process"].includes(job.options.pipelineStep ?? "")))) return null;
+  const now = room.now();
+  const problem = r.error ?? (!courseCode(room, row.notebook_id) ? "This course was removed."
+    : courseBusy(room, row.notebook_id, r.id) ? "Another course job started. Try again when it finishes." : null);
+  if (!job || problem) {
+    room.sql.exec("update jobs set status='error', error=?, updated_at=?, finished_at=? where id=?", problem, now, now, r.id);
+  } else {
+    room.sql.exec(`update jobs set status='queued', course_owner=?, agent=?, options=?, question=?, files=?, updated_at=? where id=?`,
+      r.owner, job.agent, JSON.stringify(job.options), job.question, JSON.stringify(job.files), now, r.id);
+    wakeBridge(room);
+  }
+  jobHint(room, row);
+  return { queued: !problem };
+}
+
+// Project short summaries in SQLite. Downloading all the inputs, results and
+// streaming answers for every open job can exceed the room's memory limit.
+function jobOverview(room: RoomContext) {
+  // t1 is a chat helper, a12t1 belongs to a course step. The model call
+  // itself (a12) has progress, but no independent cancellation handle.
+  const helpers = room.sql.exec<{ job_id: string; id: string; title: string; model: string; status: string; cancel: number; background: number }>(
+    `select job_id,id,json_extract(data,'$.title') title,json_extract(data,'$.model') model,
+      json_extract(data,'$.status') status,cancel,json_extract(data,'$.background') background
+     from job_subtasks where id glob '*t[0-9]*' and json_extract(data,'$.status') in ('queued','running')`).toArray();
+  const entries = room.sql.exec<JobRow>(
+    `with recent as (
+      select j.id from jobs j where finished_at is not null
+        and (thread_id is null or exists(select 1 from chat_threads where id=j.thread_id and deleted_at is null))
+      order by finished_at desc, j.rowid desc limit 30
+    ), visible as (
+      select id from jobs where status in ${ACTIVE_SQL}
+      union select id from recent
+      union select job_id from job_subtasks where id glob '*t[0-9]*' and json_extract(data,'$.status') in ('queued','running')
+       and json_extract(data,'$.background')=1
+    )
+    select j.id,j.kind,j.notebook_id,j.status,j.agent,substr(j.question,1,220) question,j.options,
+      j.updated_at,j.created_at,substr(j.error,1,1000) error,j.course_target,j.finished_at
+    from visible join jobs j on j.id=visible.id
+    where j.thread_id is null or exists(select 1 from chat_threads where id=j.thread_id and deleted_at is null)
+    order by coalesce(j.finished_at,j.created_at) desc, j.rowid desc`).toArray();
+  const jobs = entries.map(row => {
+    const { model, effort, pipelineStep } = parse<JobOptions>(row.options, {});
+    const running = row.status === "running";
+    const subtasks = helpers.filter(h => h.job_id === row.id && (running || h.background && row.status === "done"))
+      .map(h => ({ id: h.id, title: h.title, model: h.model, status: h.status, stopping: !!h.cancel }));
+    const pipeline = row.kind === "pipeline" && (running || row.status === "queued");
+    return {
+      id: row.id, notebookId: row.notebook_id, kind: row.kind, status: row.status, target: row.course_target,
+      question: row.kind === "sources" ? "Scan course folder" : row.question, error: row.error,
+      agent: row.agent, model, effort, pipelineStep, subtasks, createdAt: iso(row.created_at), updatedAt: iso(row.updated_at),
+      ...(pipeline ? runSummary(room, row.id, running) : {}),
+    };
+  });
+  return { jobs, bridgeSeenAt: bridgeSeenAt(room) };
+}
+
+// Older bridges can write opaque workspace data. One malformed heartbeat
+// must not make the whole account's job list unreadable on iPhone.
+const count = z.number().int().nonnegative();
+const usageSummary = z.object({ calls: count, input: count, output: count, maxCalls: count, maxTokens: count }).partial();
+const recoverySummary = z.object({
+  selected: z.string(), reason: z.string(), task: z.string(), reading: z.boolean(),
+  failedCount: count, limit: z.enum(["model call", "token"]),
+  failures: z.array(z.object({ name: z.string(), error: z.string() })),
+}).partial();
+
+function runSummary(room: RoomContext, id: string, running: boolean) {
+  const rows = room.sql.exec<{ key: string; data: string }>(
+    "select key,data from pipeline_artifacts where job_id=? and key in ('control','usage','recovery')", id).toArray();
+  const read = <T,>(key: string) => {
+    try { return parse<T | undefined>(rows.find(r => r.key === key)?.data ?? null, undefined); }
+    catch { return undefined; }
+  };
+  const control = read<{ paused: boolean; skip: number[]; priority?: number; instructions: string;
+    maxCalls?: number; maxTokens?: number; retryFailed?: boolean; routing?: { primary?: string } }>("control");
+  const usage = usageSummary.safeParse(read("usage")).data;
+  const recovery = recoverySummary.safeParse(read("recovery")).data;
+  const progress = running ? liveProgress(room, id, { control, recovery }) : undefined;
+  return {
+    progress, paused: !!control?.paused, skip: control?.skip ?? [], priority: control?.priority, instructions: control?.instructions,
+    maxCalls: control?.maxCalls ?? usage?.maxCalls, maxTokens: control?.maxTokens ?? usage?.maxTokens,
+    calls: usage?.calls, input: usage?.input, outputTokens: usage?.output, primary: control?.routing?.primary,
+    retryFailed: !!control?.retryFailed, reading: recovery?.reading, limit: recovery?.limit, reason: recovery?.reason,
+    failures: recovery?.failures?.slice(0, 12).map(f => ({ name: f.name, error: f.error.slice(0, 300) })),
+  };
 }
 
 export const jobs: Area = {
@@ -511,6 +654,14 @@ export const jobs: Area = {
     room.sql.exec("delete from job_inputs where job_id not in (select id from jobs where status in ('uploading', 'queued', 'running'))");
   },
   ops: {
+    overview: jobOverview,
+    requestCourse,
+    supplyCourse,
+    courseRequests(room: RoomContext, a: { target: string }) {
+      const requests = pendingCourses(room).filter(r => r.target === a.target);
+      const head = requests.length ? room.sql.exec<{ n: number }>("select coalesce(max(seq),0) n from entities").toArray()[0].n : 0;
+      return { requests, head };
+    },
     /** The bridge's half: keeps a running course run's pictures. Null: not this claim's job, or full. */
     addPictures(room: RoomContext, a: { id: string; deviceId: string; claimId?: string; pictures: RunPicture[] }) {
       const job = room.sql.exec<JobRow>("select claimed_by, claim_id, status from jobs where id = ? and kind = 'pipeline'", a.id).toArray()[0];
@@ -547,6 +698,18 @@ export const jobs: Area = {
           const previous = room.sql.exec<{data:string}>("select data from pipeline_artifacts where job_id=? and key='control'", a.id).toArray()[0];
           const base = previous ? JSON.parse(previous.data) : { paused:false, priority:null, skip:[], instructions:"" };
           const patch = JSON.parse(a.data);
+          // A phone changes one week at a time. Merge against the current
+          // list here so a stale screen cannot undo a skip from another device.
+          if (patch.weekChange) {
+            const { week, skip } = patch.weekChange;
+            const weeks = new Set<number>(base.skip);
+            if (skip) weeks.add(week);
+            else weeks.delete(week);
+            if (weeks.size > 500) return null;
+            if (skip && base.priority === week) patch.priority = null;
+            patch.skip = [...weeks];
+            delete patch.weekChange;
+          }
           if (patch.reviews) patch.reviews = { ...base.reviews, ...patch.reviews };
           a.data = JSON.stringify({ ...base, ...patch });
           if (a.data.length > 60_000) return null;
@@ -590,7 +753,7 @@ export const jobs: Area = {
     get(room: RoomContext, a: { id: string }) {
       const r = one(room, a.id);
       if (!r) return null;
-      const job = toJob(r, true);
+      const job = { ...toJob(r, true), ...(r.course_owner ? { courseOwner: r.course_owner } : {}) };
       if (r.kind !== "pipeline") return job;
       const row = room.sql.exec<{data:string}>("select data from pipeline_artifacts where job_id=? and key='control'", a.id).toArray()[0];
       return row ? { ...job, control: parse(row.data, {}) } : job;
@@ -653,7 +816,7 @@ export const jobs: Area = {
       if (!sub || !["queued", "running"].includes(sub.status)) return { ok: false };
       room.sql.exec("update job_subtasks set cancel = 1, updated_at = ? where job_id = ? and id = ?", room.now(), a.id, a.sub);
       room.sql.exec("update jobs set updated_at = max(updated_at + 1, ?) where id = ?", room.now(), a.id);
-      chatHint(room, r.thread_id);
+      jobHint(room, { id: a.id, thread_id: r.thread_id });
       return { ok: true };
     },
     /** Hands the oldest runnable job to this device (or reclaims a stale one). A claim doubles as its heartbeat. */
@@ -901,6 +1064,36 @@ export const jobs: Area = {
   },
   routes: [
     {
+      method: "GET", path: "/api/jobs/overview", auth: "session",
+      async handler(ctx) { return json(await ctx.room("jobs", "overview")); },
+    },
+    {
+      method: "GET", path: "/api/jobs/course-requests", auth: "session",
+      async handler(ctx) {
+        const target = courseTarget.safeParse(ctx.url.searchParams.get("target"));
+        if (!target.success) return error(400, "Choose a desktop.");
+        return json(await ctx.room("jobs", "courseRequests", { target: target.data }));
+      },
+    },
+    {
+      method: "POST", path: "/api/jobs/course-requests", auth: "session",
+      async handler(ctx) {
+        const parsed = courseRequest.safeParse(await ctx.req.json().catch(() => null));
+        if (!parsed.success) return error(400, "Invalid course request.");
+        const result = await ctx.room<ReturnType<typeof requestCourse>>("jobs", "requestCourse", parsed.data);
+        return result.error ? error(409, result.error) : json(result, 201);
+      },
+    },
+    {
+      method: "POST", path: "/api/jobs/:id/prepare", auth: "session",
+      async handler(ctx) {
+        const parsed = prepareCourse.safeParse(await ctx.req.json().catch(() => null));
+        if (!parsed.success) return error(400, "Invalid course inputs. Check the files and settings.");
+        const result = await ctx.room("jobs", "supplyCourse", { ...parsed.data, id: ctx.params.id });
+        return result ? json(result) : error(409, "This request is no longer waiting.");
+      },
+    },
+    {
       method: "GET", path: "/api/jobs", auth: "session",
       async handler(ctx) {
         const sectionId = ctx.url.searchParams.get("sectionId") || undefined;
@@ -952,6 +1145,7 @@ export const jobs: Area = {
       method: "POST", path: "/api/jobs/:id/workspace", auth: "session",
       async handler(ctx) {
         const body = z.object({
+          weekChange: z.object({ week: z.number().int().positive(), skip: z.boolean() }).strict(),
           routing: runRouting.nullable(), retryToken: z.string().uuid(), retryFailed: z.boolean(),
           paused: z.boolean(), maxCalls: z.number().int().min(0).max(10000), maxTokens: z.number().int().min(0).max(1000000000), priority: z.number().int().nullable(), skip: z.array(z.number().int()).max(500), instructions: z.string().max(4000), reviews: z.record(z.string().max(240), z.enum(["approve", "hold", "reject"])) }).partial().strict().safeParse(await ctx.req.json().catch(() => null));
         if (!body.success) return error(400, "Invalid pipeline controls");

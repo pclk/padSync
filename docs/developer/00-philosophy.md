@@ -119,8 +119,15 @@ A lasso selection can go to the Mac's active chat with a preset or voice prompt.
 
 Support one-handed, interruptible offline review, swipe approval of generated
 cards, reminders and remote control of Mac review sessions. The phone can send
-photos and voice notes to the active page. Keep the notebook reader read-only
-and leave configuration to the Mac.
+photos and voice notes to the active page. Keep the notebook reader read-only.
+
+Let students start a course scan or process pending files on the way to class.
+In **Jobs**, show what the Mac is doing, what is waiting and what needs a decision.
+A student can pause a run, recover from a limit, change upcoming work or stop
+a job without returning to the desk. Keep these controls specific to the run.
+Course setup, saved model choices and review of edits to existing notebooks
+stay on the desktop. Show when a request is still waiting for the desktop.
+Keep offline card review independent of the connection needed for Jobs.
 
 ### How the devices work together
 

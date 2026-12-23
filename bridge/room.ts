@@ -11,6 +11,7 @@ export function watchRoom(o: {
   /** A fresh ticket from padSync (/api/bridge/live), or null when the room isn't set up. */
   ticket: (signal: AbortSignal) => Promise<RoomTicket | null>;
   onChange: () => void;
+  onCourseRequest?: () => void;
   onStatus?: (status: LiveStatus) => void;
   /** Awaited before each connect (the bridge waits out the Mac's dark wakes, bridge/wake.ts). */
   ready?: (signal: AbortSignal) => Promise<void>;
@@ -96,7 +97,9 @@ export function watchRoom(o: {
         if (current !== generation) return;
         if (e.data === "pong") return clearTimeout(pongDue);
         try {
-          if ((JSON.parse(String(e.data)) as { t?: string }).t === "jobs") o.onChange();
+          const kind = (JSON.parse(String(e.data)) as { t?: string }).t;
+          if (kind === "jobs") o.onChange();
+          if (kind === "course") o.onCourseRequest?.();
         } catch { /* not ours */ }
       };
       socket.onerror = () => { if (current === generation) failed(); };

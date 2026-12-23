@@ -236,7 +236,9 @@ Each sub-agent appears in the chat as a **card** (`Subtask`): model, effort, sta
 of progress and its answer (cut at 20,000 characters for display; the lead gets 60,000). The bridge
 posts changed cards to the room (`job_subtasks`), which bumps the turn so devices refetch it even if
 the turn has finished. **Stop** on a card marks it in the room; the bridge's next post is answered
-with that id, and the bridge stops the sub-agent.
+with that id, and the bridge stops the sub-agent. On iPhone, open the turn
+in **Jobs** and tap **Stop helper**. The row shows **Stopping** until the
+bridge reports the outcome. **Cancel job** stops the active turn itself.
 
 A task started with `background: true` can outlive the first reply. For a regular
 background task, the results return to the lead with available original inputs.

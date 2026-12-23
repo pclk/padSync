@@ -356,13 +356,16 @@ export async function restoreOrphan(section: SectionEntity) {
 
 // ── Asking the Mac ───────────────────────────────────────────────────────────────────────────
 
+// A scan runs no agent. Any bridge advertising sources can take it.
+export const scanJobBody = (courseId: string, code: string) =>
+  ({ kind: "sources", notebookId: courseId, agent: "claude", question: JSON.stringify({ course: code }) });
+
 /** Queues Update sources for a course; the Mac bridge that's awake takes it. Returns the job id. */
 export async function requestScan(courseId: string, code: string): Promise<string> {
   const res = await fetch("/api/jobs", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    // A sources job runs no agent; the Worker wants one named, and any bridge with "sources" takes it.
-    body: JSON.stringify({ kind: "sources", notebookId: courseId, agent: "claude", question: JSON.stringify({ course: code }) }),
+    body: JSON.stringify(scanJobBody(courseId, code)),
   });
   const body = (await res.json().catch(() => ({}))) as { job?: { id: string }; error?: string };
   if (!res.ok || !body.job) throw new Error(body.error ?? `Couldn't ask the Mac (HTTP ${res.status}).`);

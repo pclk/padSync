@@ -45,6 +45,9 @@ final class WebController: NSObject, WKNavigationDelegate, WKUIDelegate, WKScrip
         // A local Worker (the harness) gets a store of its own, so a run never touches the real one.
         config.websiteDataStore = Server.testBase == nil ? .default() : .nonPersistent()
         config.applicationNameForUserAgent = "padSync-Mac"
+        // Native Library can run the course service without ever attaching this view.
+        // Its timers must still collect results and push the edits back to the phone.
+        config.preferences.inactiveSchedulingPolicy = .none
         // Dialogue mode plays the AI's voice as it arrives, with no click to start each sentence.
         config.mediaTypesRequiringUserActionForPlayback = []
         config.preferences.isElementFullscreenEnabled = true

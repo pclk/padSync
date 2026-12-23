@@ -587,3 +587,106 @@ describe("listing a notebook's jobs", () => {
     expect(plan).toContain("jobs_standalone_notebook_idx");
   });
 });
+
+describe("phone job controls", () => {
+  const overview = async () => (await call(t, "GET", "/api/jobs/overview")).body.jobs as Json[];
+  const remote = (requestId = crypto.randomUUID(), action = "scan") =>
+    call(t, "POST", "/api/jobs/course-requests", { courseId: "nb1", requestId, action, target: "mac" });
+  const prepare = (id: string, body: object) => call(t, "POST", "/api/jobs/" + id + "/prepare", {
+    owner: crypto.randomUUID(), target: "mac", ...body,
+  });
+  beforeEach(() => {
+    t.room.sql.exec(`insert into entities(id,kind,notebook_id,data,hlc,seq)
+      values('nb1','folder','nb1','{"course":{"code":"CS"}}','1',1)`);
+  });
+
+  it("requires a session and excludes inputs, answers and deleted chats", async () => {
+    expect((await t.fetch("/api/jobs/overview")).status).toBe(401);
+    expect((await call(t, "GET", "/api/jobs/overview", undefined, { bearer: bridgeA.token })).status).toBe(403);
+    expect((await call(t, "POST", "/api/jobs/course-requests", {}, { bearer: bridgeA.token })).status).toBe(403);
+    const id = await askId();
+    await claimAs(bridgeA);
+    await update(bridgeA, id, { output: "private reply" });
+    const thread = (await call(t, "POST", "/api/chat/threads", { notebookId: "nb2", agent: "claude" })).body.thread;
+    const turn = (await call(t, "POST", "/api/chat/threads/" + thread.id + "/turns", { question: "Explain this" })).body.turn;
+    const list = await overview();
+    expect(list).toMatchObject([{ id: turn.jobId, kind: "chat" }, { id, kind: "ask", status: "running" }]);
+    expect(JSON.stringify(list)).not.toMatch(/base64|Evaluate|private reply/);
+    await call(t, "DELETE", "/api/chat/threads/" + thread.id);
+    expect(await overview()).toHaveLength(1);
+  });
+
+  it("keeps background helpers reachable after the lead finishes, even beyond recent history", async () => {
+    const id = await askId({ kind: "chat" });
+    const { claimId } = await claimAs(bridgeA, ["claude"], ["chat"]);
+    const sub = { id: "t1", agent: "claude", account: "claude", model: "opus", title: "Study", status: "running", background: true, createdAt: 1 };
+    await call(t, "POST", "/api/bridge/jobs/" + id + "/subtasks", { claimId, subtasks: [sub] }, { bearer: bridgeA.token });
+    await update(bridgeA, id, { status: "done" });
+    for (let i = 0; i < 31; i++) await cancel(await askId());
+    const active = await askId();
+    const list = await overview();
+    expect(list).toHaveLength(32);
+    expect(list.some(j => j.id === active)).toBe(true);
+    expect(list.find(j => j.id === id).subtasks).toMatchObject([{ id: "t1", stopping: false }]);
+    await call(t, "POST", "/api/jobs/" + id + "/subtasks/t1/cancel");
+    expect((await overview()).find(j => j.id === id).subtasks[0].stopping).toBe(true);
+  });
+
+  it("enqueues once with one owner, after the selected desktop supplies inputs", async () => {
+    const requestId = crypto.randomUUID();
+    const { id } = (await remote(requestId)).body;
+    expect((await remote(requestId)).body.id).toBe(id);
+    expect((await remote()).status).toBe(409);
+    expect(t.sent.bridges).toContainEqual({ t: "course" });
+    expect(await claimAs(bridgeA, ["claude"], ["sources"])).toBeNull();
+    expect((await call(t, "GET", "/api/jobs/course-requests?target=browser")).body.requests).toEqual([]);
+    expect((await call(t, "GET", "/api/jobs/course-requests?target=mac")).body.requests).toMatchObject([{ id }]);
+    const owner = crypto.randomUUID();
+    const job = { kind: "sources", notebookId: "nb1", question: '{"course":"CS"}', agent: "claude" };
+    expect((await prepare(id, { target: "browser", job })).status).toBe(409);
+    expect((await prepare(id, { job: { ...job, notebookId: "nb2" } })).status).toBe(409);
+    expect((await prepare(id, { owner, job })).body.queued).toBe(true);
+    expect((await prepare(id, { job })).status).toBe(409);
+    expect((await fetchJob(id)).courseOwner).toBe(owner);
+    expect((await claimAs(bridgeA, ["claude"], ["sources"])).id).toBe(id);
+  });
+
+  it("honours cancellation during preparation and reports a review gate without queuing", async () => {
+    const { id } = (await remote()).body;
+    await cancel(id);
+    expect((await prepare(id, { error: "late" })).status).toBe(409);
+    const next = (await remote(crypto.randomUUID(), "process")).body.id;
+    expect((await prepare(next, { error: "Review in Sources first." })).body.queued).toBe(false);
+    expect(await overview()).toMatchObject([{ id: next, status: "error", error: "Review in Sources first." }, { id, status: "cancelled" }]);
+    expect(await claimAs(bridgeA, ["claude"], ["sources", "pipeline"])).toBeNull();
+  });
+
+  it("stops a course helper independently of its model call and tolerates malformed recovery data", async () => {
+    const id = await askId({ kind: "pipeline" });
+    const { claimId } = await claimAs(bridgeA, ["claude"], ["pipeline"]);
+    const post = (part: string, data: object) => call(t, "POST", "/api/bridge/jobs/" + id + "/" + part, { claimId, ...data }, { bearer: bridgeA.token });
+    const step = { id: "a12", agent: "claude", account: "claude", model: "opus", title: "Read", status: "running", createdAt: 1 };
+    expect((await post("steps", { steps: [step] })).status).toBe(200);
+    await post("subtasks", { subtasks: [{ ...step, id: "a12t1", title: "Check" }] });
+    await post("workspace", { key: "recovery", data: '{"failures":[{}]}' });
+    expect((await overview())[0].subtasks).toMatchObject([{ id: "a12t1", stopping: false }]);
+    await call(t, "POST", "/api/jobs/" + id + "/subtasks/a12t1/cancel");
+    expect((await post("subtasks", { subtasks: [] })).body.cancel).toEqual(["a12t1"]);
+    expect((await overview())[0]).toMatchObject({ status: "running", subtasks: [{ stopping: true }] });
+  });
+
+  it("combines live progress and usage, merging individual week edits without losing other controls", async () => {
+    const id = await askId({ kind: "pipeline", options: { pipelineStep: "process" } });
+    const path = "/api/jobs/" + id + "/workspace";
+    const { claimId } = await claimAs(bridgeA, ["claude"], ["pipeline"]);
+    await update(bridgeA, id, { claimId, output: "(2/4) Algebra.pdf" });
+    await call(t, "POST", "/api/bridge/jobs/" + id + "/workspace", { claimId, key: "usage", data: '{"calls":5,"maxCalls":10}' }, { bearer: bridgeA.token });
+    await call(t, "POST", path, { paused: true, skip: [3], priority: 4, instructions: "Examples", reviews: { one: "hold" } });
+    await call(t, "POST", path, { weekChange: { week: 4, skip: true } });
+    expect((await overview())[0]).toMatchObject({ id, paused: true, priority: null, skip: [3, 4], calls: 5, maxCalls: 10,
+      progress: { status: "Paused", done: 1, total: 4 } });
+    await call(t, "POST", path, { weekChange: { week: 3, skip: false }, paused: false });
+    expect((await fetchJob(id)).control).toEqual({ instructions: "Examples", paused: false, priority: null, skip: [4], reviews: { one: "hold" } });
+    expect((await call(t, "POST", path, { weekChange: { week: -1, skip: true } })).status).toBe(400);
+  });
+});

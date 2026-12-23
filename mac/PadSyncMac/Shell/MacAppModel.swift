@@ -296,6 +296,10 @@ final class MacAppModel {
         }
         store.onChatOrJobHint = { [weak self] msg in
             guard let self else { return }
+            // Load the course collector without navigating away from the native window.
+            if msg["courseRequest"] as? String == "mac" {
+                Task { _ = try? await self.webController.materials(["action": "courseRequests"]) }
+            }
             self.sources.chat.handleRoomHint(msg)
             self.cardChat?.handleRoomHint(msg)
             for nb in self.notebookCache.values {

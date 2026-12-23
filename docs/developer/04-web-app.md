@@ -24,6 +24,10 @@ without a session.
   card collectors for idle time. In the Mac app it also starts the artifact producer.
   Guest mode installs local API responses and skips that startup. `/doc` sits outside
   this shell so reading the guide never starts sync or collects a job.
+- **Phone requests.** A signed-in desktop tab can prepare scans and processing
+  when the iPhone selects **Desktop browser**. The first tab to supply the
+  inputs uses that profile’s settings and collects the result. Keep that
+  profile open or reopen it to finish publishing.
 - **Old addresses.** The Worker redirects `/import` and `/prompt` to the library.
   The router also sends unknown paths back to the library.
 - **Query strings carry ids.** `/notebook?id=…` is the same page whatever the id; the screen reads

@@ -19,8 +19,8 @@ const settle = () => new Promise((r) => setTimeout(r, 0));
 afterEach(() => vi.useRealTimers());
 
 it("opens with its ticket, checks for jobs on open and on every 'jobs'", async () => {
-  const onChange = vi.fn(), statuses: string[] = [];
-  const stop = watchRoom({ ticket: async () => ({ url: "wss://room/bridge", ticket: "abc" }), onChange, onStatus: (s) => statuses.push(s), makeSocket: make });
+  const onChange = vi.fn(), onCourseRequest = vi.fn(), statuses: string[] = [];
+  const stop = watchRoom({ ticket: async () => ({ url: "wss://room/bridge", ticket: "abc" }), onChange, onCourseRequest, onStatus: (s) => statuses.push(s), makeSocket: make });
   await settle();
   expect(FakeSocket.last.url).toBe("wss://room/bridge");
   expect(FakeSocket.last.protocols).toEqual(["padsync.v1", "ticket.abc"]);
@@ -28,6 +28,8 @@ it("opens with its ticket, checks for jobs on open and on every 'jobs'", async (
   expect(onChange).toHaveBeenCalledTimes(1);
   FakeSocket.last.onmessage?.({ data: JSON.stringify({ t: "jobs" }) });
   FakeSocket.last.onmessage?.({ data: JSON.stringify({ t: "rows" }) });
+  FakeSocket.last.onmessage?.({ data: JSON.stringify({ t: "course" }) });
+  expect(onCourseRequest).toHaveBeenCalledTimes(1);
   expect(onChange).toHaveBeenCalledTimes(2);
   expect(statuses).toEqual(["connecting", "live"]);
   stop();
