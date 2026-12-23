@@ -113,11 +113,11 @@ final class BridgeMenu: NSObject, NSMenuDelegate {
 
     @objc private func checkNow() { refresh(force: true) }
 
-    @objc private func openLog() {
+    @objc func openLog() {
         NSWorkspace.shared.open(Bridge.logURL)
     }
 
-    @objc private func restartBridge() {
+    @objc func restartBridge() {
         guard !restarting else { return }
         restarting = true
         setIcon(nil)

@@ -318,7 +318,7 @@ again. Ordinary solo review saves locally and can sync later.
 ### Start and control jobs
 
 Sign in to the same account on both devices. In **Jobs**, tap **+**, choose a
-course and pick **Scan folder** or **Process pending files**. Choose the desktop
+course and pick **Scan folder**, **Process pending files** or **Process selected files**. Choose the desktop
 that holds your course settings. **Mac app** is the default. **Desktop browser**
 uses a signed-in desktop tab. The bridge runs on the Mac in either case.
 A request can wait for the desktop even after you put the phone away.
@@ -326,7 +326,13 @@ A request can wait for the desktop even after you put the phone away.
 Before you start, Jobs shows whether the Mac bridge has been active in the
 last two minutes. For processing, it counts new, changed and failed files
 in the phone’s synced copy. The desktop applies its own week and file filters,
-so the final count can differ. You can still start if the phone’s list is stale.
+so the final count can differ for **Process pending files**.
+
+For a specific set, tap **Process selected files → Choose files**. Search by
+name, folder or status. **Pending** shows work still to do. **All files** also
+lets you reprocess a file. **Select all shown** applies to the current search.
+Check **Selected**, tap **Done**, then confirm the file count on the start button.
+If a file has changed or disappeared, sync and choose again.
 
 | In Jobs | What you can do |
 | --- | --- |
@@ -335,9 +341,13 @@ so the final count can differ. You can still start if the phone’s list is stal
 | Upcoming pages | Choose a week to write next, skip or restore it, or change instructions for remaining weeks. In the preview, use **Reject**, **Hold** or **Approve** at the bottom of a checked revision. |
 | Chat or AI task | Cancel the job. |
 | Helper in a chat or course run | **Stop helper** asks the bridge to stop just that helper. |
-| Failed scan or processing request | **Retry** opens a new request with the course, action and desktop filled in. Check the settings and tap Start. Processing uses files still pending. Jobs that need the original selection or attachments show where to restart them. |
+| Failed scan or processing request | **Retry** fills in the course, action and desktop. A selected-file request keeps its selection for review. A pending-files request uses the files still pending. |
 | Finished | Check the outcome. Open Sources on the submitting desktop for plans or changes that need review. |
 
+Open **Files in this run** to search paths, week assignments, page ranges and
+individual results. **Scan results** lists discovered and skipped files.
+**Activity** shows active calls, their models and elapsed time, recent steps
+and messages from the Mac. Details depend on what the Mac has reported.
 Expand **Model, usage & timing** for reported calls, tokens and timestamps.
 **Change model** marks the selection with a checkmark when the run identifies
 a single model and login. An override applies to upcoming calls.

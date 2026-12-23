@@ -57,7 +57,7 @@ or `1` in place of `true`/`false`. Only the client stores `dirty`.
 | `stroke` | `StrokeData`: tool, colour, size, the points, start time, input type, device, pen settings, layer, and for iPad strokes the PencilKit original | section | One line of handwriting. |
 | `textbox` | `TextBoxData`: position, width, text, font size, colour, optional voice note | section | Typed notes on a page. |
 | `image` | `ImageData` stores section-local `x`, `y`, `w`, `h` and a `src` data URL | section | A picture beneath the ink. Cropping on the Mac replaces the image bytes and updates its frame. |
-| `presence` | `PresenceData`: device, `deviceKind`, the page on screen, how far into it, `at` | — | Where each device is, so the Mac can follow the iPad. Some special rows use this kind too (chat hand-off, resume points). |
+| `presence` | `PresenceData`: device, `deviceKind`, the page on screen, how far into it, `at` | — | Where each device is, so the Mac can follow the iPad. Some special rows use this kind too (chat hand-off, resume points, a page the Mac asks the iPad to open). |
 | `card` | `CardData`: type, front, back, source quote, concept, tags, `status`, `suspended` | section or none | A flashcard. |
 | `cardstate` | `CardStateData`: the [[FSRS|fsrs]] scheduling state, when it is due, first and last answered | card | The schedule of one prompt of a card. |
 | `source` | `SourceData`: path, size, modification time, [[SHA-256|sha256]] fingerprint, class, state | — | One file in a course folder on the Mac. Its `notebookId` is the course folder. |

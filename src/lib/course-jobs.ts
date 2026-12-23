@@ -558,7 +558,11 @@ export async function startPipeline(folder: FolderEntity, step: PipelineStep, ex
   if (step === "concepts") writeValue(courseKeys(folder.id).proposal, null);
   const job: CourseJob = { id, courseId: folder.id, code: folder.data.course?.code ?? folder.data.name, kind: step, processing, workflow, review, weekScope:extra.weekScope, receipts:extra.receipts, at: Date.now(), ...(count !== undefined ? { count } : {}), ...(opts.chain ? { chain: opts.chain } : {}) };
   if (opts.fromPhone) job.fromPhone = true;
-  if (opts.request) return submitRequested(opts.request, job, pipelineJobBody(folder, sources, step, extra, {}, processing.model));
+  if (opts.request) {
+    const body = pipelineJobBody(folder, sources, step, extra, {}, processing.model);
+    if (opts.direct && step === "process") body.question = "Process selected files for " + job.code;
+    return submitRequested(opts.request, job, body);
+  }
   add(job);
   return id;
 }
@@ -988,7 +992,10 @@ export async function scheduledScans(now = new Date()) {
 // selected desktop prepares the same job as Sources, including review gates.
 // Record its collector metadata *before* sending. If the reply gets lost,
 // only the desktop whose submission won can collect the result after reload.
-interface CourseRequest { id: string; courseId: string; kind: "sources" | "pipeline"; target: "mac" | "browser" }
+interface CourseRequest {
+  id: string; courseId: string; kind: "sources" | "pipeline"; target: "mac" | "browser";
+  files?: { id: string; fingerprint: string }[];
+}
 const STAGED = "padsync.courseRequest.";
 
 async function supply(request: CourseRequest, owner: string, data: { job: unknown } | { error: string }) {
@@ -1041,7 +1048,8 @@ async function prepareRequested(request: CourseRequest) {
   if (!folder.data.course?.concepts?.length) throw new Error("Approve the course topics in Sources first.");
   if (read(keys.proposal, null) || read(keys.readingPlan, null) || (await pendingReviews(courseId)).length)
     throw new Error("Review the pending course changes in Sources first.");
-  return startPipeline(folder, "process", { reusePending: true }, { request });
+  const direct = request.files && Object.fromEntries(request.files.map(f => [f.id, f.fingerprint]));
+  return startPipeline(folder, "process", { reusePending: true, only: direct && Object.keys(direct) }, { request, direct });
 }
 
 // A native Mac hint may arrive before the page's idle callback or its socket.
@@ -1069,7 +1077,7 @@ function listenForCourseRequests() {
         const id = key.slice(STAGED.length);
         await once(id, () => recoverSubmission(id));
       }
-      const response = await fetch("/api/jobs/course-requests?target=" + target, { cache: "no-store" });
+      const response = await fetch("/api/jobs/course-requests?selection=1&target=" + target, { cache: "no-store" });
       if (!response.ok) {
         if (response.status >= 500) schedule(10000);
         return;

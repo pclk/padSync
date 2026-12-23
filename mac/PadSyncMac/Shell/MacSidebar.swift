@@ -269,7 +269,7 @@ struct MacSidebar: View {
                 if course { Button { app.openSources(courseId: f.id) } label: { Label("Open Sources", systemImage: "graduationcap") } }
                 Button { app.route = .library; app.libraryDialog = .rename(f.id) } label: { Label("Rename…", systemImage: "pencil") }
                 Button { app.route = .library; app.libraryDialog = .move([f.id]) } label: { Label("Move to…", systemImage: "folder") }
-                Button { app.setArchived([f.id], true) } label: { Label("Archive", systemImage: "archivebox") }
+                Button { app.archive([.folder(f)], true) } label: { Label("Archive", systemImage: "archivebox") }
                 Divider()
                 Button(role: .destructive) { app.deleteItems([f.id]) } label: { Label("Delete", systemImage: "trash") }
             }

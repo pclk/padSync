@@ -56,11 +56,13 @@ struct MacChatClient {
 
     // MARK: - Threads & Turns
 
-    func listThreads(notebookId: String? = nil, query: String? = nil, archived: Bool = false) async throws -> [JSONValue] {
+    func listThreads(notebookId: String? = nil, query: String? = nil, archived: Bool = false, matches: Bool = false) async throws -> [JSONValue] {
         var items: [URLQueryItem] = []
         if let notebookId, !notebookId.isEmpty { items.append(.init(name: "notebookId", value: notebookId)) }
         if let query, !query.isEmpty { items.append(.init(name: "q", value: query)) }
         if archived { items.append(.init(name: "archived", value: "1")) }
+        // The text that matched, for the first rows.
+        if matches { items.append(.init(name: "matches", value: "1")) }
         var comps = URLComponents()
         comps.queryItems = items.isEmpty ? nil : items
         let res = try await json("/api/chat/threads\(comps.url?.absoluteString ?? "")")

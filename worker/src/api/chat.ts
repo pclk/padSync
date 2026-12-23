@@ -87,6 +87,16 @@ const COLS = `t.*,
   (select status from jobs j where j.thread_id = t.id order by turn desc limit 1) as last_status,
   coalesce((select substr(case when output = '' then question else output end, 1, 160) from jobs j where j.thread_id = t.id order by turn desc limit 1), '') as preview`;
 
+/** How many threads a search shows the matching line of. */
+const MATCHED = 12;
+/** The line of `text` holding `q`, cut to its neighbourhood, or undefined. */
+const lineWith = (text: string, q: string): string | undefined => {
+  const line = text.split("\n").find((l) => l.toLowerCase().includes(q.toLowerCase()));
+  if (line === undefined) return undefined;
+  const from = Math.max(0, line.toLowerCase().indexOf(q.toLowerCase()) - 60);
+  return `${from ? "…" : ""}${line.slice(from, from + 200).trim()}${line.length > from + 200 ? "…" : ""}`;
+};
+
 const toThread = (r: ThreadRow): ThreadSummary => ({
   id: r.id,
   notebookId: r.notebook_id,
@@ -323,7 +333,7 @@ export const chat: Area = {
          and j.turn = (select max(turn) from jobs where thread_id = j.thread_id))`);
   },
   ops: {
-    list(room: RoomContext, f: { notebookId?: string; q?: string; archived?: boolean }) {
+    list(room: RoomContext, f: { notebookId?: string; q?: string; archived?: boolean; matches?: boolean }) {
       const q = f.q ?? "";
       // The text as typed, anywhere in a word, any ASCII case (SQLite's like): % and _ are literal.
       const like = `%${q.replace(/[\\%_]/g, "\\$&")}%`;
@@ -354,7 +364,18 @@ export const chat: Area = {
           ...filters, like, phrase, like, like, like, like,
         ).toArray();
       }
-      return { threads: rows.map(toThread), bridgeSeenAt: bridgeSeenAt(room) };
+      if (!q || !f.matches) return { threads: rows.map(toThread), bridgeSeenAt: bridgeSeenAt(room) };
+      // The line each of the first few was found by: the newest turn with the words, or none when the title has them.
+      const threads = rows.map((row, i) => {
+        const thread = toThread(row);
+        if (i >= MATCHED) return thread;
+        const turn = room.sql.exec<{ question: string | null; output: string | null }>(
+          `select j.question, j.output from jobs j where j.thread_id = ? and ${matches("j")} order by j.turn desc limit 1`, row.id, like, like,
+        ).toArray()[0];
+        const match = turn && (lineWith(turn.question ?? "", q) ?? lineWith(turn.output ?? "", q));
+        return match ? { ...thread, match } : thread;
+      });
+      return { threads, bridgeSeenAt: bridgeSeenAt(room) };
     },
     create(room: RoomContext, input: z.infer<typeof threadSchema>) {
       const id = input.clientRequestId ? requestId("thread", input.clientRequestId) : newId();
@@ -510,7 +531,7 @@ export const chat: Area = {
       method: "GET", path: "/api/chat/threads", auth: "session",
       async handler(ctx) {
         const q = ctx.url.searchParams;
-        return json(await ctx.room("chat", "list", { notebookId: q.get("notebookId") ?? undefined, q: q.get("q") ?? "", archived: q.get("archived") === "1" }));
+        return json(await ctx.room("chat", "list", { notebookId: q.get("notebookId") ?? undefined, q: q.get("q") ?? "", archived: q.get("archived") === "1", matches: q.get("matches") === "1" }));
       },
     },
     {

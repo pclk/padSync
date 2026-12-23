@@ -176,7 +176,7 @@ final class LibraryInteractionTests: XCTestCase {
                 app.librarySelection = ["n02"]
                 await pump(100)
                 if state == "cut" { await key("x", 7, .command) }
-                if state == "undo" { app.showToast("Moved", undo: {}) }
+                if state == "undo" { app.tell("Moved", undo: {}) }
                 await scroll(to: 99_999)
                 for id in ["n22", "n23"] {
                     for part in [LibraryDocumentView.Part.more, .check, .card] {
@@ -186,7 +186,7 @@ final class LibraryInteractionTests: XCTestCase {
                 }
                 await pump(250)
                 shoot("library-\(view)-\(state)")
-                app.dismissToast()
+                if let receipt = app.receipt { app.dismiss(receipt) }
                 await key("\u{1b}", 53)
                 await key("\u{1b}", 53)
             }
@@ -341,12 +341,12 @@ final class LibraryInteractionTests: XCTestCase {
 
             // The keyboard is back with the items after a dialog.
             await key("\u{7f}", 51)
-            XCTAssertEqual(app.toast?.message, "Deleted “Plain 0”", "\(view): Delete")
+            XCTAssertEqual(app.receipt?.message, "Deleted “Plain 0”", "\(view): Delete")
             await settle { self.app.library.snapshot.folderMap["p0"] == nil }
             await key("z", 6, .command)
             await settle { self.app.library.snapshot.folderMap["p0"] != nil }
             XCTAssertNotNil(app.library.snapshot.folderMap["p0"], "\(view): ⌘Z")
-            XCTAssertNil(app.toast)
+            XCTAssertNil(app.receipt)
             await pump(150)
 
             // Cut in one folder, paste in another.
@@ -357,8 +357,7 @@ final class LibraryInteractionTests: XCTestCase {
             await key("v", 9, .command)
             await settle { self.app.library.snapshot.folderMap["p2"]?.folderId == "p0" }
             XCTAssertEqual(app.library.snapshot.folderMap["p2"]?.folderId, "p0", "\(view): ⌘X, ⌘V")
-            app.toast?.undo?()
-            app.dismissToast()
+            if let receipt = app.receipt { app.answer(receipt) }
             app.currentFolderId = "f"
             await settle { self.app.library.snapshot.folderMap["p2"]?.folderId == "f" }
             await pump(150)
@@ -445,14 +444,14 @@ final class LibraryInteractionTests: XCTestCase {
                                             ("Move to Recently Deleted", "Deleted “Plain 1”", { $0 == nil })] as [(String, String, (LibraryFolder?) -> Bool)] {
                 await select(["p1"])
                 try await press(button)
-                XCTAssertEqual(app.toast?.message, message, view)
+                XCTAssertEqual(app.receipt?.message, message, view)
                 await settle { gone(self.app.library.snapshot.folderMap["p1"]) }
                 XCTAssertTrue(gone(app.library.snapshot.folderMap["p1"]), "\(view): \(button)")
                 XCTAssertEqual(app.librarySelection, [], "\(view): \(button): what went away isn't selected")
                 try await press("Undo")
                 await settle { !gone(self.app.library.snapshot.folderMap["p1"]) }
                 XCTAssertFalse(gone(app.library.snapshot.folderMap["p1"]), "\(view): \(button): Undo")
-                XCTAssertNil(app.toast)
+                XCTAssertNil(app.receipt)
             }
             await select(["p1", "n00"])
             XCTAssertEqual(spots { $0.help == "Export the selected notebooks as one PDF" }.count, 1)
@@ -510,32 +509,32 @@ final class LibraryInteractionTests: XCTestCase {
         await pump(200)
         try await pick("Move to Notebooks", from: more)
         await settle { self.app.library.snapshot.books.isEmpty }
-        XCTAssertEqual(app.toast?.message, "Moved “Novel” to notebooks")
+        XCTAssertEqual(app.receipt?.message, "Moved “Novel” to notebooks")
         try await press("Undo")
         await settle { self.app.library.snapshot.books.count == 1 }
         XCTAssertEqual(app.library.snapshot.books.count, 1)
 
         // Archived folders open, and come back.
-        app.setArchived(["p1"], true)
-        app.dismissToast()
+        app.archive(app.library.items(["p1"]), true)
+        if let receipt = app.receipt { app.dismiss(receipt) }
         await settle { !self.app.library.snapshot.archived.isEmpty }
         open(.archive)
         await pump(300)
         try await press("Unarchive")
         await settle { self.app.library.snapshot.archived.isEmpty }
-        XCTAssertEqual(app.toast?.message, "Unarchived “Plain 1”")
+        XCTAssertEqual(app.receipt?.message, "Unarchived “Plain 1”")
         try await press("Undo")
         await settle { !self.app.library.snapshot.archived.isEmpty }
         app.route = .archive
         await click(try XCTUnwrap(spots { $0.label.contains("Plain 1") }.first).point)
         XCTAssertEqual(app.route, .library)
         XCTAssertEqual(app.currentFolderId, "p1")
-        app.setArchived(["p1"], false)
-        app.dismissToast()
+        app.archive(app.library.items(["p1"]), false)
+        if let receipt = app.receipt { app.dismiss(receipt) }
 
         // Deleted: a row selects, the button restores, and Undo returns it.
         app.deleteItems(["n01"]); app.deleteItems(["n02"])
-        app.dismissToast()
+        if let receipt = app.receipt { app.dismiss(receipt) }
         await settle { self.app.library.snapshot.deleted.count == 2 }
         open(.deleted)
         await pump(300)
@@ -544,7 +543,7 @@ final class LibraryInteractionTests: XCTestCase {
             await click(row)
             try await press("Restore")
             await settle { self.app.library.snapshot.notebookMap[id] != nil }
-            XCTAssertEqual(app.toast?.message, "Restored “Notebook \(id)”")
+            XCTAssertEqual(app.receipt?.message, "Restored “Notebook \(id)”")
         }
         try await press("Undo")
         await settle { self.app.library.snapshot.deleted.count == 1 }
@@ -608,8 +607,7 @@ final class LibraryInteractionTests: XCTestCase {
                 func home(_ i: String) -> String? { app.library.snapshot.folderMap[i]?.folderId ?? app.library.snapshot.notebookMap[i]?.folderId }
                 await settle { ids.allSatisfy { home($0) == id } }
                 XCTAssertTrue(ids.allSatisfy { home($0) == id }, "\(view): \(ids) in \(id)")
-                app.toast?.undo?()
-                app.dismissToast()
+                if let receipt = app.receipt { app.answer(receipt) }
                 await settle { ids.allSatisfy { home($0) == "f" } }
                 XCTAssertTrue(ids.allSatisfy { home($0) == "f" }, "\(view): Undo")
                 await pump(100)

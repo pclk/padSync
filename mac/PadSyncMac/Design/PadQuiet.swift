@@ -3,33 +3,7 @@ import SwiftUI
 // The shared pieces behind the owner's "quiet" rules (docs/developer/00-philosophy.md, principle 5;
 // UI redesign plan, step 3). Each has a web twin in src/components/Quiet.tsx.
 
-// MARK: - Undo toast (P-08, P-19)
-
-/// A brief message with Undo, shown only for moves, deletes and cross-device actions. Ordinary
-/// actions confirm themselves through their result.
-struct PadUndoToast: View {
-    let message: String
-    var undo: (() -> Void)?
-    let dismiss: () -> Void
-
-    var body: some View {
-        PadToast(message: message) {
-            if let undo {
-                Button("Undo") { undo(); dismiss() }
-                    .buttonStyle(.pad(.ghost, small: true))
-                    .foregroundStyle(Pad.brand700)
-                    .keyboardShortcut("z", modifiers: .command)
-            }
-            Button(action: dismiss) { Image(systemName: "xmark") }
-                .buttonStyle(.padIcon(size: 28))
-                .help("Dismiss")
-        }
-        .frame(maxWidth: 448)
-        .transition(.opacity)
-    }
-}
-
-/// How long an Undo toast stays.
+/// How long a message with Undo stays (P-08, P-19): `PaletteReceiptToast`, or the Library's footer.
 let padUndoSeconds: Double = 6
 
 // MARK: - Inline error (P-29)

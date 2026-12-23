@@ -85,13 +85,13 @@ final class LibraryParityTests: XCTestCase {
         let proofs = try lib.createNotebook(title: "Lecture proofs", folderId: old)
         let graphs = try lib.createNotebook(title: "Lecture graphs", folderId: live)
         try await settle(lib) { $0.folders.count == 3 && $0.notebooks.count == 2 }
-        func palette() -> Set<String> { Set(MacCommandPalette(app: app).commands.map(\.id)) }
+        func palette() -> Set<String> { Set(app.palette.rootItems().map(\.id)) }
         XCTAssertTrue(palette().isSuperset(of: ["f-\(year)", "f-\(old)", "f-\(live)", "n-\(proofs)", "n-\(graphs)"]))
         XCTAssertFalse(palette().contains("go-archive"))
 
         app.currentFolderId = old
-        app.setArchived([year], true)
-        XCTAssertEqual(app.toast?.message, "Archived “Year 1”")
+        app.archive(lib.items([year]), true)
+        XCTAssertEqual(app.receipt?.message, "Archived “Year 1”")
         XCTAssertEqual(app.currentFolderId, "", "an open folder that goes away gives way to the one above it")
         try await settle(lib) { $0.archivedIds == [year, old] }
         XCTAssertEqual(lib.snapshot.archived.map(\.id), [year])
@@ -107,7 +107,7 @@ final class LibraryParityTests: XCTestCase {
         XCTAssertEqual(lib.notebooks(in: old).map(\.id), [proofs])
         XCTAssertEqual(Set(lib.notebooks(in: year, query: "lecture").map(\.id)), [proofs, graphs])
 
-        try XCTUnwrap(app.toast?.undo)()
+        app.answer(try XCTUnwrap(app.receipt))
         try await settle(lib) { $0.archivedIds.isEmpty }
         XCTAssertTrue(palette().isSuperset(of: ["f-\(year)", "f-\(old)", "n-\(proofs)"]))
         XCTAssertNil(try lib.fetchEntity(year)?.data["archivedAt"])

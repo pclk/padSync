@@ -44,7 +44,10 @@ final class MacLibraryModel {
     var presentation = LibraryPersonalization.read(MacAppModel.places) {
         didSet { presentation.save(MacAppModel.places) }
     }
-    private(set) var snapshot = Snapshot()
+    private(set) var snapshot = Snapshot() {
+        didSet { insideFolders = [:] }
+    }
+    @ObservationIgnored private var insideFolders: [String: Set<String>] = [:]
     private(set) var importStatus: String?
     var importError: String?
     /// The notebook open on the iPad (its newest presence row), to follow from the sidebar.
@@ -284,6 +287,18 @@ final class MacLibraryModel {
         let groups = LibraryPersonalization.splitSearch(found, in: folder, folders: snapshot.folderMap)
         return groups.local + groups.elsewhere
     }
+
+    /// Every notebook in a folder and the folders inside it: a course's, for its cards and its pages.
+    func notebooks(within folder: String) -> Set<String> {
+        let folders = snapshot.folderMap
+        if let known = insideFolders[folder] { return known }
+        let found = Set(snapshot.notebooks.filter { Library.isWithin(Library.folderOf($0.folderId, folders: folders), folder, folders: folders) }.map(\.id))
+        insideFolders[folder] = found
+        return found
+    }
+
+    /// Every notebook and book, the ones edited last first.
+    func byRecency() -> [LibraryNotebook] { Library.select(snapshot.notebooks, query: "", sort: .recent, edited: snapshot.edited) }
 
     func books(query: String = "", sort: LibrarySort = .recent) -> [LibraryNotebook] {
         Library.select(snapshot.books, query: query, sort: sort, edited: snapshot.edited)

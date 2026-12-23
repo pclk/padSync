@@ -117,6 +117,29 @@ enum MacCommand: String, CaseIterable {
         case .chat: "Show or hide notebook chat"
         }
     }
+    var icon: String {
+        switch self {
+        case .importFiles: "square.and.arrow.down"
+        case .options: "slider.horizontal.3"
+        case .export: "arrow.down.doc"
+        case .find: "magnifyingglass"
+        case .resume: "ipad.landscape"
+        case .sidebar: "sidebar.left"
+        case .chat: "bubble.right"
+        }
+    }
+    /// Other words ⌘K finds it by.
+    var words: String {
+        switch self {
+        case .importFiles: "add upload open file pdf epub powerpoint word"
+        case .options: "add upload pdf paper choose"
+        case .export: "save print download"
+        case .find: "search"
+        case .resume: "continue ipad session handoff"
+        case .sidebar: "toggle navigation"
+        case .chat: "toggle ai panel"
+        }
+    }
     var key: String {
         switch self {
         case .importFiles: "i"

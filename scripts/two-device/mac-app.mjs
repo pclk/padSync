@@ -188,8 +188,8 @@ async function phoneCourseJobs(notebook, bridge) {
     if (!response.ok()) throw new Error(path + " " + await response.text());
     return response.json();
   };
-  const start = async (action) => {
-    const { id } = await phone("/api/jobs/course-requests", { requestId: crypto.randomUUID(), courseId, action, target: "mac" });
+  const start = async (action, files) => {
+    const { id } = await phone("/api/jobs/course-requests", { requestId: crypto.randomUUID(), courseId, action, files, target: "mac" });
     const ready = await until(async () => {
       const job = (await phone("/api/jobs/overview")).jobs.find(j => j.id === id);
       if (job?.error) throw new Error(job.error);
@@ -215,7 +215,8 @@ async function phoneCourseJobs(notebook, bridge) {
   await api("POST", "/api/bridge/jobs/" + scan.id, {
     claimId: scan.claimId, status: "done", files: [{ path: "scan.json", mime: "application/json", text: JSON.stringify({
       version: 1, course: "REMOTE", folder: "REMOTE", found: true, scannedAt: now, skipped: [],
-      files: [{ path: "Week 1 Notes.md", class: "readable", size: 600, mtime: now, sha256: "notes" }],
+      files: [{ path: "Week 1 Notes.md", class: "readable", size: 600, mtime: now, sha256: "notes" },
+        { path: "Week 1 Extra.md", class: "readable", size: 500, mtime: now, sha256: "extra" }],
     }) }],
   }, bridge);
   const syncedFile = async () => {
@@ -232,9 +233,14 @@ async function phoneCourseJobs(notebook, bridge) {
     throw new Error("Scanned source missing from sync. Mac rows " + JSON.stringify(mac));
   }
   check(file.value.data.state === "new", "The Mac reconciles a phone scan and syncs its new source back");
-  const run = await start("process");
+  const run = await start("process", [{ id: file.value.id, fingerprint: "notes" }]);
   const plan = JSON.parse(run.files.find(f => f.path === "pipeline.json").text);
-  check(plan.step === "process" && plan.only?.length === 1 && plan.only[0] === file.value.id, "Processing uses the pending file on the Mac");
+  check(plan.step === "process" && plan.sources.length === 2 && plan.only?.length === 1 && plan.only[0] === file.value.id,
+    "The Mac processes only the file picked on the phone");
+  await api("POST", "/api/bridge/jobs/" + run.id, { claimId: run.claimId, output: "(1/1) Week 1 Notes.md" }, bridge);
+  const activity = await phone("/api/jobs/" + run.id + "/activity?files=1");
+  check(activity.files.length === 1 && activity.files[0].path === "Week 1 Notes.md" && activity.lines[0].includes("Notes.md"),
+    "The phone sees the exact file list and live Mac activity");
   await phone("/api/jobs/" + run.id + "/workspace", { paused: true, instructions: "Add examples" });
   const paused = (await phone("/api/jobs/overview")).jobs.find(j => j.id === run.id);
   check(paused.progress.status === "Paused" && paused.instructions === "Add examples", "The queue reflects remote controls");
@@ -247,6 +253,12 @@ async function phoneCourseJobs(notebook, bridge) {
   }, bridge);
   const published = await until(async () => (await syncedFile())?.data.processed?.fingerprint === "notes", 20000, 200);
   check(!!published, "The submitting desktop publishes the phone-started processing result");
+  const report = await phone("/api/jobs/" + run.id + "/activity?files=1");
+  check(report.files[0].result === "Processed", "The phone sees the processed file after publication");
+  const rest = await start("process");
+  const remaining = JSON.parse(rest.files.find(f => f.path === "pipeline.json").text);
+  check(remaining.only?.length === 1 && remaining.only[0] !== file.value.id, "Process pending still picks up the untouched file");
+  await phone("/api/jobs/" + rest.id + "/cancel", {});
 }
 
 async function nativeShell(notebook, bridge) {
@@ -302,6 +314,21 @@ async function nativeShell(notebook, bridge) {
   await snapshot("library");
   check(afterNativeNav.nativePath === "/", "A course page without its course opens the Library", afterNativeNav.nativePath);
   check(afterNativeNav.shellMode === "native" && afterNativeNav.webStarted === false, "Notebook + Native Chat, Settings, and Library open with zero WebKit boot", JSON.stringify({ shellMode: afterNativeNav.shellMode, webStarted: afterNativeNav.webStarted }));
+
+  // ⌘K with real key events: find the notebook, rename it from its actions, take that back, open it.
+  const first = await act("palette", { open: true });
+  const named = first.groups.flatMap((g) => g.rows).find((r) => r.id.endsWith(notebook))?.title ?? "";
+  const typed = await act("palette", { query: named.toLowerCase().slice(0, -1) });
+  check(!!named && typed.selected === named, "⌘K finds the notebook before its name is finished", JSON.stringify({ named, selected: typed.selected }));
+  const actions = await act("palette", { keys: ["right"] });
+  const asking = await act("palette", { query: "rename", keys: ["return"] });
+  const renamed = await act("palette", { query: "Renamed in ⌘K", keys: ["return"] });
+  check(!renamed.open && renamed.receipt.includes("Renamed in ⌘K"), "→ lists what else to do, and Rename says what it did", JSON.stringify([typed, actions, asking, renamed].map((s) => [s.steps, s.selected, s.receipt, s.focus])));
+  await act("palette", { open: true, query: "undo", keys: ["return"] });
+  await until(async () => (await act("palette", { open: true, query: named })).selected === named, 5000, 100);
+  await act("palette", { keys: ["return"] });
+  check((await state()).nativePath.includes(notebook), "Undo brings the name back, and Return opens it");
+  await act("open", { path: "/" });
 
   await phoneCourseJobs(notebook, bridge);
   const courseId = "course-" + notebook;

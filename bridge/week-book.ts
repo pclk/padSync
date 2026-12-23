@@ -13,7 +13,7 @@ import { clipPages, FOLDED_PICTURE, MIME, type PictureKind, type SentPicture } f
 import type { BookPages, BookPart } from "./pages.ts";
 import { cleanText, runExtract, type AgentTask, type PipelineSource, type StepOutcome } from "./pipeline.ts";
 import {
-  BOOK_FOLDER, bookName, bookSections, boxesFor, isBook, matchSections, maybeBook, pickFromBook, printedNumbers, titleMatch,
+  BOOK_FOLDER, bookName, bookSections, partBoxes, isBook, matchSections, maybeBook, pickFromBook, printedNumbers, titleMatch,
   type Book, type BookConcept, type BookPick, type Box, type Line, type Outline, type SectionMatch, type Span,
 } from "./textbook.ts";
 
@@ -209,7 +209,7 @@ export class CourseBooks {
       // Every picture in one go: opening a 280 MB scan is most of the time a clip takes.
       const open: string[] = [];
       const folded: string[] = pageNumbers.map(String);
-      const specs = (spans: Span[] | undefined, hidden: boolean) => (spans ?? []).flatMap((x) => boxesFor(x, lines.get(x.page) ?? [])).map((b) => {
+      const specs = (spans: Span[] | undefined, hidden: boolean) => partBoxes(spans ?? [], lines).map((b) => {
         const spec = specOf(b);
         (hidden ? folded : open).push(spec);
         return { spec, hidden };
@@ -309,17 +309,17 @@ const range = (from: number, to: number) => Array.from({ length: Math.max(0, to 
 const specOf = (b: Box) => [b.page, ...[b.x0, b.y0, b.x1, b.y1].map((v) => v.toFixed(4))].join(":");
 const sectionLabel = (s: { id: string; title: string }) => (/^\d/.test(s.id) ? `§${s.id}` : s.title);
 
-/** "p. 24", "pp. 21–24" or "pp. 21, 24": as printed on the pages, else the PDF's own count. */
+/** "p. 24", "pp. 21–24", "pp. 21, 24" or "p. A11": as printed on the pages, else the PDF's own count. */
 function printed(book: Pick<Book, "printed">, pages: number[]) {
   const list = [...new Set(pages)].sort((a, b) => a - b);
   const known = list.every((p) => book.printed[p - 1]);
-  const runs: [number, number][] = [];
+  const runs: string[][] = [];
+  let next = "";
   for (const p of list) {
-    const n = known ? book.printed[p - 1]! : p;
-    const last = runs.at(-1);
-    if (last && n === last[1] + 1) last[1] = n;
-    else runs.push([n, n]);
+    const label = known ? book.printed[p - 1]! : String(p);
+    if (label === next) runs.at(-1)!.push(label);
+    else runs.push([label]);
+    next = label.replace(/\d+$/, (n) => String(Number(n) + 1));
   }
-  const many = list.length > 1;
-  return `${known ? "" : "PDF "}${many ? "pp." : "p."} ${runs.map(([a, b]) => (a === b ? a : `${a}–${b}`)).join(", ")}`;
+  return `${known ? "" : "PDF "}${list.length > 1 ? "pp." : "p."} ${runs.map((r) => (r.length > 1 ? `${r[0]}–${r.at(-1)}` : r[0])).join(", ")}`;
 }

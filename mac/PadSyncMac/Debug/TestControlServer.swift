@@ -165,7 +165,7 @@ final class TestControlServer {
             return (200, state(app))
         case "settingsSection":
             guard app.appModel.route == .settings, let section = body["section"] as? String,
-                  ["account", "appearance", "library", "notebook", "writing", "ai", "agents",
+                  ["account", "appearance", "library", "notebook", "writing", "keyboard", "ai", "agents",
                    "performance", "canvas", "advanced"].contains(section) else {
                 return (400, ["error": "open Settings and choose a section"])
             }
@@ -319,9 +319,51 @@ final class TestControlServer {
                 try? await app.store.database.writer.write { try AppDatabase.setMeta($0, MacPDFUploads.placesKey, .object([:])) }
             }
             return (200, ["done": await app.store.pdfUploads.pass(), "waiting": app.store.pdfUploads.waiting])
+        case "palette":
+            // ⌘K as a person uses it: {open?, floating?, query?, keys?: ["down", "cmd+return"]}. The keys are real key
+            // events, so they go through PaletteKeys. Answers with the rows once the lookups are in.
+            guard let m = app.appModel, let window = app.window.window else { return (503, ["error": "no native shell"]) }
+            if let open = body["open"] as? Bool {
+                m.paletteOpen = open
+                try? await Task.sleep(for: .milliseconds(150))
+            }
+            if body["floating"] as? Bool == true {
+                GlobalPalette.shared.toggle()
+                try? await Task.sleep(for: .milliseconds(150))
+            }
+            if let query = body["query"] as? String { m.palette.query = query }
+            let codes: [String: UInt16] = ["return": 36, "tab": 48, "space": 49, "backspace": 51, "esc": 53, "left": 123, "right": 124, "down": 125, "up": 126]
+            for name in body["keys"] as? [String] ?? [] {
+                let parts = name.split(separator: "+").map(String.init)
+                guard let code = codes[parts.last ?? ""] else { return (400, ["error": "no key \(name)"]) }
+                let held: NSEvent.ModifierFlags = parts.contains("cmd") ? .command : parts.contains("opt") ? .option : parts.contains("shift") ? .shift : []
+                let text = code == 36 ? "\r" : code == 48 ? "\t" : code == 49 ? " " : code == 51 ? "\u{7f}" : code == 53 ? "\u{1b}" : ""
+                for kind in [NSEvent.EventType.keyDown, .keyUp] {
+                    if let event = NSEvent.keyEvent(with: kind, location: .zero, modifierFlags: held, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: (GlobalPalette.shared.shown ?? window).windowNumber,
+                                                    context: nil, characters: text, charactersIgnoringModifiers: text, isARepeat: false, keyCode: code) { NSApp.postEvent(event, atStart: false) }
+                }
+                try? await Task.sleep(for: .milliseconds(120))
+            }
+            for _ in 0..<60 where m.palette.isOpen {
+                try? await Task.sleep(for: .milliseconds(50))
+                if !m.palette.searching { break }
+            }
+            let palette = m.palette
+            // What a key press would go to, and where its caret is.
+            let responder = (GlobalPalette.shared.shown ?? window).firstResponder
+            let field = (responder as? NSTextView).map { "\($0.string)|\($0.selectedRange().location),\($0.selectedRange().length)" }
+            return (200, [
+                "focus": "\(responder.map { String(describing: type(of: $0)) } ?? "none") \(field ?? "")",
+                "open": palette.isOpen, "query": palette.query, "steps": palette.levels.map(\.title), "selected": palette.current?.title ?? "", "receipt": m.receipt?.message ?? "",
+                "confirm": palette.confirm?.message ?? "", "floating": palette.floating, "done": palette.done, "key": GlobalPalette.shared.shown?.isKeyWindow ?? false,
+                "plan": palette.plan.map { ["phase": "\($0.phase)", "steps": $0.steps.map(\.title), "note": $0.note] as [String: Any] } ?? NSNull(),
+                "groups": palette.sections.map { section -> [String: Any] in
+                    ["title": section.group.title, "rows": section.items.map { ["id": $0.id, "title": $0.title, "subtitle": $0.subtitle ?? "", "line": $0.line ?? ""] }]
+                },
+            ])
         case "snapshot":
             // The window drawn in-process to a PNG at {path}: screenshots without Screen Recording permission.
-            guard let path = body["path"] as? String, let content = app.window.window?.contentView else { return (400, ["error": "no path or window"]) }
+            guard let path = body["path"] as? String, let content = (body["panel"] as? Bool == true ? GlobalPalette.shared.shown : app.window.window)?.contentView else { return (400, ["error": "no path or window"]) }
             let view = content.superview ?? content
             view.layoutSubtreeIfNeeded()
             guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return (500, ["error": "no bitmap"]) }

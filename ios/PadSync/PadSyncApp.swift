@@ -321,8 +321,40 @@ final class AppModel {
         if isPhone { Task { [database] in await CardReminders.schedule(database: database) } }
     }
 
+    @ObservationIgnored private var openRequests: Task<Void, Never>?
+    private nonisolated static let openedKey = "openRequest"
+
+    /// Opens what the Mac asks this iPad to (⌘K, Open on the iPad), once, as soon as the notebook is here.
+    private func followOpenRequests() {
+        openRequests?.cancel()
+        guard !isPhone, isStorageDurable, !PadSyncApp.isRunningUnitTests else { return }
+        let database = database
+        openRequests = Task { [weak self] in
+            let rows = ValueObservation.tracking { db in
+                try Entity.fetchAll(db, sql: """
+                    SELECT r.* FROM entity r JOIN entity n ON n.id = r.notebookId AND n.kind = 'notebook' AND n.deleted = 0
+                    WHERE r.kind = 'presence' AND r.deleted = 0 AND r.id LIKE 'ipadopen-%'
+                    """)
+            }.removeDuplicates().values(in: database.writer, bufferingPolicy: .bufferingNewest(1))
+            do {
+                for try await rows in rows where !rows.isEmpty {
+                    let now = Int64(Date.now.timeIntervalSince1970 * 1000)
+                    let request = try await database.writer.write { db -> OpenRequest? in
+                        let handled = try AppDatabase.meta(db, Self.openedKey)?.int ?? 0
+                        guard let next = OpenRequest.pending(rows, me: database.device, handled: handled, now: now) else { return nil }
+                        try AppDatabase.setMeta(db, Self.openedKey, .int(next.at))
+                        return next
+                    }
+                    guard let self, let request else { continue }
+                    self.open(notebook: request.notebookId, at: request.sectionId.map { RouteTarget(sectionId: $0, offsetY: request.offsetY) })
+                }
+            } catch {}
+        }
+    }
+
     /// Wires the socket to this store's sync engine.
     private func attach(_ sync: SyncEngine) {
+        followOpenRequests()
         sync.socket = socket
         if !PadSyncApp.isRunningUnitTests {
             Task { [socket] in await PDFStore.shared.useNearby(socket.nearby) }

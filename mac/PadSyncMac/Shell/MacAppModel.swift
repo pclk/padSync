@@ -244,7 +244,18 @@ final class MacAppModel {
     static let places: UserDefaults =
         AppDelegate.underTest || Server.testBase != nil ? UserDefaults(suiteName: "com.weiheng.padsync.mac.check") ?? .standard : .standard
     /// ⌘K and the ⌘/ shortcuts sheet (P-12).
-    var paletteOpen = false
+    var paletteOpen = false {
+        didSet {
+            guard paletteOpen != oldValue else { return }
+            if paletteOpen { palette.open() } else { palette.close() }
+        }
+    }
+    @ObservationIgnored private(set) lazy var palette = PaletteModel(app: self)
+    /// What ⌘K just did, at the foot of the window for a few seconds, and the last one that can be undone.
+    var receipt: PaletteReceipt?
+    @ObservationIgnored var lastUndo: (receipt: PaletteReceipt, at: Date)?
+    /// The setting a ⌘K row or link means, once Settings shows its section.
+    var settingsDestination: String?
     var shortcutsOpen = false
     /// The first-run setup (P-32), and Help → Set Up padSync….
     var showSetup = false
@@ -286,6 +297,7 @@ final class MacAppModel {
         cards.remote.socket = store.socket
         store.socket.onCards = { [weak cards] in cards?.remote.receive($0) }
         today.newPerDay = { cards.newPerDay }
+        cards.notebooksInCourse = { [weak library] in library?.snapshot.folderMap[$0] == nil ? nil : library?.notebooks(within: $0) }
 
         settings.onChatSettingsChanged = { [weak self] in
             guard let self else { return }
@@ -388,66 +400,53 @@ final class MacAppModel {
         }
     }
 
-    // MARK: Library actions. The grid, its footer, menus, keys and the sidebar all run these, so each one
-    // leaves the same toast and Undo wherever it started.
-
-    struct Toast: Identifiable {
-        let id = UUID()
-        let message: String
-        let undo: MacLibraryModel.Undo?
-    }
-    private(set) var toast: Toast?
-
-    func showToast(_ message: String, undo: MacLibraryModel.Undo? = nil) {
-        let next = Toast(message: message, undo: undo)
-        toast = next
-        Task {
-            try? await Task.sleep(for: .seconds(padUndoSeconds))
-            if toast?.id == next.id { toast = nil }
-        }
-    }
-
-    func dismissToast() { toast = nil }
+    // MARK: Library actions. The grid, its footer, menus and keys, the sidebar and ⌘K all run these, so each one
+    // leaves the same message and Undo (`tell`) wherever it started.
 
     private func named(_ items: [MacLibraryModel.Item], _ kind: String = "item") -> String {
         items.count == 1 ? "“\(items[0].name)”" : plural(items.count, kind)
     }
 
     func moveItems(_ ids: [String], to folder: String) {
-        guard let r = library.move(ids, to: folder) else { return }
+        guard let r = library.move(ids, to: folder) else { return tell("Already there") }
         librarySelection.subtract(r.moved.map(\.id))
-        showToast("Moved \(named(r.moved)) to \(library.folderName(folder))", undo: r.undo)
+        tell("Moved \(named(r.moved)) to \(library.folderName(folder))", undo: r.undo)
     }
 
     func moveItemsUp(_ ids: [String]) {
         guard let r = library.moveUp(ids) else { return }
         librarySelection.subtract(r.moved.map(\.id))
-        showToast("Moved \(named(r.moved)) up to \(r.target.map(library.folderName) ?? "their parent folders")", undo: r.undo)
+        tell("Moved \(named(r.moved)) up to \(r.target.map(library.folderName) ?? "their parent folders")", undo: r.undo)
     }
 
-    /// Archives folders, or brings them back; an open folder that goes away gives way to the one above it.
-    func setArchived(_ ids: [String], _ on: Bool) {
-        let all = library.items(ids)
-        guard let undo = library.setArchived(ids, on) else { return }
+    func archive(_ items: [MacLibraryModel.Item], _ on: Bool) {
+        guard let undo = setArchived(items.map(\.id), on) else { return }
+        tell("\(on ? "Archived" : "Unarchived") \(named(items, "folder"))", undo: undo)
+    }
+
+    /// Archives folders, or brings them back, without a word. An open folder that goes away gives way to the one above it.
+    func setArchived(_ ids: [String], _ on: Bool) -> MacLibraryModel.Undo? {
+        guard let undo = library.setArchived(ids, on) else { return nil }
         let folders = library.snapshot.folderMap
         if on, let gone = ids.first(where: { Library.isWithin(currentFolderId, $0, folders: folders) }) {
             currentFolderId = Library.folderOf(folders[gone]?.folderId, folders: folders)
         }
         librarySelection.subtract(ids)
-        showToast("\(on ? "Archived" : "Unarchived") \(named(all, "folder"))", undo: undo)
+        return undo
     }
 
     /// Deletes at once, with Undo, and keeps it in Recently deleted for 30 days (P-19): no dialog.
     func deleteItems(_ ids: [String]) {
         let all = library.items(ids)
         guard !all.isEmpty else { return }
-        // Leave a folder that is going away for the nearest one that stays.
+        // Leave what is going away first: its page or its folder.
+        if let open = currentNotebook, ids.contains(open.notebookId) { goBack() }
         if !currentFolderId.isEmpty, let gone = all.first(where: { $0.isFolder && Library.isWithin(currentFolderId, $0.id, folders: library.snapshot.folderMap) }) {
             currentFolderId = library.parentOf(gone)
         }
-        guard let undo = library.delete(ids) else { return }
+        guard let undo = library.delete(ids) else { return tell("Couldn't delete it") }
         librarySelection.subtract(ids)
-        showToast("Deleted \(named(all))", undo: undo)
+        tell("Deleted \(named(all))", undo: undo)
     }
 
     func openSources(courseId: String? = nil) {

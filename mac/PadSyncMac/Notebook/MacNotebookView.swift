@@ -64,6 +64,16 @@ struct MacNotebookView: View {
             showContents = true
             finding = true
         }
+        .onChange(of: model.request) { _, request in
+            switch request?.kind {
+            case .visit(let page): visit(page)
+            case .fitWidth:
+                model.fitsWidth = true
+                model.zoom = fitZoom(paneWidth)
+            case .follow: resumeFollow()
+            case nil: break
+            }
+        }
         .onChange(of: model.jump, initial: true) { _, target in
             if let target {
                 jumpTo(sectionId: target.section, offsetY: target.offset)

@@ -62,6 +62,8 @@ struct MacLibraryView: View {
         nonmutating set { app.libraryDialog = newValue }
     }
     private var current: String { app.currentFolderId }
+    /// What was just done, unless ⌘K is saying it.
+    private var receipt: PaletteReceipt? { app.palette.done ? nil : app.receipt }
     private var isPlainFolder: Bool { !current.isEmpty && model.snapshot.folderMap[current]?.courseCode == nil }
     /// The open course, on its Overview.
     private var course: LibraryFolder? { searching ? nil : model.snapshot.folderMap[current].flatMap { $0.courseCode == nil ? nil : $0 } }
@@ -74,8 +76,8 @@ struct MacLibraryView: View {
     var body: some View {
         Group {
             switch mode {
-            case .books: MacBookshelfView(app: app, onDelete: { app.deleteItems($0) }, onRename: { dialog = .rename($0) }, showToast: { app.showToast($0, undo: $1) })
-            case .archive: LibraryArchive(app: app) { app.setArchived([$0], false) }
+            case .books: MacBookshelfView(app: app, onDelete: { app.deleteItems($0) }, onRename: { dialog = .rename($0) }, showToast: { app.tell($0, undo: $1) })
+            case .archive: LibraryArchive(app: app) { app.archive(model.items([$0]), false) }
             case .deleted: deletedBody
             case .library: libraryBody
             }
@@ -106,11 +108,11 @@ struct MacLibraryView: View {
         .overlay { dialogOverlay }
         .overlay(alignment: .bottom) {
             // The Library shows it in its footer.
-            if mode != .library, dialog == nil, let toast = app.toast {
-                PadUndoToast(message: toast.message, undo: toast.undo, dismiss: app.dismissToast).padding(.horizontal, 16).padding(.bottom, 24)
+            if mode != .library, dialog == nil, let receipt {
+                PaletteReceiptToast(receipt: receipt, app: app, undoKey: true).padding(20)
             }
         }
-        .animation(.easeOut(duration: 0.15), value: app.toast?.id)
+        .animation(.easeOut(duration: 0.15), value: receipt?.id)
         // The first click acts, also when it brings the window forward or a menu has the keyboard.
         .allowsWindowActivationEvents(true)
         .onChange(of: app.importRequested) { pickAndImport(into: current, asBook: false) }
@@ -287,7 +289,7 @@ struct MacLibraryView: View {
                 HStack(spacing: 8) {
                     Label("“\(gone.name)” is archived", systemImage: "archivebox").lineLimit(1)
                     Spacer()
-                    Button("Unarchive") { app.setArchived([gone.id], false) }.buttonStyle(.pad(.secondary, small: true))
+                    Button("Unarchive") { app.archive([.folder(gone)], false) }.buttonStyle(.pad(.secondary, small: true))
                 }
                 .font(Pad.sm).foregroundStyle(Pad.textMuted)
                 .padding(.horizontal, 12).padding(.vertical, 8)
@@ -317,7 +319,7 @@ struct MacLibraryView: View {
             .onCommand(#selector(NSText.selectAll(_:)), perform: order.isEmpty ? nil : { selected = Set(order) })
             .onCommand(#selector(NSText.cut(_:)), perform: selInOrder.isEmpty ? nil : { cut = selInOrder; clearSelection() })
             .onCommand(#selector(NSText.paste(_:)), perform: cut == nil ? nil : { paste() })
-            if !showEmpty || cut != nil || app.toast != nil { footer(selInOrder, folders: folders.count, notebooks: notebooks.count) }
+            if !showEmpty || cut != nil || receipt != nil { footer(selInOrder, folders: folders.count, notebooks: notebooks.count) }
         }
         .overlay {
             if fileDrop {
@@ -659,7 +661,7 @@ struct MacLibraryView: View {
             }
         }
         if !all.isEmpty, all.allSatisfy({ $0.notebook?.reading != nil }) {
-            Button { let undo = model.setShelf(all.map(\.id), true); app.showToast(all.count == 1 ? "Moved “\(all[0].name)” to Books" : "Moved \(plural(all.count, "book")) to Books", undo: undo) } label: { Label("Move to Books", systemImage: "book") }
+            Button { let undo = model.setShelf(all.map(\.id), true); app.tell(all.count == 1 ? "Moved “\(all[0].name)” to Books" : "Moved \(plural(all.count, "book")) to Books", undo: undo) } label: { Label("Move to Books", systemImage: "book") }
         }
         Divider()
         if one != nil {
@@ -677,9 +679,9 @@ struct MacLibraryView: View {
             let own = all.filter { model.snapshot.folderMap[$0.id]?.archivedAt != nil }.count
             let count = one != nil ? "" : " " + plural(all.count, "Folder")
             if own == all.count {
-                Button { app.setArchived(ids, false) } label: { Label("Unarchive" + count, systemImage: "archivebox") }
+                Button { app.archive(all, false) } label: { Label("Unarchive" + count, systemImage: "archivebox") }
             } else if all.allSatisfy({ !model.snapshot.archivedIds.contains($0.id) }) {
-                Button { app.setArchived(ids, true) } label: { Label("Archive" + count, systemImage: "archivebox") }
+                Button { app.archive(all, true) } label: { Label("Archive" + count, systemImage: "archivebox") }
             }
         }
         Divider()
@@ -747,13 +749,14 @@ struct MacLibraryView: View {
     /// never covers a card's ⋯, and it is always there, so nothing moves when you select.
     private func footer(_ sel: [String], folders: Int, notebooks: Int) -> some View {
         HStack(spacing: 10) {
-            if let toast = app.toast {
-                Text(toast.message).foregroundStyle(Pad.text).truncationMode(.middle)
-                if let undo = toast.undo {
-                    Button("Undo") { undo(); app.dismissToast() }
-                        .buttonStyle(.pad(.secondary, small: true)).fixedSize().keyboardShortcut("z", modifiers: .command)
+            if let receipt {
+                Text(receipt.message).foregroundStyle(Pad.text).truncationMode(.middle)
+                if receipt.undo != nil {
+                    Button(receipt.button) { app.answer(receipt) }
+                        .buttonStyle(.pad(.secondary, small: true)).fixedSize()
+                        .keyboardShortcut(receipt.button == "Undo" ? KeyboardShortcut("z", modifiers: .command) : nil)
                 }
-                Button(action: app.dismissToast) { Image(systemName: "xmark") }.buttonStyle(.padIcon(size: 28)).help("Dismiss")
+                Button { app.dismiss(receipt) } label: { Image(systemName: "xmark") }.buttonStyle(.padIcon(size: 28)).help("Dismiss")
             } else if let cut, !cut.isEmpty {
                 Text("\(plural(cut.count, "item")) ready to move").foregroundStyle(Pad.text)
                 Button("Paste in \(current.isEmpty ? "top level" : model.snapshot.folderMap[current]?.name ?? "folder")") { paste() }
@@ -793,9 +796,9 @@ struct MacLibraryView: View {
                 Button { app.exportNotebooksVectorPDF(all.filter { !$0.isFolder }.map(\.id)) } label: { Label("Export PDF", systemImage: "arrow.down.doc") }
                     .help("Export the selected notebooks as one PDF")
             } else if archived == folders.count {
-                Button { app.setArchived(sel, false) } label: { Label("Unarchive", systemImage: "archivebox") }.help("Bring back to the Library")
+                Button { app.archive(all, false) } label: { Label("Unarchive", systemImage: "archivebox") }.help("Bring back to the Library")
             } else if !folders.contains(where: { model.snapshot.archivedIds.contains($0.id) }) {
-                Button { app.setArchived(sel, true) } label: { Label("Archive", systemImage: "archivebox") }.help("Hide from the Library, ⌘K, search and Today")
+                Button { app.archive(all, true) } label: { Label("Archive", systemImage: "archivebox") }.help("Hide from the Library, ⌘K, search and Today")
             }
             Button { app.deleteItems(sel) } label: { Label("Delete", systemImage: "trash") }.buttonStyle(.pad(.danger, small: true)).help("Move to Recently Deleted")
             Button { clearSelection() } label: { Image(systemName: "xmark") }.buttonStyle(.padIcon(size: 32)).help("Clear selection (Esc)")
@@ -832,7 +835,7 @@ struct MacLibraryView: View {
                     if let group {
                         if let r = model.group(group, name: name, under: under) {
                             show(r.folderId, in: under)
-                            app.showToast("Made “\(name)” with \(plural(r.count, "item"))", undo: r.undo)
+                            app.tell("Made “\(name)” with \(plural(r.count, "item"))", undo: r.undo)
                         }
                     } else if let id = try? model.createFolder(name: name, parentId: under) {
                         show(id, in: under)
@@ -862,11 +865,11 @@ struct MacLibraryView: View {
     private func restore(_ item: MacLibraryModel.DeletedItem) {
         do {
             try model.setDeleted(id: item.id, deleted: false)
-            app.showToast("Restored “\(item.name)”") {
+            app.tell("Restored “\(item.name)”") {
                 guard let undo = model.delete([item.id]) else { return }
-                app.showToast("Returned “\(item.name)” to Recently Deleted", undo: undo)
+                app.tell("Returned “\(item.name)” to Recently Deleted", undo: undo)
             }
-        } catch { app.showToast(error.localizedDescription) }
+        } catch { app.tell(error.localizedDescription) }
     }
 }
 

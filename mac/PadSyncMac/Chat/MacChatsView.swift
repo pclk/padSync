@@ -16,7 +16,7 @@ struct MacChatsView: View {
         if scope == "sources" { return "Sources" }
         if scope.hasPrefix("cards:") {
             let deck = String(scope.dropFirst(6))
-            return deck.isEmpty ? "Cards · All notebooks" : "Cards · " + (notebooks[deck] ?? "Unavailable deck")
+            return deck.isEmpty ? "Cards · All notebooks" : "Cards · " + (notebooks[deck] ?? app.library.snapshot.folderMap[deck]?.name ?? "Unavailable deck")
         }
         return notebooks[scope]
     }

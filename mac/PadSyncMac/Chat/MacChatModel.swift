@@ -296,6 +296,8 @@ final class MacChatModel {
 
     // MARK: - Threads & Catalog
 
+    @ObservationIgnored private var choicesLoaded = false
+
     func loadCatalogAndPrefs() async {
         async let prefsReq = try? client.getPrefs()
         async let catReq = try? client.getCatalog()
@@ -305,7 +307,10 @@ final class MacChatModel {
             let choices = CatalogChoice.choices(cat, disabled: prefs?["chat.disabledModels"])
             if cat["accounts"]?.array?.contains(where: { $0["models"]?.array?.isEmpty == false }) == true { catalog = choices }
         }
-        if let prefs { applyDefault(prefs["chat.defaultModel"]) }
+        if let prefs {
+            applyDefault(prefs["chat.defaultModel"])
+            choicesLoaded = true
+        }
     }
 
     func applySettings(_ settings: MacSettingsModel) {
@@ -328,8 +333,19 @@ final class MacChatModel {
             && options?["effort"]?.string == selectedEffort
     }
 
+    /// The model for the next message. Kept when the saved default arrives a moment later.
+    func choose(_ choice: CatalogChoice) {
+        selectedAgent = choice.agent
+        selectedModel = choice.model
+        selectedAccount = choice.account
+        if let effort = selectedEffort, !choice.efforts.contains(effort) { selectedEffort = nil }
+        modelPicked = true
+    }
+    @ObservationIgnored private var modelPicked = false
+
     private func applyDefault(_ value: JSONValue?) {
         defaultModel = value
+        guard !modelPicked else { return }
         if let def = value?.object {
             selectedAgent = def["agent"]?.string ?? "claude"
             selectedModel = def["options"]?["model"]?.string ?? ""
@@ -354,7 +370,7 @@ final class MacChatModel {
             let rows = raw.compactMap(ThreadRow.init(json:))
             threads = rows
             error = nil
-            if selectFirstIfNeeded, selectedThreadId == nil, let first = rows.first {
+            if selectFirstIfNeeded, !wantsNewThread, selectedThreadId == nil, let first = rows.first {
                 await selectThread(first.id)
             }
         } catch {
@@ -363,6 +379,7 @@ final class MacChatModel {
     }
 
     func selectThread(_ id: String?) async {
+        if id != nil { wantsNewThread = false }
         guard id != selectedThreadId else { return }
         branchedFrom = nil
         selectedThreadId = id
@@ -379,7 +396,12 @@ final class MacChatModel {
         }
     }
 
+    /// New chat before the panel has loaded: it then shows the new one, not the newest.
+    @ObservationIgnored private var wantsNewThread = false
+
     func startNewThread() {
+        wantsNewThread = true
+        modelPicked = false
         if defaultModel?.object != nil { applyDefault(defaultModel) }
         branchedFrom = nil
         selectedThreadId = nil
@@ -461,6 +483,20 @@ final class MacChatModel {
             await selectThread(next)
             await listRefresh
         } catch { self.error = error.localizedDescription }
+    }
+
+    /// Asks one question in a new chat (⌘K). A draft being written stays in the box.
+    func ask(_ question: String) async {
+        guard outgoing == nil else { return error = "Wait for the last question to be sent, then ask again." }
+        if !choicesLoaded { await loadCatalogAndPrefs() }
+        let picked = modelPicked, choice = (selectedAgent, selectedModel, selectedAccount, selectedEffort)
+        startNewThread()
+        if picked { (selectedAgent, selectedModel, selectedAccount, selectedEffort) = choice }
+        let kept = draft
+        draft = question
+        await send()
+        // A failed send puts the question back in the box; keep both then.
+        draft = draft.isEmpty ? kept : kept.isEmpty ? draft : draft + "\n" + kept
     }
 
     func send() async {
@@ -612,6 +648,7 @@ final class MacChatModel {
         guard let tid = selectedThreadId else { return }
         try? await client.deleteThread(id: tid)
         selectedThreadId = nil
+        wantsNewThread = false
         turns = []
         await refreshThreads(selectFirstIfNeeded: true)
     }
