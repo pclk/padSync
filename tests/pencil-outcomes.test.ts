@@ -9,9 +9,13 @@ import { checkOutcome, runReplay } from "@/ink/replay-harness";
 // PencilKit outcomes are checked by ios/PadSyncTests/PencilOutcomeReplayTests.swift.
 
 const dir = join(import.meta.dirname, "fixtures", "pencil");
+const loadCache = new Map<string, PencilRecording>();
 const load = (f: string): PencilRecording => {
+  const hit = loadCache.get(f);
+  if (hit) return hit;
   const parsed = parseRecording(readFileSync(join(dir, f), "utf8"));
   if (!parsed.ok) throw new Error(`${f}: ${parsed.errors.join("\n")}`);
+  loadCache.set(f, parsed.recording);
   return parsed.recording;
 };
 const files = readdirSync(dir).filter((f) => f.endsWith(".pencil.json"));
@@ -52,6 +56,10 @@ describe("Pencil fixture outcomes", () => {
   it("keeps recordings without metadata valid and expecting nothing", () => {
     const plain = files.filter((f) => !load(f).fixture);
     expect(plain.length).toBeGreaterThan(0);
-    for (const f of plain) expect(runReplay(load(f)).outcome).toBeUndefined();
+    for (const f of plain) expect(load(f).fixture).toBeUndefined();
+    // Replay a synthetic plain recording to confirm runReplay returns no outcome without metadata;
+    // the full multi-MB device recordings are already replayed by pencil-regression.test.ts.
+    const sample = plain.find((f) => load(f).source !== "device") ?? plain[0];
+    expect(runReplay(load(sample)).outcome).toBeUndefined();
   });
 });

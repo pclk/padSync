@@ -14,29 +14,15 @@
 //   node scripts/two-device/ft004-fault-injection.mjs   (npm run build done; see README.md)
 import { writeFileSync } from "node:fs";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { bbox, strokeXY } from "./compare.mjs";
 import { checker, harness, macDraw, readIndexedDb, readWorker, until, wait } from "./native-harness.mjs";
 
-const { check, done } = checker();
-const h = await harness();
 const line = (y) => Array.from({ length: 8 }, (_, k) => [80 + k * 20, y + (k % 2) * 8]);
 const key = (r) => JSON.stringify(bbox(strokeXY(r.data))?.map((v) => Math.round(v)));
 /** How many live strokes in `rows` have the same geometry as `row` (a duplicate under another id counts). */
 const copies = (rows, row) => rows.filter((r) => r.kind === "stroke" && !r.deleted && key(r) === key(row)).length;
-
-async function counts(notebook, row) {
-  const [sqlite, indexeddb, worker] = await Promise.all([h.ipad.rows(notebook), readIndexedDb(h.mac.page, notebook), readWorker(h.macBase, h.session, notebook)]);
-  return { sqlite: copies(sqlite, row), indexeddb: copies(indexeddb, row), worker: copies(worker, row) };
-}
 const once = (c) => c.sqlite === 1 && c.indexeddb === 1 && c.worker === 1;
-
-async function macOpen(notebook, sectionId) {
-  const page = h.mac.page;
-  await page.goto(`${h.macBase}/notebook?id=${notebook}`, { waitUntil: "load" });
-  await page.evaluate((id) => document.querySelector(`[data-section-slot="${id}"]`)?.scrollIntoView({ block: "center" }), sectionId);
-  await until(() => page.locator(`[data-section-id="${sectionId}"]`).count(), 15_000);
-  await wait(300);
-}
 
 /** A valid one-page PDF padded past one upload part (8 MB) with an unreferenced stream. */
 function bigPdf(file) {
@@ -45,22 +31,43 @@ function bigPdf(file) {
     "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
     "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R >>",
   ];
-  const text = "BT /F1 24 Tf 72 700 Td (FT-004) Tj ET";
-  const pad = "0".repeat(9 * 1024 * 1024);
-  let out = "%PDF-1.4\n";
+  const text = Buffer.from("BT /F1 24 Tf 72 700 Td (FT-004) Tj ET");
+  const pad = Buffer.alloc(9 * 1024 * 1024, 0x30);
+  const parts = [Buffer.from("%PDF-1.4\n")];
+  let length = parts[0].length;
   const offsets = [];
-  const add = (body) => { offsets.push(out.length); out += `${offsets.length} 0 obj\n${body}\nendobj\n`; };
-  objs.forEach(add);
-  add(`<< /Length ${text.length} >>\nstream\n${text}\nendstream`);
-  add(`<< /Length ${pad.length} >>\nstream\n${pad}\nendstream`);
-  const xref = out.length;
-  out += `xref\n0 ${offsets.length + 1}\n0000000000 65535 f \n${offsets.map((o) => `${String(o).padStart(10, "0")} 00000 n \n`).join("")}`;
-  out += `trailer\n<< /Size ${offsets.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  const push = (buf) => { parts.push(buf); length += buf.length; };
+  const add = (body) => {
+    offsets.push(length);
+    push(Buffer.from(`${offsets.length} 0 obj\n`));
+    push(body);
+    push(Buffer.from("\nendobj\n"));
+  };
+  objs.forEach((o) => add(Buffer.from(o)));
+  add(Buffer.concat([Buffer.from(`<< /Length ${text.length} >>\nstream\n`), text, Buffer.from("\nendstream")]));
+  add(Buffer.concat([Buffer.from(`<< /Length ${pad.length} >>\nstream\n`), pad, Buffer.from("\nendstream")]));
+  const xref = length;
+  push(Buffer.from(`xref\n0 ${offsets.length + 1}\n0000000000 65535 f \n${offsets.map((o) => `${String(o).padStart(10, "0")} 00000 n \n`).join("")}`));
+  push(Buffer.from(`trailer\n<< /Size ${offsets.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`));
+  const out = Buffer.concat(parts);
   writeFileSync(file, out);
   return out.length;
 }
 
-try {
+export async function run(h, { check } = checker()) {
+  async function counts(notebook, row) {
+    const [sqlite, indexeddb, worker] = await Promise.all([h.ipad.rows(notebook), readIndexedDb(h.mac.page, notebook), readWorker(h.macBase, h.session, notebook)]);
+    return { sqlite: copies(sqlite, row), indexeddb: copies(indexeddb, row), worker: copies(worker, row) };
+  }
+
+  async function macOpen(notebook, sectionId) {
+    const page = h.mac.page;
+    await page.goto(`${h.macBase}/notebook?id=${notebook}`, { waitUntil: "load" });
+    await page.evaluate((id) => document.querySelector(`[data-section-slot="${id}"]`)?.scrollIntoView({ block: "center" }), sectionId);
+    await until(() => page.locator(`[data-section-id="${sectionId}"]`).count(), 15_000);
+    await wait(300);
+  }
+
   const { id: notebook, sectionIds } = await h.ipad.action("createNotebook", { title: "FT-004", sections: 3 });
   const [s1, s2] = sectionIds;
   await h.ipad.action("openNotebook", { id: notebook });
@@ -179,7 +186,7 @@ try {
   check(failedId && (await pdfState(failedId)) === 404, "the failed upload left no ready PDF", failedId ? `GET /api/pdfs?id=${failedId} → ${await pdfState(failedId)}` : "");
   await importOnce();
   const made = await until(async () => (await titled()).length > 0, 90_000);
-  await wait(1500);
+  await wait(500);
   const nbs = await titled();
   check(!!made && nbs.length === 1, "importing again makes exactly one notebook", `${nbs.length}`);
   if (nbs.length) {
@@ -216,9 +223,17 @@ try {
 
   const end = await h.converge(notebook, 30_000);
   check(end.ok, "the three stores agree at the end", end.ok ? JSON.stringify(end.summary) : JSON.stringify(end.firstMismatch));
-} catch (e) {
-  check(false, "the run finished", e.stack ?? String(e));
-} finally {
-  await h.close();
 }
-done();
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const { check, done } = checker();
+  const h = await harness();
+  try {
+    await run(h, { check });
+  } catch (e) {
+    check(false, "the run finished", e.stack ?? String(e));
+  } finally {
+    await h.close();
+  }
+  done();
+}

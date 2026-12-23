@@ -5,7 +5,6 @@ import SwiftUI
 /// the iPad suspends the link without changing what the user chose.
 @MainActor @Observable
 final class NotebookConnection {
-    static let showButtonKey = "padsync.ipad.showConnection"
     private let link: NearbyLink?
     private let defaults: UserDefaults
     private let key: String
@@ -107,15 +106,18 @@ struct NotebookConnectionSettings: View {
                 Spacer()
                 Label(route.rawValue, systemImage: route.icon).foregroundStyle(.secondary)
             }
+            #if os(iOS)
             Picker("Notebook connection", selection: $connection.preferLocal) {
                 Text("Automatic").tag(true)
                 Text("Server only").tag(false)
             }
             .labelsHidden()
-            #if os(iOS)
             .segmentedUnlessLarge(typeSize)
             #else
-            .pickerStyle(.segmented)
+            PadSegmented(selection: $connection.preferLocal, items: [
+                .init(value: true, label: "Automatic", icon: nil, help: "Automatic"),
+                .init(value: false, label: "Server only", icon: nil, help: "Server only")
+            ]).accessibilityLabel("Notebook connection")
             #endif
             Text(route.detail(config: sync.config, automatic: connection.preferLocal))
             Text(connection.preferLocal
@@ -133,48 +135,12 @@ struct NotebookConnectionSettings: View {
     }
 }
 
+#if os(macOS)
 struct NotebookConnectionButton: View {
     let connection: NotebookConnection
     let sync: SyncEngine
     @State private var showing = false
 
-    #if os(iOS)
-    var belowExam = false
-
-    // Keep outside taps off the PencilKit canvas while the panel is open.
-    var body: some View {
-        let dock = DeviceSettingsStore.shared.settings.rail.dock
-        let corner: Alignment = dock == .right ? .topLeading : .topTrailing
-        ZStack(alignment: corner) {
-            if showing {
-                Color.clear.contentShape(Rectangle()).ignoresSafeArea()
-                    .onTapGesture { showing = false }
-                    .accessibilityHidden(true)
-                ViewThatFits(in: .vertical) {
-                    panel
-                    ScrollView { panel }
-                }
-                .frame(maxWidth: 340)
-                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
-                .shadow(color: .black.opacity(0.12), radius: 12, y: 4)
-                .padding(12)
-                .accessibilityAddTraits(.isModal)
-                .accessibilityAction(.escape) { showing = false }
-            } else {
-                button.padding(.horizontal, 12).padding(.top, belowExam ? 60 : 8)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: corner)
-            }
-        }
-    }
-
-    private var panel: some View {
-        VStack(alignment: .trailing, spacing: 8) {
-            NotebookConnectionSettings(connection: connection, sync: sync)
-            Button("Done") { showing = false }.buttonStyle(.bordered)
-        }
-        .padding(16)
-    }
-    #else
     var body: some View {
         button.popover(isPresented: $showing) {
             NotebookConnectionSettings(connection: connection, sync: sync)
@@ -182,25 +148,17 @@ struct NotebookConnectionButton: View {
                 .frame(width: 330)
         }
     }
-    #endif
 
     private var button: some View {
         let route = connection.route(sync)
         return Button { showing.toggle() } label: {
             Label(route.rawValue, systemImage: route.icon)
                 .font(.caption.weight(.semibold))
-                #if os(iOS)
-                .foregroundStyle(route == .local ? Color.brand : Color.quiet)
-                #else
                 .foregroundStyle(route == .local ? Pad.brand700 : Pad.textMuted)
-                #endif
                 .padding(.horizontal, 10).frame(minHeight: 26)
                 .background(.regularMaterial, in: Capsule())
                 .overlay(Capsule().strokeBorder(.primary.opacity(0.1)))
                 .fixedSize()
-                #if os(iOS)
-                .frame(minHeight: 44)
-                #endif
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -208,3 +166,4 @@ struct NotebookConnectionButton: View {
         .help("Notebook connection and settings for live ink and scrolling")
     }
 }
+#endif

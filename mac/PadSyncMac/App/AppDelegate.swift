@@ -14,7 +14,7 @@ enum Main {
     }
 }
 
-/// The Mac app (`docs/mac-app-plan.md`, `docs/mac-native-plan.md`):
+/// The Mac app (`docs/developer/06-mac-app.md`):
 /// SwiftUI and AppKit workspaces over PadData and PadModel. WebKit is loaded lazily for
 /// document content, the background job service, the writing editor and Web Mode.
 @MainActor

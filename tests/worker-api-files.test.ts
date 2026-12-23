@@ -24,9 +24,16 @@ async function create(t: TestRoom, over: Partial<typeof meta> = {}) {
   expect(r.status).toBe(200);
   return r.json<{ id: string; urls: string[] }>();
 }
+const PATTERN_251 = (() => {
+  const p = new Uint8Array(251 * 256);
+  for (let i = 0; i < p.length; i++) p[i] = i % 251;
+  return p;
+})();
 const pdfBytes = (size: number, head = "%PDF-") => {
   const b = new Uint8Array(size);
-  for (let i = 0; i < size; i++) b[i] = i % 251;
+  for (let at = 0; at < size; at += PATTERN_251.length) {
+    b.set(at + PATTERN_251.length <= size ? PATTERN_251 : PATTERN_251.subarray(0, size - at), at);
+  }
   b.set(new TextEncoder().encode(head));
   return b;
 };
@@ -105,7 +112,7 @@ it("uploads parts, checks them on complete, and serves the PDF with ranges", asy
   expect(file.status).toBe(200);
   expect(file.headers.get("content-type")).toBe("application/pdf");
   expect(file.headers.get("content-length")).toBe(String(bytes.length));
-  expect(new Uint8Array(await file.arrayBuffer())).toEqual(bytes);
+  expect(Buffer.compare(new Uint8Array(await file.arrayBuffer()), bytes)).toBe(0);
   const part = await t.fetch(url, { headers: { range: "bytes=0-4" } });
   expect(part.status).toBe(206);
   expect(part.headers.get("content-range")).toBe(`bytes 0-4/${bytes.length}`);
@@ -170,7 +177,7 @@ it("stores a PDF first kept on one device under the id its pages already use", a
   for (const [i, url] of urls.entries()) expect((await t.fetch(url, { method: "PUT", body: bytes.slice(i * PDF_PART_BYTES, (i + 1) * PDF_PART_BYTES) })).status).toBe(200);
   expect(await (await post(t, { action: "complete", id })).json()).toEqual({ ready: true });
   const { url } = await (await t.fetch(`/api/pdfs?id=${id}`, { as: "session" })).json<{ url: string }>();
-  expect(new Uint8Array(await (await t.fetch(url)).arrayBuffer())).toEqual(bytes);
+  expect(Buffer.compare(new Uint8Array(await (await t.fetch(url)).arrayBuffer()), bytes)).toBe(0);
 
   // Asked again: already there. Other bytes never replace it.
   expect(await (await start()).json()).toEqual({ id, urls: [], ready: true });

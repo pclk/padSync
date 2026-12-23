@@ -44,6 +44,8 @@ final class MacNotebookModel {
     private(set) var sectionsRevision: Int = 0
     private(set) var pdfDocuments: [String: CGPDFDocument] = [:]
     private(set) var artifactDocuments: [String: CGPDFDocument] = [:]
+    /// Where each printed page's drop-downs are, by its layout revision (NotebookFold).
+    @ObservationIgnored private(set) var artifactFolds: [String: [ArtifactGeometry.Fold]] = [:]
     private(set) var documentsRevision: Int = 0
     private(set) var loaded = false
     private(set) var statusMessage: String?
@@ -84,6 +86,7 @@ final class MacNotebookModel {
         self.notebookId = notebookId
         self.editor = MacNotebookEditor(book: notebookId, store: store)
         self.chat = MacChatModel(scopeId: notebookId)
+        self.chat.contextScope = .screen
         self.store = store
         self.artifactMaker = artifactMaker
         self.chat.contextProvider = { [weak self] scope in
@@ -101,7 +104,7 @@ final class MacNotebookModel {
         if contextOptions.restoredIDs != nil {
             contextOptions.clearRestoredInk()
             contextOptions.selectionPage = nil
-            if chat.contextScope == .selection { chat.contextScope = .activePage }
+            if chat.contextScope == .selection { chat.contextScope = .screen }
         }
         guard let passage, let page = passage["sectionId"]?.string, let box = passage["box"],
               let x = box["minX"]?.jsNumber, let y = box["minY"]?.jsNumber,
@@ -388,6 +391,7 @@ final class MacNotebookModel {
                         let h = ceil(art.geometry.contentHeight + 80)
                         if self.sections[i].height < h { self.sections[i].height = h }
                     }
+                    self.artifactFolds[rev] = art.geometry.folds
                     self.artifactDocuments[rev] = box.document
                     self.documentsRevision &+= 1
                 }
@@ -413,6 +417,21 @@ final class MacNotebookModel {
 
     var remoteFollowTarget: LiveViewFrame? {
         guard followIPad, !editor.isEditing, let v = store.latestRemoteView, v.at > ignoreFramesThrough, v.notebookId == notebookId else { return nil }
+        return v
+    }
+
+    /// The drop-down under a point of a page, in the page's units, with a little slack.
+    func fold(on section: String, at p: CGPoint) -> (page: Entity, fold: ArtifactGeometry.Fold)? {
+        guard let page = sections.first(where: { $0.id == section }), let rev = page.layoutRevision,
+              let hit = artifactFolds[rev]?.first(where: { CGRect(x: $0.x, y: $0.y, width: $0.w, height: $0.h).insetBy(dx: -4, dy: -4).contains(p) }) else { return nil }
+        return (page.entity, hit)
+    }
+
+    /// The iPad's screen in this notebook, for the chat to send. It stays the iPad's while this Mac has
+    /// scrolled away; nil when the iPad is elsewhere, and the chat sends this Mac's screen instead.
+    var iPadScreen: LiveViewFrame? {
+        guard let v = store.latestRemoteView, v.notebookId == notebookId,
+              v.screen.keys.contains(where: { sectionIndex[$0] != nil }) else { return nil }
         return v
     }
 
@@ -456,10 +475,7 @@ final class MacNotebookModel {
     }
 
     static func exportError(_ message: String = "Some pages are unavailable. Retry loading them before exporting.") {
-        let alert = NSAlert()
-        alert.messageText = "Couldn’t export the complete document"
-        alert.informativeText = message
-        alert.runModal()
+        Task { await PadDialog.present("Couldn’t export the complete document", message: message, warning: true) }
     }
 
     // MARK: - Native Quartz Vector PDF Export & Section PNG Copy
@@ -468,14 +484,22 @@ final class MacNotebookModel {
         guard await waitForAssets(sectionID: nil) else { return nil }
         let snapshotSections = sections
         let pdfs = pdfDocuments.mapValues(SendablePDFDoc.init)
-        let arts = artifactDocuments.mapValues(SendablePDFDoc.init)
-        return await Task.detached(priority: .userInitiated) {
-            let specs: [QuartzRenderer.PageSpec] = snapshotSections.map { sec in
+        var arts = artifactDocuments.mapValues(SendablePDFDoc.init)
+        // A page with drop-downs is followed by one of what they hold: a PDF can't open them.
+        var opened: [String: Double] = [:]
+        for sec in snapshotSections where sec.hasPrintedContent {
+            guard let made = try? await artifactMaker.opened(sec.entity, index: sec.index),
+                  let doc = CGDataProvider(data: made.pdf as CFData).flatMap(CGPDFDocument.init) else { continue }
+            arts["open:\(sec.id)"] = SendablePDFDoc(doc)
+            opened[sec.id] = made.height
+        }
+        return await Task.detached(priority: .userInitiated) { [arts, opened] in
+            let specs: [QuartzRenderer.PageSpec] = snapshotSections.flatMap { sec in
                 var effectivePDF = sec.pdfRef
                 if effectivePDF == nil, let rev = sec.layoutRevision, arts[rev] != nil {
                     effectivePDF = QuartzRenderer.PdfPageRef(documentId: "art:\(rev)", page: 1, pdfWidth: sec.width, height: sec.artifactHeight ?? sec.height)
                 }
-                return QuartzRenderer.PageSpec(
+                let page = QuartzRenderer.PageSpec(
                     width: sec.width,
                     height: sec.height,
                     template: sec.template,
@@ -485,6 +509,10 @@ final class MacNotebookModel {
                     texts: sec.texts,
                     images: sec.images
                 )
+                guard let height = opened[sec.id] else { return [page] }
+                return [page, QuartzRenderer.PageSpec(width: sec.width, height: height, template: "plain",
+                                                      pdf: .init(documentId: "art:open:\(sec.id)", page: 1, pdfWidth: sec.width, height: height),
+                                                      strokes: [], compiledStrokes: [], texts: [], images: [])]
             }
             return QuartzRenderer.buildVectorPDF(pages: specs) { key in
                 if key.hasPrefix("art:") {

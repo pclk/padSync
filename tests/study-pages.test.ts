@@ -96,17 +96,25 @@ describe("a topic written in parts", () => {
 describe("the writing's Markdown", () => {
   it("renders headings, lists and code instead of their marks", () => {
     const units = [slide(13)];
+    // The slide itself comes first, so each claim after it names it.
     const { html } = referencePage(context(written([
+      { t: "show", id: "u13" },
       { t: "say", ...said("### Linear combinations\nHow can you build a new vector?", "u13") },
       { t: "say", origin: "derived", ...said("### Pythagoras\n\nExpand the square.", "u13") },
       { t: "say", ...said("From highest to lowest\n\n1. Parentheses `()`\n2. Exponentiation `^`", "u13") },
       { t: "say", origin: "generated", ...said("Split it.\n\n```matlab\ntotal = 10 + ...\n        40 <= 50\n```", "u13") },
     ]), units));
     expect(html).toContain("<h4>Linear combinations</h4><p>How can you build a new vector? <span class=\"refs\">");
-    expect(html).toContain("<h4>Pythagoras</h4><p>AI derivation · Expand the square.");
+    expect(html).toContain('<p class="label by">AI derivation</p><h4>Pythagoras</h4><p>Expand the square.');
     expect(html).toContain("<ol><li>Parentheses <code>()</code></li><li>Exponentiation <code>^</code></li></ol><p><span class=\"refs\">Chapter 1.pdf, p. 13</span></p>");
     expect(html).toContain("<pre><code>total = 10 + ...\n        40 &lt;= 50</code></pre>");
     expect(html.slice(html.indexOf("<body>"))).not.toMatch(/###|```/);
+  });
+
+  it("leaves a slide to the sentence under a heading that stands by itself", () => {
+    const { html } = referencePage(context(written([{ t: "say", ...said("### Negatives", "u8") }, { t: "say", ...said("Turn the arrow round.", "u8") }]), [slide(8)]));
+    expect(html).toMatch(/<h4>Negatives<\/h4><\/div><\/div>\s*<div class="said">[\s\S]*Turn the arrow round\.<\/p>[\s\S]*<details class="src"/);
+    expect(html.match(/<details class="src"/g)).toHaveLength(1);
   });
 
   it("lets bold run across a formula and keeps a formula set over several lines whole", () => {
@@ -115,10 +123,14 @@ describe("the writing's Markdown", () => {
     expect(markdown("So\n\\[\\begin{aligned}x\n- y\n&=1\\end{aligned}\\]\nholds.")).toBe("<p>So \\[\\begin{aligned}x - y &amp;=1\\end{aligned}\\] holds.</p>");
   });
 
-  it("names a file once with all the pages a claim cites", () => {
+  it("opens a file once with all the pages a claim cites, and names them once they are on the page", () => {
     const units = [slide(20), slide(17), slide(18), slide(3, { id: "other", sourceName: "Notes.pdf", sourcePath: "Notes.pdf", sourceId: "notes" })];
-    const { html, sections } = referencePage(context(written([{ t: "say", ...said("Neither needs orthogonality.", "u20", "u17", "other", "u18") }]), units));
-    expect(html).toContain('<span class="refs">Chapter 1.pdf, p. 17, 18, 20; Notes.pdf, p. 3</span>');
+    const claim = { t: "say" as const, ...said("Neither needs orthogonality.", "u20", "u17", "other", "u18") };
+    const { html, sections } = referencePage(context(written([claim, { ...claim, text: "Nor do these." }]), units));
+    const folds = [...html.matchAll(/<details class="src"[^>]*><summary>([^<]+)<\/summary>([\s\S]*?)<\/details>/g)];
+    expect(folds.map((m) => m[1])).toEqual(["Slides · Chapter 1.pdf, p. 17, 18, 20", "Slide · Notes.pdf, p. 3"]);
+    expect(folds.map((m) => [...m[2].matchAll(/data-source-page="(\d+)"/g)].map((p) => p[1]))).toEqual([["17", "18", "20"], ["3"]]);
+    expect(html).toContain('<p>Nor do these. <span class="refs">Chapter 1.pdf, p. 17, 18, 20; Notes.pdf, p. 3</span></p>');
     expect(JSON.stringify(sections[0].semantic)).toContain('"refs":["Chapter 1.pdf, p. 20","Chapter 1.pdf, p. 17","Notes.pdf, p. 3","Chapter 1.pdf, p. 18"]');
   });
 });
@@ -152,7 +164,7 @@ describe("drawings from whole pages", () => {
   const check = (body: unknown[], teaching: "learning" | undefined = "learning") => checkComposed({ body }, "C1", ev, [], teaching).body;
 
   it("takes a crop with a little air, falls back to the page, and never shows an answer sheet", () => {
-    expect(check([{ t: "show", id: idOf(7), crop: [0.3, 0.7, 0.7, 0.9] }])).toEqual([{ t: "show", id: "u7", crop: [0.29, 0.69, 0.71, 0.91] }]);
+    expect(check([{ t: "show", id: idOf(7), crop: [0.3, 0.7, 0.7, 0.9] }])).toEqual([{ t: "show", id: "u7", crop: [0.275, 0.675, 0.725, 0.925] }]);
     for (const crop of [undefined, "all", [0.5, 0.5, 0.4, 0.6], [0, 0, 1, 40], [0.1, 0.1, 0.12, 0.9]]) expect(check([{ t: "show", id: idOf(7), crop }])).toEqual([{ t: "show", id: "u7" }]);
     expect(check([{ t: "show", id: idOf(7), crop: [0.1, 0.1, 0.4, 0.4] }, { t: "show", id: idOf(7), crop: [0.6, 0.6, 0.9, 0.9] }])).toHaveLength(2);
     expect(check([{ t: "show", id: idOf(9) }])).toEqual([]);
@@ -160,19 +172,44 @@ describe("drawings from whole pages", () => {
     expect(checkComposed({ body: [{ t: "show", id: idOf(7) }] }, "C1", ev, []).body).toEqual([]);
   });
 
-  it("sits beside the explanation on the Reference and opens the topic on the Overview", () => {
+  it("sits beside the explanation on the Lesson and opens the topic on the Overview", () => {
     const crop = [0.28, 0.68, 0.72, 0.92];
     const c = written([{ t: "say", ...said("Follow v, then w.", "u7") }, { t: "show", id: "u7", crop }], { preview: said("Arrows add.", "u7") });
     const ctx = context(c, [slide(7)], { cutouts: new Map([[cutKey("u7", crop), "data:image/jpeg;base64,CUTS"]]) });
     for (const { html } of [referencePage(ctx), overviewPage(ctx)]) {
       expect(html).toContain('src="data:image/jpeg;base64,CUTS"');
-      expect(html).not.toContain(IMG);
+      // The rest of the page is one tap away, under the sentence that cites it.
+      expect(html.match(/<img/g)).toHaveLength(2);
+      expect(html).toMatch(/<details class="src"[^>]*><summary>Slide · Chapter 1\.pdf, p\. 7<\/summary>\s*<figure[^>]*>\s*<img src="data:image\/jpeg;base64,AAAA"/);
     }
   });
 
-  it("names a drawing it has no room for, and lists only the pages the explanation left out", () => {
+  it("shows a drawing its words are about once, not the whole page above it as well", () => {
+    const crop = [0.28, 0.68, 0.72, 0.92];
+    const c = written([{ t: "say", ...said("In the diagram, w starts where v ends.", "u7") }, { t: "show", id: "u7", crop }]);
+    const cutouts = new Map([[cutKey("u7", crop), "data:image/jpeg;base64,CUTS"]]);
+    const { html } = referencePage(context(c, [slide(7)], { cutouts }));
+    expect(html.indexOf("In the diagram")).toBeLessThan(html.indexOf("<img"));
+    expect(html.match(/<img[^>]*data-folded/g)).toHaveLength(1);
+    // Without the cut, the page itself is what's in sight.
+    const whole = referencePage(context(c, [slide(7)])).html;
+    expect(whole.match(/<img/g)).toHaveLength(1);
+    expect(whole).not.toContain("data-folded");
+  });
+
+  it("opens the page a sentence points at, not every page of a summary", () => {
+    const units = [1, 2, 3, 4].map((n) => slide(n));
+    const open = (...cite: string[]) => overviewPage(context(written([], { preview: said("The arrow picture of a vector.", ...cite) }), units)).html.match(/<img(?![^>]*data-folded)/g)?.length ?? 0;
+    expect(open("u1")).toBe(1);
+    expect(open("u1", "u2", "u3", "u4")).toBe(0);
+  });
+
+  it("puts every page on the page, and in an older padSync names what it has no room for", () => {
     const units = [slide(1), slide(7), slide(8)];
     const c = written([{ t: "say", ...said("Follow v, then w.", "u7", "u8") }, { t: "show", id: "u7" }, { t: "show", id: "u8" }]);
+    const all = referencePage(context(c, units)).html;
+    expect(all.match(/<img/g)).toHaveLength(3);
+    expect(all).not.toContain("See the original");
     const few = referencePage(context(c, units, { drawings: 1 })).html;
     expect(few.match(/<img/g)).toHaveLength(1);
     expect(few).toContain("See the original: Chapter 1.pdf, p. 8");
@@ -261,20 +298,31 @@ it("cuts a heavy deck's drawings out sharply once, and keeps them on the page", 
     }) as AgentTask;
     const pdfPages = vi.fn(async (_file: string, pages: number[]) => Object.fromEntries(pages.map((n) => [`page-${n}.jpg`, Buffer.from(`sharp ${n}`)])));
     const ink = vi.fn(async (data: object) => (data as { crops: { image: string; rect: number[] }[] }).crops.map((c) => {
-      expect(c.rect).toEqual([0.29, 0.69, 0.71, 0.91]);
+      expect(c.rect).toEqual([0.275, 0.675, 0.725, 0.925]);
       return Buffer.from(`cut from ${Buffer.from(c.image, "base64")}`).toString("base64");
     }));
-    const request = { version: 3, course: "LinAlg", step: "pages", teaching: "learning", commentary: true, weeksToRender: [1], sources: [source], weeks: [{ n: 1 }], concepts: [topic] };
-    const deps = { root, progress: () => {}, agent, pdfPages, ink: ink as never, extract: async () => { throw new Error("already read"); } };
+    const request = { version: 3, course: "LinAlg", step: "pages", teaching: "learning", pictures: true, commentary: true, weeksToRender: [1], sources: [source], weeks: [{ n: 1 }], concepts: [topic] };
+    const pictures = new Map<string, string>();
+    const send = async (list: { id: string; data: string }[]) => { for (const p of list) pictures.set(p.id, Buffer.from(p.data, "base64").toString()); };
+    const deps = { root, progress: () => {}, agent, pdfPages, ink: ink as never, pictures: { send }, extract: async () => { throw new Error("already read"); } };
+    const cuts = [2, 10, 19].map((n) => `cut from sharp ${n}`);
+    const shown = (html: string) => [...html.matchAll(/src="#picture-([0-9a-f]{32})"/g)].map((m) => pictures.get(m[1])!);
     for (let run = 0; run < 2; run++) {
       const r = await runPipeline(request, deps);
-      expect(r.warnings.join(" ")).not.toContain("too big");
+      expect(r.warnings).toEqual([]);
       const [reference, overview] = r.pages;
-      for (const n of [2, 10, 19]) expect(reference.html).toContain(Buffer.from(`cut from sharp ${n}`).toString("base64"));
-      expect(reference.html.match(/<img/g)).toHaveLength(3);
-      expect(overview.html.match(/<img/g)).toHaveLength(1);
+      // The three drawings, then every slide whole: under the sentence that cites it, or in "More".
+      expect(shown(reference.html).filter((p) => p.startsWith("cut"))).toEqual(cuts);
+      expect(new Set(shown(reference.html)).size).toBe(28);
+      expect(shown(overview.html)[0]).toBe("\u0002".repeat(100_000));
+      expect(shown(overview.html)).toContain(cuts[0]);
       expect(overview.html).toContain("Part 1 of 3. Part 2 of 3. Part 3 of 3.");
     }
+    // An app that needs the pictures in the page keeps the drawings, and says what it left out.
+    const older = await runPipeline({ ...request, pictures: undefined }, deps);
+    for (const cut of cuts) expect(older.pages[0].html).toContain(Buffer.from(cut).toString("base64"));
+    expect(older.pages[0].html.match(/<img/g)).toHaveLength(3);
+    expect(older.warnings.join(" ")).toContain("left out some of the Lesson's drawings");
     expect(ink).toHaveBeenCalledTimes(1);
     expect(pdfPages.mock.calls.map(([, pages, side]: unknown[]) => [pages, side])).toEqual([[[2, 10, 19], 2400]]);
   } finally {

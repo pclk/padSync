@@ -5,8 +5,8 @@ import GRDB
 /// (src/components/ClientOnly.tsx), now that no web view runs.
 ///
 /// - **Mistake drafts** (src/lib/mistake-cards.ts `collectMistakeDrafts`): a card saved with
-///   `drafting.jobId` when the iPad asked for a card on a lassoed mistake is filled in from the
-///   job's `card.json` once the job is over, or given a write-it-yourself warning if it failed.
+///   `drafting.jobId` when the web app asked for a card on a lassoed mistake is filled in from
+///   the job's `card.json` once the job is over, or given a write-it-yourself warning if it failed.
 ///   Re-read just before writing, so a draft another device filled meanwhile is left alone.
 /// - **Card jobs the old web screens started** (src/lib/concept-cards.ts `apply`), carried over by
 ///   the legacy migration (`legacy:collectors`): their returned cards are applied once, then the

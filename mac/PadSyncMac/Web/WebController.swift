@@ -264,26 +264,15 @@ final class WebController: NSObject, WKNavigationDelegate, WKUIDelegate, WKScrip
     }
 
     func webView(_ web: WKWebView, runJavaScriptAlertPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo) async {
-        _ = await alert(message, buttons: ["OK"])
+        _ = await PadDialog.present(message, parent: web.window)
     }
 
     func webView(_ web: WKWebView, runJavaScriptConfirmPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo) async -> Bool {
-        await alert(message, buttons: ["OK", "Cancel"]) == .alertFirstButtonReturn
+        await PadDialog.present(message, cancel: "Cancel", parent: web.window) != nil
     }
 
     func webView(_ web: WKWebView, runJavaScriptTextInputPanelWithPrompt prompt: String, defaultText: String?, initiatedByFrame frame: WKFrameInfo) async -> String? {
-        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 300, height: 24))
-        field.stringValue = defaultText ?? ""
-        return await alert(prompt, buttons: ["OK", "Cancel"], accessory: field) == .alertFirstButtonReturn ? field.stringValue : nil
-    }
-
-    private func alert(_ message: String, buttons: [String], accessory: NSView? = nil) async -> NSApplication.ModalResponse {
-        let alert = NSAlert()
-        alert.messageText = message
-        for b in buttons { alert.addButton(withTitle: b) }
-        alert.accessoryView = accessory
-        guard let window = web.window, window.isVisible, window.alphaValue > 0 else { return alert.runModal() }
-        return await alert.beginSheetModal(for: window)
+        await PadDialog.present(prompt, cancel: "Cancel", prompt: defaultText ?? "", parent: web.window)
     }
 
     /// The microphone and camera, for padSync's own pages only. macOS still asks once, for the app.
@@ -313,7 +302,7 @@ struct PageNotice: Equatable, Sendable {
 }
 
 /// WebKit's private switch that stops a covered window from counting as hidden
-/// (docs/mac-app-plan.md, 4.1). Checked before use: if a macOS update removes it, covered windows are
+/// (docs/developer/06-mac-app.md). Checked before use: if a macOS update removes it, covered windows are
 /// throttled like minimised ones and nothing else changes.
 enum Occlusion {
     static let selector = NSSelectorFromString("_setWindowOcclusionDetectionEnabled:")

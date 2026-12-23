@@ -79,12 +79,12 @@ struct MacCardsView: View {
             }
         }
         .onDisappear { model.remote.close() }
-        .sheet(item: $editing) { edit in
+        .padSheet(item: $editing) { edit in
             CardEditor(model: model, notebooks: notebooks, card: edit.card,
                        defaultDeck: model.deckNotebookId.isEmpty ? displayedCard?.notebookId ?? "" : model.deckNotebookId,
                        dismiss: { editing = nil })
         }
-        .sheet(item: $requesting) { card in
+        .padSheet(item: $requesting) { card in
             VStack(alignment: .leading, spacing: 16) {
                 Text("Request a change").font(.headline)
                 Text(card.front).lineLimit(3)
@@ -100,17 +100,17 @@ struct MacCardsView: View {
                             model.approvalIndex = 0
                         }
                         requesting = nil
-                    }.keyboardShortcut(.defaultAction).disabled(feedback.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }.buttonStyle(.padPrimary).keyboardShortcut(.defaultAction).disabled(feedback.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }.padding(24).frame(width: 460)
         }
-        .sheet(isPresented: $showSettings) {
+        .padSheet(isPresented: $showSettings) {
             VStack(alignment: .leading, spacing: 12) {
                 Text("Review on this Mac").font(.headline)
                 Text("Target recall · \(Int((model.retention * 100).rounded()))%")
-                Slider(value: $model.retention, in: 0.8...0.97, step: 0.01).accessibilityLabel("Target recall")
-                Stepper("New cards a day · \(model.newPerDay)", value: $model.newPerDay, in: 0...500)
-                Button("Done") { showSettings = false }.keyboardShortcut(.defaultAction)
+                PadSlider(value: $model.retention, range: 0.8...0.97, step: 0.01).accessibilityLabel("Target recall")
+                PadStepper("New cards a day · \(model.newPerDay)", value: $model.newPerDay, in: 0...500)
+                Button("Done") { showSettings = false }.buttonStyle(.padPrimary).keyboardShortcut(.defaultAction)
             }.padding(24).frame(width: 360)
         }
     }
@@ -206,13 +206,13 @@ struct MacCardsView: View {
             Button { editing = Editing(card: nil) } label: { Image(systemName: "plus") }
                 .buttonStyle(.padIcon)
                 .help("New card")
-            Menu {
+            PadMenu {
                 Button("Review settings…") { showSettings = true }
                 Button("To approve") { selectTab(.approve) }
             } label: {
                 Image(systemName: "ellipsis").font(Pad.font(14, .semibold)).foregroundStyle(Pad.textMuted).frame(width: 30, height: 30).contentShape(Rectangle())
             }
-            .menuStyle(.button).buttonStyle(PadIconButtonStyle(size: 30)).menuIndicator(.hidden).fixedSize()
+            .buttonStyle(PadIconButtonStyle(size: 30)).fixedSize()
         }
     }
 
@@ -370,11 +370,8 @@ struct MacCardsView: View {
         return GeometryReader { space in
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
-                    Picker("Queue", selection: Binding(get: { model.approvalFilter }, set: { model.approvalFilter = $0; model.approvalIndex = 0 })) {
-                        ForEach(approveGroups, id: \.id) { group in
-                            Text(group.cards.isEmpty ? group.label : "\(group.label) (\(group.cards.count))").tag(group.id)
-                        }
-                    }.labelsHidden().fixedSize()
+                    PadSelect(selection: Binding(get: { model.approvalFilter }, set: { model.approvalFilter = $0; model.approvalIndex = 0 }),
+                        options: approveGroups.map { ($0.id, $0.cards.isEmpty ? $0.label : "\($0.label) (\($0.cards.count))") }).frame(maxWidth: 280, alignment: .leading).accessibilityLabel("Queue")
                     if !rows.isEmpty { Text("\(index + 1) of \(rows.count)").font(Pad.xs) }
                     Spacer()
                     if model.decision != nil {
@@ -409,9 +406,9 @@ struct MacCardsView: View {
                         Button { model.approvalIndex = index + 1 } label: { Image(systemName: "chevron.right") }
                             .keyboardShortcut(.rightArrow, modifiers: []).disabled(index + 1 >= rows.count).help("Next card")
                         Spacer()
-                        Menu {
+                        PadMenu {
                             Button("Delete card", role: .destructive) { perform { try model.change(card) { $0.deleted = true } } }
-                        } label: { Image(systemName: "ellipsis") }.fixedSize().help("More actions")
+                        } label: { Image(systemName: "ellipsis") }.buttonStyle(.padIcon).fixedSize().help("More actions")
                         if card.status != "excluded" {
                             Button("Exclude") { decide(card, "excluded") }.keyboardShortcut("x", modifiers: []).help("Exclude (X or Q)")
                         }
@@ -518,9 +515,8 @@ struct MacCardsView: View {
         return HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 8) {
                 PadField(placeholder: "Search cards…", text: $searchQuery, icon: "magnifyingglass")
-                Picker("Show", selection: $filter) {
-                    ForEach(["All", "New", "Due", "Upcoming", "Suspended"], id: \.self) { Text($0) }
-                }
+                PadSelect(selection: $filter,
+                    options: ["All", "New", "Due", "Upcoming", "Suspended"].map { ($0, $0) }, expands: true)
                 if model.decision != nil { Button("Undo last decision", action: undo) }
                 if cards.isEmpty {
                     PadEmpty(icon: "rectangle.on.rectangle.angled", title: searchQuery.isEmpty ? "No cards in this deck" : "No cards match “\(searchQuery)”", message: "") {

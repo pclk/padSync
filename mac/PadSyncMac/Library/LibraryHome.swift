@@ -43,7 +43,7 @@ struct LibraryContinue<MenuContent: View, Actions: View>: View {
                                 }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                             }.buttonStyle(.plain).onDrag { LibraryDrag.provider([nb.id]) }
                             MoreMenu { menu(nb) }
-                        }.padding(10).padCard(radius: 12).contextMenu { menu(nb) }
+                        }.padding(10).padCard(radius: 12).padContextMenu { menu(nb) }
                     }
                 }
             }
@@ -130,7 +130,7 @@ struct LibraryPins<MenuContent: View>: View {
                             }.buttonStyle(.plain).onDrag { LibraryDrag.provider([nb.id]) }
                             Spacer(minLength: 0)
                             MoreMenu { menu(nb) }
-                        }.frame(width: 256).contextMenu { menu(nb) }
+                        }.frame(width: 256).padContextMenu { menu(nb) }
                     }
                 }.padding(.vertical, 8)
             }.frame(height: 148)

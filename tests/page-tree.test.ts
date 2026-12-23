@@ -35,9 +35,12 @@ describe("the pages' semantic tree (plan 4.7)", () => {
     expect(q1).toMatchObject({ source: "src-q1", cite: "notes.pdf, p. 3", title: "Q1 · 4 marks · past year", marks: 4, pastYear: true });
     // Its solution, folded under it, from the paired answer file.
     expect(q1?.children?.find((n) => n.k === "solution")).toMatchObject({ source: "ans", cite: "answers.pdf, p. 2", open: false });
+    // A sentence's source is in a drop-down right under it, not left for the end of the section.
+    const cited = all(sem.nodes).filter((n) => n.k === "disclosure" && n.role === "source");
+    expect(cited.flatMap((n) => (n.children ?? []).map((c) => (c as { unit?: string }).unit))).toContain("p1");
     // What's inside a fold is nested in it: the sources the writing didn't use, folded.
     const more = all(sem.nodes).find((n) => n.k === "disclosure" && n.role === "more");
-    expect(more?.children?.map((n) => (n as { unit?: string }).unit)).toEqual(["p1", "orig", "orig2", "clip2"]);
+    expect(more?.children?.map((n) => (n as { unit?: string }).unit)).toEqual(["orig", "orig2", "clip2"]);
     const clip = all(sem.nodes).find((n) => n.k === "clip");
     expect(clip).toMatchObject({ unit: "clip", t: 754, watch: "/watch/m/clip?t=754" });
   });

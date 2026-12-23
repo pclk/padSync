@@ -1,4 +1,3 @@
-import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { FAST_SYNC_CONFIG, replaySyncRequests } from '@/lib/sync-policy';
 // These cover HTTP polling: the socket never carries a request, and the test says when it is live.

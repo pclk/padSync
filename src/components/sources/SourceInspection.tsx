@@ -382,7 +382,7 @@ export function SourceInspection({ review: r }: { review: Review }) {
                     )}
                   </div>
                   {row.assignment && (
-                    <p className={row.week ? "text-xs text-brand-700" : "text-xs text-amber-800"}>{row.assignment}</p>
+                    <p className={row.week || row.textbook ? "text-xs text-brand-700" : "text-xs text-amber-800"}>{row.assignment}</p>
                   )}
                   {row.choice.role === "replace" && (
                     <p className="text-xs">

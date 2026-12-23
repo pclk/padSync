@@ -62,12 +62,13 @@ function PageResults({ nav, go }: { nav: PageNavigation; go(index: number): void
   );
 }
 
-export function PagePicker({ nav, touch = false }: { nav: PageNavigation; touch?: boolean }) {
+export function PagePicker({ nav, touch = false, quiet = false }: { nav: PageNavigation; touch?: boolean; quiet?: boolean }) {
   const { ref, open, setOpen } = usePopover();
   const go = (index: number) => {
     const page = nav.sections[index];
     if (!page) return;
-    if (open) ref.current?.querySelector<HTMLElement>("[data-popover-trigger]")?.focus({ preventScroll: true });
+    // Focus left in a bar that hides itself would hold it over the page just asked for.
+    if (open && !quiet) ref.current?.querySelector<HTMLElement>("[data-popover-trigger]")?.focus({ preventScroll: true });
     setOpen(false);
     nav.jump(page.id);
   };
@@ -114,19 +115,21 @@ function ZoomMenu({ zoom, onZoom }: { zoom: number; onZoom(value?: number): void
   );
 }
 
-export function NotebookNavigation({ nav, zoom, onZoom, panelOpen, onTogglePanel, follow }: {
+export function NotebookNavigation({ nav, zoom, onZoom, panelOpen, onTogglePanel, follow, quiet }: {
   nav: PageNavigation; zoom: number; onZoom(value?: number): void;
   panelOpen: boolean; onTogglePanel(): void; follow: ReactNode;
+  /** Out of sight until the pointer rests on the top edge (quietControls). */
+  quiet?: boolean;
 }) {
   const { title } = nav;
   return (
-    <header aria-label="Notebook" className="fixed inset-x-0 top-0 z-40 flex items-center gap-0.5 sm:gap-2 border-b border-[var(--card-border)] bg-white px-1 text-slate-900 sm:px-3" style={{ height: DESKTOP_BAR_H }}>
+    <header aria-label="Notebook" className={`${quiet ? "edge-top" : ""} fixed inset-x-0 top-0 z-40 flex items-center gap-0.5 sm:gap-2 border-b border-[var(--card-border)] bg-white px-1 text-slate-900 sm:px-3`} style={{ height: DESKTOP_BAR_H }}>
       <Link to="/" aria-label="Library" title={`${title} · Back to Library`} className="icon-btn shrink-0 text-lg"><Icon name="back" /></Link>
       <div className="min-w-0 flex-1 max-sm:hidden">
         <div title={title} className="truncate text-sm font-semibold">{title}</div>
         {nav.sections.length > 0 && <div className="truncate text-xs text-slate-500">{nav.label(nav.current)}</div>}
       </div>
-      <PagePicker nav={nav} />
+      <PagePicker nav={nav} quiet={quiet} />
       <div className="notebook-actions flex min-w-max flex-1 items-center justify-end gap-0.5 sm:gap-2">
         <ZoomMenu zoom={zoom} onZoom={onZoom} />
         <SyncBadge />

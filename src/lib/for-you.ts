@@ -1,4 +1,4 @@
-// The For-you blocks on a course's Reference (docs/course-generation-plan.md 2.3): what each studied concept's
+// The For-you blocks on a course's Reference (course generation plan 2.3): what each studied concept's
 // record has open goes to the Mac with every page job (bridge/compose.ts writeForYou), and when a
 // dialogue changes it, the affected weeks are rendered again, at most every REFRESH_MS per course
 // and only while nothing else for the course is queued. The Mac writes only the For-you blocks (the
@@ -76,7 +76,7 @@ export async function maybeRefreshForYou(courseId: string, now = Date.now()): Pr
   }));
   const weeks = staleWeeks(course, open, seen, rendered);
   if (!weeks.length) return [];
-  await startPipeline(course, "pages", { weeksToRender: weeks });
+  await startPipeline(course, "pages", { weeksToRender: weeks }, { background: true });
   try {
     localStorage.setItem(key(courseId), JSON.stringify({ at: now, concepts: Object.fromEntries(Object.entries(open).map(([id, o]) => [id, sig(o)])) } satisfies Seen));
   } catch {

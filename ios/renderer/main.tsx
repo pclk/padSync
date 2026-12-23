@@ -1,6 +1,8 @@
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
+import { FoldBody } from "@/components/FoldCard";
 import { Blocks, HtmlColumn, MarginColumn, SectionHeader } from "@/components/SectionContent";
+import { foldAt, openedFolds } from "@/lib/page-folds";
 import { PAGE_WIDTH, type SectionEntity } from "@/lib/types";
 import type { SlotQuestion } from "@/lib/your-questions";
 import { measureGeometry } from "@/lib/artifact-geometry";
@@ -60,4 +62,18 @@ function padsyncGeometry(producer: string, snapshotHeight: number) {
   return measureGeometry({ producer, section: content.closest("section")!, content, blocksRoot: content, snapshotHeight });
 }
 
-Object.assign(window, { padsyncRender, padsyncGeometry });
+/** Shows what the page's `n`th drop-down holds (the Mac app's card over a page, NotebookFold.swift)
+ *  and returns its title and height, or null when the page has no such drop-down. */
+async function padsyncFold(section: SectionEntity, n: number) {
+  const fold = section.data.html ? foldAt(section.data.html.body, n) : null;
+  if (!fold) return null;
+  flushSync(() => root.render(<div id="content"><FoldBody fold={fold} css={section.data.html!.css} /></div>));
+  await settle();
+  const content = document.getElementById("content")!;
+  return { title: new DOMParser().parseFromString(fold.title, "text/html").body.textContent ?? "", height: Math.ceil(content.getBoundingClientRect().height) };
+}
+
+/** The body of the page after this one in an exported PDF: what its drop-downs hold, open. */
+const padsyncOpened = (section: SectionEntity) => (section.data.html ? openedFolds(section.data.html.body) : null);
+
+Object.assign(window, { padsyncRender, padsyncGeometry, padsyncFold, padsyncOpened });

@@ -1,5 +1,7 @@
 import AppKit
 import CoreGraphics
+import PadData
+import PadModel
 import QuartzCore
 import SwiftUI
 
@@ -75,6 +77,8 @@ struct MacNotebookCanvas: NSViewRepresentable {
     func makeNSView(context: Context) -> NSScrollView {
         let scroll = NSScrollView()
         scroll.contentView = NotebookClipView()
+        // The page runs to the top of the window: no room is kept for the title bar over it.
+        scroll.automaticallyAdjustsContentInsets = false
         scroll.hasVerticalScroller = true
         scroll.hasHorizontalScroller = true
         scroll.allowsMagnification = true
@@ -437,7 +441,20 @@ final class NotebookColumnView: NSView, NSMenuItemValidation {
         sectionsById[target.page]?.objects.last { $0.frame.contains(target.point) }
     }
 
+    /// A page's drop-down under a click (MacNotebookModel.fold).
+    var foldAt: ((String, CGPoint) -> (page: Entity, fold: ArtifactGeometry.Fold)?)?
+
+    /// Opens the drop-down at a click, unless something placed on the page is over it.
+    private func openFold(at p: CGPoint) -> Bool {
+        guard editor?.crop == nil, let target = target(at: p), object(at: target) == nil,
+              let (page, fold) = foldAt?(target.page, target.point), let view = mountedPageViews[target.page] else { return false }
+        NotebookFold.toggle(page: page, fold: fold, from: view, at: NSRect(x: fold.x, y: fold.y, width: fold.w, height: fold.h))
+        return true
+    }
+
     override func mouseDown(with event: NSEvent) {
+        if event.modifierFlags.contains(.control) { rightMouseDown(with: event); return }
+        if event.clickCount == 1, openFold(at: convert(event.locationInWindow, from: nil)) { return }
         editor?.mouseDown(convert(event.locationInWindow, from: nil), double: event.clickCount == 2)
     }
 
@@ -467,41 +484,32 @@ final class NotebookColumnView: NSView, NSMenuItemValidation {
     @objc func paste(_ sender: Any?) { editor?.paste() }
     @objc func copy(_ sender: Any?) { editor?.copy() }
     @objc func cut(_ sender: Any?) { editor?.copy(cut: true) }
-    @objc private func addBox(_ sender: Any?) { editor?.addText() }
-    @objc private func insertPicture(_ sender: Any?) { editor?.choosePicture() }
-    @objc private func cropPicture(_ sender: Any?) { editor?.beginCrop() }
-    @objc private func editBox(_ sender: Any?) { editor?.editText() }
-    @objc private func duplicateItem(_ sender: Any?) { editor?.duplicate() }
-    @objc private func removeItem(_ sender: Any?) { editor?.deleteSelection() }
-
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         guard let editor, editor.available else { return false }
-        if item.action == #selector(paste(_:)) || item.action == #selector(addBox(_:)) || item.action == #selector(insertPicture(_:)) {
-            return pasteTarget() != nil
-        }
-        return editor.selection != nil
+        return item.action == #selector(paste(_:)) ? pasteTarget() != nil : editor.selection != nil
     }
 
-    override func menu(for event: NSEvent) -> NSMenu? {
-        guard let editor, editor.available else { return nil }
-        editor.mouseDown(convert(event.locationInWindow, from: nil), double: false, menu: true)
-        let menu = NSMenu()
-        func add(_ title: String, _ action: Selector) {
-            menu.addItem(withTitle: title, action: action, keyEquivalent: "").target = self
+    override func rightMouseDown(with event: NSEvent) {
+        guard let editor, editor.available else { return }
+        let point = convert(event.locationInWindow, from: nil)
+        editor.mouseDown(point, double: false, menu: true)
+        let canInsert = pasteTarget() != nil
+        PadContext.show(in: self, at: point) {
+            if let selected = editor.selection {
+                if selected.image != nil { Button("Crop Image") { editor.beginCrop() } }
+                else { Button("Edit Text…") { editor.editText() } }
+                Button("Cut") { editor.copy(cut: true) }
+                Button("Copy") { editor.copy() }
+                Button("Duplicate") { editor.duplicate() }
+                Button("Delete", role: .destructive) { editor.deleteSelection() }
+                Divider()
+            }
+            Group {
+                Button("Paste Here") { editor.paste() }
+                Button("Add Text Box…") { editor.addText() }
+                Button("Insert Image…") { editor.choosePicture() }
+            }.disabled(!canInsert)
         }
-        if let selected = editor.selection {
-            if selected.image != nil { add("Crop Image", #selector(cropPicture(_:))) }
-            else { add("Edit Text…", #selector(editBox(_:))) }
-            add("Cut", #selector(cut(_:)))
-            add("Copy", #selector(copy(_:)))
-            add("Duplicate", #selector(duplicateItem(_:)))
-            add("Delete", #selector(removeItem(_:)))
-            menu.addItem(.separator())
-        }
-        add("Paste Here", #selector(paste(_:)))
-        add("Add Text Box…", #selector(addBox(_:)))
-        add("Insert Image…", #selector(insertPicture(_:)))
-        return menu
     }
 
     override func keyDown(with event: NSEvent) {
@@ -1114,7 +1122,7 @@ final class SectionCanvasView: NSView {
         updateShadowPath()
     }
 
-    // Preserve the iPad's exact crop. Only the labels move when the two outlines overlap.
+    // Shared edges stay orange: the iPad's outline is on top.
     func updateMarkers(ipad: CGRect?, context: CGRect?, visible: CGRect, zoom: CGFloat) {
         let screen = ipad?.intersection(bounds) ?? .null
         let area = context?.intersection(bounds) ?? .null
@@ -1124,21 +1132,12 @@ final class SectionCanvasView: NSView {
                 addSubview(mark, positioned: .below, relativeTo: ipadMarker)
                 contextMark = mark
             }
-            contextMark?.show(area, visible: visible, zoom: zoom, avoidingEdge: screen)
+            contextMark?.show(area, zoom: zoom)
         } else if contextMark?.isHidden == false {
             contextMark?.isHidden = true
         }
         if !screen.isEmpty {
-            let badge = contextMark?.badgeFrame
-            ipadMarker.show(screen, visible: visible, zoom: zoom, avoidingBadge: badge)
-            // Shared edges should stay orange. Only put the context badge on top when a
-            // moving edge would cross it, for example while scrolling through a page.
-            if let contextMark, let badge {
-                let crossesBadge = screen.intersects(badge) && !screen.contains(badge)
-                if (subviews.last === contextMark) != crossesBadge {
-                    addSubview(contextMark, positioned: crossesBadge ? .above : .below, relativeTo: ipadMarker)
-                }
-            }
+            ipadMarker.show(screen, zoom: zoom)
         } else if !ipadMarker.isHidden {
             ipadMarker.isHidden = true
         }
@@ -1202,39 +1201,26 @@ final class SectionCanvasView: NSView {
     }
 }
 
-/// Both markers use screen-space insets and type, independent of notebook zoom.
+/// An outline on the page, as thin at any zoom: orange around what the iPad shows, blue around what
+/// goes with the next message. Nothing is written on the page; the chat names both above its composer.
 @MainActor
 final class PageMarker: NSView {
     override var isFlipped: Bool { true }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
-    private let badge = NSView()
-    private let label: NSTextField
     private var lastZoom: CGFloat = 0
-
-    var badgeFrame: CGRect? {
-        guard !isHidden, !badge.isHidden else { return nil }
-        return badge.frame.offsetBy(dx: frame.minX, dy: frame.minY)
-    }
 
     enum Kind { case ipad, context }
 
     init(_ kind: Kind) {
-        let ipad = kind == .ipad
-        label = NSTextField(labelWithString: ipad ? "iPad" : "With next message")
         super.init(frame: .zero)
         isHidden = true
         wantsLayer = true
-        layer?.borderColor = ipad ? NSColor(hex: 0xEB852F).cgColor : NSColor(hex: 0x6875ED).withAlphaComponent(0.55).cgColor
-        badge.wantsLayer = true
-        badge.layer?.backgroundColor = NSColor(hex: ipad ? 0xFFF0DD : 0xEDF0FF).cgColor
-        label.textColor = NSColor(hex: ipad ? 0x994300 : 0x3745B7)
-        badge.addSubview(label)
-        addSubview(badge)
+        layer?.borderColor = kind == .ipad ? NSColor(hex: 0xEB852F).cgColor : NSColor(hex: 0x6875ED).withAlphaComponent(0.55).cgColor
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
-    func show(_ area: CGRect, visible: CGRect, zoom: CGFloat, avoidingEdge: CGRect = .null, avoidingBadge: CGRect? = nil) {
+    func show(_ area: CGRect, zoom: CGFloat) {
         guard zoom > 0 else { isHidden = true; return }
         if isHidden { isHidden = false }
         if frame != area { frame = area }
@@ -1242,26 +1228,7 @@ final class PageMarker: NSView {
             lastZoom = zoom
             layer?.borderWidth = 1 / zoom
             layer?.cornerRadius = min(6, 5 / zoom)
-            label.font = .systemFont(ofSize: 11 / zoom, weight: .medium)
-            label.sizeToFit()
-            label.setFrameOrigin(CGPoint(x: 7 / zoom, y: 3 / zoom))
-            badge.setFrameSize(CGSize(width: label.frame.maxX + 7 / zoom, height: label.frame.maxY + 3 / zoom))
-            badge.layer?.cornerRadius = badge.frame.height / 2
         }
-        let gap = 8 / zoom
-        var box = CGRect(origin: CGPoint(x: area.maxX - gap - badge.frame.width, y: area.minY + gap), size: badge.frame.size)
-        // Keep the context label inside the shared right edge when the iPad sees a narrower page.
-        if avoidingEdge.intersects(box.insetBy(dx: -gap, dy: 0)), avoidingEdge.maxX < area.maxX,
-           avoidingEdge.maxX - gap - box.width >= area.minX + gap {
-            box.origin.x = avoidingEdge.maxX - gap - box.width
-        }
-        if let other = avoidingBadge, other.intersects(box.insetBy(dx: -gap, dy: -gap)) {
-            box.origin.x = other.minX - gap - box.width
-        }
-        let fits = area.insetBy(dx: gap / 2, dy: gap / 2).contains(box) && visible.contains(box)
-        if badge.isHidden == fits { badge.isHidden = !fits }
-        let origin = CGPoint(x: box.minX - area.minX, y: box.minY - area.minY)
-        if fits && badge.frame.origin != origin { badge.setFrameOrigin(origin) }
     }
 }
 

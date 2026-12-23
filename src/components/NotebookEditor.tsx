@@ -28,7 +28,7 @@ import { readPosition, writePosition } from "@/lib/position";
 import { registerDebugProbe } from "@/lib/sync-debug";
 import { renderFlag } from "@/lib/render-flags";
 import { initialNear, mountedSections, WINDOW_MARGIN_PX } from "@/lib/section-window";
-import { RAIL_INSET, SIDEBAR_W, columnLayout, fitZoom, gutterFor, overlayInsets, pinchPlacement, toolbarVariant, verticalPadding, type PinchPlacement, type PinchStart } from "@/lib/notebook-viewport";
+import { RAIL_INSET, columnLayout, fitZoom, gutterFor, overlayInsets, pinchPlacement, quietControls, sidebarWidth, toolbarVariant, verticalPadding, type PinchPlacement, type PinchStart } from "@/lib/notebook-viewport";
 import { PAGE_WIDTH, type NotebookData, type NotebookEntity, type PresenceData, type PresenceEntity, type SectionEntity } from "@/lib/types";
 import { SectionView } from "./SectionView";
 import { SectionSlot } from "./SectionSlot";
@@ -153,14 +153,18 @@ function Editor({ notebookId, navigate, undoMove }: {
   const [follow, setFollow] = useStoredState("padsync.follow", !isIpad);
   // The Mac's tool sidebar; the iPad keeps its floating rail.
   const variant = toolbarVariant(kind);
-  const [sidebarOpen, setSidebarOpen] = useStoredState("padsync.toolSidebar", isIpad);
+  // With a mouse the bar and tools stay out of sight, so a docked sidebar lasts only this visit.
+  const [quiet] = useState(() => !isIpad && quietControls());
+  const [storedSidebar, setStoredSidebar] = useStoredState("padsync.toolSidebar", isIpad);
+  const [quietSidebar, setQuietSidebar] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = quiet ? [quietSidebar, setQuietSidebar] : [storedSidebar, setStoredSidebar];
   const [storedRail, setRail] = useStoredState<RailLayout>("padsync.rail", DEFAULT_RAIL);
   const [lasso, setLasso] = useLassoSettings(isIpad);
   const rail = useMemo(() => normalizeRail(storedRail), [storedRail]);
   const gutter = gutterFor(kind);
   const viewport = useViewport();
   // A first guess until the layout mode knows the panel width; the refit below corrects it.
-  const [zoom, setZoom] = useState(() => (isIpad ? 1 : fitZoom(viewport.w, overlayInsets({ kind, sidebarOpen, panelWidth: panelOpen ? viewport.w / 2 : 0 }), gutter, PAGE_WIDTH)));
+  const [zoom, setZoom] = useState(() => (isIpad ? 1 : fitZoom(viewport.w, overlayInsets({ kind, sidebarOpen, quiet, panelWidth: panelOpen ? viewport.w / 2 : 0 }), gutter, PAGE_WIDTH)));
   const [selection, setSelection] = useState<Selection | null>(null);
   /** What the chat would send now (ContextPicker), marked on those pages. */
   const [contextTarget, setContextTarget] = useState<ContextTarget | null>(null);
@@ -178,9 +182,16 @@ function Editor({ notebookId, navigate, undoMove }: {
   const readIndex = sections && currentId ? sections.findIndex((s) => s.id === currentId) : -1;
   useEffect(() => {
     if (!reading || readIndex < 0 || advanceReached(reading, readIndex) === null) return;
+    let dwell = READ_DWELL_MS;
+    try {
+      if (localStorage.getItem("padsync.testHooks") === "1") {
+        const n = Number(localStorage.getItem("padsync.testReadDwellMs"));
+        if (Number.isFinite(n) && n >= 0) dwell = n;
+      }
+    } catch { /* storage blocked */ }
     const timer = setTimeout(() => {
       void updateData<NotebookData>(notebookId, (d) => (d.reading && advanceReached(d.reading, readIndex) !== null ? { ...d, reading: { ...d.reading, reached: readIndex } } : d));
-    }, READ_DWELL_MS);
+    }, dwell);
     return () => clearTimeout(timer);
   }, [reading, readIndex, notebookId]);
 
@@ -299,7 +310,7 @@ function Editor({ notebookId, navigate, undoMove }: {
     }
   }, [observeSlots]);
 
-  const sidebarW = variant === "sidebar" ? (sidebarOpen ? SIDEBAR_W.expanded : SIDEBAR_W.collapsed) : 0;
+  const sidebarW = variant === "sidebar" ? sidebarWidth(sidebarOpen, quiet) : 0;
   const layout = useLayoutMode(sidebarW);
   const panelWidth = isIpad ? 360 : layout.width;
   // The drawing layout hides the panel; opening it from there splits the window in half.
@@ -317,8 +328,8 @@ function Editor({ notebookId, navigate, undoMove }: {
   const floating = railFloats(rail);
   const railInset = railThickness(rail, RAIL_INSET);
   const insets = useMemo(
-    () => overlayInsets({ kind, sidebarOpen, panelWidth: panelShown ? panelWidth : 0, railDock: rail.dock, railFloating: floating, railInset }),
-    [kind, sidebarOpen, panelShown, panelWidth, rail.dock, floating, railInset],
+    () => overlayInsets({ kind, sidebarOpen, quiet, panelWidth: panelShown ? panelWidth : 0, railDock: rail.dock, railFloating: floating, railInset }),
+    [kind, sidebarOpen, quiet, panelShown, panelWidth, rail.dock, floating, railInset],
   );
   const topInset = insets.top;
   const controlsBottom = isIpad ? 72 : topInset;
@@ -1111,7 +1122,8 @@ function Editor({ notebookId, navigate, undoMove }: {
         const curEl = curSid ? els.current.get(curSid) : undefined;
         if (curEl) {
           const cr = curEl.getBoundingClientRect();
-          if (jumpScroll.current !== window.scrollY) jumpScroll.current = null;
+          // Pages mounting around the destination settle it by a pixel, which isn't the reader scrolling.
+          if (jumpScroll.current !== null && Math.abs(jumpScroll.current - window.scrollY) > 2) jumpScroll.current = null;
           if (jumpScroll.current !== null || (cr.top <= probe && cr.bottom >= probe)) found = curSid;
         }
         if (!found) {
@@ -1521,7 +1533,7 @@ function Editor({ notebookId, navigate, undoMove }: {
         </div>
       )}
       {!isIpad && <NotebookNavigation
-        nav={nav} zoom={zoom} onZoom={resetZoom}
+        nav={nav} zoom={zoom} onZoom={resetZoom} quiet={quiet}
         panelOpen={showPanel} onTogglePanel={togglePanel}
         follow={<FollowHeader follow={follow} setFollow={setFollow} ipad={ipadNow} notebookId={notebookId}
           otherNotebook={otherNotebook?.id === otherId ? otherNotebook : null} sections={sections} packMap={packMap} />}
@@ -1545,6 +1557,7 @@ function Editor({ notebookId, navigate, undoMove }: {
         onToggleQuestions={packMap.size ? () => setQuestionsOnly(!questionsOnly) : undefined}
         layers={(compact) => <LayerControl notebookId={notebookId} layers={inkLayers} view={layerView} onView={(v) => void setLayerView(notebookId, v)} compact={compact} />}
         variant={variant}
+        quiet={quiet}
         sidebarOpen={sidebarOpen}
         onToggleSidebar={() => setSidebarOpen(!sidebarOpen)}
         rail={rail}
@@ -1666,6 +1679,7 @@ function Editor({ notebookId, navigate, undoMove }: {
           shown={showPanel}
           openPanel={openPanel}
           desktop={!isIpad}
+          top={isIpad ? undefined : topInset}
           notebookId={notebookId}
           mode={!isIpad && layout.mode === "chat" ? "chat" : "drawing"}
           width={panelWidth}

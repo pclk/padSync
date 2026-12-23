@@ -2,6 +2,10 @@ import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
+vi.mock("node:child_process", async (actual) => {
+  const real = await actual<typeof import("node:child_process")>();
+  return { ...real, spawnSync: vi.fn(() => ({ status: 1, stdout: "", stderr: "" })) };
+});
 import { report, runChecks, type Check } from "../bridge/doctor";
 
 // `padsync-bridge doctor` (bridge/doctor.ts): what this Mac still needs for the pipeline.

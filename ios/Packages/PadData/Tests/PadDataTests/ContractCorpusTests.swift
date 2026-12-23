@@ -3,7 +3,7 @@ import Testing
 import PadModel
 @testable import PadData
 
-/// The iOS store against the contract corpus (docs/native-app-plan.md 0.6): the same stamps,
+/// The iOS store against the contract corpus (native app plan 0.6): the same stamps,
 /// last-writer-wins and row budget as the web (which writes the file) and the Worker.
 struct ContractCorpusTests {
     static func corpus() throws -> [JSONValue] {

@@ -625,7 +625,9 @@ describe("runPipeline", () => {
     expect(overview).toContain("This week is about relations that behave like equality");
     expect(overview).toContain("Guess before the lecture");
     expect(overview).toContain("Is &#39;same birthday as&#39; an equivalence relation?".replace(/&#39;/g, "'"));
-    expect(overview).not.toContain("Yes: it is reflexive");
+    // The answer is folded on this page, not left for the Reference.
+    expect(overview).toMatch(/<details><summary>Check your guess<\/summary>(?:(?!<\/details>)[\s\S])*Yes: it is reflexive/);
+    expect(overview).not.toContain("The Reference has");
     expect(overview).toContain("Watch for in the lecture");
     expect(resultSummary(r, new Map([["src-notes", "notes.md"]]))).toContain("Processed 4: notes.md (2 pieces)");
     // What padSync's priority is computed from.
@@ -803,7 +805,8 @@ describe("runPipeline", () => {
     const ref = r.pages.find((p) => p.kind === "reference")!.html;
     const c51 = ref.slice(ref.indexOf('data-concept="C5.1"'), ref.indexOf('data-concept="C5.2"'));
     expect(c51).toMatch(/<details class="made" data-frame><summary>How this section was made · from \d+ sources · 1 claim rejected · 1 sentence uncited<\/summary>/);
-    expect(c51).toContain("in the run's steps on the course's Sources page");
+    expect(c51).toContain("left out of this page");
+    expect(ref).not.toContain("Sources page");
     expect(ref).not.toContain("Every relation is an equivalence relation");
     expect(ref).not.toContain("Made up and uncited");
     expect(r.pages.find((p) => p.kind === "overview")!.html).toContain("How this page was made · 2 of 2 concepts written");
@@ -818,8 +821,11 @@ describe("runPipeline", () => {
     // C5.1, which its passage also needs, has practice (Tutorial 5 Q1) and a worked example (its solution).
     expect(c52.leads.find((l) => l.role === "practice")?.concept?.id).toBe("C5.1");
     const ref = r.pages.find((p) => p.kind === "reference")!.html;
-    expect(ref).toMatch(/<p class="gap" data-frame data-missing="intuition example practice"><b>Not in your sources:<\/b> an intuition, a worked example, a problem to practise\./);
-    expect(ref).toContain('<span class="cid">C5.1</span> Equivalence relations has one');
+    const own = ref.slice(ref.indexOf('data-concept="C5.2"'));
+    // What a linked concept has is on this page in a drop-down; only what nothing has is said to be missing.
+    expect(own).toMatch(/<p class="gap" data-frame data-missing="intuition">Your course's files have no intuition for this\.<\/p>/);
+    expect(own).toMatch(/<summary>Worked example · from C5\.1 Equivalence relations, [^<]+<\/summary>[\s\S]*T5 Q1/);
+    expect(ref).not.toMatch(/Not in your sources|Recite dialogue/);
     expect(r.report!.sources.find((s) => s.id === "src-notes")).toMatchObject({ units: 2, fresh: true, droppedCount: 0 });
   });
 
@@ -1404,23 +1410,23 @@ describe("runGroup", () => {
     return { pids, args: ["-c", `trap "" TERM; sleep 30 & echo "$$ $!" > "${pids}"; wait`] };
   }
   const readPids = async (file: string) => {
-    for (let i = 0; i < 100; i++) {
+    for (let i = 0; i < 200; i++) {
       const text = await readFile(file, "utf8").catch(() => "");
       if (text.trim().split(" ").length === 2) return text.trim().split(" ").map(Number);
-      await new Promise((r) => setTimeout(r, 20));
+      await new Promise((r) => setTimeout(r, 10));
     }
     throw new Error("the launcher never started");
   };
   const gone = async (pid: number) => {
     // A killed process may wait a moment to be reaped by launchd.
-    for (let i = 0; i < 50 && alive(pid); i++) await new Promise((r) => setTimeout(r, 10));
+    for (let i = 0; i < 100 && alive(pid); i++) await new Promise((r) => setTimeout(r, 5));
     return !alive(pid);
   };
 
   it("cancels the launcher and what it started before settling", async () => {
     const { pids, args } = await launcher();
     const abort = new AbortController();
-    const run = runGroup("sh", args, { signal: abort.signal, graceMs: 200 });
+    const run = runGroup("sh", args, { signal: abort.signal, graceMs: 50 });
     const [shell, child] = await readPids(pids);
     abort.abort();
     await expect(run).rejects.toThrow("cancelled");
@@ -1430,7 +1436,7 @@ describe("runGroup", () => {
 
   it("times out the launcher and what it started before settling", async () => {
     const { pids, args } = await launcher();
-    const run = runGroup("sh", args, { timeoutMs: 300, graceMs: 200 });
+    const run = runGroup("sh", args, { timeoutMs: 80, graceMs: 50 });
     const [shell, child] = await readPids(pids);
     await expect(run).rejects.toThrow(/timed out/);
     expect(await gone(shell)).toBe(true);

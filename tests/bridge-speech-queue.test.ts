@@ -1,18 +1,15 @@
 import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { Speech } from "../bridge/speech";
 
 // The speech worker takes one request at a time (bridge/speech.ts): your voice goes before the
 // AI's, and a sentence voiced ahead (prepare) is used when the device asks for it. A fake worker
 // stands in for `uv run … transcribe.py`: it answers each request after a delay and logs the order.
 
-let dir = "";
-afterEach(() => rm(dir, { recursive: true, force: true }));
-
 async function fakeWorker(delayMs: number) {
-  dir = await mkdtemp(join(tmpdir(), "padsync-speech-"));
+  const dir = await mkdtemp(join(tmpdir(), "padsync-speech-"));
   const log = join(dir, "log");
   const bin = join(dir, "uv");
   await writeFile(
@@ -46,11 +43,15 @@ process.stdin.on("data", (d) => {
 `,
   );
   await chmod(bin, 0o755);
-  return { bin, order: async () => (await readFile(log, "utf8").catch(() => "")).trim().split("\n").filter(Boolean) };
+  return {
+    bin,
+    order: async () => (await readFile(log, "utf8").catch(() => "")).trim().split("\n").filter(Boolean),
+    cleanup: () => rm(dir, { recursive: true, force: true }),
+  };
 }
 
 describe("bridge: the speech worker's queue", () => {
-  it("hears your voice before sentences waiting to be spoken", async () => {
+  it.concurrent("hears your voice before sentences waiting to be spoken", async () => {
     const w = await fakeWorker(30);
     const speech = new Speech({ uvBin: w.bin });
     try {
@@ -66,10 +67,11 @@ describe("bridge: the speech worker's queue", () => {
       expect(got.waitMs).toBeGreaterThanOrEqual(15);
     } finally {
       speech.stop();
+      await w.cleanup();
     }
   });
 
-  it("uses a sentence voiced ahead instead of making it again", async () => {
+  it.concurrent("uses a sentence voiced ahead instead of making it again", async () => {
     const w = await fakeWorker(40);
     const speech = new Speech({ uvBin: w.bin });
     try {
@@ -84,6 +86,7 @@ describe("bridge: the speech worker's queue", () => {
       expect(await w.order()).toEqual(["speak:Why reflexive?"]);
     } finally {
       speech.stop();
+      await w.cleanup();
     }
   });
 });

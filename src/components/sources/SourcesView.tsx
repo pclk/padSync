@@ -32,6 +32,7 @@ import { cancelCourseJob, courseKeys, processFilesNow, startScan, useCourseJobs,
 
 import { CourseOffline } from "./CourseOffline";
 import { AUTHORITY_TAG, sourceAuthority } from "@/lib/evidence-check";
+import { isTextbook } from "@/lib/source-plan";
 import { updateData } from "@/lib/store";
 import type { SourceData } from "@/lib/types";
 import { CoursePractice } from "./CoursePractice";
@@ -68,7 +69,7 @@ export default function SourcesView() {
 }
 
 function noMatches(s: SourceEntity) {
-  return s.data.state === "processed" && s.data.class !== "admin" && s.data.processed?.units === 0;
+  return s.data.state === "processed" && s.data.class !== "admin" && s.data.processed?.units === 0 && !isTextbook(s.data);
 }
 
 function CourseSources({ courseId, params }: { courseId: string; params: URLSearchParams }) {
@@ -323,7 +324,7 @@ function CourseSources({ courseId, params }: { courseId: string; params: URLSear
                     <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ${STATE[file.data.state][1]}`}>{noMatches(file) ? "No matches" : STATE[file.data.state][0]}</span>
                   </span>
                   <span className="flex min-w-0 items-center gap-1 text-xs text-slate-500">
-                    <span className="truncate">{[dirOf(file.data.path), size(file.data.size), file.data.processed && `processed ${new Date(file.data.processed.at).toLocaleDateString()}`, file.data.processed?.units !== undefined && `${file.data.processed.units} unit${file.data.processed.units === 1 ? "" : "s"}`, file.data.state === "failed" && file.data.error].filter(Boolean).join(" · ")}</span>
+                    <span className="truncate">{[dirOf(file.data.path), size(file.data.size), file.data.processed && `processed ${new Date(file.data.processed.at).toLocaleDateString()}`, isTextbook(file.data) ? "textbook, on every week it covers" : file.data.processed?.units !== undefined && `${file.data.processed.units} unit${file.data.processed.units === 1 ? "" : "s"}`, file.data.state === "failed" && file.data.error].filter(Boolean).join(" · ")}</span>
                     {file.data.processed && <ProcessedNote info={file.data.processed} />}
                   </span>
                 </span>
@@ -599,7 +600,7 @@ function RemoveDialog({ source, onClose }: { source: SourceEntity; onClose(): vo
 }
 
 /**
- * What the check against the file took out of a processed source (docs/course-generation-plan.md 1.3): quotes the
+ * What the check against the file took out of a processed source (course generation plan 1.3): quotes the
  * AI gave that weren't in the file as given, maths pages shown as pictures, OCR'd and skipped
  * pages. Opens over the page; nothing here changes the source.
  */

@@ -42,18 +42,25 @@ runs the unit tests that import the changed files and compiles the app they
 belong to. It never waits for a simulator, a second device or a Mac window.
 The device checks for those files are listed as `optional`. Run one of them by
 name if the change alters the behaviour it tests. `--test` narrows the iOS or
-Mac tests to one class. `--full` runs everything, and is for when the owner
-asks for it.
+Mac tests to one class (`--test auto` picks classes from changed Swift
+declarations); `--only ios-ui` runs `PadSyncUITests` on the `PadSyncUI` scheme.
+`--full` runs everything, and is for when the owner asks for it.
 
 `--only` restricts the plan to named checks and `--include` adds checks. Repeat `--skip` for each unwanted check or
 supply a comma-separated list. Scenarios marked `worker` also require a
-site build and a private Worker. See `.claude/skills/verify/verify-rules.json`.
+site build (restored from the APFS cache when unchanged, or built with
+`PADSYNC_FAST_BUILD=1`) and a private direct-Miniflare Worker. See
+`.claude/skills/verify/verify-rules.json`.
 
-Passes from the last 24 hours count in any worktree on the Mac. A check that
-passed on identical code is skipped, so committing repeats nothing. After
-`main` moves under files the change doesn't touch, only checks that read what
-`main` changed run again, such as the typecheck. Starting a run after an edit
-stops the older run it replaces. Pass `--fresh` to repeat everything.
+Passes from the last 24 hours count in any worktree on the Mac (both
+per-subsystem content-addressed hits in `~/.padsync/verified-subsys` and
+merge-survival checks in `~/.padsync/verified`). Built `out/` and `.app`
+bundles are APFS-cloned through `~/.padsync/build-cache` (4 GB LRU). Fast Node
+checks run up to four at a time separately from the Apple compile lock.
+Performance microbenchmarks are gated behind `PADSYNC_RUN_BENCHMARKS=1`.
+After `main` moves under files the change doesn't touch, only checks that read
+what `main` changed run again, such as the typecheck. Starting a run after an
+edit stops the older run it replaces. Pass `--fresh` to repeat everything.
 
 | Change | What to run and look for |
 | --- | --- |
@@ -113,11 +120,13 @@ The server keeps state under the ignored `.cloudflare` directory inside `worker/
 Restart it after rebuilding. Plain Vite development can drop socket upgrades.
 Polling can still deliver saved rows while live strokes never appear.
 
-`scripts/two-device/suite.mjs` runs the scenarios in order, sharing a Chromium
-process. Each gets fresh contexts so a [[service worker|service-worker]] from an earlier
-build cannot affect the result. The runner stops at the first failure and
-prints the rerun command. `HEADED=1` shows the browsers. Scenarios with
-screenshot support write to `SHOTS=<dir>`.
+`scripts/two-device/suite.mjs` runs the scenarios in parallel (default
+`PADSYNC_E2E_CONCURRENCY=4`, `PADSYNC_E2E_SW_CONCURRENCY=2`), sharing one Chromium
+process and one direct-Miniflare Worker. Each scenario runs in its own isolated
+`test-*` room with fresh contexts so a [[service worker|service-worker]] from an
+earlier build cannot affect the result. When all scenarios finish, the runner
+prints a timing summary and rerun command for any failures. `HEADED=1` shows the
+browsers. Scenarios with screenshot support write to `SHOTS=<dir>`.
 
 | Scenarios | What must travel between clients |
 | --- | --- |
@@ -140,9 +149,11 @@ configuration and failure diagnostics.
 PencilKit, sync engine and socket) with signed-in Chromium on Mac in a
 dedicated local Worker room.
 
-On the same Mac account, simulator tests queue for one lane and browser batches
-for another, which caps the load at two batches: the native harness also runs
-Chromium and a Worker. Apple builds queue separately.
+Heavy work from every worktree shares one queue. One simulator run goes at a
+time. Up to three browser batches, three Apple builds and three unit test runs
+can go at once, but each one after the first waits until the Mac has the CPU,
+memory and disk for it. `~/.padsync/limits.json` changes the limits for all
+worktrees. See `scripts/two-device/README.md`.
 The simulator profiler and native screenshot and ink tools use the same test
 iPad. Screenshot tours switch to a managed phone after finishing the iPad shots.
 Within a run the harness reinstalls the app for each
@@ -279,8 +290,7 @@ comparability warning for heat and battery.
 For a repeatable web benchmark use a production build and a separate local
 Worker. The script seeds its own data and times user actions. Set
 `BENCH_PORT` if port 8791 is in use. Compare like-for-like runs and record
-the conditions and results alongside `PERF_LEDGER.md` and
-`docs/performance-plan.md`.
+the conditions and results in `PERF_LEDGER.md`.
 
 ```bash
 npm run build
@@ -351,26 +361,26 @@ with `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. Changes limited to
 iOS, Mac, docs or Markdown skip deployment except `docs/developer/`. This guide
 deploys to the web and ships in the next Mac build.
 
-For a branch, fetch `origin/main` and integrate in a temporary worktree.
-Set `branch` to the task branch and `worktree` to the printed path. After a
-clean merge a typecheck is enough. After resolving conflicts in code, test the
-files you resolved.
+To finish a branch, run one command in its worktree:
 
 ```bash
-git fetch origin main
-node .claude/skills/merge-threads/scripts/merge-threads.mjs plan "$branch"
-node .claude/skills/merge-threads/scripts/merge-threads.mjs merge "$branch"
-(cd "$worktree" && npm run typecheck)
-node .claude/skills/merge-threads/scripts/merge-threads.mjs finish "$worktree"
+node .claude/skills/land/scripts/land.mjs --commit "<message>" --add <new files>
 ```
 
-If another checkout has `main` open, the script can decline to move it.
-Integrate the task in an isolated checkout and
-fast-forward `main` in its own checkout. Keep unrelated edits intact.
-If the remote advances, integrate again and push. The tests don't need repeating.
+It commits, merges the latest `origin/main` into the branch and pushes the
+result to `main` without force. If both sides changed TypeScript it runs the
+typecheck first, and if both changed an app's Swift it builds that app. When
+another push gets there first, it merges again. Then it fast-forwards the
+shared `main` checkout and ships what the landed files need. Conflicts stay in
+the worktree: resolve them, test those files and run it again.
 
-From the integrated `main` checkout, inspect the targets and ship the ones
-affected. This example updates the online guide and the installed Mac copy.
+A new worktree lacks the npm packages, `worker/.dev.vars` and the signing team.
+`node scripts/setup-worktree.mjs` brings them over from the main checkout.
+To merge other threads' branches, use the `merge-threads` skill.
+
+To redeploy or reinstall what is already on `main`, inspect the targets and
+ship the ones affected. This example updates the online guide and the
+installed Mac copy.
 
 ```bash
 node .claude/skills/ship/scripts/ship.mjs --targets auto --dry-run
@@ -378,7 +388,8 @@ node .claude/skills/ship/scripts/ship.mjs --targets worker,mac --config Release
 ```
 
 - Ship the **Worker** before clients that send a new kind or job format.
-  An unknown entity kind can cause rejection of the entire upload. Check
+  An unknown entity kind can cause rejection of the entire upload. In one run,
+  apps build during the deploy and install after it. Check
   the remote commit and the deployed version, then reload stale browser tabs.
 - Restart the **bridge** for changes to the running Mac process. Check the
   bridge status and its diagnostic log.
@@ -392,6 +403,8 @@ node .claude/skills/ship/scripts/ship.mjs --targets worker,mac --config Release
 
 For planned work, keep the acceptance criteria, changed files, checks and
 observed results together in the relevant plan. Leave physical-device,
-credentialled or live-model checks pending until someone runs them.
+credentialled or live-model checks pending until someone runs them, and list
+them in `docs/owner-checks.md`. Remove a plan once it is built: its reasons
+belong in the guide and git keeps the rest.
 Use [History and decisions](#md-history-and-decisions) for the rationale
 behind past designs and update the matching chapter when behaviour changes.

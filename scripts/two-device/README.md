@@ -29,18 +29,21 @@ npm run build
 npm run serve:devices
 ```
 
-`serve.mjs` starts a Worker with local Durable Object and R2 storage under
-`worker/.cloudflare` at http://localhost:8787. Plain Vite development can
-drop socket upgrades and hide live failures behind HTTP polling. Restart
-the server after rebuilding. For a second checkout, set `PORT=8797` on the
-server and `BASE=http://localhost:8797` on the tests.
+`serve.mjs` runs the Worker directly in Miniflare (`workerd`) with a content-hashed
+rolldown bundle cache (`~/.padsync/build-cache/worker-bundle`), local Durable Object and
+R2 storage under `worker/.cloudflare`, and static assets from `out/` at
+http://localhost:8787 (with `TEST_MULTI_ROOM=1` so parallel scenarios isolate themselves in
+`test-*` rooms). Plain Vite development can drop socket upgrades and hide live failures
+behind HTTP polling. Restart the server after rebuilding. For a second checkout, set
+`PORT=8797` on the server and `BASE=http://localhost:8797` on the tests.
 
 In another terminal, run the scenario that covers your change, for example
-`npm run check:devices -- ink`. Without a name the suite runs every scenario
-in order in one Chromium process, giving each device fresh cookies, storage
-and service workers. A failure stops the run and prints a rerun command.
-Several names run in turn: `npm run check:devices -- check ink`. Set `SHOTS=<dir>`
-to save screenshots or `HEADED=1` to show the browsers.
+`npm run check:devices -- ink`. Without a name `suite.mjs` runs every scenario in
+parallel (default `PADSYNC_E2E_CONCURRENCY=4`, `PADSYNC_E2E_SW_CONCURRENCY=2`) in one
+Chromium process, giving each scenario its own isolated `test-*` room and fresh cookies,
+storage and service workers. Multiple names run in parallel:
+`npm run check:devices -- check ink`. Set `SHOTS=<dir>` to save screenshots or `HEADED=1`
+to show the browsers.
 
 | Scenario names in `suite.mjs` | Coverage |
 | --- | --- |
@@ -67,11 +70,30 @@ Pencil-to-display latency still requires a physical iPad and Mac.
 
 ## Sharing the Mac across worktrees
 
-Each Mac account has two lanes. Native checks, the simulator profiler, ink reproductions and native
-screenshot tours queue for the simulator lane. Browser batches run by the verifier or `check:devices`
-queue for the browser lane, so a short one never waits behind an iPad run. A verifier run with both
-kinds turns its iPad off and does its browser checks in the simulator lane. That caps the Mac at two
-batches. Checks that show the Mac app also take turns, because one window would cover the other.
+All worktrees of a Mac account share one queue (`scripts/host-lock.mjs`). It has a lane for each kind
+of heavy work, with a fixed number of slots.
+
+| Lane | Slots | What runs in it |
+| --- | --- | --- |
+| `simulator` | 1 | Native checks, the simulator profiler, ink reproductions, native screenshot tours |
+| `browser-checks` | 3 | Browser batches run by the verifier or `check:devices` |
+| `apple-build` | 3 | Everything through `scripts/apple-build.sh` |
+| `vitest` | 3 | The verifier's unit tests |
+| `quick` | 4 | The verifier's typecheck, lint and web build |
+
+A lane's first job starts at once. Another starts only if the Mac would stay under 80% CPU, with a
+quarter of its memory and 15 GB of disk free, and extra jobs start at least 15 seconds apart. The run
+prints what it is waiting for. One simulator already takes most of the Mac while it boots and tests, so
+that lane has a single slot.
+
+To change the limits for every worktree at once, write `~/.padsync/limits.json`, for example
+`{"apple-build": 2, "cpu": 70}`. The keys are the lane names, `cpu` and `memory` (percent) and `disk`
+(GB). It applies to jobs that start afterwards. Set `PADSYNC_ALONE=1` on a benchmark to give it every
+slot of its lane.
+
+A verifier run with both kinds of device check turns its iPad off and does its browser checks in the
+simulator slot. Two builds in one folder take turns, and so do checks that show the Mac app, because one
+window would cover the other. Browser batches against the same Worker take turns too.
 Native checks use a dedicated **padSync verification** iPad. A tour takes its iPad shots
 before switching to a dedicated iPhone. It shuts down each managed device after use.
 Each harness scenario installs a fresh app and gets its own Worker room.
@@ -81,7 +103,7 @@ in place while other checks are running.
 
 A checkout without `scripts/host-lock.mjs` can still clone and boot its own iPad.
 A version that invokes `lockf 3` can consume a CPU core while it waits. One without
-`browserLane` holds both lanes for every batch. Update any of them before running checks. To benchmark an old revision unchanged,
+`browserLane` holds the first slot of both device lanes for every batch. Update any of them before running checks. To benchmark an old revision unchanged,
 run the current main checkout's wrapper from the old working directory. For example,
 
 ```bash
@@ -97,7 +119,11 @@ it sees at startup. An unwrapped older script started later cannot see the lock.
 Only set `SIMULATOR_ID` to a disposable test device. The harness can uninstall padSync there.
 The pool leaves the selected device running. Use `scripts/apple-build.sh` in place of
 `xcodebuild` in automation and `scripts/apple-build.sh swift-test` for Swift package tests.
-Both queue for the same build slot and use four jobs.
+Both take a slot in the `apple-build` lane (with `-jobs 4`, shared `~/.padsync/spm-cache`,
+and CAS caching) while `swift test --skip-build` and non-`PadSyncMac` `xcodebuild test-without-building`
+run unlocked (`PadSyncMac` test runs still take the `mac-window` lock). `sim-suite.mjs` keeps one
+warm harness across `harness`, `recovery`, and `artifacts` (`artifacts` + `sheet-links`). Perf
+microbenchmarks run only with `PADSYNC_RUN_BENCHMARKS=1`.
 
 ## Native to web sync
 

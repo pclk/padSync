@@ -56,15 +56,16 @@ struct MacWeekProposal: View {
             Text("In none of these topics: \(missing.joined(separator: "; ")). Ask for them below if they teach something.")
                 .font(Pad.xs).foregroundStyle(.orange)
         }
-        TextField("What should change?", text: $note)
-        HStack {
+        PadField(placeholder: "What should change?", text: $note)
+        VStack(alignment: .leading, spacing: 8) {
             Button("Ask again") { send("concepts", ["note": note, "jobId": proposal.id]) }
                 .disabled(note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            Button("Dismiss") { send("dismiss", ["jobId": proposal.id]) }
-            Spacer()
-            Button("Approve only") { send("approve", ["jobId": proposal.id]) }
-            Button("Approve and rewrite Week \(week)") { send("approve", ["jobId": proposal.id, "rewrite": true]) }
-                .buttonStyle(.pad(.primary, small: true))
+            HStack {
+                Button("Dismiss") { send("dismiss", ["jobId": proposal.id]) }
+                Button("Approve only") { send("approve", ["jobId": proposal.id]) }
+                Button("Approve and rewrite Week \(week)") { send("approve", ["jobId": proposal.id, "rewrite": true]) }
+                    .buttonStyle(.pad(.primary, small: true))
+            }
         }
     }
 }

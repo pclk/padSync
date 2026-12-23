@@ -4,7 +4,7 @@ import { pdfEngine } from "./pdf";
 import type { ArtifactGeometry } from "./artifact-geometry";
 import type { Block } from "./types";
 
-// The web's side of canonical layout artifacts (docs/native-app-plan.md §6.2, step 4.3): a printed
+// The web's side of canonical layout artifacts (native app plan §6.2, step 4.3): a printed
 // page with ink on it is drawn from its revision's artifact when that artifact isn't this page's own
 // layout (an iPad made it, or another engine, or an older renderer), so the ink, wherever it was
 // written, stays on the line it was written on. A page with no ink, or whose artifact this very
@@ -53,12 +53,17 @@ export function loadArtifact(revision: string): Promise<Artifact | null> {
   return task;
 }
 
+/** The most pixels an artifact is drawn at in the browser: 256 MB while it draws. */
+const MAX_IMAGE_PIXELS = 64_000_000;
+
 /** The artifact's page as an image at `scale` device pixels per unit (pdf.js, vector to raster). */
 export async function artifactImage(art: Artifact, scale: number): Promise<string> {
   const pdf = await (await pdfEngine()).getDocument({ data: new Uint8Array(await art.pdf.arrayBuffer()), disableWorkerRendering: true } as never).promise;
   try {
     const page = await pdf.getPage(1);
-    const viewport = page.getViewport({ scale: scale * art.geometry.width / page.getViewport({ scale: 1 }).width });
+    // A page of a whole chapter's slides is tall: past this many pixels a browser gives no canvas.
+    const sharp = Math.min(scale, Math.sqrt(MAX_IMAGE_PIXELS / (art.geometry.width * art.geometry.snapshotHeight)));
+    const viewport = page.getViewport({ scale: sharp * art.geometry.width / page.getViewport({ scale: 1 }).width });
     const canvas = document.createElement("canvas");
     canvas.width = Math.ceil(viewport.width);
     canvas.height = Math.ceil(viewport.height);

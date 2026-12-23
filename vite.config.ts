@@ -27,10 +27,12 @@ function rendererDigest() {
   return hash.digest().subarray(0, 16).toString("hex");
 }
 
+const fastBuild = process.env.PADSYNC_FAST_BUILD === "1";
+
 export default defineConfig({
   define: { __RENDERER_DIGEST__: JSON.stringify(rendererDigest()) },
   plugins: [react(), tailwindcss(), guidePlugin(), themePlugin(), offlinePlugin()],
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
-  build: { outDir: "out", emptyOutDir: true, sourcemap: true },
+  build: { outDir: "out", emptyOutDir: true, sourcemap: !fastBuild, ...(fastBuild ? { minify: false } : {}) },
   server: { port: 3000, strictPort: true },
 });

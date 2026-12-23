@@ -1,10 +1,11 @@
 import { z } from "zod";
+import { modelEfforts } from "../../../bridge/model-efforts";
 import { BUILTIN_PRICES, parsePriceList, type PricingResponse } from "../../../src/lib/chat-cost";
 import type { AccountUsage, CatalogAccount, CatalogResponse, Turn, UsageResponse } from "../../../src/lib/chat-types";
 import { MAX_STEP_OUTCOME, MAX_STEP_OUTPUT, MAX_STEP_THINKING, RUN_PHASES } from "../../../src/lib/run-steps";
 import type { SyncConfig } from "../../../src/lib/sync-policy";
-import { equal, makeToken, sign } from "../auth";
-import { AGENTS, BRIDGE_FEATURES, claimIdSchema, iso, jobUpdateSchema, parse, type ClaimedJob, type UpdateResult } from "./jobs";
+import { allowedLogin, equal, isTestMultiRoom, makeToken, sign, TEST_ROOM_RE } from "../auth";
+import { AGENTS, BRIDGE_FEATURES, claimIdSchema, iso, jobUpdateSchema, parse, picturesSchema, type ClaimedJob, type UpdateResult } from "./jobs";
 import { bearerToken, hashToken, isWellFormedToken, type DeviceToken } from "./tokens";
 import { error, json, type ApiContext, type Area, type Env, type RoomContext } from "./types";
 
@@ -38,7 +39,7 @@ export async function livePassDevice(pass: string | null, env: Env): Promise<str
 }
 
 /** The bridge's socket ticket ({bridge, exp}, two minutes): the socket only hears that a job was queued. */
-export const createBridgeTicket = (env: Env) => makeToken({ bridge: (env.ALLOWED_GITHUB_LOGIN ?? "pclk").toLowerCase(), exp: Date.now() + BRIDGE_TICKET_MS }, env.SYNC_SECRET);
+export const createBridgeTicket = (env: Env, login = allowedLogin(env)) => makeToken({ bridge: login.toLowerCase(), exp: Date.now() + BRIDGE_TICKET_MS }, env.SYNC_SECRET);
 
 const text = (max: number) => z.string().trim().min(1).max(max);
 const ID_RE = /^[A-Za-z0-9][A-Za-z0-9._:[\]-]{0,79}$/;
@@ -50,7 +51,7 @@ const modelSchema = z.object({
   description: text(200).optional(),
   badge: text(60).optional(),
   more: z.boolean().optional(),
-  efforts: z.array(EFFORT).max(6),
+  efforts: z.array(EFFORT).max(6).optional(),
   defaultEffort: EFFORT.optional().catch(undefined),
   contextWindow: z.number().int().positive().max(100_000_000).optional(),
 });
@@ -72,7 +73,13 @@ export const catalogSchema = z.object({
           canvas: z.boolean(), panopto: z.boolean(), calendar: z.boolean(), speech: z.boolean(), lectern: z.boolean(),
           firstTextMs: z.number().int().nonnegative().optional(),
         }).optional(),
-      }),
+      }).transform(account => ({
+        ...account,
+        models: account.models.map(model => ({
+          ...model,
+          ...modelEfforts(account.agent, model.id, model.efforts, model.defaultEffort),
+        })),
+      })),
     )
     .max(12),
 });
@@ -156,7 +163,8 @@ const FRESH_MS = 12 * 60 * 60_000;
 let cached: PricingResponse | null = null;
 let cachedAt = 0;
 
-async function loadPrices(): Promise<PricingResponse> {
+async function loadPrices(env?: Env): Promise<PricingResponse> {
+  if (env && isTestMultiRoom(env)) return cached ?? { prices: BUILTIN_PRICES, source: "builtin", updatedAt: new Date().toISOString() };
   if (cached && Date.now() - cachedAt < FRESH_MS) return cached;
   try {
     const res = await fetch(PRICE_LIST, { cache: "no-store", signal: AbortSignal.timeout(10_000) });
@@ -337,6 +345,16 @@ export const bridge: Area = {
       },
     },
     {
+      // A course run's pictures, apart from its pages (bridge/pictures.ts).
+      method: "POST", path: "/api/bridge/jobs/:id/pictures", auth: "device",
+      async handler(ctx) {
+        const b = z.object({ claimId: claimIdSchema, pictures: picturesSchema }).safeParse(await ctx.req.json().catch(() => null));
+        if (!b.success) return error(400, b.error.message);
+        const r = await ctx.room("jobs", "addPictures", { id: ctx.params.id, deviceId: device(ctx).deviceId, ...b.data });
+        return r ? json(r) : error(409, "Picture storage full or job no longer claimed");
+      },
+    },
+    {
       // A course pipeline's AI steps, as they stream (bridge/steps.ts).
       method: "POST", path: "/api/bridge/jobs/:id/steps", auth: "device",
       async handler(ctx) {
@@ -378,7 +396,9 @@ export const bridge: Area = {
           if (!found) return error(401, "invalid or revoked device token");
           deviceId = found.id;
         }
-        const room = { url: `${ctx.url.origin.replace(/^http/, "ws")}/bridge`, ticket: await createBridgeTicket(ctx.env) };
+        const rawRoom = isTestMultiRoom(ctx.env) ? ctx.req.headers.get("x-padsync-test-room")?.toLowerCase() : undefined;
+        const bridgeLogin = rawRoom && TEST_ROOM_RE.test(rawRoom) ? rawRoom : allowedLogin(ctx.env);
+        const room = { url: `${ctx.url.origin.replace(/^http/, "ws")}/bridge`, ticket: await createBridgeTicket(ctx.env, bridgeLogin) };
         return json({ enabled: false, room, livePass: await createLivePass(deviceId, ctx.env) });
       },
     },
@@ -416,7 +436,7 @@ export const bridge: Area = {
     },
     {
       method: "GET", path: "/api/chat/pricing", auth: "session",
-      handler: async () => json(await loadPrices(), 200, { "Cache-Control": "private, max-age=3600" }),
+      handler: async (ctx) => json(await loadPrices(ctx.env), 200, { "Cache-Control": "private, max-age=3600" }),
     },
   ],
 };

@@ -2,7 +2,7 @@ import type { Reorganised } from "../../bridge/topics";
 import { courseKeys, courseProcessing, processFilesNow, read, startPipeline, writeValue } from "./course-jobs";
 import { db } from "./db";
 import { CONCEPT_ID_RE, patchCourse, sortConcepts, type PipelineResult } from "./pipeline";
-import { defaultPlan, sourceSelection, syllabusKey } from "./source-plan";
+import { defaultPlan, isTextbook, sourceSelection, syllabusKey } from "./source-plan";
 import { courseNotebooks, courseSources } from "./sources";
 import { newEntity, putEntities, logEvent } from "./store";
 import { getStudy, studyId } from "./study";
@@ -23,7 +23,7 @@ export async function weekFiles(folder: FolderEntity, week: number) {
   const sources = await courseSources(folder.id);
   const plan = { ...read(courseKeys(folder.id).sourcePlan, defaultPlan), mode: "only" as const, week };
   const { fileWeeks } = sourceSelection(sources, plan, course);
-  return sources.filter((s) => s.data.state !== "deleted" && fileWeeks[s.id] === week && s.data.class !== "admin");
+  return sources.filter((s) => s.data.state !== "deleted" && fileWeeks[s.id] === week && s.data.class !== "admin" && (plan.teaching === "faithful" || !isTextbook(s.data)));
 }
 
 /** Asks the Mac to work out a week's topics again; `note` revises the proposal waiting for you. */

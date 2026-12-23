@@ -1,4 +1,4 @@
-// Which weeks a course run writes first (docs/course-generation-plan.md 3.1): the week being taught now and the
+// Which weeks a course run writes first (course generation plan 3.1): the week being taught now and the
 // ones coming up, in order, then the weeks already taught, most recent first (what's freshest is what
 // the next exam and review lean on). Without dates, none: the Mac goes in week order.
 

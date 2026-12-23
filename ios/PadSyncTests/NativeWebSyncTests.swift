@@ -90,7 +90,7 @@ struct NativeWebSyncTests {
             _ = try await sync.syncOnce()
             if [.needsLogin, .error, .localOnly].contains(sync.status) { Issue.record("sync stopped: \(sync.status)"); return }
             if try done() { return }
-            try await Task.sleep(for: .milliseconds(200))
+            try await Task.sleep(for: .milliseconds(25))
         }
         Issue.record("timed out syncing with the local Worker")
     }
@@ -99,7 +99,7 @@ struct NativeWebSyncTests {
         let deadline = Date.now.addingTimeInterval(seconds)
         while !FileManager.default.fileExists(atPath: file.path) {
             guard Date.now < deadline else { throw CancellationError() }
-            try await Task.sleep(for: .milliseconds(200))
+            try await Task.sleep(for: .milliseconds(25))
         }
     }
 }

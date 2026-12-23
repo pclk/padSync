@@ -100,7 +100,7 @@ function compare() {
 
 if (cmd === "run") {
   const device = flag("device");
-  const sim = device ? null : await acquireSimulator(flag("simulator"));
+  const sim = device ? null : await acquireSimulator(flag("simulator"), { alone: true });
   try { await run(device ?? sim.udid); }
   finally { sim?.release(); }
 } else if (cmd === "compare") compare();

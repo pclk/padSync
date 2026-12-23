@@ -5,6 +5,7 @@ import { strokeBox, unionBox } from "@/ink/geometry";
 import { buildNativeSectionSpec, isPureQuartzSection, textBoxBottom } from "@/lib/export";
 import { canUseMacNative, nativeExportVectorPdf, type NativeVectorPageSpec } from "@/lib/mac-native";
 import { renderMarkdown } from "@/lib/markdown";
+import { openedFolds } from "@/lib/page-folds";
 import { sectionPaperStyle } from "@/lib/paper";
 import { buildPdf, sectionPage, type PdfPage } from "@/lib/pdf-export";
 import { liveChildren, liveSections } from "@/lib/store";
@@ -103,12 +104,22 @@ export function withOffscreenSection<T>(s: SectionEntity, index: number, withEl:
   return offscreen((root, host) => withPrinted(root, host, s, index, withEl));
 }
 
-/** These sections as pages, rendered off screen one at a time, in order. */
+/** The page after a page that has drop-downs: what's behind them, open. It has no ink of its own. */
+function foldsSection(s: SectionEntity): SectionEntity | null {
+  const body = s.data.html && openedFolds(s.data.html.body);
+  if (!body) return null;
+  return { ...s, id: `${s.id}~folds`, data: { ...s.data, minHeight: 0, html: { ...s.data.html!, body, semantic: undefined } } };
+}
+
+/** These sections as pages, rendered off screen one at a time, in order. A page with drop-downs is
+ *  followed by one of what they hold: a PDF can't open them. */
 async function printSections(root: Root, host: HTMLElement, sections: SectionEntity[], onEach: (done: number) => void, signal?: AbortSignal): Promise<PdfPage[]> {
   const pages: PdfPage[] = [];
   for (const [i, s] of sections.entries()) {
     signal?.throwIfAborted();
     pages.push(await printOne(root, host, s, i));
+    const folds = foldsSection(s);
+    if (folds) pages.push(await printOne(root, host, folds, i));
     onEach(i + 1);
     // Let the progress show and the last section's memory go.
     await nextFrame();
@@ -138,7 +149,7 @@ export async function sectionsPdf(sections: SectionEntity[], onProgress?: (done:
   const native = await tryNativeSectionsPdf(sections, onProgress, signal);
   if (native) return native;
   const pages = await offscreen((root, host) => printSections(root, host, sections, (done) => onProgress?.(done, sections.length), signal));
-  if (pages.length !== sections.length) throw new Error(`Rendered ${pages.length} of ${sections.length} sections`);
+  if (pages.length < sections.length) throw new Error(`Rendered ${pages.length} of ${sections.length} sections`);
   return buildPdf(pages);
 }
 

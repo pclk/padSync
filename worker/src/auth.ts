@@ -10,6 +10,18 @@
 
 export type TokenKind = "session" | "ticket" | "bridge";
 const FIELDS = { session: "login", ticket: "ws", bridge: "bridge" } as const;
+export const TEST_ROOM_RE = /^test-[a-z0-9_-]{1,60}$/;
+export type RoomEnv = { ALLOWED_GITHUB_LOGIN?: string; TEST_MULTI_ROOM?: string };
+export const isTestMultiRoom = (env: RoomEnv) => env.TEST_MULTI_ROOM === "1";
+export const allowedLogin = (env: RoomEnv) => (env.ALLOWED_GITHUB_LOGIN ?? "pclk").toLowerCase();
+export const isAllowedRoom = (login: string, env: RoomEnv) => {
+  const low = login.toLowerCase();
+  return low === allowedLogin(env) || (isTestMultiRoom(env) && TEST_ROOM_RE.test(low));
+};
+export const isAdmin = (login: string | null | undefined, env?: RoomEnv) => {
+  const low = login?.toLowerCase();
+  return low === "pclk" || (!!low && !!env && isTestMultiRoom(env) && TEST_ROOM_RE.test(low));
+};
 
 const enc = new TextEncoder();
 const keyCache = new Map<string, Promise<CryptoKey>>();
@@ -47,7 +59,7 @@ export function equal(a: string, b: string) {
 
 /** The login a token was issued to, or null when it is forged, expired, the wrong kind or not the
  * allowed user. */
-export async function tokenLogin(token: string | null | undefined, kind: TokenKind, secret: string, allowed: string, now = Date.now()): Promise<string | null> {
+export async function tokenLogin(token: string | null | undefined, kind: TokenKind, secret: string, allowed: string, now = Date.now(), testMultiRoom = false): Promise<string | null> {
   if (!token || !secret) return null;
   const [payload, sig] = token.split(".");
   if (!payload || !sig || !equal(sig, await sign(payload, secret))) return null;
@@ -56,7 +68,9 @@ export async function tokenLogin(token: string | null | undefined, kind: TokenKi
     // Exactly its own field, so no kind can pass as another.
     if (Object.entries(FIELDS).some(([k, f]) => k !== kind && body[f] !== undefined)) return null;
     const login = body[FIELDS[kind]];
-    return typeof login === "string" && typeof body.exp === "number" && body.exp > now && login.toLowerCase() === allowed.toLowerCase() ? login.toLowerCase() : null;
+    if (typeof login !== "string" || typeof body.exp !== "number" || body.exp <= now) return null;
+    const low = login.toLowerCase();
+    return low === allowed.toLowerCase() || (testMultiRoom && TEST_ROOM_RE.test(low)) ? low : null;
   } catch {
     return null;
   }

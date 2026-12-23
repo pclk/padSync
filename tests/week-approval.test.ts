@@ -44,7 +44,7 @@ beforeEach(async () => {
   const f = await folder();
   await putEntities([{ ...f, data: { ...f.data, course: { code: "LinAlg", concepts: TREE, writingNotes: { "C2.1": { note: "Shorter", at: 1 }, "C2.2": { note: "More code", at: 2 } } } } },
     file("deck", "Week 1/Chapter 1.pdf"), file("next", "Week 2/Chapter 2.pdf"),
-    file("book", "Anton 9th edition.pdf")]);
+    file("book", "Week 1/Anton 9th edition.pdf", { textbook: "fp-book" })]);
 });
 
 describe("approving a week's topics", () => {

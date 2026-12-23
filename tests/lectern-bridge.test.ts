@@ -168,7 +168,7 @@ describe("bridge: the tunnel", () => {
     const dead = new Set<string>();
     const stop = runTunnel({
       bin, port: 1, log: (m) => logs.push(String(m)), onUrl: (u) => urls.push(u),
-      check: async (u) => !dead.has(u), checkMs: 20, misses: 2,
+      check: async (u) => !dead.has(u), checkMs: 20, misses: 2, restartMs: 20,
     });
     try {
       // Allow the same time to launch the temporary executable on both starts.

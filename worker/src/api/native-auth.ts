@@ -1,9 +1,8 @@
-import { base64url } from "../auth";
-import { error, json, type ApiContext, type Area, type Env, type RoomContext } from "./types";
+import { allowedLogin, base64url, isAllowedRoom } from "../auth";
+import { error, json, type ApiContext, type Area, type RoomContext } from "./types";
 
 // Not imported from router.ts: the router imports this module (and areas.ts both), so importing it
 // back would leave this area undefined in AREAS.
-const allowedLogin = (env: Env) => (env.ALLOWED_GITHUB_LOGIN ?? "pclk").toLowerCase();
 function cookie(req: Request, name: string) {
   for (const part of (req.headers.get("cookie") ?? "").split(";")) {
     const [k, ...v] = part.trim().split("=");
@@ -12,7 +11,7 @@ function cookie(req: Request, name: string) {
   return null;
 }
 
-// Sign-in for the native iOS app (docs/native-app-plan.md §7.13). The app can't read the browser's
+// Sign-in for the native iOS app (native app plan §7.13). The app can't read the browser's
 // cookie, so it signs in with ASWebAuthenticationSession and PKCE:
 //
 //   1. GET /api/auth/native/start?code_challenge=&code_challenge_method=S256&state=&redirect_uri=padsync://auth
@@ -142,14 +141,14 @@ export const nativeAuth: Area = {
     verify(room, a: { hash: string }): NativeSession | null {
       const r = room.sql.exec<SessionRow>("select * from native_session where token_hash = ?", a.hash).toArray()[0];
       const now = room.now();
-      if (!r || r.revoked_at !== null || r.expires_at <= now || r.login !== allowedLogin(room.env)) return null;
+      if (!r || r.revoked_at !== null || r.expires_at <= now || !isAllowedRoom(r.login, room.env)) return null;
       if (now - r.last_used_at > LAST_USED_EVERY_MS) room.sql.exec("update native_session set last_used_at = ? where id = ?", now, r.id);
       return { sessionId: r.id, login: r.login, expiresAt: r.expires_at };
     },
     /** Whether a session id is still live (a socket's admission). */
     live(room, a: { sessionId: string }) {
       const r = room.sql.exec<SessionRow>("select * from native_session where id = ?", a.sessionId).toArray()[0];
-      return !!r && r.revoked_at === null && r.expires_at > room.now() && r.login === allowedLogin(room.env);
+      return !!r && r.revoked_at === null && r.expires_at > room.now() && isAllowedRoom(r.login, room.env);
     },
     list(room, a: { current?: string }) {
       const rows = room.sql.exec<SessionRow>("select * from native_session order by last_used_at desc").toArray();

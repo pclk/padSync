@@ -40,7 +40,7 @@ export async function faultProxy({ name, target, port = 0, cookie = null }) {
     req.on("data", (c) => chunks.push(c));
     req.on("end", () => {
       const body = Buffer.concat(chunks);
-      const out = http.request({ host: "localhost", port: upstream, path: req.url, method: req.method, headers: withCookie(req.headers) }, (r) => {
+      const out = http.request({ host: "127.0.0.1", port: upstream, path: req.url, method: req.method, headers: withCookie(req.headers) }, (r) => {
         note({ method: req.method, path: req.url, status: r.statusCode, bytes: body.length, startedAt, ...syncSummary(req.url, body) });
         res.writeHead(r.statusCode ?? 502, r.headers);
         r.pipe(res);
@@ -61,7 +61,7 @@ export async function faultProxy({ name, target, port = 0, cookie = null }) {
       client.destroy();
       return;
     }
-    const up = net.connect(upstream, "localhost", () => {
+    const up = net.connect(upstream, "127.0.0.1", () => {
       const lines = [`${req.method} ${req.url} HTTP/1.1`, ...Object.entries(withCookie(req.headers)).map(([k, v]) => `${k}: ${v}`), "", ""];
       up.write(lines.join("\r\n"));
       if (head?.length) up.write(head);
@@ -101,6 +101,7 @@ export async function faultProxy({ name, target, port = 0, cookie = null }) {
     port: server.address().port,
     log,
     clearLog: () => { log.length = 0; },
+    clearFaults: () => { faults.length = 0; },
     setOffline(on) {
       offline = on;
       note({ control: on ? "offline" : "online" });

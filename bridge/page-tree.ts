@@ -1,4 +1,4 @@
-// The pages' semantic tree (plan 4.7, docs/native-app-plan.md §6.4). The pipeline's pages
+// The pages' semantic tree (plan 4.7, native app plan §6.4). The pipeline's pages
 // (bridge/pages.ts) are built as this tree in one deterministic traversal, and everything else is
 // derived from it: the HTML (toHtml, byte for byte what the pages were before), the text the AI
 // reads (semanticText) and the semantics a native client keeps (semanticOf): which words are a
@@ -23,8 +23,8 @@ export type Sem =
   | { k: "problem"; unit: string; source: string; cite: string; title: string; text: string; marks?: number; pastYear?: boolean; practice?: { via: string; kind: string; week?: number } }
   /** A problem's solution, folded; `source` when it came from a paired answer file. */
   | { k: "solution"; cite: string; text: string; open: boolean; source?: string }
-  /** Something folded away: a hint, an answer, more sources, how the section was made, a clip as said. */
-  | { k: "disclosure"; role: "hint" | "answer" | "more" | "made" | "verbatim"; summary: string; open: boolean; text?: string }
+  /** Something folded away: a hint, an answer, a sentence's source, more sources, how the section was made, a clip as said. */
+  | { k: "disclosure"; role: "hint" | "answer" | "more" | "made" | "verbatim" | "source"; summary: string; open: boolean; text?: string }
   /** Pieces side by side (a comparison). */
   | { k: "columns" }
   | { k: "question"; role: "recall" | "predict" | "refresh"; text: string }
@@ -154,7 +154,7 @@ function textOf(n: SemNode, out: string[]) {
     }
     case "figure":
       out.push(`[Figure${n.caption ? `: ${n.caption}` : ""} — ${n.cite}]`);
-      return;
+      return kids();
     case "problem": {
       // The title already says marks and "past year".
       const tag = n.practice ? `practice, ${n.practice.kind}${n.practice.week !== undefined ? `, week ${n.practice.week}` : ""}` : "";

@@ -17,41 +17,23 @@ final class FullNativeTests: XCTestCase {
 
     // MARK: - Tier 1: Viewport Windowing, Live-Ink Isolation & Image/Stroke Caching
 
-    func testIPadOutlineKeepsItsCropAndClearsContextBadge() throws {
+    func testPageOutlinesKeepTheirAreasAndWriteNothingOnThePage() throws {
         let page = SectionCanvasView(frame: CGRect(x: 0, y: 0, width: 1376, height: 516))
         let crop = CGRect(x: 0, y: 0, width: 1292, height: 516)
         for zoom: CGFloat in [0.25, 0.46, 1, 2] {
             page.updateMarkers(ipad: crop, context: page.bounds, visible: page.bounds, zoom: zoom)
             let marks = page.subviews.compactMap { $0 as? PageMarker }
             let ipad = try XCTUnwrap(marks.first { $0.frame == crop })
-            let context = try XCTUnwrap(marks.first { $0.frame == page.bounds })
-            let left = try XCTUnwrap(ipad.badgeFrame)
-            let right = try XCTUnwrap(context.badgeFrame)
-            XCTAssertEqual(left.minY, right.minY, accuracy: 0.01)
-            if zoom == 2 {
-                // At 200% the entire context badge fits in the strip outside the iPad's crop.
-                XCTAssertGreaterThan(right.minX, crop.maxX)
-                XCTAssertEqual((crop.maxX - left.maxX) * zoom, 8, accuracy: 0.01)
-                XCTAssertEqual((page.bounds.maxX - right.maxX) * zoom, 8, accuracy: 0.01)
-            } else {
-                XCTAssertEqual((crop.maxX - right.maxX) * zoom, 8, accuracy: 0.01)
-                XCTAssertEqual((right.minX - left.maxX) * zoom, 8, accuracy: 0.01)
+            XCTAssertTrue(marks.contains { $0.frame == page.bounds })
+            XCTAssertTrue(page.subviews.last === ipad, "shared edges stay the iPad's colour")
+            for mark in marks {
+                XCTAssertTrue(mark.subviews.isEmpty)
+                XCTAssertEqual((mark.layer?.borderWidth ?? 0) * zoom, 1, accuracy: 0.01)
             }
 
-            // Scrolling a horizontal edge through the label must put that label in front.
-            XCTAssertTrue(page.subviews.last === ipad)
-            let scrolled = CGRect(x: 0, y: right.midY, width: page.bounds.width, height: 200)
-            page.updateMarkers(ipad: scrolled, context: page.bounds, visible: page.bounds, zoom: zoom)
-            XCTAssertTrue(page.subviews.last === context)
-            page.updateMarkers(ipad: crop, context: page.bounds, visible: page.bounds, zoom: zoom)
-            XCTAssertTrue(page.subviews.last === ipad)
-
-            // A sliver of the next page still has an outline, but no floating label.
             let sliver = CGRect(x: 75, y: 510, width: 725, height: 6)
             page.updateMarkers(ipad: sliver, context: page.bounds, visible: page.bounds, zoom: zoom)
             XCTAssertEqual(ipad.frame, sliver)
-            XCTAssertNil(ipad.badgeFrame)
-            XCTAssertEqual((page.bounds.maxX - (try XCTUnwrap(context.badgeFrame)).maxX) * zoom, 8, accuracy: 0.01)
             page.updateMarkers(ipad: nil, context: nil, visible: page.bounds, zoom: zoom)
             XCTAssertTrue(marks.allSatisfy(\.isHidden))
         }
@@ -520,9 +502,42 @@ final class FullNativeTests: XCTestCase {
         XCTAssertEqual(url.path, "/Users/test/padSync/Courses/CS3230/Week 1/week1-slides.pdf")
     }
 
+    // MARK: - PDFKit Preview & Context PNG Functional Verification
+
+    func testPDFDiskPreviewAndContextPNG() throws {
+        let sampleStroke = QuartzRenderer.StrokeSpec(
+            tool: "pen", color: "#111827", size: 3.2,
+            pts: [40, 60, 0.5, 0, 0, 0, 120, 95, 0.7, 0, 0, 8, 210, 130, 0.6, 0, 0, 16, 300, 110, 0.8, 0, 0, 24],
+            stride: 6
+        )
+        let pdfPages = (0..<20).map { i in
+            QuartzRenderer.PageSpec(
+                width: 1376, height: 1100, template: "dots", pdf: nil,
+                strokes: [sampleStroke],
+                texts: [QuartzRenderer.TextBoxSpec(x: 60, y: 60, w: 600, text: "Lecture Slide \(i + 1): Linear Algebra & SVD", fontSize: 20, color: "#111827")],
+                images: []
+            )
+        }
+        let pdfBytes = try XCTUnwrap(QuartzRenderer.buildVectorPDF(pages: pdfPages, pdfProvider: { _ in nil }))
+        let tmpPDF = FileManager.default.temporaryDirectory.appendingPathComponent("test-course-slides-\(UUID().uuidString).pdf")
+        try pdfBytes.write(to: tmpPDF)
+        defer { try? FileManager.default.removeItem(at: tmpPDF) }
+
+        let pdfDoc = try XCTUnwrap(PDFDocument(url: tmpPDF))
+        let page0Text = pdfDoc.page(at: 0)?.string ?? ""
+        let cgDoc = try XCTUnwrap(pdfDoc.documentRef)
+        let rendered = QuartzRenderer.renderPDFPage(cgDoc, pageNumber: 1, width: 1376, height: 1100, scale: 1.5)
+        XCTAssertTrue(page0Text.contains("Lecture Slide 1"))
+        XCTAssertNotNil(rendered)
+
+        let ctxPng = QuartzRenderer.renderPNG(page: pdfPages[0], scale: 1.0, pdfProvider: { _ in nil })
+        XCTAssertNotNil(ctxPng)
+    }
+
     // MARK: - Release Benchmarks (Actual Before vs After Measurements)
 
     func testActualTier1To3Benchmarks() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["PADSYNC_RUN_BENCHMARKS"] == "1", "Set PADSYNC_RUN_BENCHMARKS=1 to run Tier 1-3 benchmarks")
         let sampleStroke = QuartzRenderer.StrokeSpec(
             tool: "pen", color: "#111827", size: 3.2,
             pts: [40, 60, 0.5, 0, 0, 0, 120, 95, 0.7, 0, 0, 8, 210, 130, 0.6, 0, 0, 16, 300, 110, 0.8, 0, 0, 24],

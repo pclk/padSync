@@ -3,7 +3,7 @@ import path from "node:path";
 import { expect, it } from "vitest";
 import { hlcSupersedes, isValidHlc, MAX_ROW_BYTES, utf8Bytes } from "../worker/src/core";
 
-// The Worker against the contract corpus (docs/native-app-plan.md 0.6), the same file the web
+// The Worker against the contract corpus (native app plan 0.6), the same file the web
 // writes (tests/golden/contract.golden.ts) and the iOS store reads (ContractCorpusTests.swift).
 const corpus = JSON.parse(readFileSync(path.resolve(__dirname, "../ios/Packages/PadModel/Tests/PadModelTests/Golden/contract.json"), "utf8")) as { cases: { name: string; input: Record<string, unknown>; output: unknown }[] };
 

@@ -315,18 +315,21 @@ pre,
 :where(.html-page) :where(ol) { list-style: decimal; padding-left: 1.4em; }
 :where(.html-page) :where(blockquote) { border-left: 3px solid var(--prose-rule); padding-left: 0.8em; color: var(--prose-muted); }
 :where(.html-page) :where(img, svg, video) { max-width: 100%; height: auto; }
-/* A disclosure opens over the page, not into it (page-taps.ts toggleDisclosure, docs/native-app-plan.md §6.5):
-   its content floats where it would start, so nothing below it moves and ink stays attached. */
+/* A disclosure opens over the page, not into it (native app plan §6.5), so nothing below it
+   moves and ink stays attached: its contents show in a card above the ink (FoldCard.tsx). One that
+   started open keeps the room it took (page-taps.ts toggleDisclosure). */
 .html-page details[data-fixed-reveal] { position: relative; }
 .html-page details[data-fixed-reveal] > [data-reveal-card] {
   position: absolute; left: 0; right: 0; z-index: 20;
   background: #fff; border: 1px solid var(--prose-rule); border-radius: 0.75rem;
   padding: 0.5em 0.9em; box-shadow: 0 10px 30px rgb(15 23 42 / 0.15);
 }
+.html-page[data-fold-page] { contain: style; overflow: visible; padding: 12px 16px 16px; }
+.html-page [data-fold-body] { margin: 0; }
 :where(.html-page) :where(code) { font-size: 0.9em; background: var(--prose-code-bg); border-radius: 4px; padding: 0.05em 0.3em; }
 :where(.html-page) :where(summary) { cursor: pointer; }
 /* Pinned in the problem's corner, so a sheet imported later adds the link without moving a line of
-   the page (docs/native-app-plan.md §6.5): ink written there stays put, and the page's canonical
+   the page (native app plan §6.5): ink written there stays put, and the page's canonical
    artifact, made without it, keeps matching the live page. */
 .html-page .problem[data-unit] { position: relative; }
 .html-page .origin-link { position: absolute; top: 0; right: 0; margin: 0; display: inline-block; padding: 0.15em 0.6em; border-radius: 9999px; border: 1px solid var(--prose-rule); font-size: 0.8em; color: var(--color-brand-700); background: var(--color-white, #fff); z-index: 1; }
@@ -648,6 +651,25 @@ code .doc-term, .doc-term code { text-decoration: inherit; }
 }
 .doc-tip-term { margin-bottom: 0.2rem; color: var(--text); font-weight: 650; }
 
+/* With a mouse, the notebook's bar and collapsed tools wait past the window's edges, so only the page
+   and the chat show (notebook-viewport.ts quietControls). A 6px strip stays, unseen, for the pointer
+   to rest on; passing over it is too short to bring them in. The keyboard brings them too, and an
+   open menu keeps them. Shown, `translate` is none: a page finder inside is placed by the window. */
+.edge-top, .edge-left {
+  box-shadow: var(--shadow-lift);
+  transition: translate 160ms ease-out 120ms, opacity 80ms linear 120ms;
+}
+.edge-top:not(:hover, :has(:focus-visible), :has([aria-expanded="true"])),
+.edge-left:not(:hover, :has(:focus-visible)) {
+  opacity: 0;
+  transition-delay: 250ms, 330ms;
+}
+.edge-top:not(:hover, :has(:focus-visible), :has([aria-expanded="true"])) { translate: 0 calc(-100% + 6px); }
+.edge-left:not(:hover, :has(:focus-visible)) { translate: calc(-100% + 6px) 0; }
+@media (prefers-reduced-motion: reduce) {
+  .edge-top, .edge-left { transition-duration: 0s; }
+}
+
 /* A page the chat's next message sends (SectionView): tinted and edged. While the mouse is over
    the pages it is only a border, just outside the page (past the iPad's outline), so nothing
    covers the writing in a screenshot or a shared screen. A part of a page (the iPad's screen)
@@ -670,9 +692,6 @@ code .doc-term, .doc-term code { text-decoration: inherit; }
   margin-top: calc(-1 * var(--sent-out));
   padding-bottom: calc(2 * var(--sent-out));
   box-sizing: content-box;
-}
-.page-wrap:hover .sent-band-label {
-  display: none;
 }
 
 /* An interactive block in a chat answer (lib/widget.ts): its own small page in a sandboxed frame. */

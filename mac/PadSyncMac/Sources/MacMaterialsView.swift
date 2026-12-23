@@ -104,6 +104,18 @@ extension WebController {
                     // Check before dispatch so a submission is never replayed.
                     if ((request.action === "processFiles" || request.action === "review") &&
                         !window.padsyncMaterials.courseModels) return {outdated: "yes"};
+                    // The previous build is still served until something activates the new one, and its
+                    // runs come out as that build knew how to show them. Once: a slow download can't block it.
+                    const sw = navigator.serviceWorker;
+                    if (startsRun && !refreshed && sw?.controller) {
+                      const newer = async () => {
+                        const reg = await sw.getRegistration();
+                        if (reg && !reg.waiting && !reg.installing) await reg.update();
+                        return !!(reg?.waiting || reg?.installing);
+                      };
+                      if (await Promise.race([newer().catch(() => false), new Promise(done => setTimeout(() => done(false), 6000))]))
+                        return {outdated: "yes"};
+                    }
                     const duration = request.action === "inspect" || request.op === "revise" || ["tool:pdf", "tool:workbook"].includes(request.op) ? 300000 : 20000;
                     const timeout = new Promise((_, reject) => setTimeout(() =>
                       reject(new Error("No response. Reload to check the job before trying again.")), duration));
@@ -111,7 +123,7 @@ extension WebController {
                       const data = await Promise.race([window.padsyncMaterials(request), timeout]);
                       return {json: JSON.stringify(data ?? null)};
                     } catch (error) { return {error: String(error.message || error)}; }
-                    """, arguments: ["request": request], in: nil, contentWorld: .page) as? [String: String]
+                    """, arguments: ["request": request, "refreshed": refreshed, "startsRun": Self.startsRun(request)], in: nil, contentWorld: .page) as? [String: String]
                 if let json = result?["json"] { return json }
                 // The old offline page only accepts pending IDs. Native Sources can't see
                 // its web update banner. Replay only this read, never a submission.
@@ -130,6 +142,15 @@ extension WebController {
             try await Task.sleep(for: .milliseconds(25))
         }
         throw MaterialsError(message: "Course jobs are unavailable. Check your connection and sign-in, then retry.")
+    }
+
+    /// Requests that send the Mac a course run (src/lib/mac-materials.ts, src/lib/mac-sources.ts).
+    static func startsRun(_ request: [String: Any]) -> Bool {
+        let action = request["action"] as? String ?? ""
+        if action == "workspace" {
+            return ["processFile", "render", "create", "rewrite", "improve"].contains(request["op"] as? String ?? "")
+        }
+        return ["processFiles", "process", "pages", "renderInk", "concepts", "assign", "approveReading", "command"].contains(action)
     }
 
     /// A plain reload can still be served by the old worker. Use the same activation
@@ -230,16 +251,16 @@ struct MacMaterialsView: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 10) {
                 if let job, job.kind == "process" {
-                    Button("View course files", action: showFiles).buttonStyle(.link)
+                    Button("View course files", action: showFiles).buttonStyle(PadRowStyle(link: true))
                 } else if hasFiles {
                     Button(selectionSummary, action: showFiles)
-                        .buttonStyle(.link).help("Choose files below")
+                        .buttonStyle(PadRowStyle(link: true)).help("Choose files below")
                 } else {
                     Text(needsScan ? "Files copied. Scan to include them." : "No files waiting to process.")
                         .font(Pad.sm).foregroundStyle(Pad.textMuted)
                 }
                 Spacer()
-                if busy { ProgressView().controlSize(.small) }
+                if busy { ProgressView() }
                 Button { refreshCatalog = true; revision += 1 } label: {
                     Image(systemName: "arrow.clockwise")
                 }.buttonStyle(.padIcon).help("Reload models and course details").disabled(busy)
@@ -301,16 +322,20 @@ struct MacMaterialsView: View {
                     Button { showScope.toggle() } label: {
                         settingsRow("Source scope", detail: inspection.label, icon: "calendar",
                                     arrow: showScope ? "chevron.up" : "chevron.down")
-                    }.buttonStyle(.plain).accessibilityValue(showScope ? "Expanded" : "Collapsed")
+                    }.buttonStyle(PadRowStyle()).accessibilityValue(showScope ? "Expanded" : "Collapsed")
                     if showScope {
                         MacScopePicker(data: inspection, change: planEdit)
                         Text("Applies to scheduled updates too.").font(Pad.xs).foregroundStyle(Pad.textMuted)
                     }
-                    HStack {
-                        Button("Inspect sources…") { inspecting = true }.buttonStyle(.link)
-                        Button("Review handwriting…") { handwriting = true }.buttonStyle(.link)
-                    }
-                    .sheet(isPresented: $handwriting) {
+                    VStack(spacing: 4) {
+                        Button { inspecting = true } label: {
+                            settingsRow("Inspect sources", detail: "", icon: "doc.text.magnifyingglass")
+                        }
+                        Button { handwriting = true } label: {
+                            settingsRow("Review handwriting", detail: "", icon: "pencil.and.list.clipboard")
+                        }
+                    }.buttonStyle(PadRowStyle())
+                    .padSheet(isPresented: $handwriting) {
                         HandwritingReview(load: {
                             let data = try await web.materials(["action":"ink","courseId":course])
                             return try JSONDecoder().decode([HandwritingRecord].self, from: Data(data.utf8))
@@ -318,7 +343,7 @@ struct MacMaterialsView: View {
                             _ = try await web.materials(["action":"decideInk","courseId":course,"decision":d,"stamp":row.stamp])
                         }, render: { send("renderInk") })
                     }
-                }.disabled(busy).sheet(isPresented: $inspecting) {
+                }.disabled(busy).padSheet(isPresented: $inspecting) {
                     if let data = review?.inspection {
                         MacSourceInspection(data: data, model: model, web: web, course: course, busy: busy, error: error, change: planEdit) {
                             inspecting = false
@@ -330,7 +355,7 @@ struct MacMaterialsView: View {
             if let flow = review?.orchestration, job == nil {
                 Button { planning = true } label: {
                     settingsRow("Edit strategy", detail: flow.config.modeLabel, icon: "list.bullet.clipboard")
-                }.buttonStyle(.plain).disabled(busy).sheet(isPresented: $planning) {
+                }.buttonStyle(PadRowStyle()).disabled(busy).padSheet(isPresented: $planning) {
                     MacCourseWorkflow(data: flow, config: flow.config) { value in
                         planning = false
                         send("workflow", ["workflow": value, "picked": picked])
@@ -338,7 +363,7 @@ struct MacMaterialsView: View {
                 }
                 if flow.pending != nil || flow.report != nil {
                     Button(flow.pending != nil ? "Review source plan…" : "Last source decisions…") { reviewingPlan = true }
-                        .disabled(busy).sheet(isPresented: $reviewingPlan) {
+                        .disabled(busy).padSheet(isPresented: $reviewingPlan) {
                             if let plan = flow.pending ?? flow.report {
                                 MacReadingReview(plan: plan) { jobId, choices in
                                     reviewingPlan = false
@@ -394,7 +419,7 @@ struct MacMaterialsView: View {
             } else if let review, matches(review) {
                 controls(review).disabled(busy || error != nil)
             } else if error == nil {
-                HStack { ProgressView().controlSize(.small); Text("Checking course files and estimates…") }
+                HStack { ProgressView(); Text("Checking course files and estimates…") }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -412,9 +437,11 @@ struct MacMaterialsView: View {
             Image(systemName: icon).foregroundStyle(Pad.brand700).frame(width: 20)
             Text(title).font(Pad.smMedium)
             Spacer(minLength: 0)
-            Text(detail).font(Pad.sm).foregroundStyle(Pad.textMuted).multilineTextAlignment(.trailing)
+            if !detail.isEmpty {
+                Text(detail).font(Pad.sm).foregroundStyle(Pad.textMuted).multilineTextAlignment(.trailing)
+            }
             Image(systemName: arrow).font(Pad.xs).foregroundStyle(Pad.textMuted)
-        }.frame(minHeight: 36).contentShape(Rectangle())
+        }.padding(.horizontal, 5).frame(minHeight: 38).contentShape(Rectangle())
     }
 
     @ViewBuilder private func controls(_ data: MaterialsReview) -> some View {
@@ -440,7 +467,7 @@ struct MacMaterialsView: View {
                 Image(systemName: "chevron.right")
             }.padding(10).contentShape(Rectangle()).padCard()
         }.buttonStyle(.plain)
-        .sheet(isPresented: $showEstimate) {
+        .padSheet(isPresented: $showEstimate) {
             VStack {
                 HStack {
                     Text(job == nil ? "Processing & estimate" : "Settings for future runs").font(.headline)
@@ -475,13 +502,15 @@ struct MacMaterialsView: View {
                     } else { Text(label).foregroundStyle(Pad.textMuted) }
                 }
             }.padding(16).frame(maxWidth: .infinity, alignment: .leading).padCard()
-            TextField("What should change?", text: $note)
-            HStack {
+            PadField(placeholder: "What should change?", text: $note)
+            VStack(alignment: .leading, spacing: 8) {
                 Button("Ask again") { send("concepts", ["note": note, "jobId": proposal.id]) }
                     .disabled(note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                Button("Dismiss") { send("dismiss", ["jobId": proposal.id]) }
-                Button("Approve \(keep.count)") { send("approve", ["jobId": proposal.id, "keep": Array(keep)]) }
-                    .buttonStyle(.pad(.primary, small: true))
+                HStack {
+                    Button("Dismiss") { send("dismiss", ["jobId": proposal.id]) }
+                    Button("Approve \(keep.count)") { send("approve", ["jobId": proposal.id, "keep": Array(keep)]) }
+                        .buttonStyle(.pad(.primary, small: true))
+                }
             }
         } else {
             HStack {

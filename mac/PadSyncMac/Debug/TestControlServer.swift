@@ -181,12 +181,13 @@ final class TestControlServer {
                 window.setContentSize(NSSize(width: width, height: height))
             }
             content.layoutSubtreeIfNeeded()
-            var result: [String: Any] = ["width": content.bounds.width]
+            var result: [String: Any] = ["width": content.bounds.width, "height": content.bounds.height]
             let column = app.appModel.currentNotebook?.column
             if let column, let scroll = column.enclosingScrollView {
                 let viewport = scroll.contentView.bounds
                 result["documentFits"] = viewport.minX <= 1 && viewport.maxX >= column.frame.width - 1
                 result["canvasWidth"] = scroll.frame.width
+                result["canvasTop"] = scroll.convert(scroll.bounds, to: content).minY
                 result["top"] = viewport.minY
             }
             var view: NSView? = column
@@ -227,6 +228,11 @@ final class TestControlServer {
         case "recoverPipeline":
             app.appModel.sources.recoveryJob = body["jobId"] as? String
             return (200, state(app))
+        case "materials":
+            // Any request as Native Sources sends it, with its update check.
+            guard let request = body["request"] as? [String: Any] else { return (400, ["error": "no request"]) }
+            do { return (200, ["json": try await app.web.materials(request)]) }
+            catch { return (200, ["error": error.localizedDescription]) }
         case "materialsReview":
             guard let course = body["courseId"] as? String else { return (400, ["error": "no course"]) }
             do {

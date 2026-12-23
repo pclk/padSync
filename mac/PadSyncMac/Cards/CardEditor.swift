@@ -82,14 +82,14 @@ struct CardEditor: View {
                 Text(card == nil ? "New card" : "Edit card").font(.headline)
                 Spacer()
                 if let base, dismiss == nil {
-                    Menu {
+                    PadMenu {
                         Button("Delete card", role: .destructive) {
                             do {
                                 try model.change(base) { $0.deleted = true }
                                 deleting = true
                             } catch { message = error.localizedDescription }
                         }
-                    } label: { Image(systemName: "ellipsis") }.fixedSize().help("More actions")
+                    } label: { Image(systemName: "ellipsis") }.buttonStyle(.padIcon).fixedSize().help("More actions")
                 }
             }
             if let message {
@@ -98,28 +98,26 @@ struct CardEditor: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
                     if card == nil {
-                        Picker("Notebook", selection: $deck) {
-                            Text("Choose a notebook").tag("")
-                            ForEach(notebooks) { Text($0.title).tag($0.id) }
-                        }
+                        PadSelect(selection: $deck,
+                            options: [("", "Choose a notebook")] + notebooks.map { ($0.id, $0.title) }, title: "Notebook", expands: true)
                     }
-                    Picker("Type", selection: $draft.type) {
-                        Text("Basic").tag("basic")
-                        Text("Cloze").tag("cloze")
-                    }.pickerStyle(.segmented)
+                    PadSegmented(selection: $draft.type, items: [
+                        .init(value: "basic", label: "Basic", icon: nil, help: "Basic"),
+                        .init(value: "cloze", label: "Cloze", icon: nil, help: "Cloze")
+                    ]).accessibilityLabel("Type")
                     Text(draft.type == "cloze" ? "Text · use {{c1::answer}}" : "Front").font(Pad.smMedium)
                     PadTextArea(placeholder: "Question", text: $draft.front)
                     Text(draft.type == "cloze" ? "Extra" : "Back").font(Pad.smMedium)
                     PadTextArea(placeholder: "Answer", text: $draft.back)
                     DisclosureGroup("Source and scheduling") {
                         PadTextArea(placeholder: "Source quote", text: $draft.quote, minHeight: 62)
-                        TextField("Reference", text: $draft.cite)
+                        PadField(placeholder: "Reference", text: $draft.cite)
                         Toggle("Suspend reviews", isOn: $draft.suspended)
                     }
-                    Picker("Preview", selection: $answer) {
-                        Text("Question").tag(false)
-                        Text("Answer").tag(true)
-                    }.pickerStyle(.segmented)
+                    PadSegmented(selection: $answer, items: [
+                        .init(value: false, label: "Question", icon: nil, help: "Question"),
+                        .init(value: true, label: "Answer", icon: nil, help: "Answer")
+                    ]).accessibilityLabel("Preview")
                     MacRichTextView(markdown: answer && draft.type == "cloze"
                         ? Remote.promptSnippet(type: "cloze", front: draft.front, n: nil) : draft.preview, fontSize: 16)
                     if answer { MacRichTextView(markdown: draft.back, fontSize: 15) }
@@ -129,7 +127,7 @@ struct CardEditor: View {
                 HStack {
                     Spacer()
                     Button("Cancel", action: dismiss).keyboardShortcut(.cancelAction)
-                    Button("Save", action: save).keyboardShortcut(.defaultAction)
+                    Button("Save", action: save).buttonStyle(.padPrimary).keyboardShortcut(.defaultAction)
                         .disabled(!draft.valid || (card == nil && deck.isEmpty))
                 }
             } else if !draft.valid { Text("Enter a question and a valid deletion for cloze cards.").font(Pad.xs) }

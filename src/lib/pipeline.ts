@@ -39,6 +39,10 @@ export interface PipelineResult {
   assignments?: import("../../bridge/week-assignment").WeekAssignment[];
   proposal?: { concepts: CourseConcept[]; weeks: CourseWeek[]; added: string[]; reorganised?: import("../../bridge/topics").Reorganised };
   processed: { id: string; fingerprint: string; parts?: string[]; units: number; dropped: number; events: number }[];
+  /** The course's textbooks among its files (bridge/week-book.ts). */
+  books?: { id: string; fingerprint: string }[];
+  /** The run that has this result's pictures, when it isn't the one it came from (a page's revision). */
+  picturesFrom?: string;
   failed: { id: string; error: string }[];
   skipped: { id: string; reason: string }[];
   pages: { doc: string; provisional?: true; week: number; kind: "overview" | "reference" | `custom-${string}`; onlySection?:string; tools?:Record<string,string>; title: string; html: string; solutions: Record<string, string>; semantic?: Record<string, import("../../bridge/page-tree").PageSemantic> }[];
@@ -69,7 +73,7 @@ export interface PipelineJob {
 /** The pipeline.json a job carries: the course's tree and every live source. */
 export type ReadingReceipt = Pick<PipelineResult["processed"][number], "id" | "fingerprint" | "parts">;
 
-export function pipelineRequest(course: FolderEntity, sources: SourceEntity[], step: PipelineStep, extra: import("../../bridge/ink-steps").InkOptions & import("../../bridge/course-workflow").LearningOptions & { applyHandwriting?: boolean; handwriting?: import("../../bridge/handwriting").VerificationMode; inkDecisions?: import("../../bridge/handwriting").InkDecision[]; roles?: RoleSettings; escalate?: boolean; segment?: boolean; planning?: Planning; receipts?:ReadingReceipt[]; routing?: PipelineResult["routing"]; studio?:import("../../bridge/studio").StudioRequest; policy?: {adaptive: boolean; instructions: string; writers: number; separateReview?: boolean; maxCalls?: number; maxTokens?: number; mechanicalModel?: string}; fallbacks?: import("./chat-ui").ModelChoice[]; only?: string[]; reusePending?: boolean; weekScope?: number[]; sourceWeeks?: Record<string, number>; pageRanges?: Record<string, string>; reorganise?: { week: number; sources: string[] }; weeksToRender?: number[]; note?: string; previous?: CourseConcept[]; commentary?: boolean; smallParts?: boolean; fullBooks?: boolean; quality?: import("../../bridge/course-workflow").QualitySettings; holdScans?: boolean; maxMathsPages?: number; priority?: { id: string; level: "high" | "medium" | "low" }[]; study?: Record<string, StudyOpen>; urgency?: number[]; plainFirst?: boolean; inkWeeks?: number[] } = {}) {
+export function pipelineRequest(course: FolderEntity, sources: SourceEntity[], step: PipelineStep, extra: import("../../bridge/ink-steps").InkOptions & import("../../bridge/course-workflow").LearningOptions & { applyHandwriting?: boolean; handwriting?: import("../../bridge/handwriting").VerificationMode; inkDecisions?: import("../../bridge/handwriting").InkDecision[]; roles?: RoleSettings; escalate?: boolean; segment?: boolean; planning?: Planning; receipts?:ReadingReceipt[]; skipBooks?: string[]; routing?: PipelineResult["routing"]; studio?:import("../../bridge/studio").StudioRequest; policy?: {adaptive: boolean; instructions: string; writers: number; separateReview?: boolean; maxCalls?: number; maxTokens?: number; mechanicalModel?: string}; fallbacks?: import("./chat-ui").ModelChoice[]; only?: string[]; reusePending?: boolean; weekScope?: number[]; sourceWeeks?: Record<string, number>; pageRanges?: Record<string, string>; reorganise?: { week: number; sources: string[] }; weeksToRender?: number[]; note?: string; previous?: CourseConcept[]; commentary?: boolean; smallParts?: boolean; fullBooks?: boolean; quality?: import("../../bridge/course-workflow").QualitySettings; holdScans?: boolean; maxMathsPages?: number; priority?: { id: string; level: "high" | "medium" | "low" }[]; study?: Record<string, StudyOpen>; urgency?: number[]; plainFirst?: boolean; inkWeeks?: number[] } = {}) {
   const c = course.data.course!;
   // A plain-page follow-up can be queued before the first result passes review.
   // Supply its checked evidence without marking any source processed in the database.
@@ -101,6 +105,8 @@ export function pipelineRequest(course: FolderEntity, sources: SourceEntity[], s
     ...(c.retired && Object.keys(c.retired).length ? { retired: c.retired } : {}),
     ...(c.assessment ? { assessment: c.assessment } : {}),
     ...options,
+    // This app puts a page's pictures back itself, so the Mac never has to leave any out.
+    pictures: true,
   };
 }
 
@@ -307,11 +313,16 @@ export interface PagePlan {
   create?: { sections: Omit<SectionData, "order" | "createdAt">[] };
 }
 
-/** One rendered page against its notebook, read only: made the first time, matched by concept after that. */
-export async function planPage(courseId: string, page: PipelineResult["pages"][number], now = Date.now()): Promise<PagePlan | null> {
-  const parsed = page.html.includes("data-concept")
-    ? (await import("./html-page")).parseHtmlPage(page.html, page.title)
-    : { sections: [] as HtmlPageParse["sections"] };
+/** One rendered page against its notebook, read only: made the first time, matched by concept after that.
+ *  `jobId`: the run that has its pictures, put back in here so the notebook holds them itself. */
+export async function planPage(courseId: string, page: PipelineResult["pages"][number], now = Date.now(), jobId?: string): Promise<PagePlan | null> {
+  let parsed = { sections: [] as HtmlPageParse["sections"] };
+  if (page.html.includes("data-concept")) {
+    const { parseHtmlPage, MAX_COURSE_PAGE_CHARS } = await import("./html-page");
+    const { hasRunPictures, withPictures } = await import("./run-pictures");
+    if (hasRunPictures(page.html) && !jobId) throw new Error("This page came without the run that has its pictures. Render the week again.");
+    parsed = parseHtmlPage(jobId ? await withPictures(jobId, page.html) : page.html, page.title, MAX_COURSE_PAGE_CHARS);
+  }
   const fresh = parsed.sections
     .filter((s) => s.html?.concept)
     .map((s) => ({

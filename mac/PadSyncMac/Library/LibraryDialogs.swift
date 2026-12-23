@@ -94,7 +94,7 @@ private struct LibraryDestinationPicker: View {
     @Binding var folder: String
 
     var body: some View {
-        Menu {
+        PadMenu {
             Button("Library") { folder = "" }
             Divider()
             ForEach(model.snapshot.folders.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }) { f in
@@ -110,7 +110,7 @@ private struct LibraryDestinationPicker: View {
             }
             .padding(.horizontal, 12).frame(height: 38)
             .background(Pad.slate100, in: RoundedRectangle(cornerRadius: 10))
-        }.menuStyle(.button).menuIndicator(.hidden).buttonStyle(.plain)
+        }.buttonStyle(.plain)
     }
 }
 
@@ -151,7 +151,7 @@ struct NewNotebookDialog: View {
                 HStack {
                     Text("Cover").font(Pad.smMedium)
                     Spacer()
-                    Button("Use first page") { cover = nil }.buttonStyle(.link).disabled(cover == nil)
+                    Button("Use first page") { cover = nil }.buttonStyle(PadRowStyle(link: true)).disabled(cover == nil)
                 }
                 HStack(spacing: 14) {
                     ForEach(LibraryStyle.palette.indices, id: \.self) { i in
@@ -168,7 +168,7 @@ struct NewNotebookDialog: View {
                 HStack {
                     Text("Paper").font(Pad.smMedium)
                     Spacer()
-                    Button(all ? "Show fewer" : "All \(MacPaper.presets.count) presets") { all.toggle() }.buttonStyle(.link)
+                    Button(all ? "Show fewer" : "All \(MacPaper.presets.count) presets") { all.toggle() }.buttonStyle(PadRowStyle(link: true))
                 }
                 Grid(horizontalSpacing: 11, verticalSpacing: 12) {
                     ForEach(0..<(all ? 3 : 1), id: \.self) { row in
@@ -288,10 +288,7 @@ private struct PaperPicker: View {
                               width: 220, small: true)
                 }
                 DialogField(label: "Pages") {
-                    HStack(spacing: 4) {
-                        Text("\(pages)").font(Pad.numbers(13, .regular)).foregroundStyle(Pad.text).frame(width: 28)
-                        Stepper("Pages", value: $pages, in: 1...100).labelsHidden()
-                    }.frame(height: 30)
+                    PadStepper("\(pages)", value: $pages, in: 1...100).accessibilityLabel("Pages, \(pages)")
                 }
             }
         }
@@ -515,14 +512,14 @@ struct MoveDialog: View {
                     .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(Pad.border) }
                     .padding(.top, 16)
                 HStack(spacing: 8) {
-                    Button("Library") { choose("") }.buttonStyle(.link)
+                    Button("Library") { choose("") }.buttonStyle(PadRowStyle(link: true))
                     ForEach(path) { folder in
                         Image(systemName: "chevron.right").font(.caption).foregroundStyle(Pad.slate500)
                         Button(folder.courseCode ?? folder.name) { choose(folder.id) }
                             .buttonStyle(.plain).lineLimit(1).foregroundStyle(folder.id == target ? Pad.text : Pad.slate500)
                     }
                     Spacer()
-                    Button { adding = "" } label: { Label("New folder", systemImage: "folder.badge.plus") }.buttonStyle(.link)
+                    Button { adding = "" } label: { Label("New folder", systemImage: "folder.badge.plus") }.buttonStyle(PadRowStyle(link: true))
                         .disabled(blocked(target)).fixedSize()
                 }.padding(.top, 17)
                 if adding != nil {

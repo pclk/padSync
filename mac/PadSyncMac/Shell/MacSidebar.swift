@@ -176,15 +176,13 @@ struct MacSidebar: View {
             HStack {
                 groupTitle("Collections")
                 Spacer()
-                Menu {
+                PadMenu {
                     Button("New Course…", action: onNewCourse)
                     Button("New Folder…", action: onNewFolder)
                 } label: {
-                    Image(systemName: "plus").font(Pad.font(12, .medium)).foregroundStyle(Pad.textMuted).frame(width: 22, height: 22)
+                    Image(systemName: "plus").font(Pad.font(12, .medium)).foregroundStyle(Pad.textMuted).frame(width: 30, height: 30)
                 }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
-                .fixedSize()
+                .buttonStyle(.padIcon).fixedSize()
                 .help("New course or folder")
             }
             .padding(.horizontal, 10)
@@ -209,7 +207,7 @@ struct MacSidebar: View {
             Spacer()
             if let job = runningJob {
                 Button { showActivity.toggle() } label: {
-                    ActivityLabel(text: "").frame(width: 22, height: 22)
+                    ActivityLabel(text: "").frame(width: 30, height: 30)
                 }
                 .buttonStyle(.plain)
                 .help("\(job.runningLabel)…")
@@ -219,12 +217,12 @@ struct MacSidebar: View {
                 let syncing = app.store.sync.status == .syncing
                 Button { app.store.sync.requestSync(after: 0, reason: "manual") } label: {
                     Image(systemName: syncing ? "arrow.triangle.2.circlepath" : "checkmark.icloud")
-                }.buttonStyle(.padIcon(size: 26)).help(syncing ? "Syncing…" : "Synced · Sync now")
+                }.buttonStyle(.padIcon(size: 30)).help(syncing ? "Syncing…" : "Synced · Sync now")
             }
             Button { app.settings.appearance = scheme == .dark ? .light : .dark } label: {
                 Image(systemName: scheme == .dark ? "sun.max" : "moon")
-            }.buttonStyle(.padIcon(size: 26)).help("Switch appearance")
-                .contextMenu {
+            }.buttonStyle(.padIcon(size: 30)).help("Switch appearance")
+                .padContextMenu {
                     ForEach(MacSettingsModel.AppearancePreference.allCases) { preference in
                         Button(preference.rawValue) { app.settings.appearance = preference }
                     }
@@ -264,7 +262,7 @@ struct MacSidebar: View {
             }
             .help(files.isEmpty ? f.name : "\(f.name)\n\(files)")
             .accessibilityValue(files)
-            .contextMenu {
+            .padContextMenu(enabled: course) {
                 if course { Button("Open Sources") { app.openSources(courseId: f.id) } }
             }
             if onPath && depth < path.count {
@@ -378,10 +376,10 @@ private struct ActivityCentre: View {
                         Button("Cancel") { Task { await sources.cancelActiveJob() } }.buttonStyle(.pad(.ghost, small: true))
                     }
                     if let done = job.progressDone, let total = job.progressTotal, total > 0 {
-                        ProgressView(value: Double(done), total: Double(total)).progressViewStyle(.linear).tint(Pad.accent)
+                        ProgressView(value: Double(done), total: Double(total))
                         Text("\(done) of \(total)\(job.progressStage.map { " · \($0)" } ?? "")").font(Pad.numbers(11, .regular)).foregroundStyle(Pad.textFaint)
                     } else {
-                        ProgressView().progressViewStyle(.linear).tint(Pad.accent)
+                        ProgressView()
                     }
                 }
             } else {

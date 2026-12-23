@@ -44,7 +44,7 @@ with each input method and records what happened. Repeatable failures become fix
 }
 ```
 
-Paste each record into the step 32 handoff. `readabilityVerdict` and `writingFeelVerdict` are
+Paste each record at the end of this file. `readabilityVerdict` and `writingFeelVerdict` are
 `pass`, `fail` with a note, or `n/a`.
 
 ## Voice retell (FT-009)

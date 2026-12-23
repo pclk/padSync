@@ -1,8 +1,10 @@
 import AppKit
 import CryptoKit
+import PadData
+import PadModel
 import WebKit
 
-/// Makes canonical layout artifacts (docs/native-app-plan.md §6.2, step 4.3) for the page: an
+/// Makes canonical layout artifacts (native app plan §6.2, step 4.3) for the page: an
 /// offscreen WKWebView pool loads the same renderer the iPad app bundles (ios/renderer, built into
 /// ios/PadSync/Renderer and copied into this app), lays a section out at the page's width, measures
 /// it (src/lib/artifact-geometry.ts) and prints it to a vector PDF. The page asks on the
@@ -11,6 +13,9 @@ import WebKit
 final class ArtifactMaker: NSObject, WKScriptMessageHandlerWithReply {
     static let handlerName = "padsyncMacArtifact"
     static let pageWidth: CGFloat = 1376
+    /// The tallest PDF page WebKit makes; past it a section is taken in strips.
+    static let tallestPage: CGFloat = 14_400
+    static let stripHeight: CGFloat = 8_000
     private static let poolSize = 2
 
     private var slots: [Slot] = []
@@ -87,6 +92,25 @@ final class ArtifactMaker: NSObject, WKScriptMessageHandlerWithReply {
         return try await slot.render(sectionJSON: sectionJSON, index: index, producer: await Self.producerAsync())
     }
 
+    /// The page after a page in an exported PDF: what its drop-downs hold, laid out open (a PDF can't
+    /// open them). Nil when it has none.
+    func opened(_ section: Entity, index: Int) async throws -> (pdf: Data, height: Double)? {
+        guard case .object(var data) = section.data, case .object(var html)? = data["html"], html["body"]?.string?.contains("<details") == true else { return nil }
+        func json(_ data: [String: JSONValue]) -> String {
+            String(decoding: JSONValue.object(["id": .string(section.id), "kind": .string("section"), "hlc": .string(section.hlc), "data": .object(data)]).serialized(), as: UTF8.self)
+        }
+        try Task.checkCancellation()
+        let slot = try await acquireSlot()
+        defer { releaseSlot(slot) }
+        guard let body = try await slot.openedBody(sectionJSON: json(data)) else { return nil }
+        html["body"] = .string(body)
+        html["semantic"] = nil
+        data["html"] = .object(html)
+        let made = try await slot.render(sectionJSON: json(data), index: index, producer: await Self.producerAsync())
+        guard let geometry = ArtifactGeometry(json: try JSONValue.parse(Data(made.geometry.utf8))) else { return nil }
+        return (made.pdfData, geometry.snapshotHeight)
+    }
+
     private func acquireSlot() async throws -> Slot {
         if let idle = slots.first(where: { !$0.busy }) {
             idle.busy = true
@@ -138,11 +162,46 @@ final class ArtifactMaker: NSObject, WKScriptMessageHandlerWithReply {
             let geometry = try await web.callAsyncJavaScript("return JSON.stringify(padsyncGeometry(producer, snap))",
                                                               arguments: ["producer": producer, "snap": snap], in: nil, contentWorld: .page)
             guard let text = geometry as? String else { throw CocoaError(.coderReadCorrupt) }
-            let config = WKPDFConfiguration()
-            config.rect = CGRect(x: 0, y: 0, width: ArtifactMaker.pageWidth, height: height)
-            let pdf = try await web.pdf(configuration: config)
+            let pdf = try await onePage(web, height: height)
             guard self.web === web else { throw URLError(.timedOut) }
             return Made(pdfData: pdf, geometry: text)
+        }
+
+        func openedBody(sectionJSON: String) async throws -> String? {
+            let web = try await prepare()
+            return try await web.callAsyncJavaScript("return padsyncOpened(JSON.parse(entity))", arguments: ["entity": sectionJSON], in: nil, contentWorld: .page) as? String
+        }
+
+        /// The web view as a PDF of one page, however tall. WebKit starts a second page at 14,400
+        /// units, and every reader of an artifact draws its first: a chapter's slides on one section
+        /// would end there. It also leaves out the top of a picture that crosses that line, so a tall
+        /// section is taken in strips and the strips are drawn under one another.
+        private func onePage(_ web: WKWebView, height: CGFloat) async throws -> Data {
+            let width = ArtifactMaker.pageWidth
+            func strip(_ y: CGFloat, _ h: CGFloat) async throws -> Data {
+                let config = WKPDFConfiguration()
+                config.rect = CGRect(x: 0, y: y, width: width, height: h)
+                return try await web.pdf(configuration: config)
+            }
+            guard height > ArtifactMaker.tallestPage else { return try await strip(0, height) }
+            let out = NSMutableData()
+            var box = CGRect(x: 0, y: 0, width: width, height: height)
+            guard let consumer = CGDataConsumer(data: out), let ctx = CGContext(consumer: consumer, mediaBox: &box, nil) else { throw CocoaError(.fileWriteUnknown) }
+            ctx.beginPDFPage(nil)
+            var y: CGFloat = 0
+            while y < height {
+                let h = min(ArtifactMaker.stripHeight, height - y)
+                let part = try await strip(y, h)
+                guard let provider = CGDataProvider(data: part as CFData), let page = CGPDFDocument(provider)?.page(at: 1) else { throw CocoaError(.coderReadCorrupt) }
+                ctx.saveGState()
+                ctx.translateBy(x: 0, y: height - y - h)
+                ctx.drawPDFPage(page)
+                ctx.restoreGState()
+                y += h
+            }
+            ctx.endPDFPage()
+            ctx.closePDF()
+            return out as Data
         }
 
         private func prepare() async throws -> WKWebView {

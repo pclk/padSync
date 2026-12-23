@@ -440,7 +440,7 @@ export async function tunnelAnswers(url: string): Promise<boolean> {
  */
 export function runTunnel(o: {
   bin: string; port: number; tunnel?: LecternConfig["tunnel"]; onUrl: (url: string | null) => void; log: (...a: unknown[]) => void;
-  check?: (url: string) => Promise<boolean>; checkMs?: number; misses?: number;
+  check?: (url: string) => Promise<boolean>; checkMs?: number; misses?: number; restartMs?: number;
 }) {
   const check = o.check ?? tunnelAnswers;
   const checkMs = o.checkMs ?? TUNNEL_CHECK_MS;
@@ -496,7 +496,7 @@ export function runTunnel(o: {
       if (stopped) return;
       o.onUrl(null);
       if (Date.now() - startedAt > 60_000) failures = 0;
-      const wait = Math.min(60_000, 2000 * 2 ** Math.min(failures++, 5));
+      const wait = Math.min(60_000, (o.restartMs ?? 2000) * 2 ** Math.min(failures++, 5));
       o.log(`lectern: tunnel exited (${code ?? "signal"}); restarting in ${Math.round(wait / 1000)}s`);
       timer = setTimeout(start, wait);
     });

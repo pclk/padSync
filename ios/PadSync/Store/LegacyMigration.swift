@@ -48,14 +48,36 @@ enum LegacyMigration {
         var pdfs = 0
     }
 
+    #if DEBUG
+    private(set) static var debugInProgress = false
+    private(set) static var debugRunCompleted = false
+    private(set) static var debugReaderInvoked = false
+    static func resetDebugStatus() {
+        debugInProgress = false
+        debugRunCompleted = false
+        debugReaderInvoked = false
+    }
+    #endif
+
     /// Reads the web view's storage and merges it; returns what was taken (nil: couldn't read it).
     @discardableResult
     static func run(database: AppDatabase) async -> Receipt? {
+        #if DEBUG
+        debugInProgress = true
+        debugRunCompleted = false
+        defer {
+            debugInProgress = false
+            debugRunCompleted = true
+        }
+        #endif
         // Only the reader opens the web view's storage now, so if nothing in it changed since the
         // last full run (this version), there's nothing new: no WebKit process at launch.
         guard let before = sourceStamp() else { return nil }
         if let last = lastReceipt(database), (last["version"]?.int ?? 0) >= receiptVersion,
            let seen = last["sourceStamp"]?.double, before <= seen { return nil }
+        #if DEBUG
+        debugReaderInvoked = true
+        #endif
         let reader = LegacyReader()
         defer { reader.close() }
         guard let export = await reader.read() else { return nil }

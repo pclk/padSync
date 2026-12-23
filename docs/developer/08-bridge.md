@@ -114,6 +114,11 @@ once, while one course's jobs always run one after another (they share the cours
 While a job runs, the bridge sends a [[heartbeat]] every few seconds, passes on cancellation from
 padSync, and stops if its token is revoked.
 
+**A dropped network.** `bridge/http.ts` keeps every request on HTTP/1.1. Node 26 would otherwise put
+them all on one HTTP/2 connection and keep using it after it broke, so each request failed until the
+bridge restarted. A run waits while padSync can't be reached, and its pictures and result are sent
+again for about four minutes.
+
 ## An "Ask", end to end
 
 ```
@@ -159,7 +164,7 @@ rebuilds it and refreshes Preview.
 
 The context chip selects a scope. Depending on the client, you can send the visible
 screen, a page, selected pages, a lasso selection, the notebook or no notebook
-context. A screen crop can span pages. Book prompts stop at the farther of the
+context. On the Mac it starts with the iPad's screen. A screen crop can span pages. Book prompts stop at the farther of the
 focused page and saved reading progress. Preview attachments before sending.
 
 The browser's `DEFAULT_CONTEXT` enables renders, notes, solutions, images and
@@ -238,8 +243,16 @@ default when unset (`src/lib/task-models.ts`).
   can run: Claude Code's logins and models (from Claude Code's local model cache), every Codex
   [[Codex home|codex-home]] with a login (`~/.codex`, `~/.codex_personal`, `~/.codex_work`…), and Antigravity
   profiles. It reads only labels, model information and the account's email and plan; tokens never
-  leave their files. The catalog is posted to `/api/bridge/catalog` when it changes, and the chat's
-  model picker shows it.
+  leave their files. The bridge posts changes to `/api/bridge/catalog`. Chat and Sources read the
+  same model list from `/api/chat/catalog`. The bridge reads logins from local files before it
+  claims a job. Antigravity's `agy models` needs a network request that can take several seconds.
+  It runs alongside the claim loop so a queued chat can start right away.
+- **Reasoning effort** comes from each login's model data. Claude Code can store the list of
+  available models and their details in separate files. The bridge matches them by model ID and
+  reads the runtime levels or thinking options. Codex lists reasoning levels in its model cache.
+  Antigravity lists model variants by effort. If the levels are missing, the bridge and the API
+  use the provider choices in `bridge/model-efforts.ts`. An explicit empty list means the model
+  chooses its own effort.
 - **Usage** (`bridge/usage.ts`): how much of each Claude and Codex login's 5-hour and weekly
   allowance is used, with reset times. Codex reports it through `codex app-server` without running a
   model; Claude reports it on every run, and the bridge makes a tiny probe run when it hasn't heard
@@ -260,8 +273,9 @@ and enabled tools before using sensitive material.
 | Observation | First check |
 | --- | --- |
 | Uploading | Check which declared part is missing. A bridge cannot claim an incomplete upload. |
-| Waiting for the Mac | Check `status`, the configured server, token, available provider login and whether an earlier turn or course job is active. |
+| Waiting for the Mac | Check `status`, the configured server, token, available provider login and whether an earlier turn or course job is active. The bridge's log says how long a job waited when it was over 2 seconds (`claimed … s after it was asked`). |
 | Running without new answer text | Inspect the activity and last [[heartbeat]]. A leased job may be waiting on a tool, quota or transcription. |
+| The log repeats "fetch failed" but the site opens in a browser | The connection to padSync isn't recovering. Restart the bridge. An unfinished course run carries on from its last finished step. |
 | Pipeline paused | Inspect the run's model, limits and recovery controls before starting duplicate work. |
 | Done but no notebook change | Check returned-file validation, the review queue and the client collector. A finished job and an applied edit are separate events. |
 

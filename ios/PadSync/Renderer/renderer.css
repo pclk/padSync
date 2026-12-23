@@ -1159,6 +1159,14 @@ input, textarea, pre, .prose-pad {
   padding: 0.5em 0.9em;
   box-shadow: 0 10px 30px rgb(15 23 42 / 0.15);
 }
+.html-page[data-fold-page] {
+  contain: style;
+  overflow: visible;
+  padding: 12px 16px 16px;
+}
+.html-page [data-fold-body] {
+  margin: 0;
+}
 :where(.html-page) :where(code) {
   font-size: 0.9em;
   background: var(--prose-code-bg);
@@ -1711,6 +1719,25 @@ code .doc-term, .doc-term code {
   color: var(--text);
   font-weight: 650;
 }
+.edge-top, .edge-left {
+  box-shadow: var(--shadow-lift);
+  transition: translate 160ms ease-out 120ms, opacity 80ms linear 120ms;
+}
+.edge-top:not(:hover, :has(:focus-visible), :has([aria-expanded="true"])), .edge-left:not(:hover, :has(:focus-visible)) {
+  opacity: 0;
+  transition-delay: 250ms, 330ms;
+}
+.edge-top:not(:hover, :has(:focus-visible), :has([aria-expanded="true"])) {
+  translate: 0 calc(-100% + 6px);
+}
+.edge-left:not(:hover, :has(:focus-visible)) {
+  translate: calc(-100% + 6px) 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  .edge-top, .edge-left {
+    transition-duration: 0s;
+  }
+}
 .sent-band {
   --sent-edge: color-mix(in srgb, #6875ed 48%, transparent);
   @supports (color: color-mix(in lab, red, red)) {
@@ -1735,9 +1762,6 @@ code .doc-term, .doc-term code {
   margin-top: calc(-1 * var(--sent-out));
   padding-bottom: calc(2 * var(--sent-out));
   box-sizing: content-box;
-}
-.page-wrap:hover .sent-band-label {
-  display: none;
 }
 .chat-widget {
   margin: 0.9em 0;

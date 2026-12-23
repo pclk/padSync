@@ -16,16 +16,17 @@ struct PadDropdown<Trigger: View>: View {
     let items: [PadDropdownItem]
     var width: CGFloat = 240
     var edge: Edge = .bottom
+    var radius: CGFloat = 7
     @ViewBuilder let label: () -> Trigger
     @State private var open = false
     @State private var hovering = false
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         Button { open.toggle() } label: {
             label()
-                .background(open ? Pad.current : hovering ? Pad.slate100 : .clear,
-                            in: RoundedRectangle(cornerRadius: 7))
-                .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(open ? Pad.brand500 : .clear))
+                .background(open ? Pad.current : hovering ? Pad.slate100 : .clear, in: shape)
+                .overlay(shape.strokeBorder(open ? Pad.brand500 : hovering ? Pad.slate400 : .clear))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

@@ -20,6 +20,7 @@ Git history contains the original design notes and implementation sequence.
 | From 11 Dec | The Mac gained a native shell with lazy WebKit startup, then native navigation, notebooks, chat, course controls, settings and an offline guide. |
 | 19–20 Dec | Direct page generation and handwriting review became separate workflows. |
 | 21 Dec | The native Mac canvas added paste and drop for text and images, with resizing and image cropping. |
+| 23 Dec | Study pages became complete by themselves: their pictures travel apart from the 2 MB result that used to drop them, each sentence opens its source in place, and the textbook joins each week in blocks of its own. |
 
 ## Why it is built this way
 
@@ -108,17 +109,28 @@ readings for review. The checks depend on the writing mode.
 
 ## Finding the evidence
 
-- The native transition is recorded in `docs/native-app-plan.md`,
-  `docs/native-app-compat.md` and `docs/mac-native-plan.md`. The original
-  window design is in `docs/mac-app-plan.md`.
-- See `docs/ui-redesign-plan.md` and `docs/developer/ui-vocabulary.md`
-  for screen names and design decisions. Manual accessibility checks live
-  in `docs/accessibility-review-checklist.md`.
-- `docs/course-generation-plan.md` records experiments and acceptance
-  checks. For current defaults start with the course chapter and the
-  code it names. Use `docs/performance-plan.md` and `PERF_LEDGER.md` for
-  measured workloads. Check the date, build and device before comparing
-  results.
+- Finished plans are removed from the repository. Git history keeps the
+  native app, native Mac, Mac app, UI redesign, performance, course
+  generation and tutoring plans. Commit `0695d4b6` has them all.
+- Comments in the code still cite their steps, as in "plan 4.3" or "native
+  app plan §6.2", and feature ids such as `FT-014`. To look one up:
+
+  ```bash
+  git ls-tree --name-only 0695d4b6 docs/          # the plans
+  git show 0695d4b6:IMPLEMENTATION_PLAN.md        # the tutoring plan
+  git show 0695d4b6:docs/native-app-plan.md
+  git show 0695d4b6:features.csv | grep FT-014
+  ```
+
+- Issue ids such as `PS-051` are in `project-issues.csv`. The work
+  on them finished on 7 December, so its Status column is out of date.
+- Checks that the plans left for a person are in `docs/owner-checks.md`.
+  Manual accessibility checks live in `docs/accessibility-review-checklist.md`.
+- See `docs/developer/ui-vocabulary.md` for screen names and
+  `docs/ui-design-questionnaire.csv` for the decisions behind them.
+- Use `PERF_LEDGER.md` for measured workloads and
+  `docs/native-app-plan-baselines.md` for the iPad and iPhone. Check the
+  date, build and device before comparing results.
 
 ## Keeping this guide current
 

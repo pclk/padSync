@@ -125,7 +125,7 @@ export async function pipelineCommand(
 
 /** One page for the same annotation/card impact review used for a full refresh.
  * No source processing marks or other weeks travel with a single revision. */
-export function pageRevision(course: string, snapshot: Snapshot, section?: { concept: string; body: string }): PipelineResult {
+export function pageRevision(course: string, jobId: string, snapshot: Snapshot, section?: { concept: string; body: string }): PipelineResult {
   if (snapshot.state !== "ready") throw new Error("Wait for verification before applying this revision.");
   const page = { ...snapshot.page };
   if (section) {
@@ -150,6 +150,7 @@ export function pageRevision(course: string, snapshot: Snapshot, section?: { con
     course,
     step: "pages",
     pages: [page],
+    picturesFrom: jobId,
     processed: [],
     failed: [],
     skipped: [],

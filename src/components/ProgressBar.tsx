@@ -1,4 +1,4 @@
-// One progress bar for work that takes more than a moment (docs/performance-plan.md §2): imports,
+// One progress bar for work that takes more than a moment (performance plan §2): imports,
 // exports, downloads, course runs. Determinate when the work knows how far it is (`value` 0–1),
 // a moving stripe when it doesn't; an optional line under it says what is happening ("Page 4 of
 // 12", "12.4 / 28.0 MB"), and Cancel sits beside it when the work can stop.

@@ -200,10 +200,12 @@ final class LibraryScrollPerformanceTests: XCTestCase {
     }
 
     func testAllNotebooksScrollBenchmark() async throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["PADSYNC_RUN_BENCHMARKS"] == "1", "Set PADSYNC_RUN_BENCHMARKS=1 to run library scroll benchmarks")
         try await benchmarkScroll(blank: false)
     }
 
     func testAutomaticCoverScrollBenchmark() async throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["PADSYNC_RUN_BENCHMARKS"] == "1", "Set PADSYNC_RUN_BENCHMARKS=1 to run library scroll benchmarks")
         try await benchmarkScroll(blank: true)
     }
 

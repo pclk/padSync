@@ -10,7 +10,8 @@ V=.claude/skills/verify/scripts/verify.mjs
 node $V                        # the plan: each check, why it was chosen (files), its rough minutes
 node $V --run                  # the change's own checks: no simulator, second device or Mac window
 node $V --run --only dev:ink   # one device check, when the change alters what it tests
-node $V --run --only ios-unit --test InkTilesTests   # one Swift test class (or Class/testName; mac-unit too)
+node $V --run --only ios-unit --test InkTilesTests   # one Swift test class (or Class/testName, or auto; mac-unit too)
+node $V --run --only ios-ui                          # opt-in PadSyncUITests (PadSyncUI scheme)
 node $V --run --full           # everything the files map to: only when the owner asks for it
 ```
 
@@ -19,32 +20,44 @@ it finishes in seconds. Skip it for docs, instructions and merge commits. The ow
 said not to run full verification: it kept threads in the queue for up to an hour.
 
 `--only` requests the named checks even on a clean tree and includes a fresh build for Worker checks.
-For a new worktree install both sets of dependencies (`npm ci`, `npm ci --prefix worker`) and set
-up local test secrets as described in `scripts/two-device/README.md`.
+In a new worktree run `node scripts/setup-worktree.mjs` first: it brings the packages and the local
+test secrets.
 
 Other options: `--base <ref>` (the default is the merge-base with origin/main, plus uncommitted and untracked files), `--files a,b`, `--include <id>`, `--skip <id>`, `--keep-going`, `--headed` (show the browsers), `--fresh` (ignore earlier passes).
 
 List options accept repeated flags and comma lists. For example, `--skip ios-unit --skip native-harness`
 and `--skip ios-unit,native-harness` are equivalent.
 
-On macOS, let queued checks finish. Across worktrees there is one simulator lane, one browser lane,
-one Apple build and one Vitest batch at a time. If the lane is busy, do other work first, or ship and say
+On macOS, let queued checks finish. Across worktrees there is one simulator run at a time, and up to three
+browser batches, three Apple builds and three Vitest batches while the Mac has room for them
+(`scripts/host-lock.mjs`). If the lane is busy, do other work first, or ship and say
 which check didn't run. A run with both kinds of device check does its browser
 checks in the simulator lane, so it queues once. Before using a historical checkout, read
 `scripts/two-device/README.md` under “Sharing the Mac across worktrees”.
-The verifier runs up to two local checks at once, then the native
-scenarios in sequence, then up to two browser checks at once. `PADSYNC_VERIFY_SERIAL=1`
-reduces both pools to one. Use `scripts/apple-build.sh` for scripted Xcode builds.
+The verifier runs up to four local Node checks at once alongside a separate Apple build queue
+(so Apple build slots never stall fast checks), then native scenarios in sequence, then browser
+checks in parallel through `scripts/two-device/suite.mjs` against a single direct-Miniflare Worker.
+`PADSYNC_VERIFY_SERIAL=1` reduces both pools to one. Use `scripts/apple-build.sh` for scripted Xcode builds.
 
 ## What it doesn't repeat
 
-Passes from the last 24 hours are kept in `~/.padsync/verified`, for every worktree on this Mac.
+Passes from the last 24 hours are kept in `~/.padsync/verified` (merge-survival) and
+`~/.padsync/verified-subsys` (O(1) per-subsystem content-addressed hashes), for every worktree on
+this Mac. Built `out/`, iOS simulator `padSync.app`, and Mac `padSync.app` artifacts are APFS-cloned
+through `~/.padsync/build-cache` (4 GB LRU cap).
 
-- **Identical code:** a check that passed on exactly these files isn't run again, including after a commit, or in a merge worktree. A pass counts only if no file changed while the check ran.
+- **Identical code:** a check whose subsystem hash matches isn't run again, including after a commit,
+  with `--files`, or in a merge worktree. A pass counts only if no file changed while the check ran.
+- **Fast web builds & lint:** quick `build` runs with `PADSYNC_FAST_BUILD=1` (tagged separately from
+  prod builds) and restores `out/` from cache when unchanged; quick `lint` runs cached `eslint` on
+  changed JS/TS files only when config and lockfiles are untouched.
+- **Static import graph:** `unit-related` follows bounded depth-2 runtime imports (skipping comments
+  and `import type`/`export type`) instead of basename matching; `--test auto` does declaration-based
+  selection for `ios-unit` and `mac-unit`.
 - **`main` moved:** if none of the files that differ is one this change touches (docs aside), passes still count. Only checks that read what `main` changed run again (`recheck` in the rules): the typecheck for TypeScript, `ios-build` or `mac-build` for Swift. A change to a file every check runs on (`rerunAll`: lockfiles, build settings, the device harness) voids the passes.
-- **Older runs:** a new run stops an earlier one from the same worktree if the code has changed since and the new run includes all of its checks. The stopped run exits 1 and says so.
+- **Older runs:** a new run stops an older one from the same worktree if the code has changed since and the new run includes all of its checks. The stopped run exits 1 and says so.
 
-Reused checks show `reused: true` and when they passed. Say so when you report. A check named with `--only` or `--include` always runs, and so does everything with `--fresh`, `--headed`, `SHOTS` or `TEST_RUNNER_*`. The build always runs before a two-device check.
+Reused checks show `reused: true` and when they passed. Say so when you report. A check named with `--only` or `--include` always runs, and so does everything with `--fresh`, `--headed`, `SHOTS` or `TEST_RUNNER_*`. `build` stays in the plan before two-device checks and restores `out/` from cache when its input hash matches (rebuild with `--fresh` or `--only build`).
 
 ## How it chooses
 

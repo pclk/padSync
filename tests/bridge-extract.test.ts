@@ -67,7 +67,14 @@ describe("PowerPoint slides in the deck's order (PS-037)", () => {
   });
 
   it.skipIf(!hasUv)("crops each slide's own picture, and refuses a slide past the end", () => {
-    const uv = (...args: string[]) => spawnSync("uv", ["run", "--no-project", "--quiet", "--python", "3.12", ...PY_PACKAGES.filter((p) => p.startsWith("pillow")).flatMap((p) => ["--with", p]), "python", EXTRACT, ...args], { encoding: "utf8" });
+    const base = ["run", "--no-project", "--quiet", "--python", "3.12", ...PY_PACKAGES.filter((p) => p.startsWith("pillow")).flatMap((p) => ["--with", p]), "python", EXTRACT];
+    const uv = (...args: string[]) => {
+      const r = spawnSync("uv", ["run", "--offline", ...base.slice(1), ...args], { encoding: "utf8" });
+      if (r.status !== 0 && /offline|cache|No solution found|not found in/i.test(r.stderr)) {
+        return spawnSync("uv", [...base, ...args], { encoding: "utf8" });
+      }
+      return r;
+    };
     const first = uv("figure", join(dir, "deck.pptx"), "1", join(dir, "1.jpg"));
     expect(first.status, first.stderr).toBe(0);
     expect(JSON.parse(first.stdout)).toMatchObject({ width: 60, height: 120 });
@@ -156,12 +163,12 @@ describe("Office files read together (PS-100)", () => {
 
 it.skipIf(!hasUv)("ingests a standalone image and renders a single JPEG for the model and the study page", async () => {
   const path = join(dir, "sample.png");
+  const jpg = join(dir, "standalone.jpg");
   const extracted = await extractPages(path);
+  const images = await renderPdfPages(path, [1]);
   expect(extracted.pages).toHaveLength(1);
   expect(extracted.figures).toEqual([1]);
-  const images = await renderPdfPages(path, [1]);
   expect([...images["page-1.jpg"].slice(0, 2)]).toEqual([255, 216]);
-  const jpg = join(dir, "standalone.jpg");
   await renderFigure(path, 1, jpg);
   expect((await extractPages(jpg)).pages).toHaveLength(1);
   await expect(renderPdfPages(path, [2])).rejects.toThrow("only one page");

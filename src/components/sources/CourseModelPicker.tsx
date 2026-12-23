@@ -54,6 +54,8 @@ export function CourseModelPicker({ courseId, code, panel = false, running = fal
     finally { pending(false); }
   };
   const open = (next: Target) => {
+    // A course can stay open across several bridge catalog refreshes.
+    void processingCatalog().then(catalog => setModels(liveModels(catalog)));
     fail("");
     setDefault(false);
     show(next);

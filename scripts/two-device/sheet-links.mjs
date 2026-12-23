@@ -4,16 +4,16 @@
 // in the page's artifact. The iPad writes on it, finds the sheet's page by the wording and
 // shows the link in the problem's corner, where the web pins it, so nothing on the page moves.
 // Run with `npm run build` done:  node scripts/two-device/sheet-links.mjs
+import { pathToFileURL } from "node:url";
 import { checker, harness, until } from "./native-harness.mjs";
 
-const { check, done } = checker();
-const h = await harness();
-const api = (p, body) => fetch(`${h.macBase}${p}`, { method: "POST", headers: { cookie: `padsync_session=${h.session}`, "content-type": "application/json" }, body: JSON.stringify(body) }).then((r) => r.json());
 const hlc = (n) => `${Date.now() + n}-0000-macseed`;
 const row = (id, kind, notebookId, parentId, data, n) => ({ id, kind, notebookId, parentId, data, hlc: hlc(n), deleted: 0 });
-const now = Date.now();
 const question = "Show that congruence modulo 3 is an equivalence relation on the integers.";
-try {
+
+export async function run(h, { check } = checker()) {
+  const api = (p, body) => fetch(`${h.macBase}${p}`, { method: "POST", headers: { cookie: `padsync_session=${h.session}`, "content-type": "application/json" }, body: JSON.stringify(body) }).then((r) => r.json());
+  const now = Date.now();
   const rows = [
     row("course-f", "folder", "course-f", "", { name: "CS1231S", createdAt: now, course: { code: "CS1231S" } }, 1),
     row("ref-nb", "notebook", "ref-nb", "", { title: "Week 5 Reference", createdAt: now, folderId: "course-f" }, 2),
@@ -57,9 +57,17 @@ try {
   const [px, py, pw] = p?.problems?.[0] ?? [];
   const [lx, ly, lw] = p?.sheetLinks?.[0] ?? [];
   check(Math.abs(lx + lw - (px + pw)) < 1 && Math.abs(ly - py) < 1, "in the problem's top right corner, as on the web", `link ${lx},${ly},${lw} problem ${px},${py},${pw}`);
-} catch (e) {
-  check(false, "the scenario ran", e.stack ?? String(e));
-} finally {
-  await h.close();
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const { check, done } = checker();
+  const h = await harness();
+  try {
+    await run(h, { check });
+  } catch (e) {
+    check(false, "the scenario ran", e.stack ?? String(e));
+  } finally {
+    await h.close();
+  }
   done();
 }

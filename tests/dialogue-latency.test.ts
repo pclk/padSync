@@ -13,6 +13,7 @@ async function echoAgent(): Promise<AgentCommand> {
   const bin = join(await mkdtemp(join(tmpdir(), "padsync-early-")), "agent.mjs");
   await writeFile(bin, `#!/usr/bin/env node
 const started = Date.now();
+console.log("ready");
 let input = "";
 process.stdin.on("data", (d) => (input += d));
 process.stdin.on("end", () => console.log(JSON.stringify({ started, input })));
@@ -22,31 +23,44 @@ process.stdin.on("end", () => console.log(JSON.stringify({ started, input })));
 }
 
 describe("an agent started before its words are known", () => {
-  it("starts at once and is given the prompt when it comes", async () => {
+  it.concurrent("starts at once and is given the prompt when it comes", async () => {
     const command = await echoAgent();
-    // Long enough for the agent to be up before the words come, however slowly it starts here.
-    const prompt = new Promise<string>((resolve) => setTimeout(() => resolve("what is a bijection"), 1500));
+    // Resolve the prompt only after the spawned agent reports it is up and running.
+    let markReady!: () => void;
+    const ready = new Promise<void>((resolve) => { markReady = resolve; });
+    const prompt = ready.then(async () => {
+      await new Promise((r) => setTimeout(r, 10));
+      return "what is a bijection";
+    });
     let sent = 0;
-    const r = await runAgent({ cwd: tmpdir(), prompt, command, timeoutMs: 10_000, onText: () => {}, onPromptSent: () => (sent = Date.now()) });
+    const r = await runAgent({
+      cwd: tmpdir(),
+      prompt,
+      command,
+      timeoutMs: 10_000,
+      onText: (t) => { if (t.includes("ready")) markReady(); },
+      onPromptSent: () => (sent = Date.now()),
+    });
     expect(r.status).toBe("done");
-    const out = JSON.parse(r.output) as { started: number; input: string };
+    const lastLine = r.output.trim().split("\n").at(-1)!;
+    const out = JSON.parse(lastLine) as { started: number; input: string };
     expect(out.input).toBe("what is a bijection");
     // It was running while the words were still coming.
     expect(out.started).toBeLessThan(sent);
   });
 
-  it("goes, with the reason, when no words come", async () => {
+  it.concurrent("goes, with the reason, when no words come", async () => {
     const command = await echoAgent();
     const r = await runAgent({ cwd: tmpdir(), prompt: Promise.reject(new Error("No speech was heard")), command, timeoutMs: 10_000, onText: () => {} });
     expect(r).toMatchObject({ status: "error", error: "No speech was heard" });
   });
 
-  it("waits for them when the prompt is an argument", async () => {
+  it.concurrent("waits for them when the prompt is an argument", async () => {
     const command = { ...(await echoAgent()), promptFlag: "--print" };
     const r = await runAgent({ cwd: tmpdir(), prompt: Promise.resolve("hi"), command, timeoutMs: 10_000, onText: () => {} });
     expect(r.status).toBe("done");
     // On the command line, not stdin.
-    expect(JSON.parse(r.output).input).toBe("");
+    expect(JSON.parse(r.output.trim().split("\n").at(-1)!).input).toBe("");
   });
 
   it("has Claude wait for a stream-json message in dialogue, and Codex skip its summaries", () => {

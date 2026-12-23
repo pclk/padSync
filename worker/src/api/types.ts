@@ -23,6 +23,8 @@ export interface Env {
   FILES?: R2Bucket;
   /** The static frontend (`npm run build` at the repo root: out/). */
   ASSETS?: Fetcher;
+  /** Test-only flag ("1"): enables isolated test-* rooms, localhost WS origins, and /api/__test/*. Never set in cloudflare.config.ts. */
+  TEST_MULTI_ROOM?: string;
 }
 
 /** What an op gets: the room's database and its sockets. */

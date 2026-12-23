@@ -1,7 +1,7 @@
 import { defaultWorkflow, type Workflow, type Use, type SourceProposal, type Coverage } from "../../bridge/course-workflow";
 import { useLiveQuery } from "dexie-react-hooks";
 import { useEffect, useMemo, useSyncExternalStore } from "react";
-import { defaultPlan, handwritingSettings, learningSettings, inLectureGroup, selectedTopics, sourceSelection, syllabusKey } from "./source-plan";
+import { defaultPlan, handwritingSettings, isTextbook, learningSettings, inLectureGroup, selectedTopics, skippedBooks, sourceSelection, syllabusKey } from "./source-plan";
 import { DEFAULT_PROCESSING, processingFor, type Processing } from "./course-processing";
 import { describeEstimate, estimateRun } from "./pipeline-estimate";
 import { effectiveModels, modelChoiceFor, refreshPipelineModels, savePipelineModels, singleModel, taskSettings, validateModels,
@@ -20,8 +20,10 @@ import { studyOpen } from "./for-you";
 import { weekUrgency } from "./urgency";
 import type { FolderEntity } from "./types";
 import { planCourseRefresh } from "./course-refresh";
+import { putEntities } from "./store";
 import { saveCourseWake, canUseMacNative } from "./mac-native";
-import { keepAwake } from "./mac-app";
+import { inMacApp, keepAwake } from "./mac-app";
+import { requireNewestBuild } from "./newer-build";
 import { onRoomFrame, roomSocketOpen } from "./sync-socket";
 import { clearNotices, currentNotices, dismissNotice, showNotice, useCourseNotices, type CourseNotice, type NoticeLink } from "./course-notices";
 export { clearNotices, currentNotices, dismissNotice, showNotice, useCourseNotices, type CourseNotice, type NoticeLink };
@@ -420,7 +422,7 @@ async function processScheduled(job: CourseJob, folder: FolderEntity) {
     // A scan with only the same deferred files cannot improve this plan.
     if (context === report.deferredContext) return;
   }
-  await startPipeline(folder, "process", { plainFirst: false });
+  await startPipeline(folder, "process", { plainFirst: false }, { background: true });
 }
 
 // Both Sources UIs submit the exact files visible at click time. Keep
@@ -434,8 +436,13 @@ export async function processFilesNow(folder: FolderEntity, files: Record<string
   return startPipeline(folder,"process",{only:Object.keys(files),reusePending:true},{direct:files, week});
 }
 
-/** A pipeline step for a course, on the Mac. Proposing concepts clears the proposal waiting to be reviewed. */
-export async function startPipeline(folder: FolderEntity, step: PipelineStep, extra: Parameters<typeof requestPipeline>[2] = {}, opts: { chain?: number; processing?: Processing; workflow?: Workflow; approved?: ReadingPlan; direct?: Record<string,string>; week?: number } = {}) {
+/**
+ * A pipeline step for a course, on the Mac. Proposing concepts clears the proposal waiting to be reviewed.
+ * `background`: nobody pressed anything (a schedule, a refresh), so it doesn't wait for a reload.
+ */
+export async function startPipeline(folder: FolderEntity, step: PipelineStep, extra: Parameters<typeof requestPipeline>[2] = {}, opts: { background?: boolean; chain?: number; processing?: Processing; workflow?: Workflow; approved?: ReadingPlan; direct?: Record<string,string>; week?: number } = {}) {
+  // The Mac app updates its hidden page itself before it asks (mac/PadSyncMac/Sources/MacMaterialsView.swift).
+  if (!opts.background && !opts.chain && !inMacApp()) await requireNewestBuild();
   if (step === "assign") {
     const id = await queueAssignments(folder, extra.only);
     if (!id) throw new Error("No unassigned files to match. Check the approved topics and file selection.");
@@ -489,6 +496,10 @@ export async function startPipeline(folder: FolderEntity, step: PipelineStep, ex
   if (step !== "concepts") Object.assign(extra, learningSettings(plan));
   // A previous group's cached units must not enter planning, writing or a page rebuild either.
   const sources = (await courseSources(folder.id)).filter(s => step === "concepts" || inLectureGroup(plan, s.data.path));
+  if (step !== "concepts") {
+    const skipBooks = skippedBooks(sources, plan, selected.excludeBookPdfs);
+    if (skipBooks.length) extra.skipBooks = skipBooks;
+  }
   if (step === "process") {
     const direct = opts.direct;
     const selection = sourceSelection(sources, plan, folder.data.course!, extra.only, selected.excludeBookPdfs, !!direct);
@@ -680,6 +691,8 @@ async function finish(job: CourseJob, done: ServerJob) {
     return;
   }
   if (!result) throw new Error("The Mac's result couldn't be read. Is its bridge up to date?");
+  // A plan waiting for approval keeps the file list it was made for; the run after it says the same.
+  if (job.kind !== "plan" && result.books?.length) await markTextbooks(job.courseId, result.books);
   if (job.kind === "plan") {
     if (result.step !== "plan" || !result.sourcePlan || !job.review) throw new Error("Missing source plan. Update the Mac bridge.");
     const folder = await course(job.courseId);
@@ -764,6 +777,13 @@ async function finish(job: CourseJob, done: ServerJob) {
   showNotice(pipelineCompletionNotice(job, applied, await recordApplied(job.courseId, applied, result), result.skipped.length));
 }
 
+/** Which of the course's files the Mac found to be textbooks: they need no week from you. */
+async function markTextbooks(courseId: string, books: { id: string; fingerprint: string }[]) {
+  const found = new Map(books.map((b) => [b.id, b.fingerprint]));
+  const rows = (await courseSources(courseId)).filter((s) => found.get(s.id) === s.data.fingerprint && !isTextbook(s.data));
+  if (rows.length) await putEntities(rows.map((s) => ({ ...s, data: { ...s.data, textbook: s.data.fingerprint } })));
+}
+
 /** After a result is applied (at once, or once its preview is accepted): what the panels show. Returns the problems. */
 export async function recordApplied(courseId: string, applied: ApplySummary, result: PipelineResult): Promise<string[]> {
   const keys = courseKeys(courseId);
@@ -789,7 +809,7 @@ async function publishNew(job: CourseJob, since: number, delta: Awaited<ReturnTy
     const choice = control?.reviews?.[s.page.doc];
     if (choice === "reject" || choice === "hold" || (manual && choice !== "approve")) continue;
     if (s.page.onlySection || s.state !== "ready" || !freshJobs().some(j => j.id === job.id)) continue;
-    const plan = await planPage(job.courseId, s.page);
+    const plan = await planPage(job.courseId, s.page, undefined, job.id);
     if (!plan?.create) continue;
     const change = await writePagePlan(job.courseId, plan);
     if (s.warnings.length) showNotice({ tone: "error", message: change.title + " is available with warnings", href: sourcesHref(job.courseId, "pages"), action: "Review" });

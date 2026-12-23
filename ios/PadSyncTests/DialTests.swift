@@ -24,7 +24,7 @@ struct DialTests {
                 tool: { desk?.tool ?? ToolState() }, setTool: { desk?.tool = $0 }, undo: { desk?.did.append("undo") }, redo: { desk?.did.append("redo") },
                 canUndo: { desk?.undoable ?? false }, canRedo: { false }, prompts: { desk?.prompts ?? [] }, sendPrompt: { desk?.sent.append($0.id) },
                 close: { desk?.did.append("library") }, contents: { desk?.did.append("contents") }, syncStatus: { "Synced" },
-                pageMenu: { UIMenu() }, sectionSpan: { .section }, setSectionSpan: { _ in }, switchLassoShape: {}, pressDialogue: { desk?.did.append("dialogue") }
+                pageMenu: { UIMenu() }, sectionSpan: { .section }, setSectionSpan: { _ in }, switchLassoShape: { LassoShape.rectangle.toggle(); desk?.did.append("lasso") }, pressDialogue: { desk?.did.append("dialogue") }
             ), rail: rail)
             desk = self
             overlay.frame = CGRect(origin: .zero, size: size)
@@ -109,6 +109,42 @@ struct DialTests {
         #expect(desk.did == ["undo", "undo"] && desk.overlay.dialView != nil)
         try desk.tapItem(.library)
         #expect(desk.did.last == "library" && desk.overlay.dialView == nil)
+    }
+
+    /// One tap flips freehand and rectangle, and the dial goes back to the tool in use.
+    @Test func tappingTheLassoFlipsItsShapeAndKeepsTheTool() throws {
+        let saved = LassoShape.rectangle
+        defer { LassoShape.rectangle = saved }
+        LassoShape.rectangle = false
+        let desk = Desk()
+        desk.tool.kind = .highlighter
+        desk.tap()
+        try desk.tapItem(.more)
+        for rectangle in [true, false] {
+            try desk.tapItem(.tool(.lasso))
+            #expect(LassoShape.rectangle == rectangle && desk.tool.kind == .highlighter)
+            let s = try #require(desk.overlay.dialView?.state)
+            #expect(s.items[s.shown].action == .tool(.highlighter))
+            #expect(s.items.first { $0.action == .tool(.lasso) }?.symbol == LassoShape.symbol)
+        }
+        // A drag does the same, and closes as it does for any tool.
+        try desk.drag(to: .tool(.lasso), wait: 0.2)
+        #expect(LassoShape.rectangle && desk.tool.kind == .highlighter && desk.overlay.dialView == nil)
+        #expect(desk.did == ["lasso", "lasso", "lasso"])
+    }
+
+    /// Only the tool in use is marked when the dial opens: Ask AI looks like the rest until picked.
+    @Test func askAILooksLikeTheRestUntilItsPicked() throws {
+        let desk = Desk()
+        desk.tap()
+        let buttons = { desk.overlay.dialView?.subviews.compactMap { $0 as? DialButton } ?? [] }
+        let button = { (a: DialAction) in try #require(buttons().first { $0.item.action == a }) }
+        var ask = try button(.ask), more = try button(.more)
+        #expect(ask.look == .plain && ask.tintColor == more.tintColor)
+        try desk.tapItem(.ask)
+        ask = try button(.ask)
+        more = try button(.more)
+        #expect(ask.look == .chosen && ask.tintColor != more.tintColor)
     }
 
     @Test func oneDragPicksAToolAndItsColour() throws {

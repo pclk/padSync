@@ -195,7 +195,7 @@ export interface QueueCounts {
  * What to review now: due cards first (most overdue first), then new cards up to the day's
  * allowance, in the order they were made. Suspended cards never come up.
  *
- * The allowance is one per device per day across every notebook (docs/native-app-plan.md §11,
+ * The allowance is one per device per day across every notebook (native app plan §11,
  * decision 6): `introducedToday` counts new prompts first answered today in all decks, so reviewing
  * one deck and then another doesn't double it. Without it, only `cards`' own count is known.
  */

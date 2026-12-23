@@ -25,7 +25,13 @@ struct SourceEffort: View {
         let options = [""] + model.effortOptions
         let columns = compact && options.count > 4 ? (options.count + 1) / 2 : options.count
         VStack(alignment: .leading, spacing: 8) {
-            Text("Reasoning effort").font(Pad.smMedium)
+            HStack(alignment: .firstTextBaseline) {
+                Text("Reasoning effort").font(Pad.smMedium)
+                Spacer(minLength: 4)
+                if let level = model.defaultEffort, model.effortOptions.contains(level) {
+                    Text("Model default · " + Self.name(level)).font(Pad.xs).foregroundStyle(Pad.textMuted)
+                }
+            }
             if !value.isEmpty && !options.contains(value) {
                 Text(Self.name(value) + " is unavailable. Choose another level.").font(Pad.xs).foregroundStyle(Pad.amber700)
             }

@@ -20,7 +20,8 @@ can start it with `-webShell`. For pen, highlighter and eraser tools use **Write
 
 The native store keeps its own [[WebSocket|websocket]] even when the web editor
 is closed. Hidden browser tabs close their sync socket. The app parks loaded web
-views to limit throttling. See `docs/mac-app-plan.md` for timing measurements.
+views to limit throttling. *Keeping the page awake*, below,
+has the timings.
 
 The Dock badge counts pending card approvals. When the app is out of view,
 notifications report completed jobs, replies and cards awaiting approval.
@@ -105,6 +106,17 @@ click-through (`alphaValue = 0`, `ignoresMouseEvents`). Parking excludes it from
 Mission Control, window cycling and the Window menu. WebKit still considers it onscreen, avoiding
 throttling. The page receives `padsyncCovered` and `padsync-native-cover`,
 an event named for the hybrid iPad app. Restore via Dock, menu bar, notification, link or Handoff.
+
+Measured on macOS 27 in December 2026, with a test page that received a socket
+message every 500 ms and ran a 250 ms timer:
+
+| Window | Timers | Frames | Socket |
+| --- | --- | --- | --- |
+| In front | as asked | 60–85 a second | on time |
+| Minimised, covered or hidden, first 4 minutes | at most 1 a second | none | on time |
+| Minimised, after about 4 minutes | gaps up to 11 s | none | held, then delivered in a burst when shown |
+| Covered, with occlusion detection off | as asked | 60 a second | on time |
+| **Parked** for 5 minutes | 1 a second after the first minute | about 30 a second | on time |
 
 | You do | The app |
 | --- | --- |
@@ -204,8 +216,10 @@ device's work. See `mac/PadSyncMacTests/NotebookEditingTests.swift`.
   also sends PDFs imported before this was the default. A single PDF can become a problem sheet
   with paired solutions. Notebook entries, extracted text, HTML and EPUB content still sync
   when signed in. EPUBs go to Books.
-- **Read** with ⇧⌘F to filter Contents by title or page number. Page previews use the
-  canvas cache. In narrow windows, Contents opens over the page. **Fit Width** keeps
+- **Read** with only the page and the chat in the window. Rest the pointer on the top edge for the
+  notebook's bar and the window's own buttons (`TopEdgeBar.swift`). With VoiceOver the bar stays. ⌘J
+  shows or hides the chat. ⇧⌘F filters Contents by title or page number, over the page. Page previews
+  use the canvas cache. **Fit Width** keeps
   the page edges visible as you resize the window or toggle Chat. Manual zoom turns it off.
   Chat remembers its width. Resume restores the page,
   offset, conversation and selected ink. Recordings open at the saved time with playback
@@ -214,11 +228,15 @@ device's work. See `mac/PadSyncMacTests/NotebookEditingTests.swift`.
   positions received through the server across page boundaries. Click **Local** or **Server**
   beside **Follow iPad** to change the connection. With **Notebook connection** set to
   **Automatic** in **Settings → Performance**, a nearby iPad can send ink and scrolling at
-  up to 120 updates per second and fetch shared PDFs from this Mac. The viewport outline shows which part is on
-  the iPad. Scroll here to pause following, then use Resume to rejoin it.
+  up to 120 updates per second and fetch shared PDFs from this Mac. The orange outline shows which part is on
+  the iPad. The chat starts with that part, wherever this window has scrolled
+  (`MacNotebookModel.iPadScreen`). Scroll here to pause following, then use Resume to rejoin it.
 - **Review AI results** in the chat. Inspect proposed card and page changes before applying
   them. If another device edited an item, reload the review before trying again.
-- **Export as PDF** with ⌘E. A missing PDF or failed page stops export so you can
+- **Open a drop-down** on a printed page by clicking it. `NotebookFold.swift` shows what's behind it,
+  pictures included, in a popover, and the page keeps its layout.
+- **Export as PDF** with ⌘E. After each page that has drop-downs comes a page with all of them
+  opened. A missing PDF or failed page stops export so you can
   retry without saving an incomplete document. `MacPDFPageCache.swift` serialises
   drawing for each PDF document.
 - **Account** offers sync recovery and **Manage devices**. Signing out another device stops
@@ -258,7 +276,8 @@ preferences that belong to the optional writing editor.
 - **Printed layouts.** `mac/PadSyncMac/Web/ArtifactMaker.swift` runs the bundled
   renderer at canonical width in two dedicated offscreen web views. Native
   callers use the vector PDF bytes and geometry directly. Web callers receive
-  base64 via `padsyncMacArtifact`. See [The iOS app](#md-the-ios-app).
+  base64 via `padsyncMacArtifact`. WebKit splits a page over 14,400 units into
+  several, so taller ones are printed in strips and joined into one. See [The iOS app](#md-the-ios-app).
 
 ## Building and testing
 

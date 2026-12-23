@@ -1,7 +1,7 @@
 // Inside the Mac app (mac/), the web app runs in a WKWebView in the app's window. The app injects
 // `window.padsyncMac` and listens on the `padsyncMac` message handler. Unlike the iPad app it adds no
 // native screens: it keeps the page working while its window is out of sight, shows notifications
-// and a Dock badge, and opens padsync:// links (docs/mac-app-plan.md). In a browser every function
+// and a Dock badge, and opens padsync:// links (docs/developer/06-mac-app.md). In a browser every function
 // in this file does nothing, and the page behaves exactly as it always has.
 
 interface MacHandler { postMessage(message: unknown): void }

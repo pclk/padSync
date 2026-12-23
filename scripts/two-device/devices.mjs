@@ -9,6 +9,25 @@ import { findChrome, syncFields } from "./lib.mjs";
 export const BASE = process.env.BASE ?? "http://localhost:8787";
 // Must match SESSION_SECRET in worker/.dev.vars.
 const SECRET = process.env.SESSION_SECRET ?? "local-session-secret-for-testing-only";
+const TEST_ROOM_RE = /^test-[a-z0-9_-]{1,60}$/;
+
+/** Fast sync config for isolated E2E rooms (scenarios testing Saver/default timing opt out). */
+export const FAST_SYNC_CONFIG = { debounceMs: 50, editSyncMs: 0, followMs: 33, liveInkMs: 33 };
+
+const wsState = new WeakMap();
+function trackWs(page) {
+  const st = { open: false, frames: 0 };
+  wsState.set(page, st);
+  page.on("websocket", (ws) => {
+    try {
+      if (!new URL(ws.url()).pathname.endsWith("/ws")) return;
+    } catch { return; }
+    const cur = { open: true, frames: 0 };
+    wsState.set(page, cur);
+    ws.on("framereceived", () => { cur.frames++; });
+    ws.on("close", () => { cur.open = false; });
+  });
+}
 
 /** A Chromium to drive: $CHROME, else Playwright's own for this platform, else the newest one it has downloaded. */
 export function chrome() {
@@ -20,9 +39,16 @@ export function chrome() {
 
 const b64url = (buf) => Buffer.from(buf).toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 /** A padsync_session cookie as worker/src/api/router.ts signs it. */
-export function sessionToken(login = "pclk") {
+export function sessionToken(login = process.env.PADSYNC_TEST_ROOM ?? "pclk") {
   const payload = b64url(JSON.stringify({ login, exp: Date.now() + 86_400_000 }));
   return `${payload}.${b64url(crypto.createHmac("sha256", SECRET).update(payload).digest())}`;
+}
+
+/** Generates a unique isolated room name matching worker/src/auth.ts TEST_ROOM_RE. */
+export function makeRoomName(name = "run") {
+  const slug = String(name).toLowerCase().replace(/[^a-z0-9_-]/g, "-").slice(0, 36) || "run";
+  const rand = crypto.randomBytes(4).toString("hex");
+  return `test-${slug}-${rand}`;
 }
 
 // One browser per suite. Each device gets a new cookie jar, IndexedDB and service worker.
@@ -30,27 +56,47 @@ export function browserServer({ headed = !!process.env.HEADED } = {}) {
   return chromium.launchServer({ executablePath: chrome(), headless: !headed, host: "127.0.0.1" });
 }
 
-async function group(names) {
-  const browser = process.env.PADSYNC_BROWSER_WS
-    ? await chromium.connect(process.env.PADSYNC_BROWSER_WS)
-    : await chromium.launch({ executablePath: chrome(), headless: !process.env.HEADED });
-  try {
-    const clients = await Promise.all(names.map(async (name) => {
-      const phone = name === "iphone";
-      const ctx = await browser.newContext(name === "mac" ? { viewport: { width: 1512, height: 945 } } : {
+function contextOptions(name) {
+  const phone = name === "iphone";
+  return name === "mac"
+    ? { viewport: { width: 1512, height: 945 } }
+    : {
         viewport: phone ? { width: 390, height: 844 } : { width: 1376, height: 1032 },
         hasTouch: true,
-        userAgent: phone ? "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1" : "Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1",
-      });
-      await ctx.addCookies([{ name: "padsync_session", value: sessionToken(), url: BASE }]);
-      const page = await ctx.newPage();
-      page.on("pageerror", (e) => console.error(`[${name}] page error: ${e.message}`));
-      return { ctx, page };
-    }));
-    // For connect(), close disconnects only this client and disposes its contexts.
-    return { clients, close: () => browser.close() };
+        userAgent: phone
+          ? "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1"
+          : "Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1",
+      };
+}
+
+async function openContexts(browser, names, { base = BASE, login } = {}) {
+  const tok = sessionToken(login);
+  const clients = await Promise.all(names.map(async (name) => {
+    const ctx = await browser.newContext(contextOptions(name));
+    await ctx.addCookies([{ name: "padsync_session", value: tok, url: base }]);
+    const page = await ctx.newPage();
+    trackWs(page);
+    page.on("pageerror", (e) => console.error(`[${name}] page error: ${e.message}`));
+    return { ctx, page };
+  }));
+  return clients;
+}
+
+async function group(names, opts = {}) {
+  const browser = opts.browser
+    ?? (process.env.PADSYNC_BROWSER_WS
+      ? await chromium.connect(process.env.PADSYNC_BROWSER_WS)
+      : await chromium.launch({ executablePath: chrome(), headless: !process.env.HEADED }));
+  const ownsBrowser = !opts.browser;
+  try {
+    const clients = await openContexts(browser, names, opts);
+    // For shared browser, close only disposes this group's contexts.
+    const close = ownsBrowser
+      ? () => browser.close()
+      : () => Promise.all(clients.map((c) => c.ctx.close().catch(() => {})));
+    return { clients, close };
   } catch (error) {
-    await browser.close();
+    if (ownsBrowser) await browser.close();
     throw error;
   }
 }
@@ -82,14 +128,13 @@ export const rows = (page, notebookId, kind) => page.evaluate(([nb, k]) => new P
 
 export const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
-/** Polls `check` until it returns something truthy; the value and how long it took, or null after `ms`. */
-/** Waits until the page's service worker has installed the build (it fetches all of it first, which
- *  takes a while on a slow runner) and controls the page: only then does the page load offline. */
+/** Waits until the page's service worker has installed the build and controls the page. */
 export async function offlineReady(page, ms = 60_000) {
   await page.waitForFunction(async () => (await navigator.serviceWorker.ready) && !!navigator.serviceWorker.controller, null, { timeout: ms });
 }
 
-export async function until(check, ms = 10_000, pollMs = 75) {
+/** Polls `check` until it returns something truthy; the value and how long it took, or null after `ms`. */
+export async function until(check, ms = 10_000, pollMs = 25) {
   const t0 = Date.now();
   while (Date.now() - t0 < ms) {
     const v = await check();
@@ -99,9 +144,16 @@ export async function until(check, ms = 10_000, pollMs = 75) {
   return null;
 }
 
+/** Waits until the page's sync WebSocket is open (and optionally has received its first reply). */
+export const waitForWs = (page, ms = 10_000, { synced = true } = {}) =>
+  until(() => {
+    const st = wsState.get(page);
+    return !!st && st.open && (!synced || st.frames >= 1);
+  }, ms, 20);
+
 /** Imports a file from the Library and returns the new notebook's id. */
-export async function importFile(page, file) {
-  await page.goto(BASE + "/", { waitUntil: "load" });
+export async function importFile(page, file, base = BASE) {
+  await page.goto(base + "/", { waitUntil: "load" });
   // Wait for initial sync to finish (or the toolbar Import button to appear) so an empty-library
   // inline dropbox doesn't unmount mid-setInputFiles when synced notebooks arrive and move Import
   // behind its toolbar button.
@@ -117,14 +169,21 @@ export async function importFile(page, file) {
   return new URL(page.url()).searchParams.get("id");
 }
 
+/** Rests the pointer on the desktop notebook's top (or left) edge, where its bar (or tools) wait out of sight. */
+export async function restOnEdge(page, edge = "top") {
+  const { width, height } = page.viewportSize();
+  await page.mouse.move(...(edge === "top" ? [width / 2, 2] : [2, height / 2]));
+  await wait(400);
+}
+
 /** The index of the first section showing below the top bar. */
 export const sectionOnScreen = (page) =>
   page.evaluate(() => [...document.querySelectorAll("[data-section-slot]")].findIndex((e) => e.getBoundingClientRect().bottom > 80));
 
-async function syncConfigCall(method, body) {
-  const res = await fetch(`${BASE}/api/sync-config`, {
+async function syncConfigCall(method, body, { base = BASE, login } = {}) {
+  const res = await fetch(`${base}/api/sync-config`, {
     method,
-    headers: { "content-type": "application/json", cookie: `padsync_session=${sessionToken()}` },
+    headers: { "content-type": "application/json", cookie: `padsync_session=${sessionToken(login)}` },
     ...(body ? { body: JSON.stringify(body) } : {}),
   });
   if (!res.ok) throw new Error(`${method} /api/sync-config: ${res.status} ${await res.text()}`);
@@ -135,17 +194,17 @@ async function syncConfigCall(method, body) {
  * Sets the room's sync config to `patch` and returns `restore()`, which puts back what it was. The
  * caller runs it in `finally`; an interrupted run (Ctrl-C) restores it too.
  */
-export async function setSyncConfig(patch) {
-  const saved = syncFields(await syncConfigCall("GET"));
+export async function setSyncConfig(patch, opts = {}) {
+  const saved = syncFields(await syncConfigCall("GET", undefined, opts));
   let restored = null;
-  const restore = () => (restored ??= syncConfigCall("PUT", saved).then(() => undefined));
+  const restore = () => (restored ??= syncConfigCall("PUT", saved, opts).then(() => undefined));
   const onSignal = (signal) => {
     restore().catch((e) => console.error(`Couldn't restore the sync config: ${e.message}`)).finally(() => process.exit(signal === "SIGINT" ? 130 : 143));
   };
   process.once("SIGINT", onSignal);
   process.once("SIGTERM", onSignal);
   try {
-    await syncConfigCall("PUT", patch);
+    await syncConfigCall("PUT", patch, opts);
   } catch (e) {
     await restore().catch(() => {});
     throw e;
@@ -161,4 +220,146 @@ export async function setSyncConfig(patch) {
       process.exitCode = 1;
     }
   };
+}
+
+/**
+ * Creates an isolated room handle backed by a test-* login (when running in suite.mjs or when
+ * PADSYNC_TEST_ROOM is set), optionally sharing a parent Playwright Browser instance.
+ */
+export async function createRoom(name, opts = {}) {
+  const base = opts.base ?? BASE;
+  const login = opts.login ?? (opts.browser ? makeRoomName(name) : (process.env.PADSYNC_TEST_ROOM || "pclk"));
+  const token = sessionToken(login);
+  const isTestRoom = TEST_ROOM_RE.test(login);
+  const browser = opts.browser ?? null;
+  const withOfflineSlot = opts.withOfflineSlot ?? ((fn) => fn());
+  const closers = [];
+
+  if (opts.fastSync !== false) {
+    const patch = typeof opts.fastSync === "object" && opts.fastSync ? opts.fastSync : FAST_SYNC_CONFIG;
+    if (isTestRoom) {
+      await syncConfigCall("PUT", patch, { base, login });
+    } else {
+      closers.push(await setSyncConfig(patch, { base, login }));
+    }
+  }
+
+  const headers = (extra = {}, { bearer } = {}) => ({
+    "content-type": "application/json",
+    ...(bearer
+      ? { authorization: `Bearer ${bearer}`, ...(isTestRoom ? { "x-padsync-test-room": login } : {}) }
+      : { cookie: `padsync_session=${token}` }),
+    ...extra,
+  });
+
+  async function api(urlPath, init = {}) {
+    const { bearer, headers: extraHeaders, ...rest } = init;
+    const res = await fetch(base + urlPath, {
+      ...rest,
+      headers: headers(extraHeaders, { bearer }),
+    });
+    const text = await res.text();
+    if (!res.ok) throw new Error(`${rest.method ?? "GET"} ${urlPath}: ${res.status} ${text}`);
+    return text ? JSON.parse(text) : null;
+  }
+
+  async function openDevices({ phone = false, withPhone = false } = {}) {
+    const g = await group(["mac", phone ? "iphone" : "ipad", ...(withPhone ? ["iphone"] : [])], { browser, base, login });
+    closers.push(g.close);
+    const [macClient, ipadClient, extra] = g.clients;
+    return { mac: macClient, ipad: ipadClient, ...(extra ? { phone: extra } : {}), close: g.close };
+  }
+
+  async function openOne(role) {
+    const g = await group([role], { browser, base, login });
+    closers.push(g.close);
+    return { ...g.clients[0], close: g.close };
+  }
+
+  async function upload(bytes, fileName, notebookId, uploadOpts = {}) {
+    const { upload: uploadPdf } = await import("./pdf-fixture.mjs");
+    return uploadPdf(bytes, fileName, notebookId, { ...uploadOpts, base, login });
+  }
+
+  async function close() {
+    const list = closers.splice(0).reverse();
+    for (const fn of list) {
+      try { await fn(); } catch { /* ignore cleanup error */ }
+    }
+  }
+
+  return {
+    login,
+    token,
+    base,
+    browser,
+    isTestRoom,
+    headers,
+    api,
+    setSyncConfig: (patch) => setSyncConfig(patch, { base, login }),
+    devices: openDevices,
+    mac: () => openOne("mac"),
+    ipad: () => openOne("ipad"),
+    importFile: (page, file) => importFile(page, file, base),
+    offlineReady: (page, ms) => withOfflineSlot(() => offlineReady(page, ms)),
+    withOfflineSlot,
+    waitForWs,
+    upload,
+    close,
+  };
+}
+
+/**
+ * Seeds a notebook and its HTML sections directly through POST /api/sync, bypassing the Library
+ * file-importer UI for scenarios that don't test importing.
+ */
+export async function seedNotebook(room, { id, title, doc, width, folderId, sections, extraChanges = [] }) {
+  const t = Date.now();
+  const nbId = id ?? `nb-${t}-${crypto.randomBytes(3).toString("hex")}`;
+  let seq = 0;
+  const hlc = () => `${t}-${String(++seq).padStart(4, "0")}-seed`;
+  const changes = [
+    ...extraChanges.map((c) => ({ ...c, hlc: c.hlc ?? hlc() })),
+    {
+      id: nbId,
+      kind: "notebook",
+      notebookId: nbId,
+      parentId: "",
+      deleted: 0,
+      hlc: hlc(),
+      data: {
+        title,
+        createdAt: t,
+        ...(doc ? { doc } : {}),
+        ...(folderId ? { folderId } : {}),
+      },
+    },
+    ...sections.map((s, i) => ({
+      id: s.id ?? `${nbId}-s${i + 1}`,
+      kind: "section",
+      notebookId: nbId,
+      parentId: "",
+      deleted: 0,
+      hlc: hlc(),
+      data: {
+        order: i,
+        title: s.title,
+        blocks: [],
+        template: "dots",
+        createdAt: t,
+        minHeight: s.minHeight ?? 500,
+        html: {
+          body: s.body,
+          css: s.css ?? "",
+          ...(s.concept ? { concept: s.concept } : {}),
+          ...(s.width ?? width ? { width: s.width ?? width } : {}),
+        },
+      },
+    })),
+  ];
+  await room.api("/api/sync", {
+    method: "POST",
+    body: JSON.stringify({ since: 0, events: [], changes }),
+  });
+  return { id: nbId, sectionIds: changes.filter((c) => c.kind === "section").map((c) => c.id) };
 }

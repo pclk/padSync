@@ -9,6 +9,7 @@ import { homedir, tmpdir } from "node:os";
 import { basename, dirname, extname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ACCOUNT_RE, type CatalogAccount } from "./catalog.ts";
+import { EFFORTS } from "./model-efforts.ts";
 import type { LecternConfig } from "./lectern.ts";
 import type { SourcesConfig } from "./sources.ts";
 import type { CalendarConfig } from "./calendar.ts";
@@ -780,11 +781,6 @@ export interface AgentCommand {
 }
 
 const MODEL_RE = /^[A-Za-z0-9][A-Za-z0-9._:[\]-]{0,79}$/;
-const EFFORTS: Record<Agent, string[]> = {
-  claude: ["low", "medium", "high", "xhigh", "max"],
-  codex: ["low", "medium", "high", "xhigh", "max", "ultra"],
-  antigravity: ["low", "medium", "high", "xhigh", "max"],
-};
 
 /**
  * A spoken dialogue turn's effort, over the chat's: the reply is a few spoken sentences, and every
@@ -1341,6 +1337,11 @@ export class BridgeApi {
     return this.call<{ rows: {data: string}[] }>("POST", `/api/bridge/jobs/${encodeURIComponent(jobId)}/workspace`, { ...this.lease(jobId), key, data }, { timeoutMs: 8000 });
   }
 
+  /** Pictures of a course run's pages, named by content; the pages carry only their names (bridge/pictures.ts). */
+  pictures(jobId: string, pictures: { id: string; mime: string; data: string }[]) {
+    return this.call<{ ok: true }>("POST", `/api/bridge/jobs/${encodeURIComponent(jobId)}/pictures`, { ...this.lease(jobId), pictures });
+  }
+
   steps(jobId: string, steps: unknown[]) {
     return this.call<{ ok: true }>("POST", `/api/bridge/jobs/${encodeURIComponent(jobId)}/steps`, { ...this.lease(jobId), steps });
   }
@@ -1403,6 +1404,21 @@ export async function deliverFinal(api: Pick<BridgeApi, "update">, jobId: string
         const t = setTimeout(resolve, wait);
         opts.signal?.addEventListener("abort", () => (clearTimeout(t), resolve()), { once: true });
       });
+    }
+  }
+}
+
+/**
+ * Sends a course run's pictures, again after a dropped connection: their names are their contents, so a
+ * repeat changes nothing. An hour's run doesn't end over a few minutes without a network.
+ */
+export async function sendPictures(send: () => Promise<unknown>, signal?: AbortSignal, waits = [1000, 4000, 10_000, 30_000, 60_000, 120_000]) {
+  for (let i = 0; ; i++) {
+    try {
+      return await send();
+    } catch (e) {
+      if (signal?.aborted || i >= waits.length || !isTransient(e)) throw e;
+      await new Promise((r) => setTimeout(r, waits[i]));
     }
   }
 }

@@ -75,6 +75,16 @@ export type JobOptions = z.infer<typeof jobOptionsSchema>;
 export const MAX_RESULT_FILES = 20;
 export const MAX_RESULT_BYTES = 2_000_000;
 
+/** A course run's pictures: base64 characters in one request or answer, and in one run (about a term's weeks). */
+export const PICTURE_BATCH_CHARS = 1_800_000;
+export const MAX_RUN_PICTURE_CHARS = 160_000_000;
+export const pictureId = z.string().regex(/^[0-9a-f]{32}$/);
+export const picturesSchema = z.array(z.object({
+  id: pictureId, mime: z.enum(["image/webp", "image/jpeg", "image/png"]),
+  data: z.string().min(1).max(PICTURE_BATCH_CHARS).regex(/^[A-Za-z0-9+/]+=*$/, "base64 only"),
+}).strict()).min(1).max(60).refine(ps => ps.reduce((n, p) => n + p.data.length, 0) <= PICTURE_BATCH_CHARS, "too many pictures in one request");
+export type RunPicture = z.infer<typeof picturesSchema>[number];
+
 export const jobFileSchema = z
   .object({
     path: z.string().regex(BUNDLE_PATH_RE, "path: letters, digits, . _ - and one folder; no leading dot"),
@@ -487,6 +497,7 @@ export const jobs: Area = {
   housekeeping(room: RoomContext) {
     const now = room.now();
     room.sql.exec("delete from pipeline_artifacts where job_id not in (select id from jobs where finished_at is null or finished_at >= ?)", now - STEP_DAYS * 86_400_000);
+    room.sql.exec("delete from pipeline_pictures where job_id not in (select id from jobs where finished_at is null or finished_at >= ?)", now - STEP_DAYS * 86_400_000);
     room.sql.exec("delete from job_subtasks where job_id not in (select id from jobs)");
     // A course run's AI steps are its receipts: kept 30 days after it finished.
     room.sql.exec(
@@ -500,6 +511,32 @@ export const jobs: Area = {
     room.sql.exec("delete from job_inputs where job_id not in (select id from jobs where status in ('uploading', 'queued', 'running'))");
   },
   ops: {
+    /** The bridge's half: keeps a running course run's pictures. Null: not this claim's job, or full. */
+    addPictures(room: RoomContext, a: { id: string; deviceId: string; claimId?: string; pictures: RunPicture[] }) {
+      const job = room.sql.exec<JobRow>("select claimed_by, claim_id, status from jobs where id = ? and kind = 'pipeline'", a.id).toArray()[0];
+      if (!job || job.claimed_by !== a.deviceId || job.claim_id !== a.claimId || job.status !== "running") return null;
+      let size = room.sql.exec<{ n: number }>("select coalesce(sum(size),0) n from pipeline_pictures where job_id=?", a.id).toArray()[0].n;
+      for (const p of a.pictures) {
+        size += p.data.length;
+        if (size > MAX_RUN_PICTURE_CHARS) return null;
+        // Named by its content: the same picture sent again is the same row.
+        room.sql.exec("insert or ignore into pipeline_pictures values(?,?,?,?,?)", a.id, p.id, p.mime, p.data, p.data.length);
+      }
+      return { ok: true };
+    },
+    /** The app's half: as many of the asked-for pictures as fit one answer; it asks again for the rest. */
+    pictures(room: RoomContext, a: { id: string; ids: string[] }) {
+      const out: Record<string, { mime: string; data: string }> = {};
+      let chars = 0;
+      for (const id of a.ids) {
+        const row = room.sql.exec<{ size: number }>("select size from pipeline_pictures where job_id=? and id=?", a.id, id).toArray()[0];
+        if (!row) continue;
+        if (chars && chars + row.size > PICTURE_BATCH_CHARS) break;
+        chars += row.size;
+        out[id] = room.sql.exec<{ mime: string; data: string }>("select mime, data from pipeline_pictures where job_id=? and id=?", a.id, id).toArray()[0];
+      }
+      return { pictures: out };
+    },
     workspace(room: RoomContext, a: { id: string; deviceId?: string; claimId?: string; key?: string; data?: string; since?: number }) {
       const job = room.sql.exec<JobRow>("select id, thread_id, claimed_by, claim_id, status from jobs where id = ? and kind = 'pipeline'", a.id).toArray()[0];
       if (!job) return null;
@@ -900,6 +937,15 @@ export const jobs: Area = {
         const since = Number(ctx.url.searchParams.get("since"));
         const r = await ctx.room("jobs", "workspace", { id: ctx.params.id, key: ctx.url.searchParams.get("key") || undefined, since: Number.isSafeInteger(since) ? since : 0 });
         return r ? json(r) : error(404, "No pipeline run");
+      },
+    },
+    {
+      // Pictures of a course run's pages, by name (src/lib/run-pictures.ts).
+      method: "GET", path: "/api/jobs/:id/pictures", auth: "session",
+      async handler(ctx) {
+        const ids = z.array(pictureId).min(1).max(100).safeParse((ctx.url.searchParams.get("ids") ?? "").split(","));
+        if (!ids.success) return error(400, "Invalid picture names");
+        return json(await ctx.room("jobs", "pictures", { id: ctx.params.id, ids: ids.data }));
       },
     },
     {

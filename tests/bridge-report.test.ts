@@ -3,7 +3,7 @@ import { compareMetrics, conceptReport, coverageOf, leadsFor, metricsOf, reading
 import type { PageUnit } from "../bridge/pages";
 import type { Composed } from "../bridge/compose";
 
-// What a course run made and took out (bridge/report.ts, docs/course-generation-plan.md 0.1, 1.1, 2.1).
+// What a course run made and took out (bridge/report.ts, course generation plan 0.1, 1.1, 2.1).
 
 const unit = (id: string, o: Partial<PageUnit> = {}): PageUnit => ({
   id, kind: "passage", concepts: ["C1"], quote: "word ".repeat(100).trim(), sourceId: "s", sourceName: "Notes.pdf", sourcePath: "Week 1/Notes.pdf", sourceClass: "readable", ...o,
@@ -25,7 +25,7 @@ describe("coverage", () => {
     const near = [{ id: "C0", label: "Sets", units: [unit("e", { concepts: ["C0"], kind: "problem", solution: "s" })] }];
     expect(leadsFor(["intuition", "example", "definition"], { own, shown: new Set(["shown"]), near })).toEqual([
       { role: "intuition", unit: { id: "hidden", sourceName: "Notes.pdf", page: 4 } },
-      { role: "example", concept: { id: "C0", label: "Sets" } },
+      { role: "example", concept: { id: "C0", label: "Sets" }, unit: { id: "e", sourceName: "Notes.pdf" } },
       { role: "definition" },
     ]);
   });

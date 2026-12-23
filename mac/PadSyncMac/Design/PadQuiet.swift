@@ -1,7 +1,7 @@
 import SwiftUI
 
 // The shared pieces behind the owner's "quiet" rules (docs/developer/00-philosophy.md, principle 5;
-// docs/ui-redesign-plan.md, step 3). Each has a web twin in src/components/Quiet.tsx.
+// UI redesign plan, step 3). Each has a web twin in src/components/Quiet.tsx.
 
 // MARK: - Undo toast (P-08, P-19)
 

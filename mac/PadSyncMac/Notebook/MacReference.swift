@@ -62,8 +62,8 @@ struct MacRecording: View {
                 PadInlineError(message: "Recording unavailable at " + Citations.clock(reference["t"]?.jsNumber ?? 0) + ". Check the bridge and the original recording.",
                                fixTitle: "Retry") { retry += 1 }
             } else if let player {
-                VideoPlayer(player: player).frame(height: playerHeight)
-            } else { ProgressView("Opening recording…").controlSize(.small) }
+                PadPlayer(player: player).frame(height: playerHeight)
+            } else { ProgressView("Opening recording…") }
         }
         .frame(maxWidth: .infinity)
         .task(id: retry) {
@@ -106,7 +106,7 @@ struct MacSessionBar: View {
                     }.lineLimit(1)
                     Button { model.lecture = nil } label: { Image(systemName: "xmark") }.help("Close recording")
                 }
-            }.buttonStyle(.borderless)
+            }.buttonStyle(.pad(.ghost, small: true))
             if let lecture = model.lecture, expanded {
                 MacRecording(reference: lecture, playerHeight: 185).id(lecture.serialized())
             }

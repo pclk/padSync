@@ -1,7 +1,7 @@
 import Foundation
 import PadModel
 
-/// A section's canonical layout (docs/native-app-plan.md §6.2, step 4.3): the vector PDF of its
+/// A section's canonical layout (native app plan §6.2, step 4.3): the vector PDF of its
 /// printed content as its first producer drew it, and the geometry that goes with it. Every device
 /// with ink on that layout revision (PadModel.LayoutRevision) draws this one.
 public struct ArtifactGeometry: Sendable, Equatable {
@@ -53,6 +53,22 @@ public struct ArtifactGeometry: Sendable, Equatable {
         text = (json["text"]?.array ?? []).compactMap { r in
             guard let x = r["x"]?.double, let y = r["y"]?.double, let w = r["w"]?.double, let h = r["h"]?.double, let t = r["t"]?.string else { return nil }
             return TextRun(x: x, y: y, w: w, h: h, t: t)
+        }
+    }
+
+    /// A drop-down on the page: where its summary is, and which of the page's drop-downs it is.
+    public struct Fold: Sendable, Equatable {
+        public var x: Double, y: Double, w: Double, h: Double
+        /// Its place among the page's `<summary>`s (PageFold.read, src/lib/page-folds.ts `foldAt`).
+        public var n: Int
+        public var title: String
+    }
+
+    /// The drop-downs that show on the page. Every summary was measured, in the page's order; one
+    /// inside a closed drop-down has no size, and opens inside the other's card.
+    public var folds: [Fold] {
+        actions.filter { $0.kind == "fold" }.enumerated().compactMap { n, a in
+            a.w > 0 && a.h > 0 ? Fold(x: a.x, y: a.y, w: a.w, h: a.h, n: n, title: a.data["text"]?.string ?? "") : nil
         }
     }
 
