@@ -9,6 +9,8 @@ struct LibraryContentView: View {
     /// The folder shown ("" = the top level).
     let folder: String
     var onOpenFolder: (String) -> Void
+    /// Opens the Archive from the top level, where no sidebar lists it (the iPhone).
+    var onOpenArchive: (() -> Void)?
 
     @AppStorage("padsync.library.sort") private var sortRaw = LibrarySort.recent.rawValue
     @AppStorage("padsync.library.listView") private var listView = false
@@ -51,6 +53,14 @@ struct LibraryContentView: View {
         let notebooks = library.notebooks(in: folder, query: query, sort: sort, alsoMatching: handwritingMatches)
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
+                if query.isEmpty, let gone = Library.folderPath(folder, folders: library.folderMap).first(where: { $0.archivedAt != nil }) {
+                    HStack {
+                        Label("“\(gone.name)” is archived", systemImage: "archivebox").foregroundStyle(Color.quiet)
+                        Spacer()
+                        if !model.isPhone { Button("Unarchive") { setArchived(gone.id, gone.name, false) }.buttonStyle(.bordered) }
+                    }
+                    .font(.callout)
+                }
                 if query.isEmpty, !folder.isEmpty, library.folderMap[folder]?.courseCode != nil {
                     CourseBar(courseId: folder)
                     if !model.isPhone {
@@ -77,7 +87,7 @@ struct LibraryContentView: View {
                                 FolderCard(folder: f)
                                     .accessibilityIdentifier("folder:\(f.name)")
                                     .onTapGesture { onOpenFolder(f.id) }
-                                    .contextMenu { if !model.isPhone { itemMenu(id: f.id, name: f.name) } }
+                                    .contextMenu { if !model.isPhone { itemMenu(id: f.id, name: f.name, folder: f) } }
                                     .accessibilityAddTraits(.isButton)
                             }
                         }
@@ -114,6 +124,10 @@ struct LibraryContentView: View {
             }
             .padding(.horizontal, model.isPhone ? 20 : 26)
             .padding(.vertical, 16)
+            if let onOpenArchive, query.isEmpty, !library.snapshot.archived.isEmpty {
+                Button(action: onOpenArchive) { Label("Archive", systemImage: "archivebox").frame(minHeight: 44) }
+                    .padding(.bottom, 16)
+            }
             if library.snapshot.loaded && folders.isEmpty && notebooks.isEmpty {
                 ContentUnavailableView {
                     Label(query.isEmpty ? "Nothing here yet" : "No matches", systemImage: query.isEmpty ? "book.closed" : "magnifyingglass")
@@ -207,9 +221,21 @@ struct LibraryContentView: View {
         Text(title).font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
     }
 
-    @ViewBuilder private func itemMenu(id: String, name: String) -> some View {
+    private func setArchived(_ id: String, _ name: String, _ on: Bool) {
+        do {
+            try library.setArchived(id, on)
+            withAnimation { toast = UndoToast(message: "\(on ? "Archived" : "Unarchived") “\(name)”") { try? library.setArchived(id, !on) } }
+        } catch { self.error = error.localizedDescription }
+    }
+
+    @ViewBuilder private func itemMenu(id: String, name: String, folder: LibraryFolder? = nil) -> some View {
         Button { naming = .rename(id: id, current: name) } label: { Label("Rename", systemImage: "pencil") }
         Button { moving = [id] } label: { Label("Move to…", systemImage: "folder") }
+        // Inside an archived folder, only one archived on its own can come back.
+        if let folder, folder.archivedAt != nil || !library.snapshot.archivedIds.contains(id) {
+            let on = folder.archivedAt == nil
+            Button { setArchived(id, name, on) } label: { Label(on ? "Archive" : "Unarchive", systemImage: "archivebox") }
+        }
         Divider()
         Button(role: .destructive) {
             guard let deletion = try? library.delete([id]) else { return }

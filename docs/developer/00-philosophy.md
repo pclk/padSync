@@ -121,8 +121,14 @@ Support one-handed, interruptible offline review, swipe approval of generated
 cards, reminders and remote control of Mac review sessions. The phone can send
 photos and voice notes to the active page. Keep the notebook reader read-only.
 
-Let students start a course scan or process pending files on the way to class.
+Let students start a course scan, process pending files or choose just the
+files they need on the way to class. Keep that choice specific to one run.
+If a file changes, ask the student to check the selection again.
 In **Jobs**, show what the Mac is doing, what is waiting and what needs a decision.
+Connect each step to its source and make it easy to see what succeeded or failed.
+Show how many files are pending and when the Mac was last active before the
+student starts work. Put the next action beside progress and keep page decisions
+within thumb reach while the student reads.
 A student can pause a run, recover from a limit, change upcoming work or stop
 a job without returning to the desk. Keep these controls specific to the run.
 Course setup, saved model choices and review of edits to existing notebooks

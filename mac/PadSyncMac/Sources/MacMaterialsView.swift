@@ -46,12 +46,6 @@ struct MaterialsReview: Decodable {
         let weekTopics: [WeekTopic]?
         let missing: [String]?
     }
-    struct WeekTopics: Decodable, Identifiable {
-        struct Topic: Decodable, Identifiable { let id, label: String }
-        let week: Int
-        let topics: [Topic]
-        var id: Int { week }
-    }
     struct Account: Decodable, Identifiable {
         struct Model: Decodable, Identifiable { let id, label: String }
         let id, label, quota: String
@@ -107,7 +101,6 @@ struct MaterialsReview: Decodable {
     let weeks: [Int]
     let pending: [String]
     let proposal: Proposal?
-    let weekTopics: [WeekTopics]?
     let refresh: Bool
     struct RetryFile: Decodable {
         let id, fingerprint, path: String
@@ -130,7 +123,8 @@ extension WebController {
                     // Check before dispatch so a submission is never replayed.
                     if ((request.action === "processFiles" || request.action === "review") &&
                         !window.padsyncMaterials.courseModels) return {outdated: "yes"};
-                    if (request.action === "courseRequests" && !window.padsyncMaterials.courseRequests)
+                    // An older collector cannot see phone requests with explicit file selections.
+                    if (request.action === "courseRequests" && !window.padsyncMaterials.courseFileSelection)
                         return {outdated: "yes"};
                     // The previous build is still served until something activates the new one, and its
                     // runs come out as that build knew how to show them. Once: a slow download can't block it.
@@ -179,7 +173,7 @@ extension WebController {
             return ["processFile", "render", "create", "rewrite", "improve"].contains(request["op"] as? String ?? "")
         }
         if action == "approve" { return request["rewrite"] as? Bool == true }
-        return ["processFiles", "process", "pages", "renderInk", "concepts", "assign", "approveReading", "command", "weekTopics", "rereadWeek"].contains(action)
+        return ["processFiles", "process", "pages", "renderInk", "concepts", "assign", "approveReading", "command", "weekTopics"].contains(action)
     }
 
     /// A plain reload can still be served by the old worker. Use the same activation
@@ -547,9 +541,16 @@ struct MacMaterialsView: View {
                 Text("\(data.topics) approved topics").font(Pad.smMedium)
                 Spacer()
                 Button(data.topics == 0 ? "Propose concepts" : "Look for new concepts") { send("concepts") }
-            }
-            if let weeks = data.weekTopics?.filter({ !$0.topics.isEmpty }), !weeks.isEmpty {
-                MacWeekList(weeks: weeks, disabled: busy || job != nil || data.orchestration?.pending != nil) { send($0, $1) }
+                // Processing files never changes the topics, so this stays, out of the way.
+                let weeks = data.weeks.filter { $0 > 0 }
+                if !weeks.isEmpty {
+                    MoreMenu {
+                        ForEach(weeks, id: \.self) { week in
+                            Button("Work out Week \(week) topics again") { send("weekTopics", ["week": week]) }
+                                .help("The Mac reads how every slide of this week begins and proposes its topics again. You review them first.")
+                        }
+                    }.disabled(data.orchestration?.pending != nil)
+                }
             }
             if (!hasFiles || data.inspection?.count == 0) && !data.weeks.isEmpty {
                 Button(data.inspection?.mode == "all" ? "Render all pages again" : "Render selected weeks again") { send("pages") }.disabled(scopeMismatch)

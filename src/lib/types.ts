@@ -79,6 +79,8 @@ export interface FolderData {
   name: string;
   createdAt: number;
   folderId?: string;
+  /** When it was archived: it and everything inside are out of the library, search and Today. */
+  archivedAt?: number;
   /** A course: its sources live in this folder on the Mac (`code`), see src/lib/sources.ts. */
   course?: CourseData;
 }

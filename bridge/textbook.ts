@@ -42,8 +42,8 @@ export interface Book {
   /** Each page's text, for matching; never quoted on a page. */
   pages: string[];
   sections: BookSection[];
-  /** The number printed on each PDF page (1-based index), where it could be worked out. */
-  printed: (number | undefined)[];
+  /** The number printed on each PDF page, where it could be worked out: "41", or "A11" at the back. */
+  printed: (string | undefined)[];
 }
 
 export const BOOK_FOLDER = /(?:^|\/)(?:text ?books?|books?|readings?|references?)\//i;
@@ -152,21 +152,29 @@ export function bookSections(outline: Outline, pages: string[]): BookSection[] {
 /**
  * The number printed on each page. It drifts from the PDF's own count (plates, blank leaves), so
  * each page goes by the offset most of its neighbours show rather than one for the whole book.
+ * Appendices and answers often count A1, A2, … on their own; their pages start and end with exercise
+ * numbers, so a lettered count that most of the neighbours show wins over those. It may stand
+ * anywhere in a scan's text, and so do names such as A2, which is why it takes more of them.
  */
-export function printedNumbers(pages: string[]): (number | undefined)[] {
+export function printedNumbers(pages: string[]): (string | undefined)[] {
   const offsets = pages.map((text, i) => {
     const lines = text.split("\n").map((l) => l.trim()).filter(Boolean);
-    const out = new Set<number>();
+    const out = new Set<string>();
+    const add = (letter: string, n: number) => { if (n > 0 && n <= i + 1) out.add(`${letter}${i + 1 - n}`); };
     for (const l of [...lines.slice(0, 3), ...lines.slice(-2), ...[...text.matchAll(RUNNING)].map((m) => m[0].trim())]) {
-      for (const m of [l.match(/^(\d{1,4})\b/), l.match(/\b(\d{1,4})$/)]) if (m && Number(m[1]) > 0 && Number(m[1]) <= i + 1) out.add(i + 1 - Number(m[1]));
+      for (const m of [l.match(/^(\d{1,4})\b/), l.match(/\b(\d{1,4})$/)]) if (m) add("", Number(m[1]));
     }
+    for (const m of text.matchAll(/(?<!\S)([A-Z])\s?(\d{1,3})(?!\S)/g)) add(m[1], Number(m[2]));
     return out;
   });
   return pages.map((_, i) => {
-    const votes = new Map<number, number>();
+    const votes = new Map<string, number>();
     for (let k = Math.max(0, i - 6); k <= Math.min(pages.length - 1, i + 6); k++) for (const o of offsets[k]) votes.set(o, (votes.get(o) ?? 0) + (k === i ? 1.5 : 1));
-    const [best, n] = [...votes].sort((a, b) => b[1] - a[1])[0] ?? [];
-    return best !== undefined && n! >= 3 && i + 1 - best > 0 ? i + 1 - best : undefined;
+    const [best] = [...votes].filter(([o, n]) => n >= (/^[A-Z]/.test(o) ? 6 : 3)).sort((a, b) => b[1] - a[1])[0] ?? [];
+    if (best === undefined) return undefined;
+    const letter = best.replace(/\d+$/, "");
+    const n = i + 1 - Number(best.slice(letter.length));
+    return n > 0 ? `${letter}${n}` : undefined;
   });
 }
 
@@ -310,7 +318,8 @@ export function bookPrompt(file: string) {
   ].join("\n");
 }
 
-const PIECES = /[A-Za-z0-9]{2}/;
+/** Lines the model is shown: all with a letter or digit, since "x = 4" and a matrix's "1 0 -2" are what a step says. */
+const PIECES = /[A-Za-z0-9]/;
 
 /** What came back, kept only where the pages, lines and concepts are ones it was given. */
 export function checkPicks(raw: unknown, given: { concepts: Set<string>; sections: BookSection[]; lines: Map<number, Line[]> }): BookPicks {
@@ -417,12 +426,34 @@ export async function pickFromBook(o: {
 
 export interface Box { page: number; x0: number; y0: number; x1: number; y1: number }
 
+/** Lines a crop never runs over: words (not just maths), the next exercise. */
+const WORDED = /[A-Za-z]{4}|^\d{1,3}\.\s/;
+/** Something of its own begins here, so what stands above it isn't part of it. */
+const BEGINS = new RegExp(`^(?:\\d{1,3}\\.\\s|(?:${LABELS})\\s*\\(?\\d)`, "i");
+const CAPTION = /^(?:Figure|Fig\.?)\s*\d/i;
+/** The page's own header or footer: at the very top, or a page number at the very bottom. */
+const isHeader = (l: Line) => l.y0 < 0.06;
+const isFooter = (l: Line) => l.y0 > 0.93 && (/^[A-Z]?\s?\d{1,4}$/.test(l.t.trim()) || (/[A-Za-z]{4}/.test(l.t) && /^\s*[A-Z]?\d{1,4}\b|\b[A-Z]?\d{1,4}\s*$/.test(l.t)));
+/** Room between a crop's edge and a line it stops at. */
+const CLEAR = 0.004;
+
+/**
+ * The boxes of a whole part, in order. Where it runs on from one page to the next, everything between
+ * the two belongs to it, even what the scan's text doesn't have (an equation, a drawing).
+ */
+export function partBoxes(spans: Span[], lines: Map<number, Line[]>): Box[] {
+  return spans.flatMap((x, i) => boxesFor(x, lines.get(x.page) ?? [], { from: spans[i - 1]?.page === x.page - 1, on: spans[i + 1]?.page === x.page + 1 }));
+}
+
 /**
  * The boxes to crop for lines a..b: the full width of the text (a margin figure beside it comes
  * too), or its own column on a page set in two; from halfway to the line above to halfway to the
- * line below, so no line is cut and none of its neighbours shows.
+ * line below, so no line is cut and none of its neighbours shows. Lines that come `from` the page
+ * before or run `on` to the next (or to the next column) reach the page's edge when no other words
+ * are in between, and a figure's caption brings the drawing over it: neither may be in the lines at
+ * all. The blank that leaves is trimmed off the picture (bridge/extract.py clips).
  */
-export function boxesFor(span: Span, lines: Line[]): Box[] {
+export function boxesFor(span: Span, lines: Line[], runs: { from?: boolean; on?: boolean } = {}): Box[] {
   const all = lines.filter((l) => l.x1 > l.x0);
   const chosen = lines.slice(span.a, span.b + 1).filter((l) => l.x1 > l.x0);
   if (!chosen.length) return [];
@@ -439,7 +470,23 @@ export function boxesFor(span: Span, lines: Line[]): Box[] {
     const others = column.filter((l) => !g.includes(l));
     const above = Math.max(0, ...others.filter((l) => l.y1 <= top + 0.004).map((l) => l.y1));
     const below = Math.min(1, ...others.filter((l) => l.y0 >= bottom - 0.004).map((l) => l.y0));
-    return { page: span.page, x0, y0: Math.max(0, top - Math.min(0.01, Math.max(0, top - above) / 2)), x1, y1: Math.min(1, bottom + Math.min(0.012, Math.max(0, below - bottom) / 2)) };
+    let y0 = Math.max(0, top - Math.min(0.01, Math.max(0, top - above) / 2));
+    let y1 = Math.min(1, bottom + Math.min(0.012, Math.max(0, below - bottom) / 2));
+
+    const unasked = all.filter((l) => !g.includes(l));
+    const over = unasked.filter((l) => l.y1 <= top + 0.004);
+    const under = unasked.filter((l) => l.y0 >= bottom - 0.004);
+    const across = (a: number, b: number) => (l: Line) => l.x1 > a && l.x0 < b;
+    const inWay = across(Math.min(...g.map((l) => l.x0)), Math.max(...g.map((l) => l.x1)));
+    const isLeft = groups.length > 1 && left(g[0]);
+    const from = groups.length > 1 && !isLeft ? groups[0].length > 0 : runs.from;
+    const on = isLeft ? groups[1].length > 0 : runs.on;
+    const begins = g.some((l) => l.y0 <= top + 0.01 && BEGINS.test(l.t));
+    if (from && !begins && !over.some((l) => !isHeader(l) && inWay(l) && WORDED.test(l.t))) y0 = Math.min(y0, Math.max(0, ...over.filter(isHeader).map((l) => l.y1 + CLEAR)));
+    if (on && !under.some((l) => !isFooter(l) && inWay(l) && WORDED.test(l.t))) y1 = Math.max(y1, Math.min(1, ...under.filter(isFooter).map((l) => l.y0 - CLEAR)));
+    // Text or an equation over the drawing is the page's, a letter or two is on the drawing.
+    if (g.some((l) => l.y0 <= top + 0.01 && CAPTION.test(l.t))) y0 = Math.min(y0, Math.max(0, ...over.filter((l) => isHeader(l) || (across(x0, x1)(l) && (WORDED.test(l.t) || l.t.includes("=")))).map((l) => l.y1 + CLEAR)));
+    return { page: span.page, x0, y0, x1, y1 };
   });
 }
 

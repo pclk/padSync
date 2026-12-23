@@ -101,8 +101,17 @@ page selections, holds, processing preset and model preferences. Approve the
 topics first. Pending proposals, reading plans or changes to existing pages
 can block processing. Assisted mode produces a plan to approve in Sources.
 
+For a single run, **Process selected files → Choose files** works like the
+desktop’s direct file action. Choose up to 1,000 synced files, including
+previously processed ones. The choice can override a scheduled week filter.
+The desktop still checks holds, page ranges, duplicate handling and the
+lecture group. It stops the request if any selected version is missing,
+changed or blocked. Existing course evidence can still inform page writing.
+The saved schedule and source choices stay unchanged.
+
 The phone defaults to **Mac app**. Choose **Desktop browser** for a course
-managed in a browser profile. Keep the intended profile open because the
+managed in a browser profile. Reload an older tab to pick up support for
+selected files. Keep the intended profile open because the
 first eligible desktop of that type to prepare the request owns the result.
 `src/lib/course-jobs.ts` waits for sync, saves the information it needs for
 review, then supplies inputs for the same job id. If the reply gets lost,
@@ -190,9 +199,11 @@ approved concepts are kept as they are.
 
 ### One week's topics again
 
-A first proposal can file a whole deck under one topic, or make twenty of a page of syntax. **Work
-out topics again** beside a week, under **Study pages**, sends a `concepts` job with `reorganise`
-(`bridge/topics.ts`). The model reads how every slide of the week's files begins and names the
+A first proposal can file a whole deck under one topic, or make twenty of a page of syntax.
+Processing files never fixes that, because it files them under the topics you approved. On the Mac,
+open the **…** menu beside the approved topics and choose **Work out Week N topics again**. In a
+browser, open the concept list under **Study pages** and pick the week. Either sends a `concepts`
+job with `reorganise` (`bridge/topics.ts`). The model reads how every slide of the week's files begins and names the
 slides each topic covers. Code asks once more if slides are in no topic, if several topics come
 from the same slide, or if there are far too many. The review shows any slides still left out.
 
@@ -201,8 +212,8 @@ gives new topics numbers never used before, and records which topics took over e
 changes until you choose **Approve only** or **Approve and rewrite Week N**. Then
 `approveWeekTopics` in `src/lib/week-topics.ts` moves cards, study records, writing notes and saved
 week matches to the new topics. `course.retired` keeps the old ids, so passages read before still
-have a place. The week's files are marked to be read again. **Read files again** does that for a
-week without changing its topics.
+have a place. The week's files are marked to be read again. To read a week again without changing
+its topics, select its files and choose **Reprocess**.
 
 ## Step 2: processing the files
 
@@ -1026,16 +1037,22 @@ folder. Nobody files it under a week or types a page range (`bridge/week-book.ts
    *Textbook · matched to every week it covers*. **Hold** keeps it off the pages. Source-faithful runs
    treat it as an ordinary file.
 2. **Reading it once.** The Mac takes its sections from the bookmarks and the running heads. A scan
-   gets local OCR. No model is called.
+   gets local OCR. No model is called. Page numbers are the printed ones, worked out from the pages
+   around each one, so a block says *p. 41* and an answer *p. A11*, as the book does.
 3. **Matching a week.** The same numbered result in both ("Theorem 1.2.12") counts most, because a
    lecturer who teaches from a book keeps its numbers. Otherwise code compares the words. A week takes
    at most two books and 120 of their pages.
-4. **Choosing the parts.** A model sees those sections' numbered lines, what each concept's section
-   already covers and works through, and what the writer said the course's own files don't give. It
-   fills those gaps first, and names the lines worth having: a definition the slides skip, a proof they only state, a worked
-   example, exercises with the answers printed at the back. The choice is cached.
+4. **Choosing the parts.** A model sees those sections' numbered lines (down to a lone `x = 4` or a
+   row of a matrix), what each concept's section already covers and works through, and what the
+   writer said the course's own files don't give. It fills those gaps first, and names the lines worth
+   having: a definition the slides skip, a proof they only state, a worked example, exercises with
+   the answers printed at the back. The choice is cached.
 5. **Showing them.** Code crops those lines out of the book's own pages. Nothing is retyped, so a
-   scan's garbled formulas never reach your notes.
+   scan's garbled formulas never reach your notes. A scan's text can miss an equation or a drawing
+   altogether, so the model can't name it. Where a part runs on to the next page or column, the crop
+   reaches the page's edge unless other text is in between, and a figure's caption brings the drawing
+   above it. An edge that would slice a matrix or a fraction moves out to the next blank row. Blank
+   space above and below is trimmed off.
 
 They go under **From the book**, in amber blocks apart from the course's material. Definitions,
 explanations, examples and practice are in sight. Proofs and extras are folded, and so are the full
@@ -1081,8 +1098,8 @@ Calculate impact before modifying existing work.
   maths retained as images, OCR pages and skipped textbook pages.
 - **Result.** A typical summary reads `3 processed, 1 failed · Week 5 Lesson: 2 new, 4 updated · calendar: 3 added`.
   Use **Render weeks …** for weeks omitted by the 2 MB result cap (pictures don't count towards it).
-  Older runs could leave out a week's pictures to fit that limit. **Read files again**
-  rebuilds the week with pictures sent separately.
+  Older runs could leave out a week's pictures to fit that limit. Select the week's files
+  and choose **Reprocess** to rebuild it with pictures sent separately.
 
 **Source notes** describe the pages a writer saw for one part of one topic. A definition
 or table it couldn't find may appear elsewhere in the finished Lesson. Check the Lesson

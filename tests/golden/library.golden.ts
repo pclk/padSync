@@ -1,6 +1,6 @@
 import "fake-indexeddb/auto";
 import { it } from "vitest";
-import { folderPath, formatEdited, isWithin, selectNotebooks, sortFolders, type LibrarySort } from "@/lib/library";
+import { archivedFolders, folderPath, formatEdited, isHidden, isWithin, selectNotebooks, sortFolders, type LibrarySort } from "@/lib/library";
 import { bookProgress, onShelf } from "@/lib/reading";
 import type { FolderEntity, NotebookEntity, ReadingData } from "@/lib/types";
 import { rng, writeGolden } from "./write";
@@ -13,8 +13,8 @@ const TITLES = ["Week 10 notes", "Week 2 notes", "week 2 notes", "Équations", "
 
 const nb = (id: string, title: string, createdAt: number, folderId?: string, reading?: Partial<ReadingData>): NotebookEntity =>
   ({ id, kind: "notebook", notebookId: id, parentId: "", hlc: "", deleted: 0, dirty: 0, data: { title, createdAt, ...(folderId ? { folderId } : {}), ...(reading ? { reading: reading as ReadingData } : {}) } });
-const folder = (id: string, name: string, folderId?: string): FolderEntity =>
-  ({ id, kind: "folder", notebookId: id, parentId: "", hlc: "", deleted: 0, dirty: 0, data: { name, createdAt: 0, ...(folderId ? { folderId } : {}) } });
+const folder = (id: string, name: string, folderId?: string, archivedAt?: number): FolderEntity =>
+  ({ id, kind: "folder", notebookId: id, parentId: "", hlc: "", deleted: 0, dirty: 0, data: { name, createdAt: 0, ...(folderId ? { folderId } : {}), ...(archivedAt ? { archivedAt } : {}) } });
 
 it("writes library goldens", () => {
   const cases: { name: string; input: unknown; output: unknown }[] = [];
@@ -48,5 +48,13 @@ it("writes library goldens", () => {
     const p = bookProgress({ format: "epub", companion: true, ...rd } as ReadingData, total, opened);
     cases.push({ name: `progress-${i}`, input: { op: "bookProgress", reading: { format: "epub", companion: true, ...rd }, total, opened }, output: p });
   });
+  // Year 1 is put away with what's in it; Year 2 stays, all but its finished course.
+  const years = [folder("y1", "Year 1", undefined, 5), folder("s1", "Semester 1", "y1"), folder("cs", "CS1231S", "s1", 3), folder("y2", "Year 2"), folder("ma", "MA1521", "y2", 9), folder("t", "Tutorials", "ma"), folder("st", "ST2334", "y2")];
+  const yearMap = new Map(years.map((f) => [f.id, f]));
+  const plain = years.map((f) => ({ id: f.id, name: f.data.name, folderId: f.data.folderId ?? null, archivedAt: f.data.archivedAt ?? null }));
+  const archived = archivedFolders(yearMap);
+  cases.push({ name: "archivedFolders", input: { op: "archivedFolders", folders: plain }, output: [...archived].sort() });
+  for (const [id, open] of [["", ""], ["y1", ""], ["cs", ""], ["st", ""], ["t", "y2"], ["cs", "y1"], ["cs", "s1"], ["t", "y1"], ["y1", "cs"], ["ma", "ma"], ["gone", ""]])
+    cases.push({ name: `hidden-${id}-from-${open}`, input: { op: "isHidden", id, open, folders: plain }, output: isHidden(id, open, archived, yearMap) });
   writeGolden("library", { source: "src/lib/library.ts, src/lib/reading.ts" }, cases);
 });

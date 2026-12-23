@@ -817,7 +817,7 @@ describe("course jobs", () => {
       "Week 2: Reference C3: 1 picture is named but not shown", "Week 2: 4 more like these"];
     const summary = courseWarnings(lines);
     expect(summary.issues).toEqual([]);
-    expect(summary.advice.join(" ")).toMatch(/Week 2.*Read files again.*2 topics/);
+    expect(summary.advice.join(" ")).toMatch(/Week 2.*reprocess them.*2 topics/);
     expect(summary.details).toHaveLength(5);
     expect(summary.details.join(" ")).toContain("Lesson C3");
     const job = { courseId: "c1", code: "LinAlg", kind: "process" as const };

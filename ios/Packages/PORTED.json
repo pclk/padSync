@@ -12,7 +12,7 @@
     {
       "ts": "src/lib/library.ts",
       "swift": "ios/Packages/PadModel/Sources/PadModel/Library.swift",
-      "sha256": "1f001e93fd02b8ad38e52cc8881a63a477d5e4a3a4dc3acf6a94e0f3c5e03dc0"
+      "sha256": "9691af591f59e7e1facc63c62b5bad146b153c42d4a4997e41a6a46db79d42b4"
     },
     {
       "ts": "src/lib/reading.ts",
@@ -25,7 +25,7 @@
     {
       "ts": "src/lib/daily-session.ts",
       "swift": "ios/Packages/PadModel/Sources/PadModel/Today.swift",
-      "sha256": "ffa90644a7eb6f0d91f63ad07a3a981a9cd2186fc853e51ed0c79cc5fc4aba8f"
+      "sha256": "7cadcdb266b8bdf98605e5d80e0e60780f41dca58c3f8145c9cb0ca2822264d1"
     },
     {
       "ts": "src/lib/study-session.ts",

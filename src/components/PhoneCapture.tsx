@@ -2,7 +2,7 @@ import { useLiveQuery } from "dexie-react-hooks";
 import { useEffect, useRef, useState } from "react";
 import { useVoice } from "./chat/useVoice";
 import { createPhotoCapture, createVoiceCapture, describeTarget, newCaptureId, pendingCaptures, resolveActiveSectionTarget, type CaptureTarget } from "@/lib/phone-capture";
-import { listNotebooks, liveSections } from "@/lib/store";
+import { listCurrentNotebooks, liveSections } from "@/lib/store";
 import type { SectionEntity } from "@/lib/types";
 import { Dialog } from "./Dialog";
 
@@ -19,7 +19,7 @@ export function PhoneCapture({ onClose }: { onClose(): void }) {
   const started = useRef(0);
   useEffect(() => { void resolveActiveSectionTarget().then((t) => { setTarget(t); if (!t) setPicking(true); }); }, []);
   const pending = useLiveQuery(pendingCaptures, []);
-  const notebooks = useLiveQuery(listNotebooks, []);
+  const notebooks = useLiveQuery(listCurrentNotebooks, []);
   const [pickNb, setPickNb] = useState("");
   const pickSections = useLiveQuery(async (): Promise<SectionEntity[]> => (pickNb ? liveSections(pickNb) : []), [pickNb]);
 

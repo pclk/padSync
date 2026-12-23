@@ -3,6 +3,7 @@ import { SOLID, blendMastery, dialogueMastery } from "./concept-context";
 import { importance, urgency } from "./priority";
 import { getMeta, setMeta, db } from "./db";
 import { dueFollowUps } from "./follow-ups";
+import { archivedFolders } from "./library";
 import { courseNotebooks } from "./sources";
 import { courseStudy } from "./study";
 import type { CardEntity, CardStateEntity, FolderEntity, SectionEntity, StudyEntity } from "./types";
@@ -154,7 +155,10 @@ export function mergePlan(activities: DailyActivity[], saved: DailySessionPlan |
 }
 
 export async function buildDailySession(now = Date.now(), o: { newPerDay?: number } = {}): Promise<DailySessionPlan> {
-  const courses = ((await db.entities.where("kind").equals("folder").toArray()) as FolderEntity[]).filter((f) => !f.deleted && f.data.course);
+  const folders = ((await db.entities.where("kind").equals("folder").toArray()) as FolderEntity[]).filter((f) => !f.deleted);
+  // An archived course is over: nothing from it is suggested.
+  const archived = archivedFolders(new Map(folders.map((f) => [f.id, f])));
+  const courses = folders.filter((f) => f.data.course && !archived.has(f.id));
   const cards = ((await db.entities.where("kind").equals("card").toArray()) as CardEntity[]).filter((c) => !c.deleted);
   const states = new Map(((await db.entities.where("kind").equals("cardstate").toArray()) as CardStateEntity[]).filter((s) => !s.deleted).map((s) => [s.id, s]));
   const input: DailyInputs = { courses, notebooks: {}, study: {}, conceptSections: {}, cards, states, recall: {} };

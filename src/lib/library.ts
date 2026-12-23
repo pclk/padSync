@@ -50,6 +50,19 @@ export function isWithin(id: string, ancestor: string, folders: Map<string, Fold
   return id === ancestor || folderPath(id, folders).some((f) => f.id === ancestor);
 }
 
+/** The archived folders: the ones you archived and every folder inside them. */
+export function archivedFolders(folders: Map<string, FolderEntity>) {
+  return new Set([...folders.keys()].filter((id) => folderPath(id, folders).some((f) => f.data.archivedAt)));
+}
+
+/**
+ * Whether what sits in folder `id` stays out of a list or search made from folder `open`: it is
+ * archived, and `open` isn't an archived folder around it (what's in there shows once you're inside).
+ */
+export function isHidden(id: string, open: string, archived: ReadonlySet<string>, folders: Map<string, FolderEntity>) {
+  return archived.has(id) && !(archived.has(open) && isWithin(id, open, folders));
+}
+
 export function sortFolders(folders: FolderEntity[]) {
   return [...folders].sort((a, b) => a.data.name.localeCompare(b.data.name, undefined, { numeric: true }) || a.id.localeCompare(b.id));
 }

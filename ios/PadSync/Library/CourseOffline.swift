@@ -395,6 +395,7 @@ struct CoursePipelinePreview: View {
     @State private var week = 1
     @State private var note = ""
     @State private var message = ""
+    @State private var sendingReview = false
     @State private var cursor = 0
     /// Pictures of the pages looked at so far, by the name the page gives them.
     @State private var pictures: [String: String] = [:]
@@ -420,14 +421,23 @@ struct CoursePipelinePreview: View {
                     Text(!item.ready ? "Draft · awaiting checks" : "Checked · open the notebook to study once synced")
                         .font(.footnote).foregroundStyle(.secondary)
                     ForEach(item.warnings, id: \.self) { Text($0).font(.footnote).foregroundStyle(.orange) }
-                    if ["queued","running"].contains(job.status) && item.ready {
+                    let canReview = ["queued", "running"].contains(job.status) && item.ready
+                    if showWeekControls && canReview {
                         ViewThatFits(in: .horizontal) {
                             HStack { reviewButtons(item.page.doc) }
                             VStack { reviewButtons(item.page.doc) }
-                        }.buttonStyle(.bordered)
+                        }.buttonStyle(.bordered).disabled(sendingReview)
                     }
                     CourseDraftView(html: RunPictures.page(item.page.html, with: pictures))
                         .task(id: item.page.html) { await loadPictures(item.page.html) }
+                    if !showWeekControls && canReview {
+                        Divider()
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 8) { phoneActions(item.page.doc) }
+                            VStack(spacing: 8) { phoneActions(item.page.doc) }
+                        }
+                        .controlSize(.large).disabled(sendingReview)
+                    }
                 } else {
                     ContentUnavailableView("No pages yet", systemImage: "doc.text", description: Text("Pages appear as the Mac writes them."))
                 }
@@ -447,9 +457,19 @@ struct CoursePipelinePreview: View {
     @ViewBuilder private func reviewButtons(_ doc: String) -> some View {
         Button("Approve page") { Task { await review(doc, "approve") } }
         Button("Hold for review") { Task { await review(doc, "hold") } }
-        if !showWeekControls {
-            Button("Reject revision", role: .destructive) { Task { await review(doc, "reject") } }
-        }
+    }
+
+    @ViewBuilder private func phoneActions(_ doc: String) -> some View {
+        Button(role: .destructive) { Task { await review(doc, "reject") } } label: {
+            Text("Reject").fixedSize().frame(maxWidth: .infinity).foregroundStyle(Color.jobDestructive)
+        }.buttonStyle(.bordered).tint(.red).accessibilityLabel("Reject revision")
+        Button { Task { await review(doc, "hold") } } label: {
+            Text("Hold").fixedSize().frame(maxWidth: .infinity)
+        }.buttonStyle(.bordered).tint(Color.quiet).accessibilityLabel("Hold for review")
+        Button { Task { await review(doc, "approve") } } label: {
+            Label("Approve", systemImage: "checkmark").fixedSize().frame(maxWidth: .infinity)
+                .foregroundStyle(Color(uiColor: .systemBackground))
+        }.buttonStyle(.borderedProminent).tint(Color.brand).accessibilityLabel("Approve page")
     }
 
     private func refresh() async {
@@ -487,6 +507,9 @@ struct CoursePipelinePreview: View {
     }
 
     private func review(_ doc: String, _ decision: String) async {
+        guard !sendingReview else { return }
+        sendingReview = true
+        defer { sendingReview = false }
         var request = await Server.request(path)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")

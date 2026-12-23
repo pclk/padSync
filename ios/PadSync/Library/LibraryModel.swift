@@ -20,6 +20,10 @@ final class LibraryModel {
         var folderMap: [String: LibraryFolder] = [:]
         var foldersByParent: [String: [LibraryFolder]] = [:]
         var notebooksByFolder: [String: [LibraryNotebook]] = [:]
+        /// The folders you archived, for the Archive (one inside another archived folder is in there).
+        var archived: [LibraryFolder] = []
+        /// Every archived folder, the ones inside an archived one included (`Library.archivedFolders`).
+        var archivedIds: Set<String> = []
         var loaded = false
     }
 
@@ -113,11 +117,14 @@ final class LibraryModel {
         s.deleted.sort { $0.deletedAt > $1.deletedAt }
         let fmap = Dictionary(uniqueKeysWithValues: s.folders.map { ($0.id, $0) })
         s.folderMap = fmap
+        s.archivedIds = Library.archivedFolders(fmap)
         var fByParent: [String: [LibraryFolder]] = [:]
         for f in s.folders {
             let p = Library.folderOf(f.folderId, folders: fmap)
-            fByParent[p, default: []].append(f)
+            if Library.isHidden(f.id, from: p, archived: s.archivedIds, folders: fmap) { s.archived.append(f) }
+            else { fByParent[p, default: []].append(f) }
         }
+        s.archived = Library.sortFolders(s.archived)
         s.foldersByParent = fByParent.mapValues { Library.sortFolders($0) }
         var nByFolder: [String: [LibraryNotebook]] = [:]
         for nb in s.notebooks where !nb.onShelf {
@@ -139,7 +146,10 @@ final class LibraryModel {
             let here = snapshot.notebooksByFolder[folder] ?? []
             return Library.select(here, query: "", sort: sort, edited: snapshot.edited, alsoMatching: alsoMatching)
         }
-        let here = snapshot.notebooks.filter { !$0.onShelf }
+        // Archived notebooks are found only from inside their archived folder.
+        let here = snapshot.notebooks.filter {
+            !$0.onShelf && !Library.isHidden($0.folderId ?? "", from: folder, archived: snapshot.archivedIds, folders: folderMap)
+        }
         return Library.select(here, query: query, sort: sort, edited: snapshot.edited, alsoMatching: alsoMatching)
     }
 
@@ -147,11 +157,16 @@ final class LibraryModel {
         snapshot.foldersByParent[parent] ?? []
     }
 
+    /// In an archived folder, so out of the library and search. Books are on their shelf, not in a folder.
+    func isArchived(_ nb: LibraryNotebook) -> Bool {
+        !nb.onShelf && snapshot.archivedIds.contains(nb.folderId ?? "")
+    }
+
     var books: [LibraryNotebook] { Library.select(snapshot.notebooks.filter(\.onShelf), query: "", sort: .recent, edited: snapshot.edited) }
 
     /// The notebooks edited or opened last, for Continue.
     func recent(limit: Int = 4) -> [LibraryNotebook] {
-        Array(Library.select(snapshot.notebooks.filter { !$0.onShelf }, query: "", sort: .recent, edited: snapshot.edited).prefix(limit))
+        Array(Library.select(snapshot.notebooks.filter { !$0.onShelf && !isArchived($0) }, query: "", sort: .recent, edited: snapshot.edited).prefix(limit))
     }
 
     func notebook(_ id: String) -> LibraryNotebook? { snapshot.notebooks.first { $0.id == id } }
@@ -239,6 +254,14 @@ final class LibraryModel {
             rows.append(e)
         }
         try write(rows)
+    }
+
+    /// Archives a folder with everything inside it, or brings it back (`setArchived` in store.ts).
+    func setArchived(_ id: String, _ on: Bool) throws {
+        guard var e = try row(id), e.kind == .folder, !e.deleted, case .object(var data) = e.data else { return }
+        if on { data["archivedAt"] = .int(Int64(Date.now.timeIntervalSince1970 * 1000)) } else { data.removeValue(forKey: "archivedAt") }
+        e.data = .object(data)
+        try write([e])
     }
 
     /// Moves a notebook on or off the Books shelf (`reading.shelf`).

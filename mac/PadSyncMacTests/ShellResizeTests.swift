@@ -102,6 +102,38 @@ final class ShellResizeTests: XCTestCase {
         XCTAssertEqual(try sidebarWidth(), 254, accuracy: 0.5, "double-click resets")
     }
 
+    /// A course's tabs switch the page under one header: its path, tabs and title stay where they are.
+    func testCourseHeaderStaysPutBetweenTabs() async throws {
+        app.webController.onCourseJobs = { _ in } // the hidden page has no runs of its own to report
+        app.sources.updateJobs([["id": "run", "courseId": "c0", "kind": "process", "status": "running"]])
+        app.sources.setReviews(2, courseId: "c0")
+        app.showCourse("c0", panel: "Overview")
+        app.showCourse("c0", panel: "Pipeline") // so both have somewhere to go back to
+        for width in [1800, 1512, 1100, 980, 760] as [CGFloat] {
+            window.setContentSize(NSSize(width: width, height: 800))
+            var headers: [String: [Data]] = [:]
+            for panel in ["Overview", "Pipeline", "Study"] {
+                app.showCourse("c0", panel: panel)
+                try await settle()
+                try await settle()
+                try shoot("course-\(Int(width))-\(panel)")
+                // Without room for the sidebar, a 36-point bar stands in for it.
+                let left = sidebarBar == nil ? 0 : try sidebarWidth(), top: CGFloat = sidebarBar == nil ? 36 : 0
+                headers[panel] = try pixels([
+                    NSRect(x: left, y: top, width: 200, height: 72), // the path
+                    NSRect(x: left + 520, y: top + 72, width: 100, height: 36), // Tools, after the tabs
+                    NSRect(x: left, y: top + 108, width: 230, height: 46), // the title and course code
+                ])
+            }
+            for (i, part) in ["path", "tabs", "title"].enumerated() {
+                let overview = try XCTUnwrap(headers["Overview"]?[i])
+                XCTAssertGreaterThan(Set(overview).count, 20, "the \(part) is in the picture at \(Int(width))")
+                XCTAssertEqual(overview, headers["Pipeline"]?[i], "the \(part) moves on Sources at \(Int(width))")
+                if part == "title" { XCTAssertEqual(overview, headers["Study"]?[i], "the title moves on Study at \(Int(width))") }
+            }
+        }
+    }
+
     // MARK: Helpers
 
     private func settle() async throws {
@@ -150,11 +182,30 @@ final class ShellResizeTests: XCTestCase {
         try await settle()
     }
 
-    private func shoot(_ name: String) throws {
-        guard let dir = ProcessInfo.processInfo.environment["PADSYNC_SHELL_SHOTS"], let content = window.contentView else { return }
+    private func picture() throws -> NSBitmapImageRep {
+        let content = try XCTUnwrap(window.contentView)
         let view = content.superview ?? content
-        guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
+        let rep = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
         view.cacheDisplay(in: view.bounds, to: rep)
+        return rep
+    }
+
+    /// What the window shows in each part, in points from its top left.
+    private func pixels(_ parts: [NSRect]) throws -> [Data] {
+        let rep = try picture()
+        let bytes = try XCTUnwrap(rep.bitmapData)
+        let scale = CGFloat(rep.pixelsWide) / rep.size.width, pixel = rep.bitsPerPixel / 8
+        return parts.map { part in
+            let rows = Int(part.minY * scale)..<min(rep.pixelsHigh, Int(part.maxY * scale))
+            return rows.reduce(into: Data()) { data, y in
+                data.append(bytes + y * rep.bytesPerRow + Int(part.minX * scale) * pixel, count: Int(part.width * scale) * pixel)
+            }
+        }
+    }
+
+    private func shoot(_ name: String) throws {
+        guard let dir = ProcessInfo.processInfo.environment["PADSYNC_SHELL_SHOTS"] else { return }
+        let rep = try picture()
         try rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: dir).appendingPathComponent("\(name).png"))
     }
 }

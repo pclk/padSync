@@ -5,17 +5,41 @@ struct PhoneJobDetail: View {
     @Environment(AppModel.self) private var app
     let board: PhoneJobs
     let id: String
+    let visible: Bool
+    let started: (String) -> Void
+    @State private var activity: PhoneJobActivity?
+    @State private var activityError = false
+    @State private var showingFiles = false
+    @State private var retrying = false
     @State private var preview = false
     @State private var stop = false
     @State private var issue: String?
 
+    private struct ActivityKey: Equatable {
+        let status: String
+        let updatedAt: Date
+    }
+
     var body: some View {
+        let current = board.jobs.first { $0.id == id }
         List {
             JobConnection(board: board)
-            if let job = board.jobs.first(where: { $0.id == id }) {
+            if let job = current {
                 summary(job)
                 if let issue { Text(issue).foregroundStyle(.red) }
                 if board.sending { ProgressView("Sending…") }
+                if job.course {
+                    if activityError {
+                        Button("Reload file and activity details", systemImage: "arrow.clockwise") {
+                            Task { await loadActivity(job) }
+                        }
+                    }
+                    if let activity, activity.status == job.status {
+                        JobActivitySections(job: job, activity: activity, showingFiles: $showingFiles)
+                    } else if !activityError {
+                        ProgressView("Loading activity…")
+                    }
+                }
                 if job.canDirect {
                     RunControls(job: job, board: board, update: { post("workspace", $0) })
                         .disabled(!board.available)
@@ -32,27 +56,16 @@ struct PhoneJobDetail: View {
                         ForEach(job.subtasks) { helper in
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(helper.title)
-                                Text(helper.model + " · " + (helper.stopping ? "Stopping…" : helper.status.capitalized))
+                                Text(PhoneJob.displayName(helper.model) + " · " + (helper.stopping ? "Stopping…" : helper.status.capitalized))
                                     .font(.footnote).foregroundStyle(Color.quiet)
                                 if !helper.stopping {
                                     Button("Stop helper", role: .destructive) { post("subtasks/\(helper.id)/cancel") }
+                                        .tint(Color.jobDestructive)
                                         .accessibilityLabel("Stop \(helper.title)")
                                 }
                             }
                         }
                     }.disabled(!board.available)
-                }
-                if job.active {
-                    Section {
-                        Button("Cancel job", role: .destructive) { stop = true }
-                            .disabled(!board.available)
-                            .confirmationDialog("Cancel this job?", isPresented: $stop, titleVisibility: .visible) {
-                                Button("Cancel job", role: .destructive) { post("cancel") }
-                                Button("Keep job", role: .cancel) {}
-                            } message: {
-                                Text("This stops the remaining work. Anything already published stays in your library.")
-                            }
-                    }
                 }
             } else if board.issue == nil {
                 ContentUnavailableView("Job no longer in the queue", systemImage: "clock",
@@ -61,6 +74,34 @@ struct PhoneJobDetail: View {
         }
         .refreshable { await board.refresh() }
         .navigationTitle("Job details").navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: $showingFiles) {
+            NavigationStack {
+                if let job = current, let files = activity?.files {
+                    JobFilesView(job: job, files: files)
+                        .toolbar { Button("Done") { showingFiles = false } }
+                } else {
+                    ContentUnavailableView("Job no longer available", systemImage: "clock")
+                }
+            }
+        }
+        .task(id: current.flatMap { visible && $0.course ? ActivityKey(status: $0.status, updatedAt: $0.updatedAt) : nil }) {
+            guard visible, let job = current, job.course else { return }
+            await loadActivity(job)
+        }
+    }
+
+    private func loadActivity(_ job: PhoneJob) async {
+        do {
+            var detail = try await board.activity(id: job.id, includeFiles: activity?.status != job.status)
+            guard !Task.isCancelled else { return }
+            // A transition during the two reads needs the next overview and its new file snapshot.
+            guard detail.status == job.status else { board.hinted = true; return }
+            if detail.files == nil { detail.files = activity?.files }
+            activity = detail
+            activityError = false
+        } catch {
+            if !Task.isCancelled { activityError = true }
+        }
     }
 
     private func post(_ action: String, _ body: [String: Any] = [:]) {
@@ -73,33 +114,74 @@ struct PhoneJobDetail: View {
 
     @ViewBuilder private func summary(_ job: PhoneJob) -> some View {
         Section {
-            Label(job.heading(app.library), systemImage: job.symbol).font(.headline).foregroundStyle(job.tint)
-            Text(job.detail)
-            JobProgress(job: job)
-            if let progress = job.progress, let task = progress.task, task != progress.file, task != progress.caption {
-                Text(task).font(.subheadline)
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 12) {
+                    JobIcon(job: job)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(job.heading(app.library)).font(.headline)
+                        JobState(job: job)
+                    }
+                }
+                if !job.course {
+                    Text(job.question).font(.callout).textSelection(.enabled)
+                } else if let progress = job.progress {
+                    VStack(alignment: .leading, spacing: 3) {
+                        if let file = progress.file { Text(file).font(.callout.weight(.medium)) }
+                        let task = progress.task ?? progress.caption
+                        if task != progress.file { Text(task).font(.subheadline).foregroundStyle(Color.quiet) }
+                    }
+                }
+                if let message = job.progress?.message, message != "Manually paused" {
+                    Text(message).foregroundStyle(Color.warning)
+                }
+                if let error = job.error { Text(error).foregroundStyle(Color.jobDestructive).textSelection(.enabled) }
+                if job.status == "error" {
+                    Text(job.recoveryAdvice).font(.callout).foregroundStyle(Color.quiet)
+                    if job.retryAction != nil {
+                        Button { retrying = true } label: {
+                            HStack {
+                                Image(systemName: "arrow.clockwise")
+                                Text("Retry").fontWeight(.semibold)
+                            }.frame(maxWidth: .infinity).foregroundStyle(Color(uiColor: .systemBackground))
+                        }
+                        .buttonStyle(.borderedProminent).controlSize(.large)
+                        .disabled(!board.available || (job.selectedCount != nil && activity == nil && !activityError))
+                        .sheet(isPresented: $retrying) {
+                            NewCourseJob(board: board, retrying: job, selection: job.selectedCount == nil ? [:] : activity?.selection ?? [:]) { newID in
+                                retrying = false
+                                started(newID)
+                            }
+                        }
+                    }
+                }
+                if job.status == "uploading", let target = job.target {
+                    Text(target == "mac" ? "Open padSync on your Mac if it doesn’t start automatically."
+                         : "Open padSync in a signed-in desktop browser to prepare this request.")
+                        .font(.callout).foregroundStyle(Color.quiet)
+                } else if job.status == "queued", let last = board.snapshot?.bridgeSeenAt, last.timeIntervalSinceNow < -120 {
+                    Text("Check that your Mac is awake and the bridge is running.").foregroundStyle(Color.warning)
+                }
+                JobProgress(job: job)
+                if job.active {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 12) { actions(job) }
+                        VStack(spacing: 8) { actions(job) }
+                    }
+                    .controlSize(.large).disabled(!board.available)
+                }
             }
-            if let message = job.progress?.message { Text(message).foregroundStyle(Color.warning) }
-            if let error = job.error { Text(error).foregroundStyle(.red).textSelection(.enabled) }
-            if job.status == "uploading", let target = job.target {
-                Text(target == "mac" ? "Open padSync on your Mac if it doesn’t start automatically."
-                     : "Open padSync in a signed-in desktop browser to prepare this request.")
-                    .font(.callout).foregroundStyle(Color.quiet)
-            } else if job.status == "queued", let last = board.snapshot?.bridgeSeenAt, last.timeIntervalSinceNow < -120 {
-                Text("Check that your Mac is awake and the bridge is running.").foregroundStyle(Color.warning)
-            }
-            if !job.course || job.kind == "pipeline" { Text(job.question).font(.callout).textSelection(.enabled) }
-            if job.kind != "sources", let model = job.progress?.model ?? job.model ?? job.agent {
-                LabeledContent("Model", value: model)
-            }
-            if let calls = job.calls {
-                LabeledContent("Calls", value: calls.formatted())
-                LabeledContent("Reported tokens", value: ((job.input ?? 0) + (job.outputTokens ?? 0)).formatted())
-            }
-            DisclosureGroup("Timing") {
+            .padding(.vertical, 6)
+            .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
+            DisclosureGroup(job.summaryTitle) {
+                if let model = job.modelName { LabeledContent("Model", value: model) }
+                if let calls = job.calls { LabeledContent("Calls", value: calls.formatted()) }
+                if job.input != nil || job.outputTokens != nil {
+                    LabeledContent("Reported tokens", value: ((job.input ?? 0) + (job.outputTokens ?? 0)).formatted())
+                }
                 LabeledContent("Requested", value: job.createdAt.formatted())
                 LabeledContent("Last update", value: job.updatedAt.formatted())
                 if let last = board.snapshot?.bridgeSeenAt { LabeledContent("Mac last seen", value: last.formatted()) }
+                if job.kind == "pipeline" { Text(job.question).font(.footnote).textSelection(.enabled) }
                 Text(id).font(.caption.monospaced()).textSelection(.enabled)
             }
         }
@@ -107,6 +189,33 @@ struct PhoneJobDetail: View {
             Text(job.pipelineStep == "plan" ? "Review the source plan in Sources to continue."
                  : "Check Sources for results and any changes awaiting review. The desktop publishes them when connected.")
                 .font(.callout).foregroundStyle(Color.quiet)
+        }
+    }
+
+    @ViewBuilder private func actions(_ job: PhoneJob) -> some View {
+        if job.canDirect {
+            let paused = job.paused == true
+            Button {
+                post("workspace", ["paused": !paused])
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: paused ? "play.fill" : "pause.fill")
+                    Text(paused ? "Resume" : "Pause").fontWeight(.semibold)
+                }
+                .fixedSize().frame(maxWidth: .infinity).foregroundStyle(Color(uiColor: .systemBackground))
+            }
+            .buttonStyle(.borderedProminent)
+            .accessibilityHint(paused ? "Continue this run" : "Pause after current calls finish")
+        }
+        Button(role: .destructive) { stop = true } label: {
+            Text("Cancel job").fixedSize().frame(maxWidth: .infinity).foregroundStyle(Color.jobDestructive)
+        }
+        .buttonStyle(.bordered).tint(.red)
+        .confirmationDialog("Cancel this job?", isPresented: $stop, titleVisibility: .visible) {
+            Button("Cancel job", role: .destructive) { post("cancel") }
+            Button("Keep job", role: .cancel) {}
+        } message: {
+            Text("This stops the remaining work. Anything already published stays in your library.")
         }
     }
 }
@@ -125,11 +234,6 @@ private struct RunControls: View {
 
     var body: some View {
         Section {
-            if job.paused == true {
-                Button("Resume", systemImage: "play") { update(["paused": false]) }
-            } else {
-                Button("Pause after current calls", systemImage: "pause") { update(["paused": true]) }
-            }
             if let reason = job.reason, job.limit == nil {
                 if reason != job.progress?.message { Text(reason).foregroundStyle(Color.warning) }
                 Button("Retry now", systemImage: "arrow.clockwise") {
@@ -137,7 +241,7 @@ private struct RunControls: View {
                 }
             }
             if let failed = job.progress?.failed, failed > 0 {
-                DisclosureGroup("\(failed) failed files") {
+                DisclosureGroup(failed == 1 ? "1 failed file" : "\(failed) failed files") {
                     ForEach(Array((job.failures ?? []).enumerated()), id: \.offset) { _, file in
                         VStack(alignment: .leading) {
                             Text(file.name)
@@ -146,12 +250,16 @@ private struct RunControls: View {
                     }
                 }
                 if job.reading == true {
-                    Toggle("Retry failed files once after reading", isOn: Binding(
+                    Toggle("Retry once after reading", isOn: Binding(
                         get: { job.retryFailed == true }, set: { update(["retryFailed": $0]) }))
                 }
             }
-            Button("Change model", systemImage: "arrow.triangle.2.circlepath") { pickingModel = true }
-                .sheet(isPresented: $pickingModel) { RunModelPicker(board: board, id: job.id) }
+            Button {
+                pickingModel = true
+            } label: {
+                LabeledContent("Change model", value: job.modelName ?? "Auto")
+            }
+            .sheet(isPresented: $pickingModel) { RunModelPicker(board: board, id: job.id) }
         } header: {
             Text("This run")
         } footer: {
@@ -217,7 +325,7 @@ private struct RunControls: View {
                 Button("Skip writing week \(week)") { changeSkip(true) }
             }
             if let skip = job.skip, !skip.isEmpty {
-                Text("Skipping weeks " + skip.sorted().map(String.init).joined(separator: ", ")).font(.footnote)
+                Text((skip.count == 1 ? "Skipping week " : "Skipping weeks ") + skip.sorted().map(String.init).joined(separator: ", ")).font(.footnote)
             }
             TextField("Instructions for upcoming weeks", text: Binding(
                 get: { note ?? job.instructions ?? "" }, set: { note = $0 }), axis: .vertical)
@@ -264,7 +372,7 @@ private struct RunModelPicker: View {
                 if let error { Text(error).foregroundStyle(.red) }
                 if let selected {
                     Section {
-                        Text(selected.label)
+                        Label(selected.label, systemImage: "checkmark.circle.fill").foregroundStyle(Color.brand)
                         if !selected.efforts.isEmpty {
                             Picker("Reasoning effort", selection: $effort) {
                                 Text("Auto").tag("")
@@ -281,12 +389,34 @@ private struct RunModelPicker: View {
                         Text("Waiting and future calls use this model, including image reading. This clears fallback models for this run. Active calls finish as before.")
                     }
                 } else {
-                    Button("Restore original models") { apply(NSNull()) }
                     if let models {
-                        ForEach(models.filter { search.isEmpty || $0.label.localizedStandardContains(search) }) { model in
-                            Button(model.label) { selected = model }
+                        let job = board.jobs.first { $0.id == id }
+                        let current = job.flatMap { PhoneJobs.selectedID(for: $0, in: models) }
+                        let matches = models.filter { search.isEmpty || $0.label.localizedStandardContains(search) }
+                        Section {
+                            ForEach(matches) { model in
+                                Button {
+                                    selected = model
+                                } label: {
+                                    HStack {
+                                        VStack(alignment: .leading, spacing: 3) {
+                                            Text(model.name).font(.headline).foregroundStyle(Color.primary)
+                                            Text(model.login).font(.subheadline).foregroundStyle(Color.quiet)
+                                        }
+                                        Spacer()
+                                        if current == model.id {
+                                            Image(systemName: "checkmark").fontWeight(.semibold)
+                                        }
+                                    }
+                                }
+                                .accessibilityAddTraits(current == model.id ? .isSelected : [])
+                            }
+                            if models.isEmpty { Text("Check the model logins on your Mac.") }
+                            else if matches.isEmpty { ContentUnavailableView.search(text: search) }
                         }
-                        if models.isEmpty { Text("Check the model logins on your Mac.") }
+                        if job?.primary != nil {
+                            Button("Restore original models") { apply(NSNull()) }
+                        }
                     } else if error == nil {
                         ProgressView("Loading models…")
                     } else {

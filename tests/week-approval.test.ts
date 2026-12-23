@@ -7,7 +7,7 @@ import { db } from "@/lib/db";
 import { defaultPlan, syllabusKey } from "@/lib/source-plan";
 import { createFolder, newEntity, putEntities } from "@/lib/store";
 import { getStudy, studyId } from "@/lib/study";
-import { approveWeekTopics, saveAssessment, topicsOf, weekFiles } from "@/lib/week-topics";
+import { approveWeekTopics, saveAssessment, weekFiles } from "@/lib/week-topics";
 import type { CardData, FolderEntity, SourceData, SourceEntity, StudyData } from "@/lib/types";
 
 vi.mock("@/lib/sync", () => ({ requestSync: vi.fn(), requestEditSync: vi.fn(), syncOnce: vi.fn(async () => false) }));
@@ -58,9 +58,6 @@ describe("approving a week's topics", () => {
     await approveWeekTopics(course, propose());
     const c = (await folder()).data.course!;
     expect(c.concepts!.map((x) => x.id)).toEqual(["C1", "C1.2", "C1.3", "C2", "C2.3", "C3"]);
-    // Counted as the review counted them, without the headings; Week 2's only topic is one.
-    expect(topicsOf(c.concepts!, 1).map((x) => x.id)).toEqual(["C1.2", "C1.3", "C2.3"]);
-    expect(topicsOf(c.concepts!, 2).map((x) => x.id)).toEqual(["C3"]);
     expect(c.retired).toEqual({ "C1.1": ["C1.2"], "C2.1": ["C2.3"], "C2.2": ["C2.3"] });
     expect(c.writingNotes).toEqual({ "C2.3": { note: "Shorter\nMore code", at: 2 } });
     expect(((await db.entities.get("card")) as { data: CardData }).data.concept).toBe("C2.3");
