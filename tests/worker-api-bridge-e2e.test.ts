@@ -62,7 +62,8 @@ async function startBridge(extra: (dir: string) => Promise<Json> = async () => (
   jobTmp = join(await realpath(dir), "tmp");
   await mkdir(jobTmp);
   const cfg = join(dir, "bridge.json");
-  await writeFile(cfg, JSON.stringify({ server: base, token, agents: ["claude"], claudeBin: fakeClaude, ...(await extra(dir)) }), { mode: 0o600 });
+  // With speech on, the bridge would install its Python packages (up to 1 GB) into this folder and outlive the test.
+  await writeFile(cfg, JSON.stringify({ server: base, token, agents: ["claude"], claudeBin: fakeClaude, speech: false, ...(await extra(dir)) }), { mode: 0o600 });
   bridge = spawn(process.execPath, [join(__dirname, "..", "bridge", "padsync-bridge.ts"), "run"], {
     env: {
       ...process.env,

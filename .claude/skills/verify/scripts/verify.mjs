@@ -24,7 +24,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
-import { browserLane, hostLock } from "../../../../scripts/host-lock.mjs";
+import { browserLane, hostLock, hostSlot } from "../../../../scripts/host-lock.mjs";
 import { acquireSimulator, simulatorEnv } from "../../../../scripts/two-device/sim-pool.mjs";
 import { emit, git, parseArgs, REPO, run, until } from "../../_lib/padsync.mjs";
 import { earlierPass, recordPass, snapshot, startRun, stopTree } from "./history.mjs";
@@ -252,12 +252,17 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const runCheck = async (p, extraEnv = {}) => {
     if (!canRun()) return settle(p, notRun());
     const vitest = ["unit", "unit-related", "pencil", "golden"].includes(p.check);
-    // Two Mac apps would cover each other's window, so a check that shows one has the screen to itself.
-    const lock = vitest ? "vitest" : RULES.checks[p.check].window ? "mac-window" : null;
+    const { worker, simulator, window, cmd } = RULES.checks[p.check];
+    // Device checks have their batch's slot already, and Apple builds take one themselves.
+    const lane = vitest ? "vitest" : worker || simulator || cmd.includes("apple-build.sh") ? null : "quick";
     let unlock;
     let child;
     try {
-      if (lock && process.platform === "darwin") unlock = await hostLock(lock, { signal: stopping.signal });
+      if (process.platform === "darwin") {
+        // Two Mac apps would cover each other's window, so a check that shows one has the screen to itself.
+        if (window) unlock = await hostLock("mac-window", { signal: stopping.signal });
+        else if (lane) unlock = await hostSlot(lane, { signal: stopping.signal });
+      }
       // Look again now: another run may have passed it on this code while this one queued.
       const before = await snapshot();
       const past = reusable(p.check) ? await pastPass(before, p.check) : null;
@@ -296,7 +301,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     await Promise.all(tasks);
   };
 
-  const limit = process.env.PADSYNC_VERIFY_SERIAL === "1" ? 1 : 2;
+  const serial = process.env.PADSYNC_VERIFY_SERIAL === "1";
   // What already passed is settled here, so a run with nothing left for a lane never queues for it.
   for (const p of plan) if (p.reused) settle(p, { ok: true, reused: true, ms: 0, detail: p.reused });
   const todo = plan.filter((p) => !p.reused);
@@ -310,7 +315,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   };
 
   // Finish the local pool (including the web build) before starting more processes.
-  await runPool(local, limit, (p) => runCheck(p));
+  await runPool(local, serial ? 1 : 4, (p) => runCheck(p));
   const built = !indexByCheck.has("build") || results[indexByCheck.get("build")]?.ok === true;
 
   // Keep the simulator lane if the run has it: giving it up here meant queueing a second time.
@@ -329,14 +334,14 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       return room;
     };
     try {
-      unlock = sim ? null : await browserLane({ signal: stopping.signal });
+      unlock = sim ? null : await browserLane({ signal: stopping.signal, base: null });
       const first = await openRoom();
       const { browserServer } = await import("../../../../scripts/two-device/devices.mjs");
       browser = await browserServer({ headed: !!a.headed || !!process.env.HEADED });
       const checkIn = (p, room) => runCheck(p, { BASE: room.base, PADSYNC_BROWSER_WS: browser.wsEndpoint() });
       const dev = web.filter((p) => p.check !== "mac-app");
       const mac = web.find((p) => p.check === "mac-app");
-      if (dev.length > 1 && limit > 1) {
+      if (dev.length > 1 && !serial) {
         // If the extra room fails, continue with the healthy first room.
         await openRoom().catch((error) => console.error(error.message));
       }

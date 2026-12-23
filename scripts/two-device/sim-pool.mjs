@@ -1,10 +1,10 @@
-// One verifier-owned simulator at a time per Mac user. Never install over a
-// personal device by default, even for screenshots or profiling.
+// A verifier-owned simulator for each slot of the simulator lane (host-lock.mjs). Never install
+// over a personal device by default, even for screenshots or profiling.
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
-import { simulatorLane, stateDir } from "../host-lock.mjs";
+import { hostLock, simulatorLane, stateDir } from "../host-lock.mjs";
 
 const simctl = (...args) => execFileSync("xcrun", ["simctl", ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
 const listDevices = () => JSON.parse(simctl("list", "devices", "available", "-j")).devices;
@@ -30,9 +30,10 @@ async function waitForLegacyRuns(signal) {
   return devices;
 }
 
-function managedDevice(devices, kind) {
-  const name = kind === "iPad" ? "padSync verification" : "padSync verification phone";
-  const record = path.join(stateDir, "verification-" + kind.toLowerCase());
+function managedDevice(devices, kind, slot) {
+  const nth = slot ? ` ${slot + 1}` : "";
+  const name = (kind === "iPad" ? "padSync verification" : "padSync verification phone") + nth;
+  const record = path.join(stateDir, "verification-" + kind.toLowerCase() + nth.replace(" ", "-"));
   const saved = existsSync(record) && readFileSync(record, "utf8").trim();
   const preferred = kind === "iPad" ? /Pro 13/ : /18 Pro/;
   for (const runtime of Object.keys(devices).filter((r) => r.includes("iOS")).sort().reverse()) {
@@ -55,17 +56,22 @@ function shutdown(udid) {
   }
 }
 
-// A suite owns the lock while its sequential child scenarios borrow the UDID.
+// A suite owns the slot while its sequential child scenarios borrow the UDID.
 // Explicit devices queue too, but the caller keeps control of their lifecycle.
-export async function acquireSimulator(explicit = process.env.SIMULATOR_ID, { signal } = {}) {
+// `alone` takes every slot, for measurements another simulator would spoil.
+export async function acquireSimulator(explicit = process.env.SIMULATOR_ID, { signal, alone } = {}) {
   const borrowed = explicit && explicit === process.env.PADSYNC_SIMULATOR_LEASE;
   if (!borrowed && process.env.SIMULATOR_ID && process.env.SIMULATOR_ID === process.env.PADSYNC_SIMULATOR_LEASE) {
     throw new Error("A nested simulator command must use the device held by its suite");
   }
-  const unlock = borrowed ? null : await simulatorLane({ signal });
+  const unlock = borrowed ? null : await simulatorLane({ signal, alone });
+  let unlockDevice;
   try {
+    const slot = unlock?.slot ?? 0;
     const devices = borrowed ? null : await waitForLegacyRuns(signal);
-    const udid = explicit || managedDevice(devices, "iPad");
+    const udid = explicit || managedDevice(devices, "iPad", slot);
+    // Two runs can name the same device, or one can name another slot's.
+    if (unlock && process.platform === "darwin") unlockDevice = await hostLock(`device-${udid}`, { signal });
     let owned = explicit ? null : udid;
     let released = false;
     return {
@@ -75,7 +81,7 @@ export async function acquireSimulator(explicit = process.env.SIMULATOR_ID, { si
       switchToPhone() {
         if (released) throw new Error("Simulator lease already released");
         if (owned) shutdown(owned);
-        owned = managedDevice(listDevices(), "iPhone");
+        owned = managedDevice(listDevices(), "iPhone", slot);
         return owned;
       },
       // Free the device's memory but keep the lane for the batch's browser checks.
@@ -94,11 +100,13 @@ export async function acquireSimulator(explicit = process.env.SIMULATOR_ID, { si
         try {
           this.stopDevice();
         } finally {
+          unlockDevice?.();
           unlock?.();
         }
       },
     };
   } catch (error) {
+    unlockDevice?.();
     unlock?.();
     throw error;
   }

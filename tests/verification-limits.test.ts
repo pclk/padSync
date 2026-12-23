@@ -9,6 +9,7 @@ import { promisify } from "node:util";
 import { afterEach, describe, expect, it } from "vitest";
 import { supersedes, survivesMerge } from "../.claude/skills/verify/scripts/history.mjs";
 import { RULES } from "../.claude/skills/verify/scripts/verify.mjs";
+import { buildFolder, limitsFrom, shortOf } from "../scripts/host-lock.mjs";
 
 const root = join(import.meta.dirname, "..");
 const verify = join(root, ".claude/skills/verify/scripts/verify.mjs");
@@ -28,8 +29,11 @@ describe.runIf(process.platform === "darwin")("Mac verification limits", () => {
   const run = promisify(execFile);
   const log = () => readFileSync(join(home, "events"), "utf8").trim().split("\n");
   const stub = (name: string, script: string) => writeFileSync(join(home, name), "#!/bin/sh\nset -eu\n" + script, { mode: 0o755 });
-  function fixture() {
+  /** One slot in each lane unless a test says otherwise, whatever this Mac is doing meanwhile. */
+  function fixture(limits: Record<string, number> = {}) {
     home = mkdtempSync(join(tmpdir(), "padsync-limits-"));
+    mkdirSync(join(home, ".padsync"));
+    writeFileSync(join(home, ".padsync/limits.json"), JSON.stringify({ simulator: 1, "browser-checks": 1, "apple-build": 1, vitest: 1, cpu: 1000, memory: 0, disk: 0, ...limits }));
     const options = (id: string) => {
       const cwd = join(home, "worktrees", id);
       mkdirSync(cwd, { recursive: true });
@@ -44,6 +48,7 @@ describe.runIf(process.platform === "darwin")("Mac verification limits", () => {
         list) echo '{"devices":{"iOS-27":[{"name":"iPad Pro 13","udid":"personal","state":"Booted","deviceTypeIdentifier":"type"},{"name":"iPhone 18 Pro","udid":"personal-phone","state":"Booted","deviceTypeIdentifier":"phone"},{"name":"padSync verification","udid":"managed","deviceTypeIdentifier":"type"}]}}';;
         create)
           if test "$4" = phone; then echo "create phone" >> "$HOME/events"; echo managed-phone
+          elif test "$3" = "padSync verification 2"; then echo "create 2" >> "$HOME/events"; echo managed-2
           else echo create >> "$HOME/events"; echo managed
           fi;;
         shutdown) echo "stop $3" >> "$HOME/events";;
@@ -287,6 +292,50 @@ describe.runIf(process.platform === "darwin")("Mac verification limits", () => {
     expect([[...xcode, ...swift], [...swift, ...xcode]]).toContainEqual(log());
   });
 
+  /** Builds in folders of their own, each open until `together` have started; most open at once, and what they said. */
+  async function builds(options: ReturnType<typeof fixture>, cwds: string[], together: number) {
+    stub("xcodebuild", `
+      echo "start" >> "$HOME/events"
+      for i in $(seq 240); do if test "$(grep -c start "$HOME/events")" -ge ${together}; then break; fi; sleep 0.025; done
+      sleep 0.4
+      echo "end" >> "$HOME/events"`);
+    const said = await Promise.all(cwds.map((cwd) => run(join(root, "scripts/apple-build.sh"), ["build"], { ...options(cwd), timeout: 30_000 })));
+    let open = 0;
+    return { most: Math.max(...log().map((l) => (open += l === "start" ? 1 : -1))), stderr: said.map((r) => r.stderr).join("") };
+  }
+
+  it("runs as many builds at once as there are slots, and no more", async () => {
+    expect((await builds(fixture({ "apple-build": 2 }), ["a", "b", "c"], 2)).most).toBe(2);
+  }, 30_000);
+
+  it("starts no second build on a busy Mac, but always lets one run", async () => {
+    const { most, stderr } = await builds(fixture({ "apple-build": 3, cpu: 0 }), ["a", "b"], 1);
+    expect(most).toBe(1);
+    expect(log()).toHaveLength(4);
+    expect(stderr).toMatch(/Waiting to start another apple-build job: the CPU is \d+% busy/);
+  }, 30_000);
+
+  it("never runs two builds in one folder", async () => {
+    expect((await builds(fixture({ "apple-build": 2 }), ["a", "a"], 1)).most).toBe(1);
+  }, 30_000);
+
+  it("gives each simulator slot its own iPad, and counts an older checkout's run as the first", async () => {
+    const options = fixture({ simulator: 2 });
+    const pool = pathToFileURL(join(root, "scripts/two-device/sim-pool.mjs")).href;
+    await run(process.execPath, script(`
+      import { hostLock } from "${locks}";
+      import { acquireSimulator } from "${pool}";
+      const older = await hostLock("simulator");
+      const second = await acquireSimulator();
+      older();
+      const first = await acquireSimulator();
+      console.error(first.udid, second.udid);
+      first.release();
+      second.release();
+    `), { ...options("both"), timeout: 30_000 }).then(({ stderr }) => expect(stderr).toContain("managed managed-2"));
+    expect(log()).toEqual(["create 2", "create", "stop managed", "stop managed-2"]);
+  }, 30_000);
+
   // Real repositories, so a pass is remembered for the content it was earned on.
   function repository() {
     const options = fixture();
@@ -441,6 +490,31 @@ describe.runIf(process.platform === "darwin")("Mac verification limits", () => {
     writeFileSync(join(home, "release"), "");
     await holder;
   }, 15_000);
+});
+
+describe("how much runs at once", () => {
+  const mac = { cpu: 40, cores: 18, memory: 55, pressure: 1, gb: 24, disk: 40 };
+  const build = { cores: 4, gb: 2.5 };
+  const limit = limitsFrom("");
+
+  it("starts another job only with CPU, memory and disk to spare", () => {
+    expect(shortOf(mac, build, limit)).toBeNull();
+    expect(shortOf({ ...mac, cpu: 65 }, build, limit)).toMatch(/CPU is 65% busy/);
+    expect(shortOf({ ...mac, memory: 33 }, build, limit)).toMatch(/8 GB of memory/);
+    expect(shortOf({ ...mac, pressure: 2 }, build, limit)).toMatch(/memory/);
+    expect(shortOf({ ...mac, disk: 9 }, build, limit)).toMatch(/9 GB of disk/);
+  });
+
+  it("takes the owner's limits, and the defaults for anything else in the file", () => {
+    expect(limitsFrom('{"simulator": 1, "vitest": 0, "cpu": 70, "apple-build": "many"}')).toEqual({ ...limit, cpu: 70, slots: { ...limit.slots, simulator: 1, vitest: 1 } });
+    expect(limitsFrom("not json")).toEqual(limit);
+  });
+
+  it("knows which folder a build writes to", () => {
+    expect(buildFolder(["-scheme", "A", "-derivedDataPath", "build"], "/w/ios")).toBe("/w/ios/build");
+    expect(buildFolder(["test", "--package-path", "ios/Packages/PadData"], "/w")).toBe("/w/ios/Packages/PadData");
+    expect(buildFolder(["build"], "/w/mac")).toBe("/w/mac");
+  });
 });
 
 describe("which earlier results count", () => {
