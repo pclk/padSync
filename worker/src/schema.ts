@@ -175,6 +175,15 @@ export const MIGRATIONS: readonly Migration[] = [
       sql.exec("create index if not exists job_subtasks_running on job_subtasks(job_id, updated_at) where json_extract(data,'$.status')='running'");
     },
   },
+  {
+    // A course run's pictures (slides, textbook pages), apart from its pages: a page names them and
+    // the app puts them in (worker/src/api/jobs.ts pictures), so none is dropped to fit a result.
+    version: 15,
+    name: "pipeline pictures",
+    up(sql) {
+      sql.exec("create table if not exists pipeline_pictures (job_id text not null, id text not null, mime text not null, data text not null, size integer not null, primary key(job_id,id))");
+    },
+  },
 ];
 
 export const SCHEMA_VERSION = Math.max(...MIGRATIONS.map(m => m.version));

@@ -27,7 +27,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
-import { browserLane, hostLock } from "../../../../scripts/host-lock.mjs";
+import { browserLane, hostLock, hostSlot } from "../../../../scripts/host-lock.mjs";
 import { makeRoomName } from "../../../../scripts/two-device/devices.mjs";
 import { acquireSimulator, simulatorEnv } from "../../../../scripts/two-device/sim-pool.mjs";
 import { emit, git, parseArgs, REPO, run, until } from "../../_lib/padsync.mjs";
@@ -739,12 +739,17 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const runCheck = async (p, extraEnv = {}) => {
     if (!canRun()) return settle(p, notRun());
     const vitest = VITEST_CHECKS.has(p.check);
-    // Two Mac apps would cover each other's window, so a check that shows one has the screen to itself.
-    const lock = vitest ? "vitest" : RULES.checks[p.check].window ? "mac-window" : null;
+    const { worker, simulator, window, cmd } = RULES.checks[p.check];
+    // Device checks have their batch's slot already, and Apple builds take one themselves.
+    const lane = vitest ? "vitest" : worker || simulator || cmd.includes("apple-build.sh") ? null : "quick";
     let unlock;
     let child;
     try {
-      if (lock && process.platform === "darwin") unlock = await hostLock(lock, { signal: stopping.signal });
+      if (process.platform === "darwin") {
+        // Two Mac apps would cover each other's window, so a check that shows one has the screen to itself.
+        if (window) unlock = await hostLock("mac-window", { signal: stopping.signal });
+        else if (lane) unlock = await hostSlot(lane, { signal: stopping.signal });
+      }
       // Look again now: another run may have passed it on this code while this one queued.
       const beforeSubsys = await subsystemHashes(REPO);
       if (subsysReusable(p.check)) {
@@ -831,7 +836,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     failed = true;
   };
 
-  // Run fast Node checks and Apple builds in separate pools so apple-build.lock never stalls Node checks.
+  // Run fast Node checks and Apple builds in separate pools so Apple build slots never stall Node checks.
   if (serial) {
     await runPool(localNode, 1, (p) => runCheck(p));
     await runPool(localApple, 1, (p) => runCheck(p));
@@ -865,7 +870,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       return room;
     };
     try {
-      unlock = sim ? null : await browserLane({ signal: stopping.signal });
+      unlock = sim ? null : await browserLane({ signal: stopping.signal, base: null });
       const first = await openRoom();
       const hasSuite = existsSync(path.join(REPO, "scripts/two-device/suite.mjs"));
       const mac = web.find((p) => p.check === "mac-app");

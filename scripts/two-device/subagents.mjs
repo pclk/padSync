@@ -7,7 +7,7 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { BASE, createRoom, seedNotebook, until, wait } from "./devices.mjs";
+import { BASE, createRoom, restOnEdge, seedNotebook, until, wait } from "./devices.mjs";
 
 export async function run(roomArg) {
   const owns = !roomArg;
@@ -57,7 +57,10 @@ export async function run(roomArg) {
       await d.page.goto(`${room.base}/notebook?id=${id}`, { waitUntil: "load" });
       await until(() => d.page.$("[data-section-id]"), 20_000);
       const tab = d.page.getByRole("tab", { name: /^chat$/i });
-      if (!(await until(async () => (await tab.count()) > 0, 3_000))) await d.page.getByRole("button", { name: "Toggle side panel" }).click();
+      if (!(await until(async () => (await tab.count()) > 0, 3_000))) {
+        if (d === mac) await restOnEdge(d.page);
+        await d.page.getByRole("button", { name: "Toggle side panel" }).click();
+      }
       await until(async () => (await tab.count()) > 0, 10_000);
       await tab.first().click();
       const switcher = d.page.locator("[data-chat-switcher] > button").first();

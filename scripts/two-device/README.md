@@ -70,11 +70,30 @@ Pencil-to-display latency still requires a physical iPad and Mac.
 
 ## Sharing the Mac across worktrees
 
-Each Mac account has two lanes. Native checks, the simulator profiler, ink reproductions and native
-screenshot tours queue for the simulator lane. Browser batches run by the verifier or `check:devices`
-queue for the browser lane, so a short one never waits behind an iPad run. A verifier run with both
-kinds turns its iPad off and does its browser checks in the simulator lane. That caps the Mac at two
-batches. Checks that show the Mac app also take turns, because one window would cover the other.
+All worktrees of a Mac account share one queue (`scripts/host-lock.mjs`). It has a lane for each kind
+of heavy work, with a fixed number of slots.
+
+| Lane | Slots | What runs in it |
+| --- | --- | --- |
+| `simulator` | 1 | Native checks, the simulator profiler, ink reproductions, native screenshot tours |
+| `browser-checks` | 3 | Browser batches run by the verifier or `check:devices` |
+| `apple-build` | 3 | Everything through `scripts/apple-build.sh` |
+| `vitest` | 3 | The verifier's unit tests |
+| `quick` | 4 | The verifier's typecheck, lint and web build |
+
+A lane's first job starts at once. Another starts only if the Mac would stay under 80% CPU, with a
+quarter of its memory and 15 GB of disk free, and extra jobs start at least 15 seconds apart. The run
+prints what it is waiting for. One simulator already takes most of the Mac while it boots and tests, so
+that lane has a single slot.
+
+To change the limits for every worktree at once, write `~/.padsync/limits.json`, for example
+`{"apple-build": 2, "cpu": 70}`. The keys are the lane names, `cpu` and `memory` (percent) and `disk`
+(GB). It applies to jobs that start afterwards. Set `PADSYNC_ALONE=1` on a benchmark to give it every
+slot of its lane.
+
+A verifier run with both kinds of device check turns its iPad off and does its browser checks in the
+simulator slot. Two builds in one folder take turns, and so do checks that show the Mac app, because one
+window would cover the other. Browser batches against the same Worker take turns too.
 Native checks use a dedicated **padSync verification** iPad. A tour takes its iPad shots
 before switching to a dedicated iPhone. It shuts down each managed device after use.
 Each harness scenario installs a fresh app and gets its own Worker room.
@@ -84,7 +103,7 @@ in place while other checks are running.
 
 A checkout without `scripts/host-lock.mjs` can still clone and boot its own iPad.
 A version that invokes `lockf 3` can consume a CPU core while it waits. One without
-`browserLane` holds both lanes for every batch. Update any of them before running checks. To benchmark an old revision unchanged,
+`browserLane` holds the first slot of both device lanes for every batch. Update any of them before running checks. To benchmark an old revision unchanged,
 run the current main checkout's wrapper from the old working directory. For example,
 
 ```bash
@@ -100,11 +119,11 @@ it sees at startup. An unwrapped older script started later cannot see the lock.
 Only set `SIMULATOR_ID` to a disposable test device. The harness can uninstall padSync there.
 The pool leaves the selected device running. Use `scripts/apple-build.sh` in place of
 `xcodebuild` in automation and `scripts/apple-build.sh swift-test` for Swift package tests.
-It holds `apple-build.lock` only during compilation (with `-jobs 4`, shared
-`~/.padsync/spm-cache`, and CAS caching) and runs `swift test --skip-build` and
-`xcodebuild test-without-building` unlocked. `sim-suite.mjs` keeps one warm harness across
-`harness`, `recovery`, and `artifacts` (`artifacts` + `sheet-links`). Perf microbenchmarks
-run only with `PADSYNC_RUN_BENCHMARKS=1`.
+Both take a slot in the `apple-build` lane (with `-jobs 4`, shared `~/.padsync/spm-cache`,
+and CAS caching) while `swift test --skip-build` and non-`PadSyncMac` `xcodebuild test-without-building`
+run unlocked (`PadSyncMac` test runs still take the `mac-window` lock). `sim-suite.mjs` keeps one
+warm harness across `harness`, `recovery`, and `artifacts` (`artifacts` + `sheet-links`). Perf
+microbenchmarks run only with `PADSYNC_RUN_BENCHMARKS=1`.
 
 ## Native to web sync
 

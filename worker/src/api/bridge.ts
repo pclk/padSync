@@ -1,10 +1,11 @@
 import { z } from "zod";
+import { modelEfforts } from "../../../bridge/model-efforts";
 import { BUILTIN_PRICES, parsePriceList, type PricingResponse } from "../../../src/lib/chat-cost";
 import type { AccountUsage, CatalogAccount, CatalogResponse, Turn, UsageResponse } from "../../../src/lib/chat-types";
 import { MAX_STEP_OUTCOME, MAX_STEP_OUTPUT, MAX_STEP_THINKING, RUN_PHASES } from "../../../src/lib/run-steps";
 import type { SyncConfig } from "../../../src/lib/sync-policy";
 import { allowedLogin, equal, isTestMultiRoom, makeToken, sign, TEST_ROOM_RE } from "../auth";
-import { AGENTS, BRIDGE_FEATURES, claimIdSchema, iso, jobUpdateSchema, parse, type ClaimedJob, type UpdateResult } from "./jobs";
+import { AGENTS, BRIDGE_FEATURES, claimIdSchema, iso, jobUpdateSchema, parse, picturesSchema, type ClaimedJob, type UpdateResult } from "./jobs";
 import { bearerToken, hashToken, isWellFormedToken, type DeviceToken } from "./tokens";
 import { error, json, type ApiContext, type Area, type Env, type RoomContext } from "./types";
 
@@ -50,7 +51,7 @@ const modelSchema = z.object({
   description: text(200).optional(),
   badge: text(60).optional(),
   more: z.boolean().optional(),
-  efforts: z.array(EFFORT).max(6),
+  efforts: z.array(EFFORT).max(6).optional(),
   defaultEffort: EFFORT.optional().catch(undefined),
   contextWindow: z.number().int().positive().max(100_000_000).optional(),
 });
@@ -72,7 +73,13 @@ export const catalogSchema = z.object({
           canvas: z.boolean(), panopto: z.boolean(), calendar: z.boolean(), speech: z.boolean(), lectern: z.boolean(),
           firstTextMs: z.number().int().nonnegative().optional(),
         }).optional(),
-      }),
+      }).transform(account => ({
+        ...account,
+        models: account.models.map(model => ({
+          ...model,
+          ...modelEfforts(account.agent, model.id, model.efforts, model.defaultEffort),
+        })),
+      })),
     )
     .max(12),
 });
@@ -335,6 +342,16 @@ export const bridge: Area = {
         if (!b.success || (b.data.data && new TextEncoder().encode(b.data.data).length > 1_950_000)) return error(400, "Invalid pipeline artifact");
         const r = await ctx.room("jobs", "workspace", { id: ctx.params.id, deviceId: device(ctx).deviceId, ...b.data });
         return r ? json(r) : error(409, "Workspace storage full or job no longer claimed");
+      },
+    },
+    {
+      // A course run's pictures, apart from its pages (bridge/pictures.ts).
+      method: "POST", path: "/api/bridge/jobs/:id/pictures", auth: "device",
+      async handler(ctx) {
+        const b = z.object({ claimId: claimIdSchema, pictures: picturesSchema }).safeParse(await ctx.req.json().catch(() => null));
+        if (!b.success) return error(400, b.error.message);
+        const r = await ctx.room("jobs", "addPictures", { id: ctx.params.id, deviceId: device(ctx).deviceId, ...b.data });
+        return r ? json(r) : error(409, "Picture storage full or job no longer claimed");
       },
     },
     {

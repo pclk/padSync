@@ -16,7 +16,9 @@ import {
   gutterFor,
   overlayInsets,
   pinchPlacement,
+  quietControls,
   revealRange,
+  sidebarWidth,
   toolbarVariant,
   verticalPadding,
   type Insets,
@@ -69,6 +71,25 @@ describe("toolbar per device", () => {
   it("insets the Mac by the sidebar, expanded or collapsed, and the panel", () => {
     expect(overlayInsets({ kind: "desktop", sidebarOpen: true, panelWidth: 500 })).toEqual({ top: DESKTOP_BAR_H, right: 500, bottom: 0, left: SIDEBAR_W.expanded });
     expect(overlayInsets({ kind: "desktop", sidebarOpen: false, panelWidth: 0 }).left).toBe(SIDEBAR_W.collapsed);
+  });
+
+  it("gives the page the whole window beside the panel while the bar and tools are out of sight", () => {
+    expect(overlayInsets({ kind: "desktop", sidebarOpen: false, quiet: true, panelWidth: 500 })).toEqual({ top: 0, right: 500, bottom: 0, left: 0 });
+    // Tools docked on purpose keep their place.
+    expect(overlayInsets({ kind: "desktop", sidebarOpen: true, quiet: true, panelWidth: 0 })).toEqual({ top: 0, right: 0, bottom: 0, left: SIDEBAR_W.expanded });
+    expect(sidebarWidth(false, true)).toBe(0);
+    expect(sidebarWidth(false)).toBe(SIDEBAR_W.collapsed);
+  });
+
+  it("only hides them from a mouse or trackpad with no touch screen", () => {
+    const media = (matching: string[]) => vi.stubGlobal("window", {}) && vi.stubGlobal("matchMedia", (q: string) => ({ matches: matching.includes(q) }));
+    media(["(pointer: fine)"]);
+    expect(quietControls()).toBe(true);
+    media(["(pointer: fine)", "(any-pointer: coarse)"]);
+    expect(quietControls()).toBe(false);
+    media(["(any-pointer: coarse)"]);
+    expect(quietControls()).toBe(false);
+    vi.unstubAllGlobals();
   });
 });
 
@@ -284,24 +305,25 @@ describe("toolbar markup per device", () => {
     expect(closed).toContain(`width:${SIDEBAR_W.collapsed}px`);
     expect(closed).toContain('aria-label="Expand tools"');
     expect(closed).not.toContain(">Pen</span>");
-    // Tools and undo/redo stay one click away while collapsed with touch (and when rendered on the
-    // server); a desktop browser's mouse gets only the tool in use (H-097).
+    // Tools and undo/redo stay one click away while collapsed.
     for (const label of ["Pen", "Highlighter", "Eraser", "Lasso", "Text", "Undo", "Redo"]) expect(closed).toContain(`aria-label="${label}"`);
   });
 
-  it("removes hidden tools from keyboard navigation on a mouse-only Mac while keeping the selected tool", async () => {
-    vi.stubGlobal("window", {});
-    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query === "(pointer: fine)" }));
-    const sidebar = { variant: "sidebar", tool: { ...tool, kind: "highlighter" } };
-    const open = await render({ ...sidebar, sidebarOpen: true });
-    const closed = await render({ ...sidebar, sidebarOpen: false });
-    expect(open).toMatch(/<button[^>]*aria-expanded="true"[^>]*aria-label="Collapse tools"/);
-    expect(closed).toMatch(/<button[^>]*aria-expanded="false"[^>]*aria-label="Expand tools"/);
-    for (const html of [open, closed]) expect(html).toMatch(/<button[^>]*aria-label="Highlighter"[^>]*aria-pressed="true"/);
-    for (const label of ["Pen", "Eraser", "Lasso", "Text", "Undo", "Redo"]) {
-      expect(open).toContain(`aria-label="${label}"`);
-      expect(closed).not.toContain(`aria-label="${label}"`);
-    }
+  it("puts the collapsed tools and the bar past the window's edges for a mouse, and docks open tools", async () => {
+    const closed = await render({ variant: "sidebar", sidebarOpen: false, quiet: true });
+    expect(closed).toContain("edge-left");
+    expect(closed).toContain("top:0");
+    const open = await render({ variant: "sidebar", sidebarOpen: true, quiet: true });
+    expect(open).not.toContain("edge-left");
+    // Every tool is there when they come, whichever is in use.
+    for (const label of ["Pen", "Highlighter", "Eraser", "Lasso", "Text", "Undo", "Redo"]) expect(closed).toContain(`aria-label="${label}"`);
+    expect(await render({ variant: "sidebar", sidebarOpen: false })).not.toContain("edge-left");
+
+    const { NotebookNavigation } = await import("@/components/NotebookNavigation");
+    const nav = { title: "t", sections: [], current: 0, label: () => "", jump() {} };
+    const bar = (quiet: boolean) => renderToStaticMarkup(createElement(NotebookNavigation, { nav, zoom: 1, onZoom() {}, panelOpen: true, onTogglePanel() {}, follow: null, quiet }));
+    expect(bar(true)).toContain("edge-top");
+    expect(bar(false)).not.toContain("edge-top");
   });
 
   it("prioritises an exact page number and keeps same-named headings reachable", async () => {

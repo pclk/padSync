@@ -182,7 +182,8 @@ describe("answers in their own files", () => {
     };
     const r = await runPipeline(req, { root, agent, extract: async (f) => [await readFile(f, "utf8")], progress: () => {} });
     const ref = r.pages.find((p) => p.kind === "reference")!.html;
-    expect(ref.match(/class="problem"/g)).toHaveLength(1);
+    // Once in its section, once in full in the week's review: never only its title there.
+    expect(ref.match(/class="problem"/g)).toHaveLength(2);
     expect(ref).toContain('<details class="solution" data-source="a"><summary>Solution</summary><blockquote><p>reflexive since 3 | 0; symmetric since …</p></blockquote><p class="cite">tut05ans_post.md</p></details>');
     expect(r.pages[0].solutions.C1).toContain("reflexive since 3 | 0");
   });

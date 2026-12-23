@@ -100,14 +100,15 @@ console.error = (...args) => {
 };
 
 const skipLane = process.env.PADSYNC_IN_BROWSER_LANE === "1";
-const unlock = skipLane ? () => {} : await browserLane();
+const autoWorker = process.env.PADSYNC_AUTO_WORKER === "1";
+const unlock = skipLane ? () => {} : await browserLane(autoWorker ? { base: null } : undefined);
 let worker = null;
 let browser = null;
 const tSuite = Date.now();
 
 try {
   let base = DEFAULT_BASE;
-  if (process.env.PADSYNC_AUTO_WORKER === "1") {
+  if (autoWorker) {
     worker = await startLocalWorker();
     base = worker.base;
   }

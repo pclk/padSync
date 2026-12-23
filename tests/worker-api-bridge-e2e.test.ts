@@ -134,6 +134,7 @@ async function withWorkerBridgeFixture<R>(run: (f: WorkerBridgeFixture) => Promi
       jobTmp = join(await realpath(dir), "tmp");
       await mkdir(jobTmp);
       const cfg = join(dir, "bridge.json");
+      // With speech on, the bridge would install its Python packages (up to 1 GB) into this folder and outlive the test.
       await writeFile(cfg, JSON.stringify({ server: base, token, agents: ["claude"], claudeBin: fakeClaude, speech: false, ...(await extra(dir)) }), { mode: 0o600 });
       state.bridge = spawn(process.execPath, [join(__dirname, "..", "bridge", "padsync-bridge.ts"), "run"], {
         env: {

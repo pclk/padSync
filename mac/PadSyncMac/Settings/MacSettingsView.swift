@@ -14,7 +14,6 @@ struct MacSettingsView: View {
     @AppStorage("padsync.library.sort") private var librarySort = LibrarySort.recent.rawValue
     @AppStorage("padsync.books.sort") private var bookSort = "recent"
     @AppStorage("padsync.today.open") private var todayOpen = true
-    @AppStorage("padsync.notebook.outline") private var outline = false
     @AppStorage("padsync.mac.followIdleSeconds") private var followIdle = 5
     @AppStorage("padsync.mac.showChat") private var showChat = true
     @AppStorage("padsync.mac.copyButton") private var copyButton = false
@@ -29,7 +28,7 @@ struct MacSettingsView: View {
         "account": ["Sync", "Manage devices", "Sync recovery"],
         "appearance": ["Theme"],
         "library": ["Library layout", "Sort notebooks", "Sort books", "Expand today’s session"],
-        "notebook": ["Return to iPad view after", "Show page contents", "Open new notebooks with chat", "Show Copy Page as Image in the toolbar"],
+        "notebook": ["Return to iPad view after", "Open new notebooks with chat", "Show Copy Page as Image in the notebook’s bar"],
         "writing": ["Touch gestures", "Lasso"],
         "ai": ["New chats", "Course pipeline", "Study record", "Account usage"],
         "agents": ["Let the chat model consult other models", "Allowed models"],
@@ -57,7 +56,7 @@ struct MacSettingsView: View {
         Section(id: "account", title: "Account and sync", icon: "person.crop.circle", keywords: "sign in github sign out sync now"),
         Section(id: "appearance", title: "Appearance", icon: "circle.lefthalf.filled", keywords: "theme dark light system paper"),
         Section(id: "library", title: "Library and books", icon: "books.vertical", keywords: "grid list sort title author today session recent progress"),
-        Section(id: "notebook", title: "Notebook", icon: "book.closed", keywords: "follow ipad return delay scroll copy image outline contents chat panel"),
+        Section(id: "notebook", title: "Notebook", icon: "book.closed", keywords: "follow ipad return delay scroll copy image chat panel"),
         Section(id: "writing", title: "Writing and gestures", icon: "pencil.tip", keywords: "touch lasso selection pencil actions web"),
         Section(id: "ai", title: "AI models", icon: "sparkles", keywords: "model chat default claude codex pipeline study record effort account"),
         Section(id: "agents", title: "Sub-agents", icon: "person.2", keywords: "ai consult limits parallel running turn subagents"),
@@ -183,11 +182,9 @@ struct MacSettingsView: View {
                 PadSelect(selection: $followIdle, options: [(1, "1 second"), (2, "2 seconds"), (3, "3 seconds"), (5, "5 seconds"), (10, "10 seconds"), (15, "15 seconds"), (30, "30 seconds"), (0, "Manual")], width: 140)
             }
             divider
-            toggle("Show page contents", $outline)
-            divider
             toggle("Open new notebooks with chat", $showChat)
             divider
-            toggle("Show Copy Page as Image in the toolbar", $copyButton)
+            toggle("Show Copy Page as Image in the notebook’s bar", $copyButton)
         case "writing":
             toolRow("Touch gestures", "Configure taps, swipes and gesture feedback in the web editor.", "#gestures")
             divider

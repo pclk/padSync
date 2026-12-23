@@ -5,6 +5,9 @@ import WebKit
 /// - Left: 120 Hz `MacNotebookCanvas` (serialized `MacPDFPageCache` + deep-zoom settle + CoreGraphics ink + live iPad follow)
 /// - Right (collapsible): SwiftUI chat with an offline reader for rich replies.
 ///   The panel never creates a second notebook editor.
+///
+/// Nothing sits over the page or in its corners: the bar waits past the top edge (`TopEdgeBar`),
+/// Contents opens from it (or ⇧⌘F), and passing notes show at the foot of the page.
 struct MacNotebookView: View {
     @Bindable var model: MacNotebookModel
     let store: MacStore
@@ -15,18 +18,15 @@ struct MacNotebookView: View {
 
     @State private var scrollTarget: MacNotebookCanvas.ScrollTarget?
     @State private var scrollToken = 0
-    /// Contents as an outline beside the page (P-48), remembered.
-    @AppStorage("padsync.notebook.outline") private var showOutline = false
     @AppStorage("padsync.mac.copyButton") private var copyButton = false
     @AppStorage("padsync.mac.followIdleSeconds") private var followIdle = 5
     @State private var scrolling = false
     @State private var outlineFilter = ""
-    @State private var floatingContents = false
+    @State private var showContents = false
     @State private var width: CGFloat = 1000
     @AppStorage("padsync.notebook.chatWidth") private var chatWidth = 400.0
     @FocusState private var finding: Bool
     @FocusState private var picking: Bool
-    private var compact: Bool { width < (model.showChatPanel ? 1200 : 820) }
 
     private var iPadHere: Bool {
         guard let v = store.latestRemoteView else { return false }
@@ -47,13 +47,9 @@ struct MacNotebookView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            toolbar
-            if let msg = model.statusMessage {
-                Text(msg).font(Pad.sm).foregroundStyle(Pad.textBody).padding(.vertical, 5)
-            }
-            NotebookPageStatus(model: model)
             if model.lecture != nil || model.contextOptions.restoredBox != nil {
-                MacSessionBar(model: model)
+                // Below the window's own controls.
+                MacSessionBar(model: model).padding(.top, 28).background(Pad.surface)
             }
             // Measure the space offered by the window, independent of the split's
             // previous minimum size when switching from three panes to two.
@@ -62,9 +58,10 @@ struct MacNotebookView: View {
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         }
+        .overlay(alignment: .top) { TopEdgeBar(pinned: pagePicker || showContents) { toolbar } }
         .task { await store.observeSavedView() }
         .onChange(of: model.findPages) {
-            if compact { floatingContents = true } else { showOutline = true }
+            showContents = true
             finding = true
         }
         .onChange(of: model.jump, initial: true) { _, target in
@@ -96,16 +93,12 @@ struct MacNotebookView: View {
     }
 
     private var chatLimit: CGFloat {
-        // Leave the larger share of the split to the page, even with both sidebars open.
-        let available = width - (showOutline && !compact ? 232 : 0)
-        return max(340, min(520, available * 0.39))
+        // Leave the larger share of the split to the page.
+        max(340, min(520, width * 0.39))
     }
 
     private var panes: some View {
         HSplitView {
-            if showOutline && !compact && !model.sections.isEmpty {
-                outline.frame(minWidth: 168, idealWidth: 196, maxWidth: 232, maxHeight: .infinity)
-            }
             canvasPane
                 .frame(minWidth: min(530, max(320, width - 350)), maxWidth: .infinity, maxHeight: .infinity)
                 // The whole page shows beside the chat: fit to the pane until you zoom yourself.
@@ -113,8 +106,17 @@ struct MacNotebookView: View {
                     paneWidth = w
                     if model.fitsWidth { model.zoom = fitZoom(w) }
                 }
-                .overlay(alignment: .top) { followChip }
-                .overlay(alignment: .bottom) { NotebookEditControls(editor: model.editor) }
+                .overlay(alignment: .bottom) {
+                    VStack(spacing: 8) {
+                        if let msg = model.statusMessage { Text(msg).multilineTextAlignment(.center).notebookChip() }
+                        NotebookPageStatus(model: model)
+                        followChip
+                        NotebookEditControls(editor: model.editor)
+                    }
+                    .padding(.horizontal, 16)
+                }
+                // Each pane hosts its own views, so it keeps clear of the title bar unless told not to.
+                .ignoresSafeArea(.container, edges: .top)
             if model.showChatPanel {
                 MacChatView(model: model.chat, notebook: model, onReview: onOpenReview,
                             ipadPages: ipadPages, contextPages: pageRange(model.contextSections(model.chat.contextScope)))
@@ -144,6 +146,7 @@ struct MacNotebookView: View {
                     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { w in
                         if NSEvent.pressedMouseButtons == 1 && width > 1100 && w >= 340 { chatWidth = w }
                     }
+                    .ignoresSafeArea(.container, edges: .top)
             }
         }
     }
@@ -181,14 +184,7 @@ struct MacNotebookView: View {
                 .font(Pad.font(12, .semibold))
                 .foregroundStyle(Pad.accent)
             }
-            .font(Pad.font(12))
-            .foregroundStyle(Pad.textBody)
-            .padding(.horizontal, 10)
-            .frame(height: 28)
-            .background(Pad.surface, in: Capsule())
-            .overlay(Capsule().strokeBorder(Pad.cardBorder))
-            .shadow(color: Pad.shadow, radius: 4, y: 2)
-            .padding(.top, 10)
+            .notebookChip()
         }
     }
 
@@ -202,7 +198,7 @@ struct MacNotebookView: View {
            let top = column.yOffset(for: here, innerOffsetY: 0) {
             previousPlace = (here, Double(column.visibleRect.minY - top + MacNotebookCanvas.jumpInset))
         }
-        floatingContents = false
+        showContents = false
         pagePicker = false
         outlineFilter = ""
         pauseFollow()
@@ -217,16 +213,12 @@ struct MacNotebookView: View {
             HStack(spacing: 3) {
                 Button(action: onBackToLibrary) { Image(systemName: "chevron.backward") }
                     .buttonStyle(.padIcon).help("Back").accessibilityLabel("Back")
-                Button {
-                    if compact { floatingContents.toggle() } else { showOutline.toggle() }
-                } label: {
-                    NotebookGlyph("Pages")
-                }
-                .buttonStyle(.padIcon(size: 32, active: compact ? floatingContents : showOutline))
-                .popover(isPresented: $floatingContents) { outline.frame(width: 320, height: 480) }
+                Button { showContents.toggle() } label: { NotebookGlyph("Pages") }
+                .buttonStyle(.padIcon(size: 32, active: showContents))
+                .popover(isPresented: $showContents) { outline.frame(width: 320, height: 480) }
                 .disabled(model.sections.isEmpty)
-                .help("Show or hide contents").accessibilityLabel("Contents")
-                .accessibilityValue((compact ? floatingContents : showOutline) ? "Shown" : "Hidden")
+                .help("Contents (⇧⌘F)").accessibilityLabel("Contents")
+                .accessibilityValue(showContents ? "Shown" : "Hidden")
                 VStack(alignment: .leading, spacing: 2) {
                     Text(model.title).font(Pad.font(14, .semibold)).foregroundStyle(Pad.text)
                     if let page = model.activePage {
@@ -270,7 +262,7 @@ struct MacNotebookView: View {
                 }
                 .buttonStyle(.pad(.ghost, small: true, pressed: model.showChatPanel))
                 .accessibilityLabel("Chat").accessibilityValue(model.showChatPanel ? "Shown" : "Hidden")
-                .help("Show or hide the chat")
+                .help("Show or hide the chat (⌘J)")
                 moreMenu
             }.fixedSize()
         }
@@ -398,7 +390,7 @@ struct MacNotebookView: View {
         case .selection:
             if let box = model.contextOptions.restoredBox, let page = model.contextOptions.selectionPage { return .passage(page, box) }
             return .none
-        case .screen: return .screen(remote: model.remoteFollowTarget != nil)
+        case .screen: return .screen(remote: model.iPadScreen != nil)
         case .wholeNotebook where !model.contextOptions.recent: return .all
         case .activePage where !model.contextOptions.recent:
             return .pages(Set([model.contextFocus].compactMap { $0 }))
@@ -439,6 +431,7 @@ struct MacNotebookView: View {
                         model.column = column
                         model.editor.column = column
                         column.editor = model.editor
+                        column.foldAt = { [weak model] in model?.fold(on: $0, at: $1) }
                     },
                     onVisibleSectionChanged: { secId in
                         if model.remoteFollowTarget == nil && scrollTarget == nil { model.activeSectionId = secId }
@@ -473,7 +466,7 @@ private struct NotebookPageStatus: View {
         let pending = model.pendingPages
         if !pending.isEmpty {
             let failed = pending.contains { model.pageState($0) == .failed }
-            HStack {
+            HStack(spacing: 6) {
                 if !failed { ProgressView() }
                 PadMenu(failed ? "Some pages couldn’t load" : "Preparing \(pending.count) pages…") {
                     ForEach(pending, id: \.id) { page in
@@ -481,13 +474,23 @@ private struct NotebookPageStatus: View {
                             model.requestJump(page.id, offset: 0)
                         }
                     }
-                }.fixedSize()
-                if failed { Button("Retry", action: model.retryPages) }
-                Spacer()
-            }.padding(.horizontal).padding(.bottom, 6)
+                }.buttonStyle(.plain).fixedSize()
+                if failed { Button("Retry", action: model.retryPages).buttonStyle(.plain).foregroundStyle(Pad.accent) }
+            }.notebookChip()
         }
     }
+}
 
+private extension View {
+    /// A passing note at the foot of the page.
+    func notebookChip() -> some View {
+        font(Pad.font(12))
+            .foregroundStyle(Pad.textBody)
+            .padding(.horizontal, 10).padding(.vertical, 6)
+            .background(Pad.surface, in: RoundedRectangle(cornerRadius: 14))
+            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Pad.cardBorder))
+            .shadow(color: Pad.shadow, radius: 4, y: 2)
+    }
 }
 
 /// Hosts the shared `WebController.web` cleanly inside SwiftUI for scoped web routes (Chat, Sources, Settings, Doc).

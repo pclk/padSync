@@ -203,17 +203,17 @@ async function nativeShell(notebook, bridge) {
 
   // Open Notebook (with native Chat panel), Settings, and Course Sources — WebKit must remain unloaded!
   await act("open", { path: `/notebook?id=${notebook}` });
-  // Opening Contents and Chat together used to pin a 1,052 pt minimum across every later screen.
+  // A sidebar once pinned a 1,052 pt minimum across every later screen. The page and the chat are the only panes.
   const initialLayout = await act("notebookLayout");
   try {
-    for (const [width, panes, chat] of [[1280, 3, true], [940, 2, true], [760, 2, true], [940, 2, false], [1280, 3, true]]) {
+    for (const [width, panes, chat] of [[1280, 2, true], [940, 2, true], [760, 2, true], [940, 1, false], [1280, 2, true]]) {
       let layout = await act("notebookLayout", { width, chat });
       const fits = await until(async () => {
         layout = await act("notebookLayout");
-        return layout.width === width && layout.panes === panes && layout.left === 0 && layout.right === width && layout.documentFits && layout.canvasWidth >= 320;
+        return layout.width === width && layout.panes === panes && layout.left === 0 && layout.right === width && layout.documentFits && layout.canvasWidth >= 320 && layout.canvasTop === 0;
       }, 5000, 25);
       await snapshot(`notebook-${width}${chat ? "" : "-without-chat"}`);
-      check(!!fits, `Native notebook fits ${panes} panes at ${width} pt`, JSON.stringify(layout));
+      check(!!fits, `Native notebook fits ${panes} panes at ${width} pt, from the top of the window`, JSON.stringify(layout));
     }
   } finally {
     await act("notebookLayout", { width: initialLayout.width, chat: true });
@@ -322,7 +322,20 @@ async function nativeShell(notebook, bridge) {
     if (tab === "Pipeline") await snapshot("sources-compact", { width: 760, height: 680 });
   }
   await act("open", { path: "/sources?course=" + courseId + "&panel=workspace" });
-  const jobId = await inApp("return await window.padsyncMaterials({action:'pages',courseId:" + JSON.stringify(courseId) + "})");
+  // A deploy while the app was open leaves the hidden page on the previous build. A run it started would
+  // come out as that build knew how to show it, so the page moves to the waiting build first.
+  await inApp(`
+    const reg = await navigator.serviceWorker.register("/sw.js?mac-run", { updateViaCache: "none" });
+    const worker = reg.installing;
+    if (worker) await new Promise(resolve => worker.addEventListener("statechange", () => {
+      if (["installed", "redundant"].includes(worker.state)) resolve();
+    }));
+    if (!reg.waiting) throw Error("Expected an update waiting behind the open page");
+    return true;`);
+  const started = await act("materials", { request: { action: "pages", courseId } });
+  check(started.json && await inApp('return navigator.serviceWorker.controller?.scriptURL.endsWith("?mac-run")'),
+    "Starting a run moves the hidden course page to the waiting build first", JSON.stringify(started));
+  const jobId = JSON.parse(started.json ?? "null");
   const { job: pipeline } = await api("POST", "/api/bridge/claim", { agents: ["claude", "codex", "antigravity"], features: ["pipeline"], notebookId: courseId }, bridge);
   check(pipeline?.id === jobId, "SwiftUI workspace uses the shared course job");
   check(pipeline.options?.model === "sonnet", "The native writing job uses the saved task exception", JSON.stringify(pipeline.options));
@@ -451,7 +464,7 @@ try {
   await new Promise((resolve) => socket.close(resolve));
   const launchMac = async () => {
     app = spawn(binary, ["-nativeShell", "-testControlPort", String(PORT), "-noBridgeMenu", "-ApplePersistenceIgnoreState", "YES",
-      "-padsync.notebook.outline", "YES", "-padsync.mac.showChat", "YES"], {
+      "-padsync.mac.showChat", "YES"], {
       // The bridge set-up below writes its config here, never to ~/.config/padsync.
       env: { ...process.env, PADSYNC_TEST_BASE_URL: BASE, PADSYNC_TEST_SESSION: sessionToken(), PADSYNC_TEST_HOME: work, PADSYNC_BRIDGE_CONFIG: path.join(work, "bridge.json") },
       stdio: ["ignore", "ignore", "pipe"],

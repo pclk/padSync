@@ -1,23 +1,23 @@
 #!/bin/sh
-# One Apple build per Mac user across worktrees, including direct harness and ship runs.
-# Keep the inode stable for queued callers. The kernel releases the lock on exit.
+# Apple builds of every worktree, including direct harness and ship runs, share the slots of the
+# apple-build lane (host-lock.mjs). Four jobs each, because several builds can run at once.
 #
 # Subcommands / modes:
-#   swift-build [args...]         Build SwiftPM package + tests under apple-build.lock
+#   swift-build [args...]         Build SwiftPM package + tests in an apple-build slot
 #   swift-test-only [args...]     Run prebuilt SwiftPM tests (--skip-build --parallel) UNLOCKED
-#   swift-test [args...]          Split compile (locked) + test execution (unlocked);
+#   swift-test [args...]          Split compile (slot-locked) + test execution (unlocked);
 #                                 set PADSYNC_LEGACY_SWIFT_LOCK=1 for single locked `swift test`
-#   test-without-building [...]   Run prebuilt xcodebuild tests UNLOCKED
-#   [xcodebuild args...]          Run xcodebuild under apple-build.lock with shared SPM cache
+#   test-without-building [...]   Run prebuilt xcodebuild tests UNLOCKED (PadSyncMac still takes
+#                                 host-lock.mjs apple-build for its mac-window and folder locks)
+#   [xcodebuild args...]          Run xcodebuild in an apple-build slot with shared SPM cache
 set -eu
 
+here=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "$HOME/.padsync"
 JOBS="${PADSYNC_BUILD_JOBS:-4}"
 SPM_CACHE="${PADSYNC_SPM_CACHE:-$HOME/.padsync/spm-cache}"
 SWIFT_CAS="${PADSYNC_SWIFT_CAS:-$HOME/.padsync/swift-cas}"
 mkdir -p "$SPM_CACHE"
-
-LOCK="/usr/bin/lockf -k $HOME/.padsync/apple-build.lock"
 
 # Detect if a flag sequence contains a given exact token.
 has_arg() {
@@ -46,12 +46,12 @@ spm_cache_ready() {
   [ "$found_grdb" = "1" ] && [ "$found_math" = "1" ]
 }
 
-# Run swift-build with --build-tests under the lock.
+# Run swift-build with --build-tests in an apple-build slot.
 run_swift_build() {
   if ! has_arg "--cache-path" "$@"; then
     set -- --cache-path "$SPM_CACHE" "$@"
   fi
-  exec /usr/bin/lockf -k "$HOME/.padsync/apple-build.lock" swift build --build-tests --jobs "$JOBS" "$@"
+  exec node "$here/host-lock.mjs" apple-build -- swift build --build-tests --jobs "$JOBS" "$@"
 }
 
 # Run swift-test-only unlocked.
@@ -63,6 +63,21 @@ run_swift_test_only() {
     set -- --parallel "$@"
   fi
   exec swift test --skip-build "$@"
+}
+
+# Run xcodebuild test-without-building unlocked, except PadSyncMac which opens a window and must
+# serialize via host-lock.mjs (mac-window + folder lock).
+run_test_without_building() {
+  if ! has_arg "-clonedSourcePackagesDirPath" "$@"; then
+    set -- "$@" -clonedSourcePackagesDirPath "$SPM_CACHE"
+  fi
+  if spm_cache_ready && ! has_arg "-disableAutomaticPackageResolution" "$@"; then
+    set -- "$@" -disableAutomaticPackageResolution
+  fi
+  if has_arg "PadSyncMac" "$@"; then
+    exec node "$here/host-lock.mjs" apple-build -- xcodebuild "$@"
+  fi
+  exec xcodebuild "$@"
 }
 
 if [ $# -eq 0 ]; then
@@ -85,10 +100,10 @@ case "$1" in
       if ! has_arg "--cache-path" "$@"; then
         set -- --cache-path "$SPM_CACHE" "$@"
       fi
-      exec /usr/bin/lockf -k "$HOME/.padsync/apple-build.lock" swift test --jobs "$JOBS" "$@"
+      exec node "$here/host-lock.mjs" apple-build -- swift test --jobs "$JOBS" "$@"
     fi
     # Split arguments into build flags vs test-only flags.
-    # POSIX sh has no arrays, so encode safely using newline-delimited temp files or eval-escaped strings.
+    # POSIX sh has no arrays, so encode safely using eval-escaped strings.
     build_args=""
     test_args=""
     escape_arg() {
@@ -139,33 +154,22 @@ case "$1" in
     if ! eval "has_arg --no-parallel $test_args" && ! eval "has_arg --parallel $test_args"; then
       test_args="--parallel $test_args"
     fi
-    eval "/usr/bin/lockf -k \"$HOME/.padsync/apple-build.lock\" swift build --build-tests --jobs \"$JOBS\" $build_args"
+    esc_here="$(escape_arg "$here")"
+    eval "node $esc_here/host-lock.mjs apple-build -- swift build --build-tests --jobs \"$JOBS\" $build_args"
     eval "exec swift test --skip-build $test_args"
     ;;
   test-without-building)
     shift
-    if ! has_arg "-clonedSourcePackagesDirPath" "$@"; then
-      set -- "$@" -clonedSourcePackagesDirPath "$SPM_CACHE"
-    fi
-    if spm_cache_ready && ! has_arg "-disableAutomaticPackageResolution" "$@"; then
-      set -- "$@" -disableAutomaticPackageResolution
-    fi
-    exec xcodebuild test-without-building "$@"
+    run_test_without_building test-without-building "$@"
     ;;
 esac
 
 # Check if any argument requests unlocked test-without-building.
 if has_arg "test-without-building" "$@"; then
-  if ! has_arg "-clonedSourcePackagesDirPath" "$@"; then
-    set -- "$@" -clonedSourcePackagesDirPath "$SPM_CACHE"
-  fi
-  if spm_cache_ready && ! has_arg "-disableAutomaticPackageResolution" "$@"; then
-    set -- "$@" -disableAutomaticPackageResolution
-  fi
-  exec xcodebuild "$@"
+  run_test_without_building "$@"
 fi
 
-# Default: locked xcodebuild with shared SPM cache and optional CAS compilation caching.
+# Default: slot-locked xcodebuild with shared SPM cache and optional CAS compilation caching.
 if ! has_arg "-clonedSourcePackagesDirPath" "$@"; then
   set -- "$@" -clonedSourcePackagesDirPath "$SPM_CACHE"
 fi
@@ -182,4 +186,4 @@ if [ "${PADSYNC_ENABLE_CAS:-1}" = "1" ]; then
     set -- "$@" "COMPILATION_CACHE_ENABLE_CACHING=YES" "COMPILATION_CACHE_CAS_PATH=$SWIFT_CAS" "COMPILATION_CACHE_KEEP_CAS_DIRECTORY=YES"
   fi
 fi
-exec /usr/bin/lockf -k "$HOME/.padsync/apple-build.lock" xcodebuild -jobs "$JOBS" "$@"
+exec node "$here/host-lock.mjs" apple-build -- xcodebuild -jobs "$JOBS" "$@"

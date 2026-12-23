@@ -61,6 +61,7 @@ import {
   type JobFile,
   VOICE_PATH_RE,
   vocabularyHint,
+  sendPictures,
 } from "./lib.ts";
 import type { RecoveryControls, RecoveryStatus } from "./live-routing.ts";
 import { liveRoute, login, pipelineChoices, providerFailure, providerRefusal, ProviderUnavailable, RetryWithFiles, RouteChanged, resumablePipeline, type Choice } from "./pipeline-fallback.ts";
@@ -88,6 +89,9 @@ import { HarnessHub, type HarnessSession } from "./harness.ts";
 import { StepLog } from "./steps.ts";
 import { harnessGuide } from "./harness-tools.ts";
 import { resolvePolicy } from "./subagent-policy.ts";
+import { keepToHttp1 } from "./http.ts";
+import { OUTDATED_APP, outdatedApp, shrinkPictures } from "./pictures.ts";
+import { bookTools } from "./week-book.ts";
 import type { RunResult } from "./lib.ts";
 import { VoicePool, probeClaudeFlags } from "./voice-pool.ts";
 import { CodexAppClient } from "./codex-app-client.ts";
@@ -499,7 +503,7 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
     if (cfg.sources === false) throw new Error("Sources are turned off in this Mac's bridge.json.");
     const input = job.files?.find((f) => f.path === "pipeline.json")?.text;
     if (!input) throw new Error("The pipeline job came without its pipeline.json.");
-    const req = JSON.parse(input) as { reservePercent?:number; roles?: import("./course-workflow.ts").RoleSettings; routing?: RecoveryControls["routing"]; policy?: { separateReview?: boolean; maxCalls?: number; maxTokens?: number; mechanicalModel?: string }; fallbacks?: unknown; sources?: { id: string; name: string }[] };
+    const req = JSON.parse(input) as { step?: string; pictures?: boolean; reservePercent?:number; roles?: import("./course-workflow.ts").RoleSettings; routing?: RecoveryControls["routing"]; policy?: { separateReview?: boolean; maxCalls?: number; maxTokens?: number; mechanicalModel?: string }; fallbacks?: unknown; sources?: { id: string; name: string }[] };
     const o = cleanOptions(job.agent, job.options);
     const primary = { agent: job.agent, options: o };
     const choices = pipelineChoices(primary, req.fallbacks, catalog.accounts, job.subagents?.disabled);
@@ -516,7 +520,7 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
         const response = await api.workspace(job.id, key, data === undefined ? undefined : JSON.stringify(data));
         return response.rows[0]?.data;
       } catch (e) {
-        log(`job ${job.id}: workspace: ${(e as Error).message}`);
+        log(`job ${job.id}: workspace${key ? ` ${key}` : ""}: ${(e as Error).message}`);
         return undefined;
       }
     };
@@ -764,10 +768,13 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
     const agent = resume.agent;
     const restored = meter.result().calls;
     if (restored) log("job " + job.id + ": restored usage for " + restored + " calls");
+    // Better no pages than an hour's work without its pictures and the textbook. One under way finishes.
+    else if (outdatedApp(req)) throw new Error(OUTDATED_APP);
     await controls();
     const initial = resolve();
     const supportsImages = !!initial.byRole || [...initial.choices, ...initial.mechanicalChoices ?? []].some(c => c.agent !== "antigravity");
     const cal = cfg.calendar;
+    const uvBin = (cfg.speech && cfg.speech.uvBin) || undefined;
     const result = await runPipeline(req, {
       controls,
       resumedJobCreatedAt: restored && job.createdAt ? Date.parse(job.createdAt) : undefined,
@@ -790,6 +797,8 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
       pdfPages: !supportsImages ? undefined : (file, pages, side, crops) => renderPdfPages(file, pages, cfg.speech ? cfg.speech.uvBin : undefined, abort.signal, side, crops),
       extract: (file) => extractPages(file, cfg.speech ? cfg.speech.uvBin : undefined, abort.signal),
       extractBatch: (files) => extractOfficeBatch(files, cfg.speech ? cfg.speech.uvBin : undefined, abort.signal),
+      pictures: { send: (pics) => sendPictures(() => api.pictures(job.id, pics), abort.signal), shrink: shrinkPictures(uvBin, abort.signal) },
+      books: bookTools(uvBin, abort.signal),
       figure: (file, page, out) => renderFigure(file, page, out, cfg.speech ? cfg.speech.uvBin : undefined, abort.signal),
       frame: (file, t, out) => keyFrame(file, t, out, "ffmpeg", abort.signal),
       ...(lectureSpeech ? { transcribe: (file: string) => lectureSpeech!.transcribeTimed(file, abort.signal) } : {}),
@@ -818,7 +827,7 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
     await reporting;
     const names = new Map((req.sources ?? []).map((s) => [s.id, s.name]));
     // A course's whole run: retried until the Worker has it, and never reported as an error after it finished.
-    const delivered = await deliverFinal(api, job.id, { output: resultSummary(result, names), status: "done", files: [{ path: "result.json", mime: "application/json", text: JSON.stringify({ ...result, ...(control.routing ? { routing: control.routing } : {}), tokenUsage: meter.result() }) }] }, { signal: shutdown.signal, delayMs: FINAL_RETRY_MS })
+    const delivered = await deliverFinal(api, job.id, { output: resultSummary(result, names), status: "done", files: [{ path: "result.json", mime: "application/json", text: JSON.stringify({ ...result, ...(control.routing ? { routing: control.routing } : {}), tokenUsage: meter.result() }) }] }, { signal: shutdown.signal, attempts: 9, delayMs: FINAL_RETRY_MS })
       .then(() => true, (e: Error) => (log(`job ${job.id}: couldn't deliver the result: ${e.message}`), false));
     if (delivered) await resume?.clear().catch(() => {});
     if (delivered) log(`job ${job.id} done: ${result.processed.length} processed, ${result.failed.length} failed, ${result.pages.length} page(s)`);
@@ -1315,6 +1324,7 @@ async function serveLectern(api: BridgeApi, cfg: BridgeConfig) {
 }
 
 async function run() {
+  await keepToHttp1();
   const cfg = await loadConfig();
   if (!cfg) throw new Error("not set up: run `pbpaste | node bridge/padsync-bridge.ts setup --server <url>` first");
   const agents = (cfg.agents ?? AGENTS).filter((a) => {

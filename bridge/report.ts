@@ -24,7 +24,7 @@ export interface Lead {
   role: CoverageRole;
   /** A related, parent or earlier concept that has it. */
   concept?: { id: string; label: string };
-  /** A unit of that role in this concept's sources that the page folded away. */
+  /** The piece itself, for the page to show: this concept's own, folded away, or the other concept's. */
   unit?: { id: string; sourceName: string; page?: number };
 }
 
@@ -42,6 +42,8 @@ export interface WeekReport {
   concepts: ConceptReport[];
   /** The week's summary claims the check rejected. */
   rejected: { text: string; why: string }[];
+  /** The textbook sections shown with the week (bridge/week-book.ts). */
+  book?: { name: string; sections: string[]; pages: number; parts: number }[];
 }
 
 export interface SourceReport {
@@ -114,8 +116,11 @@ export function leadsFor(missing: CoverageRole[], o: { own: PageUnit[]; shown: S
   return missing.map((role) => {
     const unit = o.own.find((u) => !o.shown.has(u.id) && has(u, role));
     if (unit) return { role, unit: { id: unit.id, sourceName: unit.sourceName, ...(unit.page ? { page: unit.page } : {}) } };
-    const near = o.near.find((c) => c.units.some((u) => u.concepts[0] === c.id && has(u, role)));
-    return near ? { role, concept: { id: near.id, label: near.label } } : { role };
+    for (const c of o.near) {
+      const u = c.units.find((u) => u.concepts[0] === c.id && has(u, role));
+      if (u) return { role, concept: { id: c.id, label: c.label }, unit: { id: u.id, sourceName: u.sourceName, ...(u.page ? { page: u.page } : {}) } };
+    }
+    return { role };
   });
 }
 

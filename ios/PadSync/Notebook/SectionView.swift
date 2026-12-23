@@ -508,7 +508,8 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
             }
             covered += art.geometry.actions.filter { $0.kind == "source" }
         }
-        for action in art.geometry.actions where ["reveal", "link", "fold", "source", "clip"].contains(action.kind) && !covered.contains(action) {
+        // What's inside a closed drop-down was measured too, with no size: it's reached through its card.
+        for action in art.geometry.actions where ["reveal", "link", "fold", "source", "clip"].contains(action.kind) && action.w > 0 && action.h > 0 && !covered.contains(action) {
             let e = PageActionElement(accessibilityContainer: self)
             e.accessibilityFrameInContainerSpace = action.rect.insetBy(dx: -6, dy: -6)
             e.accessibilityLabel = action.spokenLabel
@@ -523,8 +524,9 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
     /// The tap region under a finger at `p` (section units), with a little slack: chips are small.
     func action(at p: CGPoint) -> ArtifactGeometry.Action? {
         guard let actions = artifact?.geometry.actions else { return nil }
-        return actions.filter { ["reveal", "link", "fold", "source", "clip"].contains($0.kind) }
-            .first { $0.rect.insetBy(dx: -8, dy: -8).contains(p) }
+        let here = actions.filter { ["reveal", "link", "fold", "source", "clip"].contains($0.kind) && $0.w > 0 && $0.h > 0 && $0.rect.insetBy(dx: -8, dy: -8).contains(p) }
+        // A source's region is all of its block, with drop-downs and links in it: those come first.
+        return here.first { $0.kind != "source" } ?? here.min { $0.w * $0.h < $1.w * $1.h }
     }
 
     @objc private func tapAction(_ g: UITapGestureRecognizer) {
@@ -543,7 +545,7 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
                   let content = PageReveal.content(blocks: blocks, block: Int(block), n: Int(n)) else { return false }
             present(title: content.title, markdown: content.markdown, at: action.rect)
         case "fold":
-            present(title: action.data["text"]?.string ?? "", markdown: action.data["body"]?.string ?? "", at: action.rect)
+            presentFold(action)
         case "source", "clip":
             if let why = context.refusal(.citation) { present(title: "Not now", markdown: why, at: action.rect); return true }
             present(title: action.kind == "clip" ? "Recording" : "Source", markdown: action.data["text"]?.string ?? "", at: action.rect)
@@ -570,10 +572,65 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
         lastPresentedAction = title
     }
 
+    /// The drop-down open over a page, whichever page it's on: one at a time.
+    private static weak var foldCard: UIViewController?
+    private static var foldRevision: String?
+
+    /// A drop-down's card: what the page's HTML has behind it. Tapping its summary again closes it, and
+    /// the page takes the Pencil and scrolls while it's open.
+    private func presentFold(_ action: ArtifactGeometry.Action) {
+        let title = action.data["text"]?.string ?? "", words = action.data["body"]?.string ?? ""
+        guard let art = artifact, let html = section.data["html"]?["body"]?.string,
+              let n = art.geometry.folds.first(where: { $0.x == action.x && $0.y == action.y && $0.title == title })?.n else {
+            return present(title: title, markdown: words, at: action.rect)
+        }
+        let which = "\(art.revision)|\(n)"
+        if let open = Self.foldCard {
+            Self.foldCard = nil
+            open.dismiss(animated: false)
+            if Self.foldRevision == which { return }
+        }
+        lastPresentedAction = title
+        Self.foldRevision = which
+        Task { [weak self] in
+            let fold = await Task.detached(priority: .userInitiated) { PageFold.read(body: html, at: n) }.value
+            guard let self, let window = self.window, Self.foldRevision == which else { return }
+            self.lastPresentedPictures = fold?.pictures ?? 0
+            guard let host = window.rootViewController.map({ self.top($0) }) else { return }
+            weak var shown: UIViewController?
+            // As tall as what's in it, up to most of the screen. A slide or a book's page is read at
+            // close to its printed size.
+            let most = window.bounds.height * 0.72, width = min(self.lastPresentedPictures > 0 ? 720 : 520, window.bounds.width * 0.8)
+            let card = UIHostingController(rootView: PageFoldCard(title: fold?.title ?? title, pieces: fold?.pieces ?? [.text(words)], fits: { height in
+                let size = CGSize(width: width, height: min(max(height, 120), most))
+                if let shown, abs(shown.preferredContentSize.height - size.height) > 1 { shown.preferredContentSize = size }
+            }, close: { shown?.dismiss(animated: true) }))
+            shown = card
+            card.modalPresentationStyle = .popover
+            card.preferredContentSize = CGSize(width: width, height: min(240, most))
+            let popover = card.popoverPresentationController
+            popover?.sourceView = self
+            popover?.sourceRect = action.rect
+            popover?.permittedArrowDirections = [.up, .down, .left, .right]
+            popover?.passthroughViews = [self.enclosingScrollView ?? self]
+            host.present(card, animated: true)
+            Self.foldCard = card
+        }
+    }
+
+    /// The scroll view the page is in: it keeps scrolling under an open card.
+    private var enclosingScrollView: UIView? {
+        var v = superview
+        while let here = v { if here is UIScrollView { return here }; v = here.superview }
+        return nil
+    }
+
     private func top(_ vc: UIViewController) -> UIViewController { vc.presentedViewController.map(top) ?? vc }
 
     /// The last card shown (tests).
     private(set) var lastPresentedAction: String?
+    /// How many pictures the last drop-down opened with, the ones inside its own drop-downs too (tests).
+    private(set) var lastPresentedPictures = 0
 
     /// A page drawn from this device's own layout that has ink on it makes that layout the
     /// revision's artifact (once), so the ink stays put on every device from now on.
@@ -1595,9 +1652,10 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
     }
 
     /// The section as shown (paper, PDF, blocks, text boxes and ink, no selection box) at `scale`
-    /// pixels per page unit. Composed from its parts so it works off screen too.
-    func snapshot(scale: CGFloat) -> UIImage {
-        let size = bounds.size
+    /// pixels per page unit, or only the part in `area`. Composed from its parts so it works off
+    /// screen too.
+    func snapshot(scale: CGFloat, area: CGRect? = nil) -> UIImage {
+        let shown = area ?? CGRect(origin: .zero, size: bounds.size)
         let format = UIGraphicsImageRendererFormat()
         format.scale = scale
         format.opaque = true
@@ -1608,12 +1666,13 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
             canvas.isHidden = false
             selectionView.isHidden = hidden
         }
-        let ink = canvas.drawing.image(from: CGRect(origin: .zero, size: size), scale: scale)
-        return UIGraphicsImageRenderer(size: size, format: format).image { ctx in
+        let ink = canvas.drawing.image(from: shown, scale: scale)
+        return UIGraphicsImageRenderer(size: shown.size, format: format).image { ctx in
+            ctx.cgContext.translateBy(x: -shown.minX, y: -shown.minY)
             UIColor.white.setFill()
-            ctx.fill(CGRect(origin: .zero, size: size))
+            ctx.fill(shown)
             layer.render(in: ctx.cgContext)
-            ink.draw(in: CGRect(origin: .zero, size: size))
+            ink.draw(in: shown)
         }
     }
 

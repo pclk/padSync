@@ -1,6 +1,7 @@
 // A signed-in bridge sends a draft and a checked snapshot while its job stays open.
 import assert from "node:assert/strict";
 import { pathToFileURL } from "node:url";
+import { claudeModels } from "../../bridge/catalog.ts";
 import { BASE, createRoom, rows, until } from "./devices.mjs";
 
 export async function run(roomArg) {
@@ -45,6 +46,20 @@ export async function run(roomArg) {
         },
       ],
     });
+    const { token } = await api("/api/tokens", { name: "Workspace test" });
+    // Claude Code can publish the index and model details in separate cache files.
+    const claudeRows = [
+      { id: "claude-opus-5-5", name: "Opus 5.5", runtime: { effort_levels: ["low", "medium", "high", "xhigh", "max"], default_effort: "medium" } },
+      { id: "claude-sonnet-5-5", name: "Sonnet 5.5", thinking: { type: "effort", effort_options: [{ id: "low" }, { id: "high" }] } },
+    ];
+    const snapshot = (models) => ({ fetchedAt: t, catalog: { surface: "cc", config: { models } } });
+    await api("/api/bridge/catalog", { accounts: [
+      { id: "claude", agent: "claude", label: "Claude", models: claudeModels([snapshot(claudeRows.map(({ id }) => ({ id }))), snapshot(claudeRows)]) },
+      { id: "codex_work", agent: "codex", label: "Codex", models: [
+        { id: "gpt-6.3-astra", label: "GPT-6.3 Astra" }, { id: "gpt-6.2-sol", label: "GPT-6.2 Sol" },
+      ] },
+      { id: "antigravity_personal", agent: "antigravity", label: "Antigravity", models: [{ id: "gemini-4-neon", label: "Gemini 4 Neon" }] },
+    ] }, token);
     await mac.page.goto(room.base + "/sources?course=" + id);
     await mac.page.getByTestId("source-row").getByText("Proofs.pdf", { exact: true }).first().click();
     assert.equal(await mac.page.getByLabel("Original file").inputValue(), id + "-source");
@@ -54,7 +69,6 @@ export async function run(roomArg) {
     const inspection = mac.page.getByRole("dialog", { name: "Inspect sources" });
     await inspection.getByRole("group", { name: "Weeks to update" }).getByRole("button", { name: /^only$/i }).click();
     await inspection.getByText("0 of 2 files in this update").waitFor({ timeout: 5000 });
-    const { token } = await api("/api/tokens", { name: "Workspace test" });
     const claimPipeline = (notebookId = id) => until(
       async () =>
         (
@@ -100,8 +114,11 @@ export async function run(roomArg) {
     await search.fill("opus claude");
     const opus = choices.getByRole("button", { name: /Opus/ }).first();
     const primary = await opus.getAttribute("value");
-    assert.ok(primary);
+    assert.equal(primary, "claude:claude:claude-opus-5-5");
     await opus.click();
+    await models.getByText("Model default · Medium", { exact: true }).waitFor({ timeout: 5000 });
+    assert.deepEqual(await models.getByRole("group", { name: "Reasoning effort" }).getByRole("button").allTextContents(),
+      ["Auto", "Low", "Medium", "High", "X-high", "Max"]);
     await effort(models, "High").click();
     assert.equal(await effort(models, "High").getAttribute("aria-pressed"), "true");
     if (process.env.SHOTS) await models.screenshot({ path: process.env.SHOTS + "/course-models.png" });
@@ -127,7 +144,7 @@ export async function run(roomArg) {
     assert.equal(await effort(panel, "Medium").getAttribute("aria-pressed"), "true");
     await pickerButton.click();
     await models.getByRole("button", { name: "Use for all tasks" }).click();
-    assert.match(await models.getByRole("button", { name: /^Orchestrator \(concepts/ }).innerText(), /Opus · Medium/);
+    assert.match(await models.getByRole("button", { name: /^Orchestrator \(concepts/ }).innerText(), /Opus 5.5 · Medium/);
     await models.getByRole("button", { name: "Cancel", exact: true }).click();
     assert.match(await panel.innerText(), /1 custom/);
     await pickerButton.click();
@@ -181,6 +198,11 @@ export async function run(roomArg) {
     const job = (await claimPipeline()).value;
     await mac.page.goto(room.base + "/sources?course=" + id + "&panel=workspace");
     const page = { doc: "cs1231s/w01/reference", week: 1, kind: "reference", title: "Live reference", solutions: {} };
+    // The page's picture goes ahead of it, by name; the app puts it back (src/lib/run-pictures.ts).
+    const picture = "0123456789abcdef".repeat(2), gif = "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+    await api("/api/bridge/jobs/" + job.id + "/pictures", {
+      claimId: job.claimId, pictures: [{ id: picture, mime: "image/png", data: gif }],
+    }, token);
     const send = (state, provisional = false) =>
       api(
         "/api/bridge/jobs/" + job.id + "/workspace",
@@ -194,7 +216,7 @@ export async function run(roomArg) {
               ...page,
               provisional,
               tools: { C1: '<button onclick="this.textContent=1+1">Calculate</button>' },
-              html: `<section data-concept="C1"><p>Proof ${state}</p></section>`,
+              html: `<section data-concept="C1"><p>Proof ${state}</p><img src="#picture-${picture}" alt="Slide 5"></section>`,
             },
           }),
         },
@@ -250,6 +272,8 @@ export async function run(roomArg) {
     const model = await pick.getAttribute("value");
     assert.ok(model);
     await pick.click();
+    assert.deepEqual(await dialog.getByRole("group", { name: "Reasoning effort" }).getByRole("button").allTextContents(),
+      ["Auto", "Low", "High"]);
     await effort(dialog, "Low").click();
     await dialog.getByLabel("Retry failed files once", { exact: false }).check();
     await dialog.getByRole("button", { name: "Retry now" }).click();
@@ -274,6 +298,7 @@ export async function run(roomArg) {
     await send("ready");
     await mac.page.locator(".pw-preview").getByText("Proof ready").waitFor({ timeout: 20000 });
     assert.equal(await mac.page.getByText("Open notebook ↗").count(), 0);
+    assert.ok(await until(async () => (await mac.page.locator('.pw-preview img[alt="Slide 5"]').getAttribute("src")) === "data:image/png;base64," + gif, 10000), "the preview has the page's picture");
     await ipad.page.goto(room.base + "/sources?course=" + id + "&panel=workspace");
     await ipad.page.locator(".pw-preview").getByText("Proof ready").waitFor({ timeout: 20000 });
     await ipad.page.getByRole("button", { name: "Inspector & chat" }).click();
@@ -286,7 +311,7 @@ export async function run(roomArg) {
     await ipad.page.goto(room.base + "/notebook?id=" + notebook);
     assert.ok(
       await until(
-        async () => (await rows(ipad.page, notebook, "section")).some((s) => s.data.html?.body.includes("Proof ready")),
+        async () => (await rows(ipad.page, notebook, "section")).some((s) => s.data.html?.body.includes("Proof ready") && s.data.html.body.includes("data:image/png;base64," + gif)),
         25000,
       ),
     );

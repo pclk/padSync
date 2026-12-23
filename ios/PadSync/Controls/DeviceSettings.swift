@@ -254,7 +254,6 @@ struct ChatPrompt: Equatable, Sendable, Identifiable {
         ChatPrompt(id: "solve", label: "Solve", text: "Solve this question fully, showing every step and why it follows.", send: true, voice: false, context: .chat, icon: "sparkles"),
         ChatPrompt(id: "summary", label: "Summarise", text: "Summarise my notes on this page into the key points.", send: true, voice: false, context: .chat, icon: "list"),
         ChatPrompt(id: "evidence", label: "Check against course", text: "Check my explanation on this page against the course's own definitions and theorems: flag each step that isn't supported, assumes something it doesn't say, or contradicts the course, and cite the course material for each.", send: true, voice: false, context: .chat, icon: "search"),
-        ChatPrompt(id: "voice", label: "Voice message", text: "", send: true, voice: true, context: .chat, icon: "mic"),
         ChatPrompt(id: "ask", label: "Ask…", text: "About this page: ", send: false, voice: false, context: .chat, icon: "message"),
     ]
 
@@ -278,6 +277,8 @@ struct ChatPrompt: Equatable, Sendable, Identifiable {
             guard let id = r["id"]?.string, !seen.contains(id), let text = r["text"]?.string else { continue }
             seen.insert(id)
             let voice = r["voice"]?.bool == true
+            // The retired "Voice message" starter leaves lists saved with it (`retired` in prompts.ts).
+            if id == "voice", voice, r["label"]?.string == "Voice message", text.allSatisfy(\.isWhitespace) { continue }
             let label = r["label"]?.string.flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 } ?? "Prompt"
             out.append(ChatPrompt(id: id, label: label, text: text, send: voice || r["send"]?.bool != false, voice: voice,
                                   context: r["context"]?.string.flatMap(Context.init(rawValue:)) ?? .chat,
@@ -448,20 +449,18 @@ struct GestureTuning: Equatable, Sendable {
 
 // MARK: Lasso (src/lib/lasso-settings.ts)
 
+/// What the lasso circle offers. Fewer than the web's: the selection box's handles resize, the
+/// painter recolours, and Copy also makes the picture. The web's other names in a saved order or
+/// hidden list are skipped.
 enum LassoAction: String, CaseIterable, Sendable {
-    case delete, duplicate, copy, copyImage, crop, recolor, bigger, smaller, card, ask
+    case delete, duplicate, copy, crop, ask
 
     var label: String {
         switch self {
         case .delete: "Delete"
         case .duplicate: "Duplicate"
         case .copy: "Copy"
-        case .copyImage: "Copy image"
         case .crop: "Crop"
-        case .recolor: "Colour"
-        case .bigger: "Bigger"
-        case .smaller: "Smaller"
-        case .card: "Make card"
         case .ask: "Ask AI"
         }
     }
@@ -471,12 +470,7 @@ enum LassoAction: String, CaseIterable, Sendable {
         case .delete: "trash"
         case .duplicate: "plus.square.on.square"
         case .copy: "doc.on.doc"
-        case .copyImage: "photo.on.rectangle"
         case .crop: "crop"
-        case .recolor: "paintpalette"
-        case .bigger: "plus"
-        case .smaller: "minus"
-        case .card: "rectangle.on.rectangle.angled"
         case .ask: "bubble.left"
         }
     }
@@ -493,8 +487,6 @@ struct LassoSettings: Equatable, Sendable {
     var hidden: [LassoAction] = []
     /// The lasso circle's diameter.
     var size = 52.0
-    /// Bigger and Smaller scale by this percentage.
-    var step = 25.0
 
     var visible: [LassoAction] { order.filter { !hidden.contains($0) } }
 
@@ -518,7 +510,6 @@ struct LassoSettings: Equatable, Sendable {
         for v in o["hidden"]?.array ?? [] { if let a = v.string.flatMap(LassoAction.init(rawValue:)), !hidden.contains(a) { hidden.append(a) } }
         self.hidden = hidden
         size = num("size", 36...96, size)
-        step = num("step", 5...100, step)
     }
 }
 

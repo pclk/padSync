@@ -247,7 +247,8 @@ it("writes a small overview in the same call and checks original teaching withou
     byId: new Map(units().map((u) => [u.id, u])),
     units: new Map([["C1", units()]]),
   });
-  expect(stages).toEqual(["write", "write", "check"]);
+  // The third call is the second look at the sentence whose source doesn't exist (bridge/second-look.ts).
+  expect(stages).toEqual(["write", "write", "write", "check"]);
   expect(writing.composed.get("C1")?.preview?.cite).toEqual(["u", "p"]);
   expect(writing.composed.get("C1")?.recall).toEqual([]);
   expect(page.html).toContain("AI example");
@@ -257,7 +258,7 @@ it("writes a small overview in the same call and checks original teaching withou
   expect(warnings.join(" ")).toContain("No official key");
   expect(writing.week.summary?.text).toContain("Halve");
   await writeWeek(options);
-  expect(stages).toHaveLength(3);
+  expect(stages).toHaveLength(4);
   expect(needsReview({ key: "a", text: "Try it.", origin: "generated", cites: [{ source: "s", text: quote }] })).toBe(
     false,
   );
@@ -336,7 +337,8 @@ it.each(["balanced", "learning"])("sends only admitted images once and never bui
     expect(r.report?.weeks[0].concepts[0].coverage).toMatchObject({practice:true,example:true});
     expect(r.pages.every(p=>p.week===1)).toBe(true);
   }
-  expect(stages).toEqual(["write"]);
+  // Written once and looked at once more for what it cited wrongly; never again after that.
+  expect(stages).toEqual(["write", "write"]);
   expect(renders).toEqual([[2],[2]]);
 });
 

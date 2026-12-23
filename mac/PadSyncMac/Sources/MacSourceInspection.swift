@@ -15,6 +15,8 @@ struct SourceInspectionData: Decodable {
         let choice: Choice
         let warnings: [String]
         let pdf, duplicate: Bool
+        /// Matched to every week it covers: no week to choose.
+        var textbook: Bool?
         var key: String { id + fingerprint + (choice.pages ?? "") }
         var included: Bool { reason.isEmpty }
         func edit(week: Int? = nil, role: String? = nil, pages: String? = nil) -> [String: Any] {
@@ -298,7 +300,7 @@ struct MacSourceInspection: View {
                 }
             }.disabled(busy)
             if let assignment = row.assignment {
-                Text(assignment).font(.caption).foregroundStyle(row.week > 0 ? Color.accentColor : .orange)
+                Text(assignment).font(.caption).foregroundStyle(row.week > 0 || row.textbook == true ? Color.accentColor : .orange)
             }
             if row.choice.role == "replace" {
                 Text("Replace the original in Finder, then scan the folder again. Check page numbers after replacement.").font(.caption)

@@ -40,8 +40,12 @@ function buildOld() {
   const tree = path.join(cacheRoot, from.slice(0, 10));
   const derived = `${tree}-dd`;
   const app = path.join(derived, "Build/Products/Debug-iphonesimulator/padSync.app");
-  if (existsSync(app)) return app;
-  if (!existsSync(tree)) git("worktree", "add", "--detach", tree, from);
+  // macOS empties the temporary folder file by file, so a build that has its folder can lack its
+  // program. Then nothing in the old tree or its build can be trusted: both start again.
+  if (["padSync", "_CodeSignature/CodeResources"].every((f) => existsSync(path.join(app, f)))) return app;
+  rmSync(tree, { recursive: true, force: true });
+  rmSync(derived, { recursive: true, force: true });
+  git("worktree", "add", "--force", "--detach", tree, from);
   const local = path.join(repo, "ios/Config/Local.xcconfig");
   if (existsSync(local)) cpSync(local, path.join(tree, "ios/Config/Local.xcconfig"));
   execFileSync("xcodegen", { cwd: path.join(tree, "ios"), stdio: "ignore" });

@@ -78,6 +78,25 @@ describe("catalog", () => {
     expect((await call(t, "GET", "/api/chat/catalog")).body.accounts).toEqual([]);
   });
 
+  it("fills absent effort metadata by provider and respects narrower or disabled model choices", async () => {
+    const mac = await bridgeToken(t);
+    const publish = (models: object[]) => call(t, "POST", "/api/bridge/catalog", { accounts: [
+      { ...accounts[0], models },
+      { ...accounts[1], models: [{ id: "gpt-next", label: "Next" }] },
+      { id: "antigravity", agent: "antigravity", label: "Antigravity", models: [{ id: "claude-opus-5-5", label: "Opus" }] },
+    ] }, { bearer: mac.token });
+    const opus = { id: "claude-opus-5-5", label: "Opus" };
+    expect((await publish([opus, { id: "fixed", label: "Fixed", efforts: [] }])).status).toBe(200);
+    const read = async () => (await call(t, "GET", "/api/chat/catalog")).body.accounts as CatalogAccount[];
+    const [claude, codex, agy] = await read();
+    expect(claude.models.map(m => m.efforts)).toEqual([["low", "medium", "high", "xhigh", "max"], []]);
+    expect(codex.models[0].efforts).toContain("ultra");
+    expect(agy.models[0].efforts).toEqual(["low", "medium", "high"]);
+    expect((await publish([{ ...opus, efforts: ["medium", "high"], defaultEffort: "medium" }])).status).toBe(200);
+    expect((await read())[0].models).toEqual([{ ...opus, efforts: ["medium", "high"], defaultEffort: "medium" }]);
+    expect((await publish([{ ...opus, efforts: ["bad"] }])).status).toBe(400);
+  });
+
   it("rejects bad catalogs and unauthenticated bridges", async () => {
     const mac = await bridgeToken(t);
     expect((await call(t, "POST", "/api/bridge/catalog", { accounts: [{ ...accounts[0], id: "../x" }] }, { bearer: mac.token })).status).toBe(400);

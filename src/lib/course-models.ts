@@ -109,6 +109,7 @@ export interface CourseModelOption {
   name: string;
   account: string;
   effortOptions: string[];
+  defaultEffort?: string;
   quota: string;
 }
 

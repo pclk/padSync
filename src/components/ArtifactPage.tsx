@@ -2,7 +2,10 @@ import { useEffect, useState } from "react";
 import { artifactImage, isOwnLayout, loadArtifact, revealContent, type Artifact } from "@/lib/artifacts";
 import { hasPrintedContent, layoutRevision } from "@/lib/layout-revision";
 import { renderMarkdown } from "@/lib/markdown";
-import type { Block, SectionData } from "@/lib/types";
+import { foldAt, type PageFold } from "@/lib/page-folds";
+import type { Block, HtmlSide, SectionData } from "@/lib/types";
+import { FoldCard } from "./FoldCard";
+import { htmlPx } from "./SectionContent";
 
 // An annotated printed page drawn from its canonical artifact (docs/native-app-plan.md §6.2), when
 // that artifact isn't this page's own layout: an iPad laid it out first and the ink was written on
@@ -22,9 +25,9 @@ export function useForeignArtifact(data: SectionData, index: number, annotated: 
   return wanted ? art : null;
 }
 
-export function ArtifactPage({ art, blocks, zoom }: { art: Artifact; blocks: Block[]; zoom: number }) {
+export function ArtifactPage({ art, blocks, html, zoom }: { art: Artifact; blocks: Block[]; html?: HtmlSide; zoom: number }) {
   const [src, setSrc] = useState<string | null>(null);
-  const [open, setOpen] = useState<{ i: number; title: string; html: string } | null>(null);
+  const [open, setOpen] = useState<{ i: number; title: string; html: string } | { i: number; fold: PageFold; room: number } | null>(null);
   const scale = Math.min(4, Math.max(1, Math.ceil((typeof window === "undefined" ? 1 : window.devicePixelRatio || 1) * zoom * 2) / 2));
   useEffect(() => {
     let live = true, url: string | null = null;
@@ -36,12 +39,18 @@ export function ArtifactPage({ art, blocks, zoom }: { art: Artifact; blocks: Blo
     <div data-artifact={art.revision} data-artifact-producer={g.producer} className="absolute left-0 top-0" style={{ width: g.width, height: g.snapshotHeight }}>
       {src && <img src={src} alt="" draggable={false} className="pointer-events-none absolute left-0 top-0 select-none" style={{ width: g.width, height: g.snapshotHeight }} />}
       {g.actions.map((a, i) => {
-        if (!["reveal", "fold", "link"].includes(a.kind)) return null;
+        // A drop-down inside a closed one has no place on the page: it opens inside the other's card.
+        if (!["reveal", "fold", "link"].includes(a.kind) || !a.w || !a.h) return null;
         const label = a.kind === "reveal" ? `Show ${String(a.data?.label ?? "answer")}` : String(a.data?.text ?? a.data?.href ?? "");
         const act = () => {
           if (open?.i === i) { setOpen(null); return; }
           if (a.kind === "link" && typeof a.data?.href === "string") { window.open(a.data.href, "_blank", "noopener"); return; }
-          if (a.kind === "fold") { setOpen({ i, title: String(a.data?.text ?? ""), html: renderMarkdown(String(a.data?.body ?? "")) }); return; }
+          if (a.kind === "fold") {
+            // Every summary was measured, in the page's order: the nth is the nth in its HTML.
+            const fold = html && foldAt(html.body, g.actions.slice(0, i).filter((x) => x.kind === "fold").length);
+            setOpen(fold ? { i, fold, room: (window.innerHeight * 0.75) / zoom } : { i, title: String(a.data?.text ?? ""), html: renderMarkdown(String(a.data?.body ?? "")) });
+            return;
+          }
           const c = revealContent(blocks, Number(a.data?.block), Number(a.data?.n));
           if (c) setOpen({ i, title: c.title, html: renderMarkdown(c.markdown) });
         };
@@ -60,6 +69,7 @@ export function ArtifactPage({ art, blocks, zoom }: { art: Artifact; blocks: Blo
       })}
       {open && (() => {
         const a = g.actions[open.i];
+        if ("fold" in open) return html && <FoldCard fold={open.fold} css={html.css} x={16} y={a.y + a.h + 4} width={Math.max(480, htmlPx(html) - 32)} maxHeight={open.room} onClose={() => setOpen(null)} />;
         return (
           <div role="region" aria-label={open.title} data-reveal-card onPointerDown={(e) => e.stopPropagation()}
             className="absolute z-20 max-h-[420px] w-[min(520px,90vw)] overflow-auto rounded-xl border border-slate-200 bg-white/95 p-3 text-[16px] text-slate-800 shadow-lg"

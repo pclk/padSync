@@ -9,6 +9,7 @@ import { promisify } from "node:util";
 import { describe, expect, it } from "vitest";
 import { supersedes, survivesMerge } from "../.claude/skills/verify/scripts/history.mjs";
 import { RULES } from "../.claude/skills/verify/scripts/verify.mjs";
+import { buildFolder, limitsFrom, shortOf } from "../scripts/host-lock.mjs";
 
 const root = join(import.meta.dirname, "..");
 const verify = join(root, ".claude/skills/verify/scripts/verify.mjs");
@@ -28,8 +29,11 @@ describe.runIf(process.platform === "darwin")("Mac verification limits", () => {
   const locks = pathToFileURL(join(root, "scripts/host-lock.mjs")).href;
   const script = (source: string) => ["--input-type=module", "-e", source];
 
-  function fixture() {
+  /** One slot in each lane unless a test says otherwise, whatever this Mac is doing meanwhile. */
+  function fixture(limits: Record<string, number> = {}) {
     const home = mkdtempSync(join(tmpdir(), "padsync-limits-"));
+    mkdirSync(join(home, ".padsync"));
+    writeFileSync(join(home, ".padsync/limits.json"), JSON.stringify({ simulator: 1, "browser-checks": 1, "apple-build": 1, vitest: 1, cpu: 1000, memory: 0, disk: 0, ...limits }));
     const log = () => readFileSync(join(home, "events"), "utf8").trim().split("\n");
     const stub = (name: string, body: string) => writeFileSync(join(home, name), "#!/bin/sh\nset -eu\n" + body, { mode: 0o755 });
     const options = (id: string) => {
@@ -47,6 +51,7 @@ describe.runIf(process.platform === "darwin")("Mac verification limits", () => {
         list) echo '{"devices":{"iOS-27":[{"name":"iPad Pro 13","udid":"personal","state":"Booted","deviceTypeIdentifier":"type"},{"name":"iPhone 18 Pro","udid":"personal-phone","state":"Booted","deviceTypeIdentifier":"phone"},{"name":"padSync verification","udid":"managed","deviceTypeIdentifier":"type"}]}}';;
         create)
           if test "$4" = phone; then echo "create phone" >> "$HOME/events"; echo managed-phone
+          elif test "$3" = "padSync verification 2"; then echo "create 2" >> "$HOME/events"; echo managed-2
           else echo create >> "$HOME/events"; echo managed
           fi;;
         shutdown) echo "stop $3" >> "$HOME/events";;
@@ -73,6 +78,69 @@ describe.runIf(process.platform === "darwin")("Mac verification limits", () => {
     log("end");
     release();
   `;
+
+  /** Builds in folders of their own, each open until `together` have started; most open at once, and what they said. */
+  async function builds(f: ReturnType<typeof fixture>, cwds: string[], together: number) {
+    f.stub("xcodebuild", `
+      echo "start" >> "$HOME/events"
+      for i in $(seq 240); do if test "$(grep -c start "$HOME/events")" -ge ${together}; then break; fi; sleep 0.025; done
+      sleep 0.4
+      echo "end" >> "$HOME/events"`);
+    const said = await Promise.all(cwds.map((cwd) => run(join(root, "scripts/apple-build.sh"), ["build"], { ...f.options(cwd), timeout: 30_000 })));
+    let open = 0;
+    return { most: Math.max(...f.log().map((l) => (open += l === "start" ? 1 : -1))), stderr: said.map((r) => r.stderr).join("") };
+  }
+
+  it.concurrent("runs as many builds at once as there are slots, and no more", async () => {
+    const f = fixture({ "apple-build": 2 });
+    try {
+      expect((await builds(f, ["a", "b", "c"], 2)).most).toBe(2);
+    } finally {
+      f.cleanup();
+    }
+  }, 30_000);
+
+  it.concurrent("starts no second build on a busy Mac, but always lets one run", async () => {
+    const f = fixture({ "apple-build": 3, cpu: 0 });
+    try {
+      const { most, stderr } = await builds(f, ["a", "b"], 1);
+      expect(most).toBe(1);
+      expect(f.log()).toHaveLength(4);
+      expect(stderr).toMatch(/Waiting to start another apple-build job: the CPU is \d+% busy/);
+    } finally {
+      f.cleanup();
+    }
+  }, 30_000);
+
+  it.concurrent("never runs two builds in one folder", async () => {
+    const f = fixture({ "apple-build": 2 });
+    try {
+      expect((await builds(f, ["a", "a"], 1)).most).toBe(1);
+    } finally {
+      f.cleanup();
+    }
+  }, 30_000);
+
+  it.concurrent("gives each simulator slot its own iPad, and counts an older checkout's run as the first", async () => {
+    const f = fixture({ simulator: 2 });
+    try {
+      const pool = pathToFileURL(join(root, "scripts/two-device/sim-pool.mjs")).href;
+      await run(process.execPath, script(`
+        import { hostLock } from "${locks}";
+        import { acquireSimulator } from "${pool}";
+        const older = await hostLock("simulator");
+        const second = await acquireSimulator();
+        older();
+        const first = await acquireSimulator();
+        console.error(first.udid, second.udid);
+        first.release();
+        second.release();
+      `), { ...f.options("both"), timeout: 30_000 }).then(({ stderr }) => expect(stderr).toContain("managed managed-2"));
+      expect(f.log()).toEqual(["create 2", "create", "stop managed", "stop managed-2"]);
+    } finally {
+      f.cleanup();
+    }
+  }, 30_000);
 
   // Real repositories, so a pass is remembered for the content it was earned on.
   function repository() {
@@ -378,14 +446,39 @@ describe.runIf(process.platform === "darwin")("Mac verification limits", () => {
       // Compile sections must never overlap.
       expect(xcodeEnd < swiftStart || swiftEnd < xcodeStart).toBe(true);
 
-      // swift-test-only must run even while apple-build.lock is held.
-      const lockPath = join(f.home, ".padsync/apple-build.lock");
-      const holder = execFile("/usr/bin/lockf", ["-k", lockPath, "/bin/sleep", "2"], f.options("holder"));
-      for (let i = 0; i < 40 && !existsSync(lockPath); i++) await new Promise((resolve) => setTimeout(resolve, 15));
+      // swift-test-only and non-PadSyncMac test-without-building must run even while apple-build is held.
+      const holder = run(process.execPath, script(`
+        import { hostLock } from "${locks}";
+        import { existsSync, writeFileSync } from "node:fs";
+        const release = await hostLock("apple-build");
+        writeFileSync(process.env.HOME + "/held", "");
+        while (!existsSync(process.env.HOME + "/release")) await new Promise((resolve) => setTimeout(resolve, 15));
+        release();
+      `), f.options("holder"));
+      for (let i = 0; i < 200 && !existsSync(join(f.home, "held")); i++) await new Promise((resolve) => setTimeout(resolve, 15));
       const t0 = Date.now();
       await run(build, ["swift-test-only", "--package-path", "pkg"], { ...b, env: { ...b.env, RESULT: "0" } });
-      expect(Date.now() - t0).toBeLessThan(1000);
-      holder.kill("SIGTERM");
+      await run(build, ["test-without-building", "-scheme", "PadSync"], { ...a, env: { ...a.env, RESULT: "0" } });
+      expect(Date.now() - t0).toBeLessThan(1500);
+      writeFileSync(join(f.home, "release"), "");
+      await holder;
+
+      // PadSyncMac test-without-building must still serialize on mac-window.
+      const winHolder = run(process.execPath, script(`
+        import { hostLock } from "${locks}";
+        import { writeFileSync } from "node:fs";
+        const release = await hostLock("mac-window");
+        writeFileSync(process.env.HOME + "/win-held", "");
+        await new Promise((resolve) => setTimeout(resolve, 250));
+        writeFileSync(process.env.HOME + "/win-released", "");
+        release();
+      `), f.options("win-holder"));
+      for (let i = 0; i < 200 && !existsSync(join(f.home, "win-held")); i++) await new Promise((resolve) => setTimeout(resolve, 15));
+      const tWin = Date.now();
+      await run(build, ["test-without-building", "-scheme", "PadSyncMac"], { ...a, env: { ...a.env, RESULT: "0" } });
+      expect(Date.now() - tWin).toBeGreaterThanOrEqual(180);
+      expect(existsSync(join(f.home, "win-released"))).toBe(true);
+      await winHolder;
     } finally {
       f.cleanup();
     }
@@ -542,6 +635,31 @@ describe.runIf(process.platform === "darwin")("Mac verification limits", () => {
       f.cleanup();
     }
   }, 15_000);
+});
+
+describe("how much runs at once", () => {
+  const mac = { cpu: 40, cores: 18, memory: 55, pressure: 1, gb: 24, disk: 40 };
+  const build = { cores: 4, gb: 2.5 };
+  const limit = limitsFrom("");
+
+  it("starts another job only with CPU, memory and disk to spare", () => {
+    expect(shortOf(mac, build, limit)).toBeNull();
+    expect(shortOf({ ...mac, cpu: 65 }, build, limit)).toMatch(/CPU is 65% busy/);
+    expect(shortOf({ ...mac, memory: 33 }, build, limit)).toMatch(/8 GB of memory/);
+    expect(shortOf({ ...mac, pressure: 2 }, build, limit)).toMatch(/memory/);
+    expect(shortOf({ ...mac, disk: 9 }, build, limit)).toMatch(/9 GB of disk/);
+  });
+
+  it("takes the owner's limits, and the defaults for anything else in the file", () => {
+    expect(limitsFrom('{"simulator": 1, "vitest": 0, "cpu": 70, "apple-build": "many"}')).toEqual({ ...limit, cpu: 70, slots: { ...limit.slots, simulator: 1, vitest: 1 } });
+    expect(limitsFrom("not json")).toEqual(limit);
+  });
+
+  it("knows which folder a build writes to", () => {
+    expect(buildFolder(["-scheme", "A", "-derivedDataPath", "build"], "/w/ios")).toBe("/w/ios/build");
+    expect(buildFolder(["test", "--package-path", "ios/Packages/PadData"], "/w")).toBe("/w/ios/Packages/PadData");
+    expect(buildFolder(["build"], "/w/mac")).toBe("/w/mac");
+  });
 });
 
 describe("which earlier results count", () => {

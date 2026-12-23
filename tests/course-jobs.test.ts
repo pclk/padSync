@@ -774,6 +774,30 @@ describe("course jobs", () => {
     expect(notice.links?.every((l) => l.href.startsWith("/notebook?id=") && !!l.notebookId)).toBe(true);
   });
 
+  it("puts a page's pictures in its notebook, and marks the textbook it found", async () => {
+    const a = await makeCourse("LINALG");
+    writeValue(courseKeys(a.id).workflow, { ...defaultWorkflow, mode: "manual" });
+    await putEntities([newEntity<"source", SourceData>("source", a.id, "", {
+      name: "Linear algebra.pdf", path: "Linear algebra.pdf", class: "readable", origin: "folder", fingerprint: "print", size: 100, modifiedAt: 1, state: "new", addedAt: 1, seenAt: 1,
+    }, "book")]);
+    const id = await startPipeline(a, "process");
+    expect(posted.at(-1)!.pipeline).toMatchObject({ pictures: true });
+    const name = "a".repeat(32);
+    const jobs = globalThis.fetch;
+    const pictures = vi.fn(async () => new Response(JSON.stringify({ pictures: { [name]: { mime: "image/gif", data: "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" } } })));
+    vi.stubGlobal("fetch", vi.fn((url: string, init?: RequestInit) => (url.startsWith(`/api/jobs/${id}/pictures?ids=${name}`) ? pictures() : jobs(url, init))));
+    finish(id, {
+      ...proposal([]), step: "process", proposal: undefined, books: [{ id: "book", fingerprint: "print" }],
+      pages: [{ doc: "w1-ref", week: 1, kind: "reference", title: "LINALG · Week 1 Reference", html: `<section data-concept="C1"><h2>C1</h2><img src="#picture-${name}" alt="Slide 5"></section>`, solutions: {} }],
+    });
+    await pollCourseJobs();
+    const [nb] = await courseNotebooks(a.id);
+    const rows = JSON.stringify(await db.entities.where("notebookId").equals(nb.id).toArray());
+    expect(rows).toContain("data:image/gif;base64,R0lGOD");
+    expect(rows).not.toContain("#picture-");
+    expect((await courseSources(a.id))[0].data.textbook).toBe("print");
+  });
+
   it("falls back to Study pages when no notebooks were generated, and keeps See why alongside notebooks on warnings", () => {
     const none = pipelineCompletionNotice({ courseId: "c1", code: "CS2040S", kind: "process" }, { pages: [] }, []);
     expect(none.href).toBe("/sources?course=c1&panel=pages");

@@ -16,6 +16,8 @@ export type { HtmlSide };
 
 export const HTML_WIDTH_DEFAULT = 0.5;
 export const MAX_HTML_PAGE_CHARS = 4_000_000;
+/** A course page with its slides and book pages in it (src/lib/run-pictures.ts); each section still has its own limit below. */
+export const MAX_COURSE_PAGE_CHARS = 50_000_000;
 export const MAX_HTML_SECTIONS = 300;
 /** A section's data, as synced, stays under this many UTF-8 bytes: within a push (2.5 MB) and far
  *  inside the room's row limit (6 MB), so one page can never hold up sync. Bigger ones are split. */
@@ -211,7 +213,7 @@ function renderMathIn(root: ParentNode, rawHint?: string) {
 /** Pages kept rendered: a long course notebook's pages, and its neighbours', fit. */
 export const MAX_HTML_CACHE_ENTRIES = 350;
 /** And at most this many characters of input and output together, however big the pages. */
-export const MAX_HTML_CACHE_CHARS = 12_000_000;
+export const MAX_HTML_CACHE_CHARS = 48_000_000;
 const rendered = new Map<string, string>();
 let renderedChars = 0;
 export const htmlCacheStats = { hits: 0, misses: 0 };
@@ -309,8 +311,8 @@ const headingText = (el: Element) => el.querySelector("h1, h2, h3")?.textContent
 
 /** Splits a page file into padSync sections: one per top-level <section data-concept>, else one for
  *  the whole body; any too large to sync (MAX_HTML_SECTION_BYTES) is split again at its blocks. */
-export function parseHtmlPage(text: string, fileName = "Page"): HtmlPageParse {
-  if (text.length > MAX_HTML_PAGE_CHARS) throw new Error(`That page is ${(text.length / 1e6).toFixed(1)} MB; the limit is ${MAX_HTML_PAGE_CHARS / 1e6} MB.`);
+export function parseHtmlPage(text: string, fileName = "Page", limit = MAX_HTML_PAGE_CHARS): HtmlPageParse {
+  if (text.length > limit) throw new Error(`That page is ${(text.length / 1e6).toFixed(1)} MB; the limit is ${limit / 1e6} MB.`);
   const doc = new DOMParser().parseFromString(text, "text/html");
   const warnings: string[] = [];
   const css = [...doc.querySelectorAll("style")].map((s) => s.textContent ?? "").join("\n");

@@ -58,7 +58,9 @@ struct PageReading {
     }
 
     private mutating func add(_ label: String, _ rect: CGRect?, header: Bool = false, action: ArtifactGeometry.Action? = nil) {
-        out.append(Piece(label: label, rect: rect ?? out.last?.rect, header: header, action: action))
+        // What's in a closed drop-down was measured with no size: it's read where its drop-down is.
+        let place = rect.flatMap { $0.isEmpty ? nil : $0 }
+        out.append(Piece(label: label, rect: place ?? out.last?.rect, header: header, action: action))
     }
 
     private mutating func unitAction(_ unit: String?) -> ArtifactGeometry.Action? {
@@ -95,6 +97,7 @@ struct PageReading {
         case "figure":
             let action = unitAction(n["unit"]?.string)
             add("Figure\(s("caption").isEmpty ? "." : ": \(Self.sentence(Self.spoken(s("caption"))))") From \(s("cite"))", action?.rect, action: action)
+            kids.forEach { read($0) }
         case "problem":
             let action = unitAction(n["unit"]?.string)
             add("Problem, \(Self.spoken(s("title"))): \(Self.sentence(Self.spoken(s("text")))) From \(s("cite"))", action?.rect)

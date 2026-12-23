@@ -91,6 +91,40 @@ describe("bridge catalog discovery", () => {
     expect(claudeModels([])).toEqual([]);
   });
 
+  it("joins the Claude index to its companion file in either order and keeps each model's own levels", () => {
+    const snapshot = (fetchedAt: number, models: object[]) => ({ fetchedAt, catalog: { surface: "cc", config: { models } } });
+    const opus = { id: "claude-opus-5-6", section: "main" };
+    const sonnet = { id: "claude-sonnet-4-6", section: "overflow" };
+    const index = snapshot(3, [opus, sonnet]);
+    const details = snapshot(3, [
+      { ...opus, name: "Opus 5.6", runtime: { effort_levels: ["low", "medium", "high", "xhigh", "max"], default_effort: "medium" } },
+      { ...sonnet, thinking: { type: "effort", effort_options: [{ id: "low" }, { id: "high" }, { id: "high" }, { id: "ultra" }] } },
+    ]);
+    const older = snapshot(2, [{ ...opus, runtime: { effort_levels: ["max"] } }, { id: "retired" }]);
+    for (const pair of [[index, details], [details, index]]) {
+      const result = claudeModels([snapshot(4, []), older, ...pair]);
+      expect(result).toMatchObject([
+        { id: opus.id, label: "Opus 5.6", more: false, efforts: ["low", "medium", "high", "xhigh", "max"], defaultEffort: "medium" },
+        { id: sonnet.id, more: true, efforts: ["low", "high"] },
+      ]);
+    }
+  });
+
+  it("uses provider levels only for missing metadata and preserves explicit no-effort models", () => {
+    const models = claudeModels([{ catalog: { surface: "cc", config: { models: [
+      { id: "claude-opus-next" },
+      { id: "claude-haiku-old", thinking: { type: "none" } },
+      { id: "limited", runtime: { effort_levels: ["high"], default_effort: "max" }, thinking: { effort_options: ["low"] } },
+    ] } } }]);
+    expect(models.map(m => m.efforts)).toEqual([["low", "medium", "high", "xhigh", "max"], [], ["high"]]);
+    expect(models[2].defaultEffort).toBeUndefined();
+    const codex = codexModels({ models: [
+      { slug: "gpt-next", visibility: "list" },
+      { slug: "fixed", visibility: "list", supported_reasoning_levels: [] },
+    ] });
+    expect(codex.map(m => m.efforts)).toEqual([["low", "medium", "high", "xhigh", "max", "ultra"], []]);
+  });
+
   it("parses only top-level config keys and tolerates odd auth files", () => {
     expect(codexDefaults('model = "m"\n[x]\nmodel_reasoning_effort = "low"')).toEqual({ model: "m", effort: undefined });
     expect(accountDetail(null)).toBeUndefined();

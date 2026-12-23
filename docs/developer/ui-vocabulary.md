@@ -34,6 +34,8 @@ the Mac browser chat still uses **Latency trace** and **Copy latency report**.
 | **Needs approval** | Pending, Waiting, To review | an AI-made card no one has approved yet | L-089, L-287, L-306 |
 | **Draft**, **Needs review**, **Added** | Mixed | the three states of any AI result | H-009 |
 | **Voice note**, **Dialogue** | Voice message | a recorded note, and the spoken conversation with the AI | L-084 |
+| **Textbook**, **From the book** | Reading, Reference PDF | the course's book in Sources, and its blocks on a study page |  |
+| A drop-down names what it opens: **Slide · Chapter 1, p. 5** | See the original, More info | a study page never sends you to another file |  |
 | **Paper** names: Blank, Dots, Fine dots, College ruled… | Dotted vs Dots | one ordered list shared by every client | L-085 |
 | **Again**, **Hard**, **Good**, **Easy** | | one exact colour each, the same on every client | L-090 |
 | **Data folder** | Store, Store path | where the local database lives (Advanced only) | L-363 |

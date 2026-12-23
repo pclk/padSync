@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { BASE, createRoom, sectionOnScreen, until, wait } from "./devices.mjs";
+import { BASE, createRoom, restOnEdge, sectionOnScreen, until, wait } from "./devices.mjs";
 
 export async function run(roomArg) {
   const owns = !roomArg;
@@ -67,6 +67,29 @@ export async function run(roomArg) {
     check(!!await until(() => route.isVisible(), 6_000) && await route.getAttribute("href") === "/settings#performance",
       "the web notebook shows its server connection and links to Performance");
 
+    // Only the page and the chat show: the bar and tools wait past the window's edges for the pointer.
+    const bars = () => mac.page.evaluate(() => {
+      const box = (s) => { const e = document.querySelector(s), r = e.getBoundingClientRect(); return { top: Math.round(r.top), bottom: Math.round(r.bottom), left: Math.round(r.left), right: Math.round(r.right), opacity: Number(getComputedStyle(e).opacity) }; };
+      return { bar: box('header[aria-label="Notebook"]'), tools: box('[aria-label="Drawing tools"]'), panel: box(".side-panel") };
+    });
+    await mac.page.mouse.move(400, 500);
+    const away = await until(async () => { const b = await bars(); return b.bar.bottom <= 6 && !b.bar.opacity && b.tools.right <= 6 && !b.tools.opacity && b.panel.top === 0; }, 3_000);
+    check(!!away, "nothing covers the top or left of the Mac's page", JSON.stringify(await bars()));
+    await mac.page.screenshot({ path: path.join(shots, "quiet.png") });
+    await restOnEdge(mac.page, "left");
+    const tools = await bars();
+    check(tools.tools.left === 0 && tools.tools.opacity === 1 && !tools.bar.opacity, "resting on the left edge brings the tools", JSON.stringify(tools));
+    await restOnEdge(mac.page);
+    const bar = await bars();
+    check(bar.bar.top === 0 && bar.bar.opacity === 1, "resting on the top edge brings the bar", JSON.stringify(bar));
+    await mac.page.screenshot({ path: path.join(shots, "bar.png") });
+    await mac.page.mouse.move(400, 500);
+
+    // The chat sends what the iPad shows until told otherwise.
+    const chip = mac.page.getByRole("button", { name: /^Send with your message:/ });
+    await mac.page.getByRole("tab", { name: /chat/i }).click();
+    check(!!await until(async () => /iPad screen/.test(await chip.getAttribute("aria-label") ?? ""), 6_000), "the Mac's chat starts with the iPad's screen", await chip.getAttribute("aria-label"));
+
     // 1. The Mac's page follows the iPad while you use the Mac's side panel.
     for (const target of [5, 9, 3]) {
       await mac.page.getByRole("tab", { name: /contents/i }).click();
@@ -95,6 +118,7 @@ export async function run(roomArg) {
     // Browse while chat remains open. The outline and Back must not switch the chat tab.
     const button = (name) => mac.page.getByRole("button", { name, exact: true });
     await mac.page.getByRole("tab", { name: /chat/i }).click();
+    await restOnEdge(mac.page);
     await mac.page.getByRole("button", { name: /Pause following/ }).click();
     let prevY = -1;
     await until(async () => {
@@ -127,6 +151,7 @@ export async function run(roomArg) {
       check(fits, `Page picker and notebook actions fit at ${width}px`);
     }
     await mac.page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))));
+    await restOnEdge(mac.page);
     await mac.page.getByTitle("Zoom and fit width").click();
     const smaller = button("Zoom out");
     for (let i = 0; i < 10 && await smaller.isEnabled(); i++) await smaller.click();
@@ -139,6 +164,7 @@ export async function run(roomArg) {
     await until(() => button("Page 5 of 12").isVisible(), 2_000);
     check(await button("Page 5 of 12").isVisible(), "stepping back twice works at minimum zoom");
     await mac.page.setViewportSize({ width: 1512, height: 945 });
+    await restOnEdge(mac.page);
     await button("Resume following").click();
 
     // 4. The reading companion switch turns off and stays off past the reading dwell timer

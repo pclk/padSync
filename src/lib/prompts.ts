@@ -39,9 +39,12 @@ export const DEFAULT_PROMPTS: ChatPrompt[] = [
   starter({ id: "summary", label: "Summarise", icon: "list", text: "Summarise my notes on this page into the key points." }),
   // FT-028: sends course-evidence.md with it (src/lib/evidence-check.ts); the text must match EVIDENCE_PROMPT_TEXT.
   starter({ id: "evidence", label: "Check against course", icon: "search", text: "Check my explanation on this page against the course's own definitions and theorems: flag each step that isn't supported, assumes something it doesn't say, or contradicts the course, and cite the course material for each." }),
-  starter({ id: "voice", label: "Voice message", icon: "mic", voice: true, text: "" }),
   starter({ id: "ask", label: "Ask…", icon: "message", send: false, text: "About this page: " }),
 ];
+
+/** The starter "Voice message" prompt, retired (Dialogue is the one way to talk to the AI): dropped
+ *  from lists saved while it was one, unless it was changed into something of the user's own. */
+const retired = (p: Partial<ChatPrompt>) => p.id === "voice" && p.voice === true && p.label === "Voice message" && !p.text?.trim();
 
 const isIcon = (v: unknown): v is IconName => PROMPT_ICONS.includes(v as IconName);
 const isContext = (v: unknown): v is PromptContext => PROMPT_CONTEXTS.some((c) => c.value === v);
@@ -54,7 +57,7 @@ export function normalizePrompts(raw: unknown): ChatPrompt[] {
   for (const r of raw) {
     if (!r || typeof r !== "object") continue;
     const p = r as Partial<ChatPrompt>;
-    if (typeof p.id !== "string" || seen.has(p.id) || typeof p.text !== "string") continue;
+    if (typeof p.id !== "string" || seen.has(p.id) || typeof p.text !== "string" || retired(p)) continue;
     // A voice prompt is sent once the recording ends, so it never waits in the chat box.
     const voice = p.voice === true;
     seen.add(p.id);

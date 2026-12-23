@@ -5,6 +5,7 @@
 // three stores, and the iPad still shows the same view.
 // Run with `npm run build` done (see README.md):  node scripts/two-device/ft037-layers.mjs
 import { pathToFileURL } from "node:url";
+import { restOnEdge } from "./devices.mjs";
 import { checker, harness, macDraw, readIndexedDb, until } from "./native-harness.mjs";
 
 const line = (y, x0 = 140) => Array.from({ length: 16 }, (_, i) => [x0 + i * 14, y + Math.sin(i / 3) * 10]);
@@ -46,7 +47,8 @@ export async function run(h, { check } = checker()) {
   // The Mac: the layers came with the notebook; it adds Corrections through its layer control and draws.
   check(!!(await until(async () => (await readIndexedDb(mac.page, notebook)).some((r) => r.id === keep.id), 30_000)), "the Mac has Attempt 2");
   await until(() => mac.page.locator(`[data-section-id="${sectionId}"]`).count(), 20_000);
-  // A fresh desktop profile starts with the drawing tools collapsed.
+  // The desktop's drawing tools wait past the window's left edge.
+  await restOnEdge(mac.page, "left");
   const expand = mac.page.getByRole("button", { name: "Expand tools", exact: true });
   if (await expand.isVisible()) await expand.click();
   await until(() => mac.page.locator("[data-layer-control]").first().isVisible(), 15_000);

@@ -110,6 +110,7 @@ export function liveModels(catalog: Catalog) {
     id: [a.agent, a.id, m.id].join(":"),
     label: m.label + " (" + a.label + ")", name: m.label, account: a.label,
     effortOptions: m.efforts,
+    defaultEffort: m.defaultEffort,
     quota: quota(a, catalog.readings),
   })));
 }

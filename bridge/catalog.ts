@@ -9,6 +9,7 @@ import { readdir, readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import { ANTIGRAVITY_PERSONAL_FALLBACK, ANTIGRAVITY_WORK_FALLBACK, EFFORTS, modelEfforts } from "./model-efforts.ts";
 import type { Agent } from "./lib.ts";
 
 const execFileAsync = promisify(execFile);
@@ -48,11 +49,15 @@ export interface Catalog {
 
 export const ACCOUNT_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/;
 const MAX_MODELS = 40;
-const EFFORTS = ["low", "medium", "high", "xhigh", "max", "ultra"];
 
 type Json = Record<string, unknown>;
 const str = (v: unknown, max = 200) => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : undefined);
-const efforts = (v: unknown) => (Array.isArray(v) ? v : []).map((e) => (typeof e === "string" ? e : (e as Json)?.effort ?? (e as Json)?.id)).filter((e): e is string => typeof e === "string" && EFFORTS.includes(e));
+function levels(value: unknown, agent: Agent) {
+  if (!Array.isArray(value)) return undefined;
+  const known = value.map(e => typeof e === "string" ? e : e?.effort ?? e?.id)
+    .filter((level): level is string => EFFORTS[agent].includes(level));
+  return known.length || !value.length ? known : undefined;
+}
 const MODEL_RE = /^[A-Za-z0-9][A-Za-z0-9._:[\]-]{0,79}$/;
 
 async function readJson(path: string): Promise<Json | null> {
@@ -97,57 +102,68 @@ export function codexModels(cache: Json | null): CatalogModel[] {
         label: str(m.display_name, 60) ?? (m.slug as string),
         description,
         more: /^(legacy|previous)/i.test(description ?? ""),
-        efforts: efforts(m.supported_reasoning_levels),
-        defaultEffort: str(m.default_reasoning_level, 20),
+        ...modelEfforts("codex", m.slug as string, levels(m.supported_reasoning_levels, "codex"), str(m.default_reasoning_level, 20)),
         contextWindow: typeof m.context_window === "number" ? m.context_window : undefined,
       };
     });
 }
 
-/** Claude Code's cached model catalog (~/.claude/cache/model-catalog), the CLI surface ("cc") first. */
+type ClaudeModel = Json & { id: string; runtime?: Json; thinking?: Json };
+
+function claudeLevels(model: ClaudeModel) {
+  if (model.thinking?.type === "none") return [];
+  const runtime = levels(model.runtime?.effort_levels, "claude");
+  if (runtime?.length) return runtime;
+  return levels(model.thinking?.effort_options, "claude") ?? runtime;
+}
+
+/** Claude Code can write an index and a detailed catalog with identical timestamps.
+ * Keep the newest CLI roster and order. Look up details only for its exact IDs in
+ * this login, so older snapshots can supply missing metadata but never retired models. */
 export function claudeModels(files: Json[]): CatalogModel[] {
-  const pick = [...files].sort((a, b) => {
-    const surface = (f: Json) => ((f.catalog as Json | undefined)?.surface === "cc" ? 1 : 0);
-    return surface(b) - surface(a) || Number(b.fetchedAt ?? 0) - Number(a.fetchedAt ?? 0);
-  })[0];
-  const list = (((pick?.catalog as Json | undefined)?.config as Json | undefined)?.models ?? []) as Json[];
-  if (!Array.isArray(list)) return [];
-  return list
-    .filter((m) => m && typeof m.id === "string" && MODEL_RE.test(m.id))
-    .slice(0, MAX_MODELS)
-    .map((m) => {
-      const runtime = (m.runtime ?? {}) as Json;
-      return {
-        id: m.id as string,
-        label: str(m.name, 60) ?? (m.id as string),
-        description: str(m.description),
-        badge: str((m.badge as Json | undefined)?.message, 60),
-        more: m.section !== "main",
-        efforts: efforts(runtime.effort_levels),
-        defaultEffort: str(runtime.default_effort, 20),
-        contextWindow: typeof runtime.max_input_tokens === "number" ? runtime.max_input_tokens : undefined,
-      };
-    });
+  const catalogs = files.flatMap(file => {
+    const catalog = file.catalog as Json | undefined;
+    const rows = (catalog?.config as Json | undefined)?.models;
+    if (!Array.isArray(rows)) return [];
+    const models = rows.filter((m): m is ClaudeModel => typeof m?.id === "string" && MODEL_RE.test(m.id));
+    if (!models.length) return [];
+    return [{ cli: catalog?.surface === "cc", at: Number(file.fetchedAt) || 0, models }];
+  }).sort((a, b) => Number(b.cli) - Number(a.cli) || b.at - a.at);
+  const latest = catalogs[0];
+  if (!latest) return [];
+  const details = new Map<string, ClaudeModel[]>();
+  for (const catalog of catalogs) {
+    if (catalog.cli !== latest.cli) continue;
+    for (const model of catalog.models) {
+      const entries = details.get(model.id) ?? [];
+      entries.push(model);
+      details.set(model.id, entries);
+    }
+  }
+  return latest.models.slice(0, MAX_MODELS).map(({ id, section }) => {
+    const entries = details.get(id)!;
+    const model = entries.find(m => m.name || m.runtime || m.thinking) ?? entries[0];
+    const supported = entries.map(claudeLevels).find(value => value !== undefined);
+    const runtime = entries.find(m => m.runtime)?.runtime;
+    const preferred = entries.map(m => str(m.runtime?.default_effort, 20)).find(Boolean);
+    return {
+      id,
+      label: str(model.name, 60) ?? id,
+      description: str(model.description),
+      badge: str((model.badge as Json | undefined)?.message, 60),
+      more: section !== "main",
+      ...modelEfforts("claude", id, supported, preferred),
+      contextWindow: typeof runtime?.max_input_tokens === "number" ? runtime.max_input_tokens : undefined,
+    };
+  });
 }
 
 /** Shipped choices for when Claude Code has no cached catalog yet. */
 const CLAUDE_FALLBACK: CatalogModel[] = [
-  { id: "opus", label: "Opus", description: "For complex work and everyday tasks", efforts: ["low", "medium", "high", "xhigh", "max"] },
-  { id: "sonnet", label: "Sonnet", description: "Most efficient for simpler tasks", efforts: ["low", "medium", "high", "xhigh", "max"] },
-  { id: "fable", label: "Fable", description: "For your toughest challenges", efforts: ["low", "medium", "high", "xhigh", "max"] },
-  { id: "haiku", label: "Haiku", description: "Fastest for quick answers", efforts: ["low", "medium", "high", "xhigh", "max"] },
-];
-
-/** Built-in Antigravity models when `agy models` is unavailable or not yet signed in. */
-const ANTIGRAVITY_PERSONAL_FALLBACK: CatalogModel[] = [
-  { id: "gemini-4-neon", label: "Gemini 4 Neon", efforts: ["low", "medium", "high", "xhigh"], defaultEffort: "high" },
-  { id: "gemini-pro-orchestrator-neon", label: "Orchestrator (Neon)", efforts: [] },
-  { id: "claude-opus-5-5", label: "Claude Opus 5.5", efforts: ["low", "medium", "high"], defaultEffort: "medium" },
-];
-const ANTIGRAVITY_WORK_FALLBACK: CatalogModel[] = [
-  { id: "gemini-4-carbon", label: "Gemini 4 Carbon", efforts: ["low", "medium", "high"], defaultEffort: "medium" },
-  { id: "gemini-4-hydrogen", label: "Gemini 4 Hydrogen", efforts: ["low", "medium", "high"], defaultEffort: "medium" },
-  { id: "gemini-4-argon", label: "Gemini 4 Argon", efforts: ["low", "medium", "high"], defaultEffort: "medium" },
+  { id: "opus", label: "Opus", description: "For complex work and everyday tasks", efforts: EFFORTS.claude },
+  { id: "sonnet", label: "Sonnet", description: "Most efficient for simpler tasks", efforts: EFFORTS.claude },
+  { id: "fable", label: "Fable", description: "For your toughest challenges", efforts: EFFORTS.claude },
+  { id: "haiku", label: "Haiku", description: "Fastest for quick answers", efforts: EFFORTS.claude },
 ];
 
 function codexLabel(id: string) {
@@ -163,7 +179,7 @@ function antigravityLabel(id: string) {
 /** Parses `agy models` stdout into CatalogModels, grouping per-effort variants (e.g. -low/-medium/-high). */
 export function parseAgyModels(output: string): CatalogModel[] {
   const byId = new Map<string, CatalogModel>();
-  const effortOrder = (a: string, b: string) => EFFORTS.indexOf(a) - EFFORTS.indexOf(b);
+  const effortOrder = (a: string, b: string) => EFFORTS.antigravity.indexOf(a) - EFFORTS.antigravity.indexOf(b);
   for (const raw of output.split(/\n/)) {
     // agy writes a carriage-return spinner before the first model line.
     const line = (raw.split("\r").pop() ?? "").trim();
@@ -190,10 +206,14 @@ export function parseAgyModels(output: string): CatalogModel[] {
       label,
       ...(description ? { description } : {}),
       efforts: effort ? [effort] : [],
-      ...(effort ? { defaultEffort: effort } : {}),
     });
   }
-  return [...byId.values()];
+  // A standalone entry with no variants is a fixed model. The first variant
+  // printed by agy isn't necessarily the provider's default.
+  return [...byId.values()].map(model => ({
+    ...model,
+    ...modelEfforts("antigravity", model.id, model.efforts),
+  }));
 }
 
 /** Named ~/.codex_<name> folders that hold a login (~/.codex default, backups and half-set-up ones are skipped). */

@@ -169,6 +169,13 @@ export async function importFile(page, file, base = BASE) {
   return new URL(page.url()).searchParams.get("id");
 }
 
+/** Rests the pointer on the desktop notebook's top (or left) edge, where its bar (or tools) wait out of sight. */
+export async function restOnEdge(page, edge = "top") {
+  const { width, height } = page.viewportSize();
+  await page.mouse.move(...(edge === "top" ? [width / 2, 2] : [2, height / 2]));
+  await wait(400);
+}
+
 /** The index of the first section showing below the top bar. */
 export const sectionOnScreen = (page) =>
   page.evaluate(() => [...document.querySelectorAll("[data-section-slot]")].findIndex((e) => e.getBoundingClientRect().bottom > 80));

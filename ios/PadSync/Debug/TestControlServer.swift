@@ -283,18 +283,20 @@ final class TestControlServer {
             let done = v.perform(action)
             if action.kind == "link" {
                 try? await Task.sleep(for: .milliseconds(100))
+            } else if action.kind == "fold" {
+                try? await Task.sleep(for: .milliseconds(600))
             } else {
                 let deadline = Date.now.addingTimeInterval(0.6)
                 while v.lastPresentedAction == nil, Date.now < deadline {
                     try? await Task.sleep(for: .milliseconds(15))
                 }
             }
-            return ["action": action.kind, "performed": done, "shown": v.lastPresentedAction ?? NSNull()]
+            return ["action": action.kind, "performed": done, "shown": v.lastPresentedAction ?? NSNull(), "pictures": v.lastPresentedPictures]
         case "dismissPresented":
             // Only the topmost card: dismissing from the root would take the notebook with it.
             var top = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow?.rootViewController }.first
             while let next = top?.presentedViewController { top = next }
-            if top?.presentingViewController != nil, top is UIHostingController<PageActionCard> { top?.dismiss(animated: false) }
+            if top?.presentingViewController != nil, top is UIHostingController<PageActionCard> || top is UIHostingController<PageFoldCard> { top?.dismiss(animated: false) }
             return [:]
         case "closeNotebook":
             model.openNotebook = nil

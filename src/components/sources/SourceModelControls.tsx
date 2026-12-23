@@ -8,14 +8,18 @@ export function effortName(level = "") {
 }
 
 export function SourceEffort({ model, value = "", compact, choose }: {
-  model: Pick<CourseModelOption, "effortOptions">;
+  model: Pick<CourseModelOption, "effortOptions" | "defaultEffort">;
   value?: string;
   compact?: boolean;
   choose(level: string): void;
 }) {
   const options = model.effortOptions;
   return <div role="group" aria-label="Reasoning effort">
-    <p className="mb-2 text-sm font-medium">Reasoning effort</p>
+    <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-2">
+      <p className="text-sm font-medium">Reasoning effort</p>
+      {model.defaultEffort && options.includes(model.defaultEffort) &&
+        <span className="text-xs text-slate-600">Model default · {effortName(model.defaultEffort)}</span>}
+    </div>
     {value && !options.includes(value) && <p className="mb-2 text-sm text-amber-700">{effortName(value)} is unavailable. Choose another level.</p>}
     {!options.length && !value ? <p className="text-sm text-slate-600">This model sets its own effort.</p> :
       <div className={compact ? (options.length >= 6 ? "grid grid-cols-4 gap-1" : "grid grid-cols-3 gap-1") : "flex flex-wrap gap-1.5"}>

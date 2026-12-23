@@ -87,7 +87,7 @@ area requires registering it here. Provide a migration for existing rooms as wel
 | `artifacts` | `layout_artifacts` | Producer and readiness for a printed page revision. `/api/artifacts/:rev` and its `/pdf` route read the files from R2. |
 | `tokens` | `device_tokens` | List, create and revoke bridge tokens (`/api/tokens`) |
 | `files` | `notebook_pdfs`, `notebook_pdf_parts` | PDF upload and download (`/api/pdfs`, `/parts/:n`, `/file`, `/import`) |
-| `jobs` | `jobs`, `job_inputs`, `chat_input_parts`, `job_subtasks`, `pipeline_artifacts`, `job_rev` | Create, list, read and cancel jobs, upload inputs, record latency traces, stop a sub-agent |
+| `jobs` | `jobs`, `job_inputs`, `chat_input_parts`, `job_subtasks`, `pipeline_artifacts`, `pipeline_pictures`, `job_rev` | Create, list, read and cancel jobs, upload inputs, record latency traces, stop a sub-agent |
 | `chat` | `chat_threads`, with turns and inline files in `jobs` | Threads, turns, regenerate, edit, fork, the model catalog, prices, usage |
 | `bridge` | `lectern_hosts`, `account_usage` | Everything the Mac bridge calls: claim, update, inputs, sub-agent cards, follow-ups, model catalog, plan usage, lecture address, its socket ticket |
 | `history` | (uses `entity_revisions`) | A page's history (`/api/notebooks/:id/history`) |
@@ -209,8 +209,10 @@ the current device and claim. Guard against duplicate results after a partition.
 For a pipeline, `GET /api/jobs/:id/workspace?since=…` reads revised entries from
 `pipeline_artifacts`. A signed-in client can post control changes while the job is
 queued or running. The bridge publishes through its separate leased route.
-`/api/jobs/:id/steps` carries the activity record. Housekeeping retains the
-workspace and steps for 30 days after completion. Published notebook entities
+`/api/jobs/:id/steps` carries the activity record. `pipeline_pictures` holds the
+pictures of the run's pages, which name them. The bridge adds them in requests of up
+to 1.8 million characters and the app reads them from `/api/jobs/:id/pictures?ids=…`.
+Housekeeping retains the workspace, steps and pictures for 30 days after completion. Published notebook entities
 have their own lifetime.
 
 `job_inputs` holds active uploads. For replay, the latest turn of an undeleted

@@ -232,13 +232,11 @@ final class ControlsOverlay: UIView {
     /// The first ring: the tools, then the AI, then the rest, each with its second ring.
     func dialItems() -> [DialItem] {
         let tool = actions.tool()
-        // The lasso item shows the finger lasso's shape and switches it; it's never the Pencil's tool.
+        // The lasso item is a switch: it shows the finger lasso's shape and each pick flips it. It's
+        // never the Pencil's tool, so it has no second ring.
         var items = rail.tools.map { kind in
             kind == .lasso
-                ? DialItem(action: .tool(kind), label: LassoShape.rectangle ? "Rectangle" : kind.label, symbol: LassoShape.symbol, options: [
-                    DialItem(action: .lassoRectangle(false), label: "Freehand", symbol: ToolKind.lasso.symbol, current: !LassoShape.rectangle, named: true),
-                    DialItem(action: .lassoRectangle(true), label: "Rectangle", symbol: "rectangle.dashed", current: LassoShape.rectangle, named: true),
-                ])
+                ? DialItem(action: .tool(kind), label: LassoShape.rectangle ? "Rectangle lasso" : "Freehand lasso", symbol: LassoShape.symbol)
                 : DialItem(action: .tool(kind), label: kind.label, symbol: kind.symbol, current: kind == tool.kind, options: strokeOptions(kind, tool))
         }
         if rail.showsPrompts {
@@ -360,10 +358,14 @@ final class ControlsOverlay: UIView {
     /// and closes once there is nothing left to choose.
     private func tapped(_ item: DialItem, in parent: DialItem?) {
         switch item.action {
-        case .ask, .more, .tool(.lasso):
+        case .tool(.lasso):
+            // The shape flips and the dial goes back to the tool in use.
+            actions.switchLassoShape()
+            openDial()
+        case .ask, .more:
             if item.action == .ask, item.options.isEmpty { return noPrompts() }
             openDial(item.action)
-        case .tool, .color, .size, .lassoRectangle, .undo, .redo:
+        case .tool, .color, .size, .undo, .redo:
             perform(item.action, in: parent)
             if case .tool = item.action { openDial(item.action) } else { refreshDial() }
         case .page:
@@ -377,7 +379,7 @@ final class ControlsOverlay: UIView {
     private func perform(_ action: DialAction, in parent: DialItem?) {
         var t = actions.tool()
         // A colour or size reached through a tool picks the tool too.
-        if case .tool(let kind)? = parent?.action, kind != .lasso { t.kind = kind }
+        if case .tool(let kind)? = parent?.action { t.kind = kind }
         switch action {
         case .tool(let kind):
             t.kind = kind
@@ -388,8 +390,6 @@ final class ControlsOverlay: UIView {
         case .size(let s):
             t.setSize(s)
             actions.setTool(t)
-        case .lassoRectangle(let rectangle):
-            if LassoShape.rectangle != rectangle { actions.switchLassoShape() }
         case .prompt(let id):
             if let p = actions.prompts().first(where: { $0.id == id }) { actions.sendPrompt(p) }
         case .dialogue: actions.pressDialogue()

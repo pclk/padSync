@@ -28,13 +28,14 @@ Other options: `--base <ref>` (the default is the merge-base with origin/main, p
 List options accept repeated flags and comma lists. For example, `--skip ios-unit --skip native-harness`
 and `--skip ios-unit,native-harness` are equivalent.
 
-On macOS, let queued checks finish. Across worktrees there is one simulator lane, one browser lane,
-one Apple build and one Vitest batch at a time. If the lane is busy, do other work first, or ship and say
+On macOS, let queued checks finish. Across worktrees there is one simulator run at a time, and up to three
+browser batches, three Apple builds and three Vitest batches while the Mac has room for them
+(`scripts/host-lock.mjs`). If the lane is busy, do other work first, or ship and say
 which check didn't run. A run with both kinds of device check does its browser
 checks in the simulator lane, so it queues once. Before using a historical checkout, read
 `scripts/two-device/README.md` under “Sharing the Mac across worktrees”.
 The verifier runs up to four local Node checks at once alongside a separate Apple build queue
-(so `apple-build.lock` never stalls fast checks), then native scenarios in sequence, then browser
+(so Apple build slots never stall fast checks), then native scenarios in sequence, then browser
 checks in parallel through `scripts/two-device/suite.mjs` against a single direct-Miniflare Worker.
 `PADSYNC_VERIFY_SERIAL=1` reduces both pools to one. Use `scripts/apple-build.sh` for scripted Xcode builds.
 
