@@ -29,7 +29,7 @@ export function selectedInk(sel: { sectionId: string; ids: Set<string> | string[
   return out.length ? out : null;
 }
 
-/** What the AI is asked (the iPad app sends the same words: MistakeCard.swift). */
+/** What the AI is asked. */
 export const MISTAKE_QUESTION = [
   "`mistake.jpg` is part of a student's handwritten working on the page in `page.txt`. It contains a mistake, or a mistake and its correction.",
   "Draft ONE flashcard that would catch this mistake next time: the front asks about the mistaken step or reasoning (not the whole problem again), the back gives the right reasoning first, briefly, then one line on what went wrong.",

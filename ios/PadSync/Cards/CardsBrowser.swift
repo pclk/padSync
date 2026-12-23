@@ -1,8 +1,7 @@
 import SwiftUI
 
 /// Cards on the iPad (H-082): the big screen for the iPhone remote first, and a read-only list to
-/// look cards up. The phone reviews and approves, the Mac edits in bulk, and cards are made from
-/// ink with the lasso's Make card.
+/// look cards up. The phone reviews and approves, and the Mac makes cards and edits in bulk.
 struct CardsBrowser: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -133,7 +132,7 @@ struct CardsBrowser: View {
             .overlay {
                 if shown.isEmpty {
                     ContentUnavailableView(query.isEmpty ? "No cards" : "No cards match", systemImage: "rectangle.on.rectangle.angled",
-                                           description: Text(all.isEmpty ? "Lasso ink in a notebook and choose Make card." : "Try another search or filter."))
+                                           description: Text(all.isEmpty ? "Make cards from a notebook’s Study strip or the chat on the Mac." : "Try another search or filter."))
                 }
             }
         }

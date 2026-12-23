@@ -45,7 +45,7 @@ struct DeviceSettingsTests {
             "padsync.prompts": #"[{"id":"a","label":"","text":"Hi","icon":"bulb","context":"selection"},{"id":"a","text":"dupe"},{"id":"v","text":"","voice":true,"send":false}]"#,
             "padsync.gestures": #"{"twoTap":"redo","threeTap":"lassoHold","fingerDoubleTap":"tool:eraser"}"#,
             "padsync.gestureTuning": #"{"holdMs":100,"showNote":false}"#,
-            "padsync.lasso": #"{"mode":"enclose","hidden":["ask"],"step":10}"#,
+            "padsync.lasso": #"{"mode":"enclose","order":["copyImage","crop","bigger","copy"],"hidden":["ask","recolor"],"step":10}"#,
             "padsync.tool": ##"{"kind":"highlighter","hlColor":"#4ade80","pen":{"thinning":0.5}}"##,
         ]))
         // Unknown and repeated items go, missing ones come back in their place; the pen can't hide.
@@ -66,7 +66,8 @@ struct DeviceSettingsTests {
         #expect(s.gestures[.fingerDoubleTap] == .tool(.eraser))
         #expect(s.gestures[.fingerHold] == .lassoHold)
         #expect(s.tuning.holdMs == 200 && !s.tuning.showNote)
-        #expect(s.lasso.mode == .enclose && s.lasso.visible == [.delete, .duplicate, .copy, .copyImage, .crop, .recolor, .bigger, .smaller, .card] && s.lasso.step == 10)
+        // The web's actions the iPad leaves out (resizing, colour, Copy image, Make card) are skipped.
+        #expect(s.lasso.mode == .enclose && s.lasso.order == [.crop, .copy, .delete, .duplicate, .ask] && s.lasso.visible == [.crop, .copy, .delete, .duplicate])
         #expect(s.tool.kind == .highlighter && s.tool.hlColor == "#4ade80")
         // Fields the app doesn't use survive a write back.
         #expect(s.tool.json["pen"]?["thinning"]?.double == 0.5)
