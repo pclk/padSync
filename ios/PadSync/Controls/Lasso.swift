@@ -119,10 +119,17 @@ struct InkSelection: Equatable {
     /// without ink in it, and can be copied as a picture.
     var area: CGRect?
     /// The rectangle around what was drawn (the free lasso's loop, or the rectangle itself), in
-    /// section coordinates: what Copy image takes and Crop keeps.
+    /// section coordinates.
     var bounds: CGRect?
     /// Pictures on the page that are selected too (image entity ids).
     var images: Set<String> = []
+
+    /// The part of the page Copy takes a picture of: the rectangle drawn, else a free loop's
+    /// surround with all it selected, else just what is selected. nil when none of it is on `page`.
+    func pictureArea(on page: CGRect) -> CGRect? {
+        let r = (area ?? bounds?.union(box) ?? box).integral.intersection(page)
+        return r.isNull || r.width < 1 || r.height < 1 ? nil : r
+    }
 }
 
 /// Whether the lasso draws a rectangle instead of a free loop. This iPad only.

@@ -161,7 +161,6 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
     private var crop: (view: CropView, sectionId: String, imageId: String, bar: UIView)?
     private let lassoAsk = FanPress()
     private let lassoEdit = FanPress()
-    private let lassoColors = FanPress()
     private let recorder = VoiceRecorder()
     /// The last prompt's reply (plan 8.2): a pill under the notes says where it is, and opens it.
     private var reply: ReplyModel?
@@ -1149,7 +1148,7 @@ extension NotebookViewController {
         settings.onChange = { [weak self] s in self?.overlay.setRail(s.rail) }
         Task { [weak self] in await self?.settings.refresh() }
 
-        for press in [pencilFan, gestureFan, lassoAsk, lassoEdit, lassoColors] {
+        for press in [pencilFan, gestureFan, lassoAsk, lassoEdit] {
             press.present = { [weak self, weak press] f in self?.overlay.show(f, for: press) }
         }
         pencilFan.onPick = { [weak self] item in
@@ -1176,10 +1175,6 @@ extension NotebookViewController {
         lassoEdit.onTap = { [weak self] in
             guard let self else { return }
             self.lassoEdit.setFan(self.lassoEdit.fan == nil ? self.lassoEditFan(sticky: true) : nil)
-        }
-        lassoColors.onPick = { [weak self] item in
-            self?.tick()
-            self?.recolorSelection(item.key)
         }
 
         // Finger gestures, as set in the web's Settings → Touch gestures.
@@ -1560,7 +1555,7 @@ extension NotebookViewController {
         if let id { views[id]?.showSelection() }
         overlay.lassoCircle?.removeFromSuperview()
         overlay.lassoCircle = nil
-        for f in [lassoAsk, lassoEdit, lassoColors] { f.close() }
+        for f in [lassoAsk, lassoEdit] { f.close() }
     }
 
     private func showLassoCircle() {
@@ -1604,10 +1599,8 @@ extension NotebookViewController {
 
     private func lassoEditFan(sticky: Bool) -> FanState? {
         guard let circle = overlay.lassoCircle else { return nil }
-        let drawn = context.selection?.bounds != nil
         let crops = cropCandidate() != nil
-        let inked = !(context.selection?.keys.isEmpty ?? true)
-        let edits = settings.settings.lasso.visible.filter { $0 != .ask && ($0 != .copyImage || drawn) && ($0 != .crop || crops) && ($0 != .card || inked) }
+        let edits = settings.settings.lasso.visible.filter { $0 != .ask && ($0 != .crop || crops) }
         guard !edits.isEmpty else { return nil }
         return FanState(items: edits.map { FanItem(key: $0.rawValue, label: $0.label, symbol: $0.symbol) },
                         center: circle.editCenter(in: overlay), viewport: overlay.bounds.size, sticky: sticky)
@@ -1623,51 +1616,11 @@ extension NotebookViewController {
             duplicateSelection()
         case .copy:
             copySelection()
-        case .copyImage:
-            copyAreaImage()
         case .crop:
             beginCrop()
-        case .recolor:
-            guard let circle = overlay.lassoCircle else { return }
-            let items = ToolState.penColors.map { FanItem(key: $0, label: ToolState.penColorNames[$0] ?? $0, symbol: "circle.fill", color: $0) }
-            lassoColors.setFan(FanState(items: items, center: circle.editCenter(in: overlay), viewport: overlay.bounds.size, sticky: true))
-        case .bigger, .smaller:
-            guard let sel = context.selection else { return }
-            let step = settings.settings.lasso.step / 100
-            let s = CGFloat(a == .bigger ? 1 + step : 1 - step)
-            let c = CGPoint(x: sel.box.midX, y: sel.box.midY)
-            let scale = CGAffineTransform(translationX: -c.x, y: -c.y).concatenating(CGAffineTransform(scaleX: s, y: s)).concatenating(CGAffineTransform(translationX: c.x, y: c.y))
-            transformSelection(scale, name: a.label)
-        case .card:
-            if refused(.mistakeCard) { return }
-            makeMistakeCard()
         case .ask:
             if refused(.lassoAsk) { return }
             lassoAsk.setFan(lassoPromptFan(sticky: true))
-        }
-    }
-
-    /// A review card on the mistake in the selected handwriting (FT-018, MistakeCard.swift).
-    private func makeMistakeCard() {
-        guard let sel = context.selection, let v = views[sel.sectionId] else { return }
-        let drawing = v.canvas.drawing
-        let ids = zip(drawing.strokes, v.strokeIds(drawing)).compactMap { sel.keys.contains(StrokeCodec.key($0.0)) ? $0.1 : nil }
-        guard !ids.isEmpty else { return note("Select some handwriting first", seconds: 1.5) }
-        let scale = AskSelection.scale(for: v.bounds.size)
-        let crop = AskSelection.cropRect(box: sel.box.insetBy(dx: -16, dy: -16), section: v.bounds.size, scale: scale)
-        guard let full = v.snapshot(scale: scale).cgImage, let part = full.cropping(to: crop), let jpeg = MistakeCard.jpeg(UIImage(cgImage: part)) else {
-            return note(MistakeCard.Failure.tooLarge.localizedDescription, seconds: 1.5)
-        }
-        let section = v.section, box = sel.box, database = context.database
-        clearSelection()
-        note("Drafting a card from your working…", seconds: 1.5)
-        Task { @MainActor [weak self] in
-            do {
-                try await MistakeCard.start(database: database, section: section, strokeIds: ids, box: box, jpeg: jpeg)
-                self?.note("The AI is drafting your card: it will wait in Cards → Approve", seconds: 2.5)
-            } catch {
-                self?.note(error.localizedDescription, seconds: 2)
-            }
         }
     }
 
@@ -1689,15 +1642,6 @@ extension NotebookViewController {
         editSelection(name: name) { stroke in
             var st = stroke
             st.transform = stroke.transform.concatenating(t)
-            return st
-        }
-    }
-
-    private func recolorSelection(_ hex: String) {
-        guard let color = UIColor(hex: hex) else { return }
-        editSelection(name: "Colour") { stroke in
-            var st = stroke
-            st.ink = PKInk(stroke.ink.inkType, color: color)
             return st
         }
     }
@@ -1781,11 +1725,20 @@ extension NotebookViewController {
 
     // MARK: Copy and paste
 
+    /// Copies the selected ink and pictures as they are, to place with a tap and still edit. A
+    /// rectangle holding neither copies that part of the page as a picture to place instead
+    /// (printed content, text). Either way the system clipboard gets a picture of it, for other
+    /// apps and the page menu's Paste image.
     private func copySelection() {
         guard let sel = context.selection, let v = views[sel.sectionId] else { return }
         let strokes = v.canvas.drawing.strokes.filter { sel.keys.contains(StrokeCodec.key($0)) }
         let pictures = v.images.filter { sel.images.contains($0.id) }.map(\.data)
-        guard !strokes.isEmpty || !pictures.isEmpty else { return }
+        let image = sel.pictureArea(on: v.bounds).map { v.snapshot(scale: 2, area: $0) }
+        if let image { UIPasteboard.general.image = image }
+        guard !strokes.isEmpty || !pictures.isEmpty else {
+            if let image { pasteImage(image) }
+            return
+        }
         Self.clipboard = (strokes, pictures, sel.box)
         clearSelection()
         setPasting(true)
@@ -1804,7 +1757,7 @@ extension NotebookViewController {
     private func beginCrop() {
         guard let sel = context.selection, let v = views[sel.sectionId], let c = cropCandidate() else { return }
         finishCrop(apply: false)
-        for f in [lassoAsk, lassoEdit, lassoColors] { f.close() }
+        for f in [lassoAsk, lassoEdit] { f.close() }
         let frame = CropView(image: SectionView.frame(ofImage: c.row), keep: c.keep)
         v.addSubview(frame)
         context.cropping = c.row.id
@@ -1891,18 +1844,6 @@ extension NotebookViewController {
         saveImages(cropped, undoTo: cuts.map(\.row).filter { r in cropped.contains { $0.id == r.id } }, name: "Crop")
         if let sel = context.selection, let v = views[sel.sectionId] { refreshSelection(in: v) }
         note("Cropped", seconds: 1.2)
-    }
-
-    /// Copies the rectangle as a picture of the page there (printed content, text and ink).
-    private func copyAreaImage() {
-        guard let sel = context.selection, let area = sel.area ?? sel.bounds, let v = views[sel.sectionId] else { return }
-        let scale: CGFloat = 2
-        guard let full = v.snapshot(scale: scale).cgImage,
-              let part = full.cropping(to: CGRect(x: area.minX * scale, y: area.minY * scale, width: area.width * scale, height: area.height * scale).integral) else { return }
-        let image = UIImage(cgImage: part, scale: scale, orientation: .up)
-        UIPasteboard.general.image = image
-        // Ready to place straight away, like copied ink; it stays on the clipboard for other apps.
-        pasteImage(image)
     }
 
     /// The clipboard's picture, to be placed with a tap like copied ink (`placeImage` in
@@ -2158,7 +2099,7 @@ extension NotebookViewController {
         let rect = sel.box.insetBy(dx: -8, dy: -8)
         let start = v.canvas.drawing
         dragStart = start
-        for f in [lassoAsk, lassoEdit, lassoColors] { f.close() }
+        for f in [lassoAsk, lassoEdit] { f.close() }
         overlay.lassoCircle?.isHidden = true
         let picked = PKDrawing(strokes: start.strokes.filter { sel.keys.contains(StrokeCodec.key($0)) })
         var ink: UIImage?
@@ -2519,7 +2460,7 @@ extension NotebookViewController {
             guard abs(delta) >= BarrelRoll.threshold else { return }
             state.start = v.canvas.drawing
             hoverRing.hide()
-            for f in [lassoAsk, lassoEdit, lassoColors] { f.close() }
+            for f in [lassoAsk, lassoEdit] { f.close() }
             overlay.lassoCircle?.isHidden = true
         }
         let angle = BarrelRoll.angle(for: delta)

@@ -92,10 +92,8 @@ struct LassoSettingsView: View {
     private static let hints: [LassoAction: String] = [
         .delete: "Remove the selected ink.",
         .duplicate: "A copy just below and to the right, selected to drag into place.",
-        .copy: "Copies the ink and images; then tap where to paste them.",
-        .copyImage: "A picture of the rectangle you drew, page and all, to paste here or anywhere.",
+        .copy: "Copies the ink and images; then tap where to paste them. A rectangle with neither copies that part of the page as a picture. Other apps paste a picture.",
         .crop: "Opens a crop frame on a selected image.",
-        .recolor: "Fans out the pen colours; the one you pick colours all of it.",
     ]
 
     var body: some View {
@@ -134,7 +132,6 @@ struct LassoSettingsView: View {
                 }
                 if raw["circle"]?.bool ?? true {
                     stepper("Circle size", value: s.size, range: 36...96, step: 4, unit: "px") { store.patch(key, ["size": .number($0)]) }
-                    stepper("Bigger and Smaller step", value: s.step, range: 5...100, step: 5, unit: "%") { store.patch(key, ["step": .number($0)]) }
                 }
             }
             if raw["circle"]?.bool ?? true {
