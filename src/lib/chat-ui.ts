@@ -1,3 +1,4 @@
+import { ANTIGRAVITY_PERSONAL_FALLBACK, ANTIGRAVITY_WORK_FALLBACK, EFFORTS } from "../../bridge/model-efforts";
 import { shortDate } from "./dates";
 import {
   MAX_UPLOAD_FILES,
@@ -199,11 +200,7 @@ export const MODELS = {
     ["gemini-4-argon", "Gemini 4 Argon"],
   ],
 };
-export const EFFORTS = {
-  claude: ["low", "medium", "high", "xhigh", "max"],
-  codex: ["low", "medium", "high", "xhigh", "max", "ultra"],
-  antigravity: ["low", "medium", "high", "xhigh", "max"],
-};
+export { EFFORTS };
 export function hasNewOutput(previous: Turn[], next: Turn[]) {
   return next.some(
     (t) =>
@@ -269,21 +266,13 @@ export function fallbackCatalog(): CatalogAccount[] {
       id: "antigravity_personal",
       agent: "antigravity" as const,
       label: "Antigravity · Personal",
-      models: [
-        { id: "gemini-4-neon", label: "Gemini 4 Neon", efforts: ["low", "medium", "high", "xhigh"], defaultEffort: "high" },
-        { id: "gemini-pro-orchestrator-neon", label: "Orchestrator (Neon)", efforts: [] },
-        { id: "claude-opus-5-5", label: "Claude Opus 5.5", efforts: ["low", "medium", "high"], defaultEffort: "medium" },
-      ],
+      models: ANTIGRAVITY_PERSONAL_FALLBACK,
     },
     {
       id: "antigravity_work",
       agent: "antigravity" as const,
       label: "Antigravity · Work",
-      models: [
-        { id: "gemini-4-carbon", label: "Gemini 4 Carbon", efforts: ["low", "medium", "high"], defaultEffort: "medium" },
-        { id: "gemini-4-hydrogen", label: "Gemini 4 Hydrogen", efforts: ["low", "medium", "high"], defaultEffort: "medium" },
-        { id: "gemini-4-argon", label: "Gemini 4 Argon", efforts: ["low", "medium", "high"], defaultEffort: "medium" },
-      ],
+      models: ANTIGRAVITY_WORK_FALLBACK,
     },
   ];
 }

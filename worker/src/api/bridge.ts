@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { modelEfforts } from "../../../bridge/model-efforts";
 import { BUILTIN_PRICES, parsePriceList, type PricingResponse } from "../../../src/lib/chat-cost";
 import type { AccountUsage, CatalogAccount, CatalogResponse, Turn, UsageResponse } from "../../../src/lib/chat-types";
 import { MAX_STEP_OUTCOME, MAX_STEP_OUTPUT, MAX_STEP_THINKING, RUN_PHASES } from "../../../src/lib/run-steps";
@@ -50,7 +51,7 @@ const modelSchema = z.object({
   description: text(200).optional(),
   badge: text(60).optional(),
   more: z.boolean().optional(),
-  efforts: z.array(EFFORT).max(6),
+  efforts: z.array(EFFORT).max(6).optional(),
   defaultEffort: EFFORT.optional().catch(undefined),
   contextWindow: z.number().int().positive().max(100_000_000).optional(),
 });
@@ -72,7 +73,13 @@ export const catalogSchema = z.object({
           canvas: z.boolean(), panopto: z.boolean(), calendar: z.boolean(), speech: z.boolean(), lectern: z.boolean(),
           firstTextMs: z.number().int().nonnegative().optional(),
         }).optional(),
-      }),
+      }).transform(account => ({
+        ...account,
+        models: account.models.map(model => ({
+          ...model,
+          ...modelEfforts(account.agent, model.id, model.efforts, model.defaultEffort),
+        })),
+      })),
     )
     .max(12),
 });

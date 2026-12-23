@@ -1,5 +1,6 @@
 // A signed-in bridge sends a draft and a checked snapshot while its job stays open.
 import assert from "node:assert/strict";
+import { claudeModels } from "../../bridge/catalog.ts";
 import { BASE, devices, sessionToken, rows, until } from "./devices.mjs";
 
 async function api(path, body, token) {
@@ -48,6 +49,20 @@ try {
       },
     ],
   });
+  const { token } = await api("/api/tokens", { name: "Workspace test" });
+  // Claude Code can publish the index and model details in separate cache files.
+  const claudeRows = [
+    { id: "claude-opus-5-5", name: "Opus 5.5", runtime: { effort_levels: ["low", "medium", "high", "xhigh", "max"], default_effort: "medium" } },
+    { id: "claude-sonnet-5-5", name: "Sonnet 5.5", thinking: { type: "effort", effort_options: [{ id: "low" }, { id: "high" }] } },
+  ];
+  const snapshot = models => ({ fetchedAt: t, catalog: { surface: "cc", config: { models } } });
+  await api("/api/bridge/catalog", { accounts: [
+    { id: "claude", agent: "claude", label: "Claude", models: claudeModels([snapshot(claudeRows.map(({ id }) => ({ id }))), snapshot(claudeRows)]) },
+    { id: "codex_work", agent: "codex", label: "Codex", models: [
+      { id: "gpt-6.3-astra", label: "GPT-6.3 Astra" }, { id: "gpt-6.2-sol", label: "GPT-6.2 Sol" },
+    ] },
+    { id: "antigravity_personal", agent: "antigravity", label: "Antigravity", models: [{ id: "gemini-4-neon", label: "Gemini 4 Neon" }] },
+  ] }, token);
   await mac.page.goto(BASE + "/sources?course=" + id);
   await mac.page.getByTestId("source-row").getByText("Proofs.pdf", { exact: true }).first().click();
   assert.equal(await mac.page.getByLabel("Original file").inputValue(), id + "-source");
@@ -57,7 +72,6 @@ try {
   const inspection = mac.page.getByRole("dialog",{name:"Inspect sources"});
   await inspection.getByRole("group", {name: "Weeks to update"}).getByRole("button", {name: /^only$/i}).click();
   await inspection.getByText("0 of 2 files in this update").waitFor({timeout:5000});
-  const { token } = await api("/api/tokens", { name: "Workspace test" });
   const claimPipeline = (notebookId = id) => until(
     async () =>
       (
@@ -103,8 +117,11 @@ try {
   await search.fill("opus claude");
   const opus = choices.getByRole("button", { name: /Opus/ }).first();
   const primary = await opus.getAttribute("value");
-  assert.ok(primary);
+  assert.equal(primary, "claude:claude:claude-opus-5-5");
   await opus.click();
+  await models.getByText("Model default · Medium", { exact: true }).waitFor({ timeout: 5000 });
+  assert.deepEqual(await models.getByRole("group", { name: "Reasoning effort" }).getByRole("button").allTextContents(),
+    ["Auto", "Low", "Medium", "High", "X-high", "Max"]);
   await effort(models, "High").click();
   assert.equal(await effort(models, "High").getAttribute("aria-pressed"), "true");
   if (process.env.SHOTS) await models.screenshot({ path: process.env.SHOTS + "/course-models.png" });
@@ -130,7 +147,7 @@ try {
   assert.equal(await effort(panel, "Medium").getAttribute("aria-pressed"), "true");
   await pickerButton.click();
   await models.getByRole("button", { name: "Use for all tasks" }).click();
-  assert.match(await models.getByRole("button", { name: /^Orchestrator \(concepts/ }).innerText(), /Opus · Medium/);
+  assert.match(await models.getByRole("button", { name: /^Orchestrator \(concepts/ }).innerText(), /Opus 5.5 · Medium/);
   await models.getByRole("button", { name: "Cancel", exact: true }).click();
   assert.match(await panel.innerText(), /1 custom/);
   await pickerButton.click();
@@ -253,6 +270,8 @@ try {
   const model = await pick.getAttribute("value");
   assert.ok(model);
   await pick.click();
+  assert.deepEqual(await dialog.getByRole("group", { name: "Reasoning effort" }).getByRole("button").allTextContents(),
+    ["Auto", "Low", "High"]);
   await effort(dialog, "Low").click();
   await dialog.getByLabel("Retry failed files once", {exact: false}).check();
   await dialog.getByRole("button", {name: "Retry now"}).click();

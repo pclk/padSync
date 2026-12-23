@@ -9,6 +9,7 @@ import { homedir, tmpdir } from "node:os";
 import { basename, dirname, extname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ACCOUNT_RE, type CatalogAccount } from "./catalog.ts";
+import { EFFORTS } from "./model-efforts.ts";
 import type { LecternConfig } from "./lectern.ts";
 import type { SourcesConfig } from "./sources.ts";
 import type { CalendarConfig } from "./calendar.ts";
@@ -780,11 +781,6 @@ export interface AgentCommand {
 }
 
 const MODEL_RE = /^[A-Za-z0-9][A-Za-z0-9._:[\]-]{0,79}$/;
-const EFFORTS: Record<Agent, string[]> = {
-  claude: ["low", "medium", "high", "xhigh", "max"],
-  codex: ["low", "medium", "high", "xhigh", "max", "ultra"],
-  antigravity: ["low", "medium", "high", "xhigh", "max"],
-};
 
 /**
  * A spoken dialogue turn's effort, over the chat's: the reply is a few spoken sentences, and every

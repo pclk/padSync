@@ -335,6 +335,8 @@ immediately. All three use the same course model settings.
 
 Open **Course model** to search by model or account. Choose a model, select
 **Reasoning effort** and save. **Auto** uses the model's own effort setting.
+The buttons reflect the levels available for that model and login. When the
+provider reports a default, it appears next to **Reasoning effort**.
 The effort buttons on the update panel save immediately for this course.
 **Automatic** uses the task assignments below.
 
