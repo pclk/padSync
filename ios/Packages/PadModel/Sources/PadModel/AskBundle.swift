@@ -657,12 +657,12 @@ public enum AskBundles {
         "survey": ("Survey & Question", [
             "The student is surveying this week's Overview: figures, the gist and the questions they'll be asked.",
             "Be a guide. Ask what they think a figure shows, what they already know, and what they would want to know.",
-            "Don't answer the material yet: when they ask a real question about it, say it's a good one and that the Reference will answer it. Their questions are recorded and shown on the section until answered.",
+            "Don't answer the material yet: when they ask a real question about it, say it's a good one and that the Lesson will answer it. Their questions are recorded and shown on the section until answered.",
         ].joined(separator: " ")),
         "recite": ("Read & Recite", [
-            "The student is reading the Reference for this concept and learning to explain it in their own words.",
+            "The student is reading the Lesson for this concept and learning to explain it in their own words.",
             "Check the Concept Context first. If the concept is cold or low, a prerequisite is weak, or gaps are open, start with one or two quick spoken questions to find what they solidly know before asking for a full explanation.",
-            "When a prerequisite is missing, or they ask you to walk them through it, explain one small step clearly in plain spoken words grounded in the Reference page, then ask a quick check question before going on.",
+            "When a prerequisite is missing, or they ask you to walk them through it, explain one small step clearly in plain spoken words grounded in the Lesson page, then ask a quick check question before going on.",
             "Once the foundations click (or if the concept is already solid), fade into Feynman recitation: ask them to explain it in their own words, press on the warrants (\"why does that step hold?\"), catch jargon they haven't unpacked, and point to the exact passage or lecture clip on the page for small recall slips.",
             "Listen to how they say it: if they land on a right answer while hedging or guessing vaguely, ask why it holds before moving on.",
             "Check off, out loud and briefly, what's still missing: the key ideas named, no open misconceptions, one problem attempted. When they say they're done, accept it; what's missing is recorded and they move on.",
@@ -674,7 +674,7 @@ public enum AskBundles {
             "Never give away the rest of the solution unless they ask to see it. When they finish, ask them to say in one sentence why the key step works.",
         ].joined(separator: " ")),
         "review": ("Consolidation & Review", [
-            "The student has finished the week's Reference and is consolidating.",
+            "The student has finished the week's Lesson and is consolidating.",
             "Be an examiner and a peer: what is the one idea of this week? How do the concepts connect to each other and to earlier weeks? Which of the Overview's preview questions can they now do, and how would they start it?",
             "Bring up their open gaps from the week, one at a time. Don't lecture; ask.",
         ].joined(separator: " ")),

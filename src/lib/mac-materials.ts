@@ -8,6 +8,7 @@ import { db } from "./db";
 import { approveConcepts, type PipelineResult } from "./pipeline";
 import { liveModels, configureProcessing, processingCatalog, processingReview, type ProcessingChange } from "./mac-processing";
 import { courseSources } from "./sources";
+import { approveWaitingWeek, proposedTopics, rereadWeek, startWeekTopics, topicsOf } from "./week-topics";
 import type { FolderEntity } from "./types";
 
 interface Request {
@@ -20,7 +21,10 @@ interface Request {
   fingerprint?:string;
   decision?: import("../../bridge/handwriting").InkDecision;
   stamp?:string;
-  action: "nativeTool" | "renderInk" | "ink" | "decideInk" | "models" | "workflow" | "approveReading" | "dismissReading" | "assign" | "sourcePlan" | "inspect" | "workspace" | "command" | "configure" | "review" | "scan" | "concepts" | "approve" | "dismiss" | "processFiles" | "process" | "cancel" | "pages";
+  week?: number;
+  /** approve: read the week again straight away, once its topics are in. */
+  rewrite?: boolean;
+  action: "weekTopics" | "rereadWeek" | "nativeTool" | "renderInk" | "ink" | "decideInk" | "models" | "workflow" | "approveReading" | "dismissReading" | "assign" | "sourcePlan" | "inspect" | "workspace" | "command" | "configure" | "review" | "scan" | "concepts" | "approve" | "dismiss" | "processFiles" | "process" | "cancel" | "pages";
   op?: string;
   jobId?: string;
   keep?: string[];
@@ -100,10 +104,18 @@ export async function macMaterials(request: Request) {
     if (action === "scan") return await startScan(courseId, course.code);
     if (action === "approve" || action === "dismiss" || (action === "concepts" && request.note)) {
       if (!proposal || !saved || saved.jobId !== jobId) throw new Error("The proposal changed. Reload to review it.");
-      if (action === "concepts") return await startPipeline(folder, "concepts", { note: request.note, previous: proposal.concepts });
+      const again = proposal.reorganised;
+      if (action === "concepts") return again ? await startWeekTopics(folder, again.week, { note: request.note, previous: proposedTopics(again) })
+        : await startPipeline(folder, "concepts", { note: request.note, previous: proposal.concepts });
+      if (action === "approve" && again) return await approveWaitingWeek(folder, saved, !!request.rewrite);
       if (action === "approve") await approveConcepts(courseId, proposal, new Set(request.keep));
       writeValue(keys.proposal, null);
       return;
+    }
+    if (action === "weekTopics" || action === "rereadWeek") {
+      if (!request.week) throw new Error("Choose a week.");
+      if (proposal || (await pendingReviews(courseId)).length) throw new Error("Review the pending changes first.");
+      return await (action === "weekTopics" ? startWeekTopics : rereadWeek)(folder, request.week);
     }
     if (action === "concepts") {
       if (proposal) throw new Error("Review the current proposal first.");
@@ -227,8 +239,11 @@ export async function macMaterials(request: Request) {
       orchestration: {config:read(keys.workflow,defaultWorkflow), models,
         defaults:roles.map(id => ({id,...roleDefaults[id],label:taskLabels[id]})), pending:read(keys.readingPlan,null), report},
       inspection:{rows, label, ...learningSettings(plan), requireAll: !!plan.requireAll, ...handwritingSettings(plan), inkRetries:plan.inkRetries, inkBudget:plan.inkBudget, quality:qualityControls(plan), choices:plan.quality ?? {}, groups:estimate.groups, lectureGroup:plan.lectureGroup ?? 0, autoAssign:!!plan.autoAssign, candidates:candidates.length, ready:!!available.length, count:files.length, available:pickerWeeks(course,all,plan), mode:plan.mode, week:plan.week, lectures:plan.lectures},
+      weekTopics: available.map(week => ({ week, topics: topicsOf(concepts, week).map(({ id, label }) => ({ id, label })) })),
       topics: concepts.length, weeks, pending: pending.map(s => s.id),
-      proposal: proposal && { id: saved?.jobId, concepts: proposal.concepts, added: proposal.added },
+      proposal: proposal && { id: saved?.jobId, concepts: proposal.concepts, added: proposal.added,
+        ...(proposal.reorganised ? { week: proposal.reorganised.week, missing: proposal.reorganised.missing, weekTopics: proposal.reorganised.topics.map(t => ({ id: t.id, label: t.label, covers: t.covers,
+          from: t.from.map(id => concepts.find(c => c.id === id)?.label ?? id) })) } : {}) },
       refresh, notes: read(keys.notes, null), retry, last: lines.map(line=>line.includes(legacy) ? line.split(legacy)[0]+" · Some slides had no topic match." : line).join("\n") || null, scan: read(keys.scanLast, null),
     };
   } finally {

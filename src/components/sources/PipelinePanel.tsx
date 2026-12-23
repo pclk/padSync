@@ -1,3 +1,4 @@
+import { CourseWeeks, WeekProposal } from "./WeekTopics";
 import { CourseModelPicker } from "./CourseModelPicker";
 import { CourseWorkflow } from "./CourseWorkflow";
 import { defaultWorkflow } from "../../../bridge/course-workflow";
@@ -33,7 +34,7 @@ import { Icon } from "../Icons";
 
 // The pipeline on the Sources page (docs/developer/10-courses-and-pipeline.md): the course's concept tree (proposed by the
 // Mac from the syllabus, approved here) and Process, which turns new and changed files into the
-// weekly Overview and Reference pages. The jobs themselves are course jobs (src/lib/course-jobs.ts):
+// weekly Overview and Lesson pages. The jobs themselves are course jobs (src/lib/course-jobs.ts):
 // they go on, and their results are applied, wherever you go meanwhile. One at a time per course.
 
 export { processButtonLabel };
@@ -105,7 +106,7 @@ export function PipelinePanel({ course, sources, onError, picked = [], onPicked 
                   ? "Waiting its turn on the Mac (it runs one job per course, and a few courses at once)…"
                   : job.status === "running"
                     ? (job.kind === "concepts"
-                      ? "The Mac is reading the syllabus…"
+                      ? "The Mac is working out the topics…"
                       : job.kind === "plan" ? "Planning the source selection…"
                       : job.kind === "assign"
                         ? "Matching source samples to syllabus weeks…"
@@ -151,7 +152,8 @@ export function PipelinePanel({ course, sources, onError, picked = [], onPicked 
         </div>
       )}
       {refresh && previewing && <RefreshPreview courseId={course.id} pending={refresh} onClose={() => setPreviewing(false)} onApplied={() => { setPreviewing(false); void remove().catch(e=>onError(e.message)); }} />}
-      {proposal && <Proposal course={course} proposal={proposal.result} onDone={() => setProposal(null)} onAgain={(note) => void start("concepts", { note, previous: proposal.result.proposal?.concepts })} busy={busy} />}
+      {proposal?.result.proposal?.reorganised && <WeekProposal key={proposal.jobId} course={course} saved={proposal} busy={busy} onDone={() => setProposal(null)} onError={onError} />}
+      {proposal && !proposal.result.proposal?.reorganised && <Proposal course={course} proposal={proposal.result} onDone={() => setProposal(null)} onAgain={(note) => void start("concepts", { note, previous: proposal.result.proposal?.concepts })} busy={busy} />}
 
       {busy && <p className="px-3 pt-3 text-sm font-medium">Settings for future runs</p>}
       <ProcessingPresets faithful={review.plan.teaching==="faithful"} courseId={course.id} sources={review.estimates} concepts={selectedTopics(concepts,review.scope)} />
@@ -164,6 +166,7 @@ export function PipelinePanel({ course, sources, onError, picked = [], onPicked 
         ) : (
           <ConceptTree concepts={concepts} course={course} />
         )}
+        <CourseWeeks course={course} busy={busy} waiting={!!proposal || !!refresh || !!pendingPlan} onError={onError} />
         {last && <p className="mt-2 whitespace-pre-line text-slate-700" data-testid="pipeline-last">{last}</p>}
         {!!videos && <p className="mt-1 text-xs text-slate-500">{videos} of them {videos === 1 ? "is a recording" : "are recordings"}: the Mac transcribes {videos === 1 ? "it" : "them"} first (a few minutes each), then files what the lecturer says under the concepts.</p>}
         {!!concepts.length && (

@@ -596,7 +596,7 @@ describe("runPipeline", () => {
     expect(r.calendar).toEqual({ created: 1, updated: 0, deleted: 0 });
     expect(r.touched).toEqual(["C5.1", "C5.2"]);
     expect(r.pages.map((p) => [p.doc, p.title])).toEqual([
-      ["cs1231s/w05/reference", "CS1231S · Week 5 Reference · Relations"],
+      ["cs1231s/w05/reference", "CS1231S · Week 5 Lesson · Relations"],
       ["cs1231s/w05/overview", "CS1231S · Week 5 Overview · Relations"],
     ]);
     const ref = r.pages[0].html;
@@ -1175,11 +1175,11 @@ describe("runPipeline", () => {
     expect(ref.html).toContain("<b>Classes partition A</b>");
     expect(r.warnings.filter((w) => w.includes("pictures"))).toEqual([]);
 
-    // A huge picture: the Reference loses its pictures first, then the Overview.
+    // A huge picture: the Lesson loses its pictures first, then the Overview.
     await import("node:fs/promises").then((f) => f.rm(join(root, "CS1231S", ".padsync"), { recursive: true }));
     size = 1_000_000;
     r = await runPipeline(request({ only: ["src-notes"], commentary: false }), deps);
-    expect(r.warnings).toContain("Week 5: left out the Reference's pictures (too big for one result)");
+    expect(r.warnings).toContain("Week 5: left out the Lesson's pictures (too big for one result)");
     expect(r.pages[0].html).not.toContain("<img");
     expect(r.pages[1].html).toContain("<img");
   });

@@ -1,4 +1,4 @@
-// The weekly Overview and Reference pages (plan §6, docs/developer/10-courses-and-pipeline.md), laid out by code from the
+// The weekly Overview and Lesson pages (the Lesson's kind is still "reference" in ids and code; plan §6, docs/developer/10-courses-and-pipeline.md), laid out by code from the
 // pipeline's units and the model's writing (bridge/compose.ts). The sources are shown as they are;
 // the model's words join them, each citing what it rests on, and look different from the sources.
 // Without writing (none asked for, or it failed its check) a page shows its sources as they are.
@@ -340,7 +340,7 @@ const alsoInList = (u: PageUnit) => (u.alsoIn ?? []).map((a) => `${a.sourceName}
 const alsoIn = (u: PageUnit) => (u.alsoIn?.length ? ` · also in ${alsoInList(u).map(esc).join("; ")}` : "");
 
 /** A problem, with its solution folded under it when the files have one. */
-function problem(u: PageUnit, pictures = true, open = false, practice?: { via: string; kind: string; week?: number }) {
+function problem(u: PageUnit, pictures = true, open = false, practice?: { via: string; kind: string; week?: number }, hint?: string) {
   const fromPlain = u.solutionFrom ? `${u.solutionFrom.sourceName}${pageRef(u.solutionFrom.sourceName, u.solutionFrom.sourceName, u.solutionFrom.page)}` : plainCite(u);
   const sol = u.solution && !u.originalPage
     ? mark(
@@ -353,7 +353,7 @@ function problem(u: PageUnit, pictures = true, open = false, practice?: { via: s
   const attrs: Attrs = { class: "problem", "data-source": u.sourceId, "data-unit": u.id, "data-source-page": u.page };
   if (practice) Object.assign(attrs, { "data-practice": practice.via, "data-kind": practice.kind, "data-week": practice.week });
   return mark(
-    h("div", attrs, "\n", h("p", { class: "qtitle" }, problemLine(u) || "Problem"), "\n", sourceContent(u, pictures), "\n", h("p", { class: "cite" }, `${cite(u)}${alsoIn(u)}`), "\n", sol),
+    h("div", attrs, "\n", h("p", { class: "qtitle" }, problemLine(u) || "Problem"), "\n", sourceContent(u, pictures), "\n", h("p", { class: "cite" }, `${cite(u)}${alsoIn(u)}`), "\n", sol && hint ? [hintFold(hint, [u.sourceId]), "\n"] : "", sol),
     { k: "problem", unit: u.id, source: u.sourceId, cite: plainCite(u), title: problemTitle(u) || "Problem", text: shownText(u),
       ...(u.marks ? { marks: u.marks } : {}), ...(u.pastYear ? { pastYear: true } : {}), ...(practice ? { practice } : {}) },
   );
@@ -442,7 +442,9 @@ function block(b: Block, ctx: PageContext, named?: Set<Block>): PageNode {
   switch (b.t) {
     case "say":
       if (b.question && b.origin==="derived") {
-        return recall("AI practice · "+b.question, written({...b,text:labelled("AI derivation",b.text)},ctx.byId,"ai","say"));
+        const from = b.cite.flatMap((id) => ctx.byId?.get(id)?.sourceId ?? []);
+        return recall("AI practice · "+b.question, written({...b,text:labelled("AI derivation",b.text)},ctx.byId,"ai","say"),
+          "", "recall", undefined, b.hint ? hintFold(b.hint, from) : "");
       }
       return written(b.origin ? {...b, text:labelled(b.origin==="derived" ? "AI derivation" : "AI example",b.text)} : b, ctx.byId, "ai", "say");
     case "pitfall":
@@ -479,11 +481,18 @@ const weekTitle = (ctx: PageContext) => (ctx.week ? `Week ${ctx.week}` : "Unsche
 
 const byPastYear = (a: PageUnit, b: PageUnit) => Number(!!b.pastYear) - Number(!!a.pastYear) || byPriority(a, b);
 
-/** A question to check yourself, its answer folded under it. */
-function recall(q: string, answer: PageNode, tagText = "", role: "recall" | "refresh" = "recall", qHtml?: Child[]) {
+/** A nudge to open when stuck, above the working and folded on its own: seeing it never shows the answer. */
+function hintFold(text: string, sources: string[]) {
+  const words = [...new Set(sources)].reduce<PageEl>((el, id) => h("div", { "data-source": id }, el), h("div", { class: "ai" }, markdown(text)));
+  return mark(h("details", { class: "hint" }, h("summary", null, "Hint"), words), { k: "disclosure", role: "hint", summary: "Hint", open: false, text });
+}
+
+/** A question to check yourself, its hint (if it has one) and then its answer folded under it. */
+function recall(q: string, answer: PageNode, tagText = "", role: "recall" | "refresh" = "recall", qHtml?: Child[], hint: PageNode = "") {
   return mark(
     h("div", { class: "recall" },
       h("p", { class: "q" }, qHtml ?? [tagText ? [h("span", { class: "tag" }, tagText), " "] : "", inline(q)]),
+      hint,
       answer ? mark(h("details", null, h("summary", null, "Answer"), answer), { k: "disclosure", role: "answer", summary: "Answer", open: false }) : ""),
     { k: "question", role, text: q },
   );
@@ -528,7 +537,7 @@ function writtenSection(c: ConceptNode, w: Composed, ctx: PageContext): Child[] 
     "\n",
     checks.length ? [h3("Check yourself"), "\n", joined(checks.map((r) => recall(r.q, written(r.a, ctx.byId, "ai", "answer"), r.label)), "\n")] : "",
     "\n",
-    problems.length ? [h3("Problems"), "\n", joined(problems.map((u) => problem(u, pictures)), "\n")] : "",
+    problems.length ? [h3("Problems"), "\n", joined(problems.map((u) => problem(u, pictures, false, undefined, w.hints?.[u.id])), "\n")] : "",
     "\n",
     more.length ? mark(h("details", { class: "more" }, h("summary", null, moreSummary), "\n", joined(more.map((u) => (u.visual ? original(u) : show(u, pictures))), "\n")), { k: "disclosure", role: "more", summary: moreSummary, open: false }) : "",
   ];
@@ -565,7 +574,7 @@ const sectionsOf = (trees: PageEl[]): PageSection[] =>
   trees.map((tree) => ({ concept: tree.sem?.k === "section" ? tree.sem.concept : "", tree, semantic: semanticOf(tree) }));
 
 /**
- * ② Reference: per concept, one explanation that blends the sources (or, without writing, the
+ * ② Lesson: per concept, one explanation that blends the sources (or, without writing, the
  * sources as they are), questions to check yourself, then its problems with their solutions folded.
  * The solutions also come back per concept for the section's hidden solution (the AI grades with it).
  */
@@ -594,7 +603,7 @@ export function referencePage(ctx: PageContext & { review?: boolean }) {
   const keyText = additions ? "Shaded blocks come from your sources. Labelled AI derivations and examples explain the material and are excluded from grading." :
     "Shaded blocks are your sources, word for word. AI explanations cite the material they use. Check important details against the originals.";
   const key = ctx.writing?.composed.size ? `${toHtml(frame("p", { class: "key", "data-frame": true }, keyText, keyText))}\n` : "";
-  const title = `${ctx.course} · ${weekTitle(ctx)} Reference`;
+  const title = `${ctx.course} · ${weekTitle(ctx)} Lesson`;
   return { html: `${head(title, ctx.doc ?? "", 0.55)}${key}${trees.map((t) => toHtml(t)).join("\n")}\n</body>\n</html>\n`, solutions, sections: sectionsOf(trees) };
 }
 
@@ -667,7 +676,7 @@ function weekMadeNode(r: WeekReport | undefined): PageNode {
   const written = r.concepts.filter((c) => c.written).length;
   const notes = ["AI wrote this summary from the cited concept previews. Check important details against the original sources."];
   if (r.rejected.length) notes.push(`The check rejected ${plural(r.rejected.length, "sentence")} of this summary, left out here; ${r.rejected.length === 1 ? "its" : "their"} words and the reasons are in the run's steps on the course's Sources page.`);
-  notes.push("Each concept's section on the Reference says how it was made, at its end.");
+  notes.push("Each concept's section on the Lesson says how it was made, at its end.");
   return madeDetails(`How this page was made · ${written} of ${plural(r.concepts.length, "concept")} written${r.rejected.length ? ` · ${plural(r.rejected.length, "sentence")} rejected` : ""}`, notes);
 }
 
@@ -802,7 +811,7 @@ ${edges.join("")}${left.map((c, i) => box(c, xl, i, "before")).join("")}${right.
 
 export const conceptMap = (ctx: PageContext) => toHtml(conceptMapNode(ctx));
 
-const GUESS = "Write your guess on the pad. The Reference has the answer.";
+const GUESS = "Write your guess on the pad. The Lesson has the answer.";
 
 /** A question to commit to an answer for, before the lecture. */
 const predict = (q: string) =>
@@ -842,7 +851,7 @@ export function overviewPage(ctx: PageContext) {
   const ex = ctx.extras;
   const refresh = ex?.buildsOn.filter((b) => b.q) ?? [];
   const glanceTitle = `${weekTitle(ctx)} at a glance`;
-  const headingNote = "A past exam question on this week. Don't try it yet: notice what it asks, and come back after the Reference.";
+  const headingNote = "A past exam question on this week. Don't try it yet: notice what it asks, and come back after the Lesson.";
   // Most important first, when padSync sent its priorities (a concept it didn't rank keeps its place after them).
   const order = ctx.priority
     ? [...ctx.concepts].sort((a, b) => (ctx.priority!.get(a.id)?.rank ?? Infinity) - (ctx.priority!.get(b.id)?.rank ?? Infinity))
@@ -946,6 +955,8 @@ figure.quote, .problem { margin: 0 0 12px; padding: 10px 14px; background: var(-
 .recall { margin: 0 0 10px; padding: 8px 12px; border: 1px solid var(--rule); border-radius: 6px; }
 details summary { cursor: pointer; font: 600 12px ui-sans-serif, system-ui, sans-serif; color: var(--accent); }
 details.solution { margin-top: 6px; }
+details.hint { margin-bottom: 6px; }
+details.hint > summary { color: var(--muted); }
 details.more { margin-top: 18px; }
 details.more > summary { font-size: 13px; color: var(--muted); }
 details.made { margin-top: 18px; font: 12px/1.5 ui-sans-serif, system-ui, sans-serif; color: var(--muted); }

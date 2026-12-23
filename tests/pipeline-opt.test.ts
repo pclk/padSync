@@ -172,6 +172,26 @@ describe("lean single-turn Claude pipeline mode", () => {
   });
 });
 
+describe("an answer full of maths", () => {
+  const read = (raw: string) => parseJsonOutput(raw);
+
+  it("reads LaTeX typed with one backslash, leaving real escapes alone", () => {
+    expect(read(String.raw`{"text":"Let \(\mathbf v\) be \"any\" vector.\n\nThen \(\frac{1}{2}\)"}`)).toEqual({ text: "Let \\(\\mathbf v\\) be \"any\" vector.\n\nThen \\(\\frac{1}{2}\\)" });
+    expect(read(String.raw`{"text":"\(\theta \times \nabla\)\nNext","more":"\\(\\beta\\)"}`)).toEqual({ text: "\\(\\theta \\times \\nabla\\)\nNext", more: "\\(\\beta\\)" });
+  });
+
+  it("keeps a matrix's rows apart, however its backslashes were written", () => {
+    const matrix = "\\[\\begin{bmatrix}1\\\\ 2\\\\-3\\end{bmatrix}\\]";
+    expect(read(`{"text":"${matrix}"}`)).toEqual({ text: matrix });
+    expect(read(`{"text":${JSON.stringify(matrix)},"other":"\\(x\\)"}`)).toEqual({ text: matrix, other: "\\(x\\)" });
+  });
+
+  it("accepts line breaks typed into a string, and still refuses an answer that was cut off", () => {
+    expect(read('{"text":"one\ntwo\tthree"}')).toEqual({ text: "one\ntwo\tthree" });
+    expect(() => read('{"C1":{"body":[{"t":"say","text":"and then')).toThrow();
+  });
+});
+
 describe("packClaims deduplication", () => {
   it("stores each cited source once and references it by short id across claims", () => {
     const shared = { source: "Lecture 1, p. 4", text: "A proposition is a declarative sentence that is either true or false." };

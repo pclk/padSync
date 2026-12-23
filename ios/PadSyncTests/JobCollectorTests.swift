@@ -56,7 +56,7 @@ struct JobCollectorTests {
         #expect(a.data["status"]?.string == "pending" && a.data["concept"]?.string == "c1" && a.parentId == "s1")
         #expect(a.data["warnings"]?.array == [])
         let b = try #require(try await db.writer.read { try Entity.filter(key: "card-job9-1").fetchOne($0) })
-        #expect(b.data["warnings"]?.array?.compactMap(\.string).contains("Its source quote isn't in the Reference: check it.") == true)
+        #expect(b.data["warnings"]?.array?.compactMap(\.string).contains("Its source quote isn't in the Lesson: check it.") == true)
         #expect(try await db.writer.read { try AppDatabase.meta($0, LegacyMigration.collectorsKey) }?.object?.isEmpty == true, "the job is forgotten")
     }
 }

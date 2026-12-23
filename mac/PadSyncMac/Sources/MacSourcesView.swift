@@ -496,7 +496,7 @@ struct MacSourcesView: View {
         return VStack(alignment: .leading, spacing: 14) {
             if materials.notebooks.isEmpty {
                 materialHint("Overview", "A reading guide before each lecture.", "sunrise")
-                materialHint("Reference", "Definitions and results to revisit after class.", "books.vertical")
+                materialHint("Lesson", "Read from top to bottom after class, with worked examples.", "books.vertical")
             } else {
                 ForEach(materials.notebooks.prefix(showAllPages ? materials.notebooks.count : 6)) { notebook in
                     Button { openNotebook(notebook.id) } label: {

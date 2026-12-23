@@ -32,7 +32,7 @@ export function StudyPanel({ info, visible }: { info: ReturnType<typeof useSecti
   if (!info)
     return (
       <div className="min-h-0 flex-1 overflow-y-auto bg-slate-50/60 p-4 text-sm text-slate-500">
-        Study records are kept for the concepts of a course&apos;s Overview and Reference pages. Talk about a section in the chat (or in dialogue mode) and what you said is recorded here.
+        Study records are kept for the concepts of a course&apos;s Overview and Lesson pages. Talk about a section in the chat (or in dialogue mode) and what you said is recorded here.
       </div>
     );
   return <Record key={info.sectionId} {...info} />;

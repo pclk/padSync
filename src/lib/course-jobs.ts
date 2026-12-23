@@ -48,6 +48,8 @@ export interface ReadingPlan {
   picked?: string[];
   reusePending?: boolean;
   direct?: Record<string,string>;
+  /** Only this week, whatever the file list's own week setting says. */
+  week?: number;
   scope: string;
 }
 export interface ReadingReport { proposal: SourceProposal; coverage?: Coverage; scope: string; deferredContext?: string }
@@ -359,7 +361,7 @@ export async function approveReadingPlan(folder: FolderEntity, jobId: string, ch
     Object.hasOwn(changes, d.id) ? { ...d, use: changes[d.id], reason: "Your selection" } : d) };
   if (!proposal.files.some(d => d.use === "read")) throw new Error("Choose at least one primary file.");
   const id = await startPipeline(folder, "process", { only: pending.picked, reusePending: pending.reusePending },
-    { approved: { ...pending, proposal }, direct: pending.direct });
+    { approved: { ...pending, proposal }, direct: pending.direct, week: pending.week });
   writeValue(key, null);
   return id;
 }
@@ -423,17 +425,17 @@ async function processScheduled(job: CourseJob, folder: FolderEntity) {
 
 // Both Sources UIs submit the exact files visible at click time. Keep
 // required reviews, model preferences and scheduled settings intact.
-export async function processFilesNow(folder: FolderEntity, files: Record<string,string>) {
+export async function processFilesNow(folder: FolderEntity, files: Record<string,string>, week?: number) {
   const keys = courseKeys(folder.id);
   if (!folder.data.course?.concepts?.length) throw new Error("Approve the course topics first.");
   if (activeCourseJobs(folder.id).length) throw new Error("This course already has a job in progress.");
   if (read(keys.proposal,null) || read(keys.readingPlan,null) || (await pendingReviews(folder.id)).length)
     throw new Error("Review the pending course changes first.");
-  return startPipeline(folder,"process",{only:Object.keys(files),reusePending:true},{direct:files});
+  return startPipeline(folder,"process",{only:Object.keys(files),reusePending:true},{direct:files, week});
 }
 
 /** A pipeline step for a course, on the Mac. Proposing concepts clears the proposal waiting to be reviewed. */
-export async function startPipeline(folder: FolderEntity, step: PipelineStep, extra: Parameters<typeof requestPipeline>[2] = {}, opts: { chain?: number; processing?: Processing; workflow?: Workflow; approved?: ReadingPlan; direct?: Record<string,string> } = {}) {
+export async function startPipeline(folder: FolderEntity, step: PipelineStep, extra: Parameters<typeof requestPipeline>[2] = {}, opts: { chain?: number; processing?: Processing; workflow?: Workflow; approved?: ReadingPlan; direct?: Record<string,string>; week?: number } = {}) {
   if (step === "assign") {
     const id = await queueAssignments(folder, extra.only);
     if (!id) throw new Error("No unassigned files to match. Check the approved topics and file selection.");
@@ -482,7 +484,8 @@ export async function startPipeline(folder: FolderEntity, step: PipelineStep, ex
   let review: CourseJob["review"];
   // Freeze the fingerprints used for the review. A concurrent scan must never
   // transfer a chapter selection to a replacement that reuses the source ID.
-  const plan = read(courseKeys(folder.id).sourcePlan, defaultPlan);
+  const stored = read(courseKeys(folder.id).sourcePlan, defaultPlan);
+  const plan = opts.week ? { ...stored, mode: "only" as const, week: opts.week } : stored;
   if (step !== "concepts") Object.assign(extra, learningSettings(plan));
   // A previous group's cached units must not enter planning, writing or a page rebuild either.
   const sources = (await courseSources(folder.id)).filter(s => step === "concepts" || inLectureGroup(plan, s.data.path));
@@ -509,7 +512,7 @@ export async function startPipeline(folder: FolderEntity, step: PipelineStep, ex
       const settings = readingSettings(folder, selection.scope, processing);
       const context = readingContext(settings, workflow, selection.files.map(s =>
         [s.id, s.data.fingerprint, selection.sourceWeeks[s.id], selection.pageRanges[s.id]]));
-      review = {settings, context, picked:extra.only, reusePending:extra.reusePending, direct, scope:selection.label};
+      review = {settings, context, picked:extra.only, reusePending:extra.reusePending, direct, ...(opts.week ? { week: opts.week } : {}), scope:selection.label};
       if (opts.approved && context !== opts.approved.context) throw new Error("Files, weeks or settings changed. Dismiss this plan and plan again.");
       extra.planning = { requireAll: direct ? true : plan.requireAll, instructions:workflow.instructions, strategy:workflow.strategy,
         criteria:workflow.criteria, locked:workflow.locked, rounds:workflow.rounds, approved:opts.approved?.proposal };
@@ -740,7 +743,9 @@ async function finish(job: CourseJob, done: ServerJob) {
   if (job.kind === "concepts") {
     writeValue<{ jobId: string; result: PipelineResult }>(keys.proposal, { jobId: job.id, result });
     const n = result.proposal?.added.length ?? 0;
-    showNotice({ tone: "done", message: `${job.code}: ${n ? `${n} new concept${n === 1 ? "" : "s"} proposed` : "no new concepts"}`, href: sourcesHref(job.courseId, "pages"), action: "Review" });
+    const again = result.proposal?.reorganised;
+    showNotice({ tone: "done", message: again ? `${job.code}: ${again.topics.length} topics proposed for Week ${again.week}`
+      : `${job.code}: ${n ? `${n} new concept${n === 1 ? "" : "s"} proposed` : "no new concepts"}`, href: sourcesHref(job.courseId, "pages"), action: "Review" });
     return;
   }
   const reviews = done.control?.reviews ?? {};

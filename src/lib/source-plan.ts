@@ -202,7 +202,7 @@ export function sourceSelection(
         inferred = inferWeek(d.path, plan.lectures) || selected?.[0]?.week || match?.week || 0,
         week = choice.week ?? inferred;
       const pdf = /\.pdf$/i.test(d.path);
-      const read = d.processed?.fingerprint === d.fingerprint ? d.processed.parts : undefined;
+      const read = d.processed?.fingerprint === d.fingerprint && !d.processed.stale ? d.processed.parts : undefined;
       const warnings: string[] = [];
       const same = byHash.get(d.fingerprint),
         similar = byName.get(stem(d.path));
@@ -301,7 +301,7 @@ export function sourceSelection(
     const seen = new Map<string, string>();
     if (!want) for (const s of live) {
       const d = s.data;
-      if (!d.fingerprint || d.processed?.fingerprint !== d.fingerprint || !inLectureGroup(plan, d.path) || fileChoice(plan,s).role) continue;
+      if (d.processed?.stale || !d.fingerprint || d.processed?.fingerprint !== d.fingerprint || !inLectureGroup(plan, d.path) || fileChoice(plan,s).role) continue;
       const parts = d.processed.parts?.length ? d.processed.parts : d.state === "processed" ? [undefined] : [];
       for (const part of parts) seen.set(JSON.stringify([d.fingerprint, getWeek(s), part, d.class]), d.path);
     }
@@ -324,6 +324,8 @@ export function sourceSelection(
     candidates: rows.filter((row) => row.canAssign),
     scope: outsideScope ? undefined : scope,
     label: outsideScope ? "Selected files" : scopeLabel(plan),
+    /** The week each file belongs to, read already or not. */
+    fileWeeks: Object.fromEntries(live.map((s) => [s.id, getWeek(s)])) as Record<string, number>,
     files: base.filter((s) => ids.has(s.id)),
     sourceWeeks: Object.fromEntries(included.map((r) => [r.id, r.week])),
     pageRanges: Object.fromEntries(included.flatMap((r) => (r.pages ? [[r.id, r.pages]] : []))) as Record<string, string>,

@@ -49,6 +49,7 @@ import { htmlWidth, parseHtmlPage, renderHtmlBody, scopeCss, sideText } from "./
 import { courseStudy, officeHours } from "./study";
 import { priorities } from "./priority";
 import { cardStates, liveCards } from "./cards";
+import { saveAssessment } from "./week-topics";
 import { courseStruggles, exportSignal, noteFor, setWritingNote, struggleLine } from "./struggle";
 import type { FolderEntity, HtmlSide } from "./types";
 
@@ -63,6 +64,8 @@ interface NativeRequest {
   file?: string;
   control?: Partial<Controls>;
   policy?: typeof defaultPolicy;
+  /** settings: how you're assessed; absent from Mac apps before it. */
+  assessment?: string;
   manual?: boolean;
   time?: string;
   week?: number;
@@ -127,6 +130,8 @@ export async function nativeSources(r: NativeRequest) {
       writeValue(k.policy, r.policy);
       writeValue(k.manual, !!r.manual);
       writeValue(k.schedule, r.time || "");
+      const said = r.assessment?.trim().slice(0, 600);
+      if (said !== undefined && said !== (c.assessment ?? "")) await saveAssessment(id, said);
       return;
     }
     if (["trace", "remove", "mark", "processFile"].includes(r.op)) {
@@ -348,6 +353,7 @@ export async function nativeSources(r: NativeRequest) {
       models,
       time: read(k.schedule, ""),
       manual: read(k.manual, false),
+      assessment: c.assessment ?? "",
       queue: queue.map((q) => ({ id: q.jobId, title: q.result.pages[0]?.title ?? "Course material" })),
       books: books.map((b) => ({ id: b.id, title: b.data.title })),
       pages: snapshots.map((v) => ({

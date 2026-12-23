@@ -11,6 +11,21 @@ struct MaterialsReview: Decodable {
         let id: String
         let concepts: [Concept]
         let added: [String]
+        struct WeekTopic: Decodable, Identifiable {
+            let id, label: String
+            let covers: String?
+            let from: [String]
+        }
+        /// One week's topics worked out again (MacWeekProposal), and slides none of them covers.
+        let week: Int?
+        let weekTopics: [WeekTopic]?
+        let missing: [String]?
+    }
+    struct WeekTopics: Decodable, Identifiable {
+        struct Topic: Decodable, Identifiable { let id, label: String }
+        let week: Int
+        let topics: [Topic]
+        var id: Int { week }
     }
     struct Account: Decodable, Identifiable {
         struct Model: Decodable, Identifiable { let id, label: String }
@@ -67,6 +82,7 @@ struct MaterialsReview: Decodable {
     let weeks: [Int]
     let pending: [String]
     let proposal: Proposal?
+    let weekTopics: [WeekTopics]?
     let refresh: Bool
     struct RetryFile: Decodable {
         let id, fingerprint, path: String
@@ -445,6 +461,8 @@ struct MacMaterialsView: View {
         if data.refresh {
             Text("Review changes to existing pages, handwriting or cards before continuing.")
             Button("Preview changes", action: advanced).buttonStyle(.pad(.primary))
+        } else if let proposal = data.proposal, let week = proposal.week {
+            MacWeekProposal(proposal: proposal, week: week, note: $note) { send($0, $1) }
         } else if let proposal = data.proposal {
             Text("\(proposal.added.count) new concepts").font(Pad.smMedium)
             LazyVStack(alignment: .leading, spacing: 10) {
@@ -470,6 +488,9 @@ struct MacMaterialsView: View {
                 Text("\(data.topics) approved topics").font(Pad.smMedium)
                 Spacer()
                 Button(data.topics == 0 ? "Propose concepts" : "Look for new concepts") { send("concepts") }
+            }
+            if let weeks = data.weekTopics?.filter({ !$0.topics.isEmpty }), !weeks.isEmpty {
+                MacWeekList(weeks: weeks, disabled: busy || job != nil || data.orchestration?.pending != nil) { send($0, $1) }
             }
             if (!hasFiles || data.inspection?.count == 0) && !data.weeks.isEmpty {
                 Button(data.inspection?.mode == "all" ? "Render all pages again" : "Render selected weeks again") { send("pages") }.disabled(scopeMismatch)

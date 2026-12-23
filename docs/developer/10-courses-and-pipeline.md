@@ -2,7 +2,7 @@
 
 A **course** links a library folder to original files on the Mac. The approved
 syllabus assigns stable topic ids. The pipeline normally writes a weekly
-**Overview** before the lecture and a **Reference** afterwards. Custom pages
+**Overview** before the lecture and a **Lesson** afterwards. Custom pages
 and interactive activities are separate outputs.
 
 ## Follow one update
@@ -37,7 +37,7 @@ The native app and browser profiles on the same Mac can save different settings.
 | Scope | All weeks and all lecture groups | Limits files, page ranges, topics and weeks. Held files and uncertain matches have separate rules. |
 | Workflow | Autonomous | Chooses whether planning runs automatically, needs approval or uses manual selections. |
 | Processing preset | Moderate | Controls commentary, chunk size and textbook coverage. |
-| Reference writing | Balanced | Uses scoped originals and targeted checks. Learning-first encourages additional examples. Source-faithful adds dedicated transcription and full claim review. |
+| Lesson writing | Balanced | Uses scoped originals and targeted checks. Learning-first encourages additional examples. Source-faithful adds dedicated transcription and full claim review. |
 | Handwritten answers | Complete working with Balanced verification | Controls recovery of supplied working in Source-faithful mode. This is independent of Balanced reference writing. |
 | Course model | Pipeline default, initially Automatic | Sets models for planning, reading, maths, writing and verification. A course can keep its own settings. |
 
@@ -158,6 +158,22 @@ You untick what you don't want and **Approve**, or say what to change and **Ask 
 approved, **a concept's id never changes**: pages, ink, flashcards and study records are filed under
 it, and a regenerated page finds its old page again by it. **Look for new concepts** later only adds;
 approved concepts are kept as they are.
+
+### One week's topics again
+
+A first proposal can file a whole deck under one topic, or make twenty of a page of syntax. **Work
+out topics again** beside a week, under **Study pages**, sends a `concepts` job with `reorganise`
+(`bridge/topics.ts`). The model reads how every slide of the week's files begins and names the
+slides each topic covers. Code asks once more if slides are in no topic, if several topics come
+from the same slide, or if there are far too many. The review shows any slides still left out.
+
+The model never gives ids. `applyWeekTopics` keeps an id only for the same topic in the same order,
+gives new topics numbers never used before, and records which topics took over each old one. Nothing
+changes until you choose **Approve only** or **Approve and rewrite Week N**. Then
+`approveWeekTopics` in `src/lib/week-topics.ts` moves cards, study records, writing notes and saved
+week matches to the new topics. `course.retired` keeps the old ids, so passages read before still
+have a place. The week's files are marked to be read again. **Read files again** does that for a
+week without changing its topics.
 
 ## Step 2: processing the files
 
@@ -419,17 +435,17 @@ is one round. Choose zero to report gaps only, or two for more evidence. Inspect
 Skipped and unused reserve files stay pending. Scheduled scans skip an unchanged
 deferred set and reconsider it when later material arrives. A manual run can retry it.
 
-## Reference writing and source reuse
+## Lesson writing and source reuse
 
 ![Source-faithful processing can recover a supplied grading key. A derived practice answer cannot become one.](figures/grading-key.svg)
 
-In Mac or browser **Inspect sources → Source quality and reuse → Reference writing**,
+In Mac or browser **Inspect sources → Source quality and reuse → Lesson writing**,
 choose how to use original material.
 
 - **Balanced** (default) and **Learning-first** derive practice answers from
   printed givens. Learning-first encourages new examples. Missing keys or
   different answer-sheet expressions register as gaps. Open the question
-  for working. The Reference keeps original images when space permits.
+  for working. The Lesson keeps original images when space permits.
 - Both modes recheck likely proofs and risky calculations using the written
   question and working. Compare surprising results with the original image,
   since a second check can miss a transcription error.
@@ -761,10 +777,11 @@ weeks served by new units or a changed file's old units using all active units.
 
 - **Overview** (before lecture, Survey and Question) orders concepts by the
   priorities sent with each page job and flags **High priority** topics.
-- **Reference** (after lecture, Read, Recite, Review) combines sources into
+- **Lesson** (after lecture, Read, Recite, Review) combines sources into
   one explanation per concept followed by its problems. It is read from top to
   bottom to master the week, so worked examples from as many of the supplied
-  sources as offer them sit next to the idea they show.
+  sources as offer them sit next to the idea they show. Its code name is
+  `reference`, in ids such as `linalg/w01/reference`.
 
 Balanced and Learning-first batch up to seven concepts within the evidence
 budget. One fresh batch can include the weekly summary. Larger updates,
@@ -776,13 +793,28 @@ partial rewrites or missing summaries require a separate call.
    rests on; two or three sources **compared** where they differ (notation, rigour, angle);
    **pitfalls**; a **worked example**; then 1 or 2 **check yourself** questions and the problems,
    easiest first. For the Overview: a two-sentence **preview**, a **question to guess** before the
-   lecture (answered in the Reference) and what to **watch for**.
+   lecture (answered in the Lesson) and what to **watch for**.
 
    A concept with more than twelve page originals is written in even **parts**. `appendBlocks` joins
    them, so the preview, guesses, watch lines and *check yourself* questions cover every part. A
    retained section that large with no part count is written once more. An explanation may use
    Markdown, including headings, lists, tables and code. If it runs over 3,000 characters,
    `wholeText` ends it at the last whole paragraph or sentence, never inside a formula.
+
+   In Balanced and Learning-first, every question that has a working also has a **hint**: a
+   sentence or two folded above the answer, naming the idea or first step and never a result.
+   The reviewer rejects a hint only if it is false. What you write under **How you're assessed**
+   goes with every topic, so examples and practice lean towards that format. It is part of the
+   writing cache's key for new writing, but changing it alone rewrites nothing.
+
+   A concept gets about 1,000 words of explanation and at most six questions with their working
+   (600 words and three questions for one part of a long concept). Long sets of
+   exercises are a supply to choose from. Every exercise on the course's own question sheets is
+   still worked.
+
+   Long answers full of maths sometimes arrive as broken JSON. `repairJson` in
+   `bridge/pipeline-opt.ts` puts back the doubled backslashes and line breaks. An answer that still
+   can't be read is asked for once more, and its text is kept with the step.
 
    In Balanced and Learning-first, the writer can also place up to five **drawings**. Each is a
    tight crop of a supplied page, set beside the sentence that explains it. Answer pages are never
@@ -803,7 +835,8 @@ partial rewrites or missing summaries require a separate call.
    reworks the selected claims from the stated givens and checks individual
    steps, including proof hypotheses and exceptions. The bridge batches text
    separately from required image checks so a text-only reviewer can check
-   the maths. A batch with reasoning requires an explicit verdict for every key.
+   the maths. Image checks then go to the planner's model, or the writer's if the
+   planner can't read images either. A batch with reasoning requires an explicit verdict for every key.
    A failed check withholds that batch and leaves it eligible for retry. A rejected
    preview removes summaries that depend on it. Source-faithful requires a
    completed independent check for every new claim. Citation matches alone
@@ -852,32 +885,19 @@ Otherwise only obvious fillers ("um", "the the") go. The words as spoken stay fo
 
 What the pages contain:
 
-| | **Reference** (`cs1231s/w05/reference`) | **Overview** (`cs1231s/w05/overview`) |
+| | **Lesson** (`cs1231s/w05/reference`) | **Overview** (`cs1231s/w05/overview`) |
 | --- | --- | --- |
 | Top | A key: shaded blocks are sources word for word; plain text is the AI's, from the sources it names | *Week N at a glance*: summary, why it matters, *Short on time?* (three questions to guess, in weeks with more than three), a map of the week's concepts and the earlier ones they build on, one refresh question per earlier concept, and the week's biggest past-paper question, not to try yet |
 | Per concept | The blended explanation (lecture clips with their key frame and a ▶ that plays it in the Lecture tab), *Check yourself* (answers folded), *Problems* with folded solutions, *More from your sources*, *Also uses* | The preview, a figure or key frame, *Guess before the lecture*, *Watch for in the lecture*, *Your questions* |
 | Last section | **Consolidation and Review** (`review-wNN`): the week's idea, how concepts connect, what past papers ask, *Can you do these now?*, and a problem from each earlier concept | — |
 | Solutions | Checked source solutions can become grading keys. Practice derivations remain labelled separately. | — |
 
-In a flexible writing mode, the Reference shows the drawings beside the text and links to the other
+In a flexible writing mode, the Lesson shows the drawings beside the text and links to the other
 page originals. If a page's pictures exceed its size budget, the bridge keeps four drawings per
-section, then two, then drops the Reference's pictures, then all of them. One warning on the run
+section, then two, then drops the Lesson's pictures, then all of them. One warning on the run
 names what was left out.
 
-Without writing (turned off, or it failed), a concept shows its sources as they are: figures, every
-passage, then its problems.
-
-### What each section says about itself
-
-Each run builds a **generation report** (`bridge/report.ts`) that the pages, the Sources page and the
-evaluation all read, so they never disagree. For each concept it records what the writing was given,
-what code and the check took out (sentences citing nothing, claims rejected with the check's
-reason), and the concept's **coverage**: whether its own sources have a definition, an intuition (a
-figure or lecture clip counts), a worked example and a problem to practise. Coverage is left out when
-a source is a whole page image, since code can't tell what the page holds. The reasons are cached
-with the writing, so a week rendered again from the cache reports the same thing, byte for byte.
-
-On the Reference, each concept's section ends with:
+On the Lesson, each concept's section ends with:
 
 - **Not in your sources: …** (only when something is missing), naming what is missing and where to
   look: one of its own sources folded under *More from your sources*, else the nearest concept that
@@ -898,7 +918,7 @@ The Overview's *at a glance* section has the same fold for the week's summary.
 Every page job sends open gaps, misconceptions and questions in `study`
 (`pipeline.json`, `src/lib/for-you.ts`). A separate Mac pass, `writeForYou`
 in `bridge/compose.ts`, appends a `data-personal` block to the concept's
-Reference section. It links up to two sources to open items, identifies a
+Lesson section. It links up to two sources to open items, identifies a
 misconception pitfall and asks one or two recall questions. Hide the block
 if any sentence fails the usual source check.
 
@@ -925,7 +945,7 @@ Calculate impact before modifying existing work.
   Record failure reasons for **Process** retries. Expand a filename in Sources
   for `ProcessedInfo` on its row, including units, rejected quotes and reasons,
   maths retained as images, OCR pages and skipped textbook pages.
-- **Result.** A typical summary reads `3 processed, 1 failed · Week 5 Reference: 2 new, 4 updated · calendar: 3 added`.
+- **Result.** A typical summary reads `3 processed, 1 failed · Week 5 Lesson: 2 new, 4 updated · calendar: 3 added`.
   Use **Render weeks …** for weeks omitted by the 2 MB result cap.
   A week too large on its own omits pictures and reports the omission.
 
@@ -963,7 +983,7 @@ math fonts. Activities open in their own ephemeral reader without app handlers.
 
 In the browser, open the course's **Sources**. **Pages** shows the notebook list.
 Choose **Follow generation** to see
-the latest draft or select an Overview or Reference to stay on it. The top pane shows the
+the latest draft or select an Overview or Lesson to stay on it. The top pane shows the
 model activity exposed by the provider. Below, the original file sits beside the rendered
 page. Group pages by week, concept, source, run order or items needing attention.
 **Compare published** puts the current notebook content alongside the selected version.
@@ -976,13 +996,13 @@ The **Plan** tab shows the call sequence. Its defaults apply to future jobs star
 Mac or browser profile. For multiple weeks, AI planning adds a call to order the available weeks and choose
 teaching strategies in light of study evidence. It skips the plain first pass. A bad plan
 falls back to deadline order. The planner may request an additional interactive activity for a week. Each activity
-adds a writing call and a review call. Overview and Reference keep their citation checks. Use the **Check claims** exception to choose a separate reviewer. The call
+adds a writing call and a review call. Overview and Lesson keep their citation checks. Use the **Check claims** exception to choose a separate reviewer. The call
 limit counts top-level model invocations per job, including fallback attempts. Reaching
 it waits for an increase in **Controls**. Zero removes the limit. A follow-up job has its
 own allowance.
 
 Use **Controls** to prioritize or skip a queued week, direct the remaining writing, retry
-a flagged week or rewrite a concept. Overview and Reference share their writing calls.
+a flagged week or rewrite a concept. Overview and Lesson share their writing calls.
 Pause takes effect at a call or week boundary. The existing Sources chat accepts
 `/pause`, `/resume`, `/next 5`, `/skip 5`, `/direct instructions` and `/repair 5`.
 Use `/create 5 build a quiz about partitions` from Sources chat or enter the brief under
@@ -1110,7 +1130,7 @@ The pipeline's pages are plain HTML files, which you can also write by hand and 
 <!doctype html>
 <html>
 <head>
-  <title>CS1231S · Week 5 Reference</title>            <!-- the notebook's name -->
+  <title>CS1231S · Week 5 Lesson</title>               <!-- the notebook's name -->
   <meta name="padsync-doc" content="cs1231s/w05/reference">
   <meta name="padsync-width" content="0.5">            <!-- the page's share of the width, 0.3–0.8 -->
   <style>/* any CSS */</style>
@@ -1236,7 +1256,7 @@ signal) the concepts students struggled with most are listed first.
 Two more checks need a person's judgement first:
 
 - **The rubric judge** (`bridge/judge.ts`): `pipeline-eval judge <dir>` scores each concept's
-  Reference section 0–2 on accuracy, maths, grounding, nuance, coherence and pitch, with a reason,
+  Lesson section 0–2 on accuracy, maths, grounding, nuance, coherence and pitch, with a reason,
   using the other model family from the one that wrote it (`--agent` overrides). `compare` adds its
   means and the concepts that scored lower. Before trusting it, `pipeline-eval calibrate <dir>
   person.json` compares it with a person's scores: at least 20, 85% within one point, and every 0

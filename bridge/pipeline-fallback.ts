@@ -118,6 +118,8 @@ export class ProviderUnavailable extends Error {
 export class RouteChanged extends Error {}
 /** A malformed inline answer can be retried once via the normal file protocol. */
 export class RetryWithFiles extends Error {}
+/** An answer that can't be read as JSON. The same model is asked once more: a long answer slips now and then. */
+export class UnreadableAnswer extends Error {}
 
 export function providerFailure(message: string) {
   if (quotaError(message)) return new QuotaRejected(message);
@@ -215,7 +217,7 @@ export async function resumablePipeline(o: Options) {
     const checkpoint = await read(file);
     if (checkpoint) return checkpoint.result;
     const ticket = Symbol();
-    let fileMode = false;
+    let fileMode = false, askedAgain = false;
     try {
       for (;;) {
         o.signal.throwIfAborted();
@@ -226,7 +228,12 @@ export async function resumablePipeline(o: Options) {
         const pool = route.byRole?.[role] ?? (task.phase && MECHANICAL_MODEL_PHASES.has(task.phase)
           ? [...mechanical, ...route.choices.filter(c => !mechanical.some(m => key(m) === key(c)))]
           : route.choices);
-        const eligible = pool.filter(c => !task.images?.length || c.agent !== "antigravity");
+        const seesImages = (c: Choice) => !task.images?.length || c.agent !== "antigravity";
+        let eligible = pool.filter(seesImages);
+        // A reviewer that can't open pictures leaves the pages it should check them against to
+        // another role's model: the planner, which didn't write the text, before the writer.
+        if (task.phase === "check" && task.images?.length && !eligible.length)
+          eligible = (["planner", "writer"] as const).map(r => (route.byRole?.[r] ?? []).filter(seesImages)).find(l => l.length) ?? [];
         // An optional image check must not park an entire study job on a
         // text-only reviewer. The caller withholds only the flagged claims.
         if (task.phase==="check" && task.images?.length && !eligible.length)
@@ -313,6 +320,12 @@ export async function resumablePipeline(o: Options) {
             fileMode = true;
             await persist();
             o.progress(task.label + " · invalid inline output, retrying with files");
+            continue;
+          }
+          if (e instanceof UnreadableAnswer && !askedAgain) {
+            askedAgain = true;
+            await persist();
+            o.progress(task.label + " · the answer couldn't be read, asking again");
             continue;
           }
           if (task.source && (e instanceof QuotaRejected || e instanceof ProviderUnavailable)) {

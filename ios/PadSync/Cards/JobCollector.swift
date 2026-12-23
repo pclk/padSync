@@ -188,7 +188,7 @@ final class JobCollector {
             let type = data["type"]?.string ?? (Cards.clozeNumbers(front).isEmpty ? "basic" : "cloze")
             var warnings = Cards.checks(type: type, front: front, back: data["back"]?.string ?? "", sourceQuote: data["source"]?["quote"]?.string, why: data["why"]?.string)
                 .filter { !$0.hasPrefix("No source quote") }
-            if let quote = data["source"]?["quote"]?.string, ref.contains(Self.squash(quote)) {} else { warnings.append("Its source quote isn't in the Reference: check it.") }
+            if let quote = data["source"]?["quote"]?.string, ref.contains(Self.squash(quote)) {} else { warnings.append("Its source quote isn't in the Lesson: check it.") }
             data["concept"] = .string(concept!)
             data["status"] = .string("pending")
             data["warnings"] = .array(warnings.map { .string($0) })

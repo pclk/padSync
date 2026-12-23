@@ -182,28 +182,61 @@ export function validExtraction(value: unknown, phase?: RunPhase, images?: strin
     key === "problems" || (images?.includes(key) && typeof text === "string"));
 }
 
-/** Parses JSON from a model's direct text reply, tolerating optional code fences or wrapper text. */
-export function parseJsonOutput(raw: string): unknown {
-  const trimmed = raw.trim();
-  const unfenced = trimmed.replace(/^```(?:json)?\s*\n?|\n?\s*```$/gi, "").trim();
+/** LaTeX commands whose first letter is also a JSON escape: `\\frac` with one backslash reads as a form feed. */
+const LATEX = new Set(("bar begin beta bf big bigl bigr binom bmod boldsymbol bot boxed bullet " +
+  "flat floor forall frac nabla natural ne nearrow neg neq newline ngeq ni nleq nolimits nonumber not notin nparallel " +
+  "rangle rank rceil ref rfloor rho right rightarrow rm root row " +
+  "tag tan tanh tau tbinom text textbf textit textrm tfrac therefore theta tilde times to top triangle").split(" "));
+
+/**
+ * The same JSON with the slips a model makes in long answers full of maths put right: LaTeX with one
+ * backslash where a string needs two, and line breaks typed straight into a string. Read only when
+ * the answer doesn't parse as it is.
+ */
+export function repairJson(raw: string) {
+  return raw.replace(/"(?:[^"\\]|\\[\s\S])*"/g, (s) => {
+    const rows = /matrix|array|cases|align/.test(s);
+    return s.replace(/\\+|[\u0000-\u001f]/g, (run, at: number) => {
+      if (run[0] !== "\\") return JSON.stringify(run).slice(1, -1);
+      const after = s.slice(at + run.length);
+      const word = /^[a-z]+/i.exec(after)?.[0] ?? "";
+      const escape = /^["/]|^u[0-9a-f]{4}/i.test(after) || (/^[bfnrt]/.test(after) && !LATEX.has(word));
+      // A matrix's row break written as LaTeX has it, alone or before the next command.
+      if ((rows && run.length === 2 && /^[\s\d&-]/.test(after)) || (run.length === 3 && !escape)) return run + run;
+      return run.length % 2 && !escape ? `${run}\\` : run;
+    });
+  });
+}
+
+function readJson(text: string): unknown {
   try {
-    return JSON.parse(unfenced);
+    return JSON.parse(text);
   } catch {
     // Fall back to the outermost JSON object or array if the model added brief wrapper text.
-    const firstObj = unfenced.indexOf("{");
-    const lastObj = unfenced.lastIndexOf("}");
+    const firstObj = text.indexOf("{");
+    const lastObj = text.lastIndexOf("}");
     if (firstObj !== -1 && lastObj > firstObj) {
       try {
-        return JSON.parse(unfenced.slice(firstObj, lastObj + 1));
+        return JSON.parse(text.slice(firstObj, lastObj + 1));
       } catch {
         // try array below
       }
     }
-    const firstArr = unfenced.indexOf("[");
-    const lastArr = unfenced.lastIndexOf("]");
+    const firstArr = text.indexOf("[");
+    const lastArr = text.lastIndexOf("]");
     if (firstArr !== -1 && lastArr > firstArr) {
-      return JSON.parse(unfenced.slice(firstArr, lastArr + 1));
+      return JSON.parse(text.slice(firstArr, lastArr + 1));
     }
     throw new SyntaxError("Invalid JSON output");
+  }
+}
+
+/** Parses JSON from a model's reply, tolerating optional code fences, wrapper text and unescaped maths. */
+export function parseJsonOutput(raw: string): unknown {
+  const unfenced = raw.trim().replace(/^```(?:json)?\s*\n?|\n?\s*```$/gi, "").trim();
+  try {
+    return readJson(unfenced);
+  } catch {
+    return readJson(repairJson(unfenced));
   }
 }

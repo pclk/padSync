@@ -10,7 +10,7 @@ The page determines the dialogue phase for each section.
 | Page | Phase | AI behaviour |
 | --- | --- | --- |
 | Weekly **Overview** | Survey and Question | Ask what a figure shows and what the student wants to learn. Defer instruction. |
-| Concept on the **Reference** | Read and Recite | Check unfamiliar concepts and weak prerequisites. Explain one missing step from the page when needed or requested. Ask the student to explain it back and clarify jargon or guesses. |
+| Concept on the **Lesson** | Read and Recite | Check unfamiliar concepts and weak prerequisites. Explain one missing step from the page when needed or requested. Ask the student to explain it back and clarify jargon or guesses. |
 | **Consolidation and Review** (`review-wNN`) | Consolidation and Review | Ask for the week's central idea, links between concepts and answers to earlier preview questions. |
 | Problem set, diagnostic, practice or follow-up | Problem Coaching | Ask for the next move, check one or two steps at a time and offer a prompt if needed. Reveal the remaining solution only on request. |
 
@@ -157,13 +157,13 @@ Cards the AI makes from a week's pages wait in an **[[approval queue|approval-qu
 (`src/lib/concept-cards.ts`, `ApprovalQueue.tsx`):
 
 - **Make concept cards** (on a concept's section in the Study strip): the job reads the concept's
-  section of the Reference, your study record, the conversations about it, and the handwriting on its
+  section of the Lesson, your study record, the conversations about it, and the handwriting on its
   pages as pictures, and writes 4 to 10 cards: one question per card, a *why* note (what it tests,
   why it matters, the common mistake, what it connects to), the source quote it rests on, maths in
   LaTeX, and a card for each open gap or misconception.
 - **Check this week's cards** (on the Review section): gives every card of the week's concepts a
   verdict, an error (wrong, contradicts the sources or a conversation's conclusion, or its quote
-  isn't in the Reference) or a warning (ambiguous, duplicate, trivia), then adds cards for gaps no
+  isn't in the Lesson) or a warning (ambiguous, duplicate, trivia), then adds cards for gaps no
   card covers.
 - **Cards → To approve** in the desktop browser shows one card at a time, with its source, *why* note, the automatic checks it fails
   (one question per card, cloze syntax, length, closed maths, a quote and a note) and the weekly
@@ -281,7 +281,7 @@ The following modules implement practice and assessment.
 - **Citations** (`citations.ts`): replies and cards cite slides, PDF regions, recording moments or
   pages, which open at the spot.
 - **Evidence and authority** (`evidence-check.ts`, `EvidenceFlags.tsx`) packages
-  Reference passages and source labels in `course-evidence.md`. The formatter
+  Lesson passages and source labels in `course-evidence.md`. The formatter
   counts characters against `MAX_EVIDENCE_BYTES` (400,000) and marks omitted
   passages. In a conflict, lecturer material takes precedence over tutorials and
   recitations, then textbooks and outside references. Flags identify claims that
@@ -304,8 +304,8 @@ The following modules implement practice and assessment.
   "4." or "5)" at the start of a line, with sub-parts kept with their question), each matched to its
   worked solution by label or, failing that, by wording. Each question is a page to write on, laid out
   so ink stays where it was written.
-- **One place for each problem** (`reference-practice.ts`): a problem on the weekly Reference that's
-  also on an imported sheet is worked on the sheet's page; the Reference links to it ("Work on it on
+- **One place for each problem** (`reference-practice.ts`): a problem on the weekly Lesson that's
+  also on an imported sheet is worked on the sheet's page; the Lesson links to it ("Work on it on
   its sheet"), so the ink lives in one place.
 
 ### Across devices

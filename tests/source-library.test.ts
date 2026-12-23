@@ -157,6 +157,27 @@ it("does not fill a gap across different sections, weeks or unselected pages", a
   expect([...result]).toEqual([...matches]);
 });
 
+it("files a deck's slides under what each teaches, not a heading or a topic it only names", async () => {
+  const tree = [{ id: "C1", label: "Vectors", week: 1 }, { id: "C1.1", label: "Vectors as arrows", week: 1, parent: "C1" },
+    { id: "C1.2", label: "Dot product", week: 1, parent: "C1" }, { id: "C1.3", label: "Angles", week: 1, parent: "C1" }];
+  // The heading is on every slide, and slide 2 mentions the next topic.
+  const matches = new Map([[1, ["C1"]], [2, ["C1", "C1.2"]], [3, ["C1", "C1.2"]], [4, ["C1", "C1.3"]]]);
+  let offered: { id: string; section?: string }[] = [];
+  const result = await visualTopics(tree, ["a", "b", "c", "d"], [1, 2, 3, 4], matches, "Slides", async ({ files }) => {
+    const { topics, hints } = JSON.parse(files["hints.json"] as string);
+    offered = topics;
+    expect(hints.map((h: { page: number }) => h.page)).toEqual([1, 2, 3, 4]);
+    return { matches: [{ page: 1, topics: ["C1"] }, { page: 2, topics: ["C1.1"] }, { page: 3, topics: ["C1.2"] }] };
+  });
+  expect(offered.map((t) => [t.id, t.section])).toEqual([["C1.1", "Vectors"], ["C1.2", "Vectors"], ["C1.3", "Vectors"]]);
+  // Slide 4 wasn't placed, so the topic it names is the best there is; slide 1 names only the heading.
+  expect([...result].sort()).toEqual([[2, ["C1.1"]], [3, ["C1.2"]], [4, ["C1.3"]]]);
+  // In a lecture a title goes with the slide after it, never to a section of its own.
+  const deck = await visualTopics(tree, ["a", "b", "c", "d"], [1, 2, 3, 4], matches, "Slides",
+    async () => ({ matches: [{ page: 2, topics: ["C1.1"] }, { page: 3, topics: ["C1.2"] }] }), { lecture: true });
+  expect(deck.get(1)).toEqual(["C1.1"]);
+});
+
 it("does not place an undated topic solely because the syllabus is short", async () => {
   const result = await visualTopics([topic], ["Unknown"], [1], new Map(), "Slides",
     async()=>({matches:[]}), {lecture:true,hasUndated:true});

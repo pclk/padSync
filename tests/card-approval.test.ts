@@ -18,7 +18,7 @@ describe("card checks", () => {
   it("passes a good card and names what's wrong with a bad one", () => {
     expect(cardChecks(card("a", {}).data)).toEqual([]);
     expect(cardChecks({ type: "basic", front: "(a) Define it. (b) Give an example. (c) Why?", back: "" })).toEqual([
-      "The answer is empty.", "It asks more than one question.", "No source quote: check it against the Reference.", "No note on what it tests.",
+      "The answer is empty.", "It asks more than one question.", "No source quote: check it against the Lesson.", "No note on what it tests.",
     ]);
     expect(cardChecks({ type: "cloze", front: "A relation is \\(R \\subseteq A", back: "", why: "x", source: { quote: "q" } })).toEqual([
       "A cloze card needs a {{c1::…}} deletion.", "The maths in the question isn't closed.",

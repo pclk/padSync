@@ -28,14 +28,14 @@ const CARD_RULES = [
   "- `source`: `{ \"quote\": …, \"cite\": … }`, the passage the card rests on, copied character for character from `reference.txt`, and the source it names there.",
   "- Use the student's record (`study.json`) and conversations (`discussions.txt`): each open gap or misconception gets a card that would catch the mistake; questions they asked are worth a card; reuse the explanation that clicked for them in `why`.",
   "- `ink-*.jpg` are the student's own handwriting on each section: see what they understood or got wrong. Never quote them as a source.",
-  "- A card or two may connect the concept to another one (from the Reference or the record), when the connection is examinable.",
+  "- A card or two may connect the concept to another one (from the Lesson or the record), when the connection is examinable.",
   "- Don't repeat a card in `cards.json`. Maths in LaTeX inside \\( … \\).",
 ].join("\n");
 
 const taskText: Record<Mode,string> = {
-  make: "Make 4–10 cards for the target concept (fewer for a small one), from its section of the Reference and everything the student said and wrote about it.",
+  make: "Make 4–10 cards for the target concept (fewer for a small one), from its section of the Lesson and everything the student said and wrote about it.",
   revise: "Revise the cards in cards.json that have `feedback`: do what each asks. Keep each card's `id` and write the whole revised card. If the student doesn't understand a card, make it clearer or split it: the first part keeps the id, the others have none.",
-  check: "Fact-check every card in cards.json against the Reference, the conversations and the handwriting, before the student starts reviewing them. For each, give `{ \"id\", \"verdict\": \"ok\" | \"warning\" | \"error\", \"reason\" }`: error if it is wrong, contradicts the sources or what the student concluded in a conversation, or its quote isn't in the Reference; warning if it is ambiguous, duplicates another card, tests trivia or misses the point. Don't change the cards. Then add new cards (no `id`) for gaps no card covers: an open gap or misconception, or a key idea of the week.",
+  check: "Fact-check every card in cards.json against the Lesson, the conversations and the handwriting, before the student starts reviewing them. For each, give `{ \"id\", \"verdict\": \"ok\" | \"warning\" | \"error\", \"reason\" }`: error if it is wrong, contradicts the sources or what the student concluded in a conversation, or its quote isn't in the Reference; warning if it is ambiguous, duplicates another card, tests trivia or misses the point. Don't change the cards. Then add new cards (no `id`) for gaps no card covers: an open gap or misconception, or a key idea of the week.",
 };
 
 
@@ -61,13 +61,13 @@ async function handwriting(section: SectionEntity) {
 export async function startConceptCards(notebookId: string, concept: string, mode: Mode) {
   const course = await courseOf(notebookId);
   const nb = await db.entities.get(notebookId) as NotebookEntity | undefined;
-  if (!course || !nb?.data.doc) throw Error("Open a generated course Reference first.");
+  if (!course || !nb?.data.doc) throw Error("Open a generated course Lesson first.");
   const doc = nb.data.doc.replace(/\/overview$/, "/reference");
   const reference = (await listNotebooks()).find((n) => n.data.doc === doc && n.data.folderId === nb.data.folderId);
-  if (!reference) throw Error("Generate the week's Reference first.");
+  if (!reference) throw Error("Generate the week's Lesson first.");
   const sections = await liveSections(reference.id);
   const target = sections.find((s) => s.data.html?.concept === concept);
-  if (!target && mode === "make") throw Error("The Reference has no section for this concept.");
+  if (!target && mode === "make") throw Error("The Lesson has no section for this concept.");
   const all = (await liveCards(reference.id)).filter((c) => c.data.status !== "excluded");
   const cards = mode === "revise" ? all.filter((c) => c.data.feedback && c.data.status === "pending" && !c.data.drafting) : all;
   if (mode !== "make" && !cards.length) throw Error(mode === "revise" ? "There are no change requests." : "Generate some cards for this week first.");
@@ -126,7 +126,7 @@ async function apply(job: Job, payload: string) {
     const section = sections.find((s) => s.data.html?.concept === (job.mode === "make" ? job.concept : data.concept));
     if (!section) continue;
     const warnings = cardChecks(data as Parameters<typeof cardChecks>[0]).filter((w) => !w.startsWith("No source quote"));
-    if (!data.source?.quote || !reference.includes(data.source.quote.replace(/\s+/g," "))) warnings.push("Its source quote isn't in the Reference: check it.");
+    if (!data.source?.quote || !reference.includes(data.source.quote.replace(/\s+/g," "))) warnings.push("Its source quote isn't in the Lesson: check it.");
     const update = {...data,concept:section.data.html!.concept,status:"pending" as const,warnings};
     if (existing) rows.push({...existing,data:{...existing.data,...update,feedback:undefined,revisionOf:{front:existing.data.front,back:existing.data.back}}});
     else {

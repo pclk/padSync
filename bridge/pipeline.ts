@@ -1,5 +1,5 @@
 // The source pipeline (docs/developer/10-courses-and-pipeline.md, plan §4–§9): turns a course's files into concept-keyed
-// pieces and the weekly Overview and Reference pages. Runs on the Mac as a `pipeline` job; padSync
+// pieces and the weekly Overview and Lesson pages. Runs on the Mac as a `pipeline` job; padSync
 // sends what it knows (the approved concept tree, the course's source rows) as pipeline.json and
 // gets result.json back. Four steps:
 //
@@ -19,7 +19,7 @@
 import { callPool, readSources } from "./source-queue.ts";
 import { addressedParts, resolveSpan, spanPrompt, type Span } from "./source-spans.ts";
 import { changedPassages, type ChangedPassage } from "./evidence.ts";
-import { lectureClips, mapPassages, nearbySources, visualTopics, protectedSource, protectedText, type Inspect, type ReadPage } from "./source-library.ts";
+import { lectureClips, mapPassages, nearbySources, topicLeaves, visualTopics, protectedSource, protectedText, type Inspect, type ReadPage } from "./source-library.ts";
 import { type Composed, teachingReviewer, cachedComposed, writeForYou, writeWeek, type ForYou, type StudyOpen, type WeekWriting } from "./compose.ts";
 import { pageEntry, pageKeys, prosePrefix, type PageEntry, type PageLayout } from "./page-reuse.ts";
 import { batchReadings } from "./reading-batches.ts";
@@ -30,6 +30,7 @@ import { checkProposal, evidenceSummary, fillGaps, proposeSources } from "./sour
 import type { Planning, RoleSettings, Coverage, SourceProposal } from "./course-workflow.ts";
 import { assignWeeks, type WeekAssignment } from "./week-assignment.ts";
 import { selectBookPages } from "./book-outline.ts";
+import { applyWeekTopics, topicProblems, topicsAgain, topicsPrompt, weekScope, type Reorganised, type WeekDeck } from "./topics.ts";
 import { needsPageImage, transcribeBatch } from "./math-pages.ts";
 import { readableClips } from "./clips.ts";
 import { tmpdir } from "node:os";
@@ -105,6 +106,12 @@ export interface PipelineRequest {
   weekScope?: number[];
   sourceWeeks?: Record<string, number>;
   pageRanges?: Record<string, string>;
+  /** concepts: work out this week's topics again from everything its files teach (bridge/topics.ts). */
+  reorganise?: { week: number; sources: string[] };
+  /** Topics that left the tree → the ones that took them over: what was read before still has a place. */
+  retired?: Record<string, string[]>;
+  /** How the student is assessed, in their words: examples and practice lean towards it. */
+  assessment?: string;
   /** pages: the weeks to render. */
   policy?: { adaptive: boolean; instructions: string; writers: number; maxCalls?: number; maxTokens?: number; mechanicalModel?: string; separateReview?: boolean };
   weeksToRender?: number[];
@@ -198,7 +205,7 @@ export interface PipelineResult {
   step: PipelineStep;
   course: string;
   /** concepts: the proposed tree (approved ids kept as they were) and the ids it adds. */
-  proposal?: { concepts: Concept[]; weeks: Week[]; added: string[] };
+  proposal?: { concepts: Concept[]; weeks: Week[]; added: string[]; reorganised?: Reorganised };
   processed: { id: string; fingerprint: string; parts?: string[]; units: number; dropped: number; events: number }[];
   failed: { id: string; error: string }[];
   skipped: { id: string; reason: string }[];
@@ -1177,6 +1184,74 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     }
   };
 
+  /** How each page of a file begins, for the steps that need to know what a whole deck covers. */
+  const openings = (pages: string[], each: number, limit: number) => {
+    let out = "";
+    for (const [i, page] of pages.entries()) {
+      const line = `${i + 1}: ${normalizeText(page).slice(0, each)}\n`;
+      if (out.length + line.length > limit) return out + `(${pages.length - i} more pages)\n`;
+      out += line;
+    }
+    return out;
+  };
+
+  if (req.step === "concepts" && req.reorganise) {
+    const { week, sources: wanted } = req.reorganise;
+    if (!Number.isSafeInteger(week) || week < 1 || week > 30) throw new Error("Choose a teaching week.");
+    const files = req.sources.filter((s) => Array.isArray(wanted) && wanted.includes(s.id) && s.class !== "admin" && s.state !== "deleted");
+    if (!files.length) throw new Error(`Week ${week} has no files yet. Give its slides a week first.`);
+    await prefetchOffice(files);
+    const byId = new Map(req.concepts.map((c) => [c.id, c]));
+    const weekOf = (id: string) => conceptWeek(id, byId);
+    const evidence = new Set<string>();
+    const outline: string[] = [];
+    const decks: WeekDeck[] = [];
+    for (const s of files) {
+      try {
+        // A recording's words only if it was transcribed before: this never starts speech.
+        const text = s.class === "video" ? await cachedText(s) : await textOf(s, await fileOf(s));
+        const key = String.fromCharCode(65 + outline.length % 26).repeat(1 + Math.floor(outline.length / 26));
+        if (text && s.class !== "video") decks.push({ key, name: s.name, pages: text.pages.length });
+        if (text) outline.push(`## File ${key}: ${s.path}\n${s.class === "video" ? normalizeText(text.pages.join(" ")).slice(0, 6_000) : openings(text.pages, 420, Math.floor(120_000 / files.length))}`);
+      } catch (e) {
+        result.warnings.push(`${s.name}: ${(e as Error).message}`);
+      }
+      for (const u of (await loadBreakdown(work, s.fingerprint))?.units ?? []) if (u.sourceWeek === week) for (const c of u.concepts) evidence.add(c);
+      aborted();
+    }
+    if (!outline.length) throw new Error(`None of Week ${week}'s files could be read.`);
+    const scope = weekScope(req.concepts, week, weekOf, evidence);
+    const inScope = new Set(scope.map((c) => c.id));
+    const row = ({ id, label, parent }: Concept) => ({ id, label, ...(parent ? { parent } : {}) });
+    const previous = req.note && Array.isArray(req.previous) ? req.previous.filter((c) => c && CONCEPT_ID_RE.test(c.id)).slice(0, 60).map((c) => c.label) : [];
+    const label = `Work out Week ${week}'s topics`;
+    deps.progress(label);
+    const ask = (last?: unknown, problems?: ReturnType<typeof topicProblems>) => deps.agent({
+      label: problems ? `Check Week ${week}'s topics` : label, phase: "concepts", outFile: "topics.json",
+      files: {
+        "week.txt": outline.join("\n\n"),
+        "topics.json": JSON.stringify({ current: scope.filter((c) => c.id.includes(".") || !scope.some((x) => x.parent === c.id)).map(row),
+          groups: req.concepts.filter((c) => !c.id.includes(".")).map(row), elsewhere: req.concepts.filter((c) => !inScope.has(c.id) && c.id.includes(".")).map((c) => c.label) }),
+        ...(problems ? { "previous.json": JSON.stringify(last) } : previous.length ? { "previous.json": JSON.stringify(previous) } : {}),
+      },
+      prompt: (dir) => topicsPrompt(dir, week, { note: str(req.note, 1000), previous: !problems && previous.length > 0, assessment: str(req.assessment, 600) })
+        + (problems ? topicsAgain(dir, problems) : ""),
+    });
+    let raw = await ask();
+    let problems = topicProblems(raw, decks);
+    if (problems.missing.length || problems.thin.length) {
+      const again = await ask(raw, problems).catch((e): undefined => { aborted(); result.warnings.push(`Checking the topics: ${(e as Error).message}`); });
+      const left = topicProblems(again, decks);
+      if (again && left.slides <= problems.slides) { raw = again; problems = left; }
+    }
+    const { concepts, added, reorganised } = applyWeekTopics(raw, req.concepts, scope, week, Object.keys(req.retired ?? {}));
+    if (problems.missing.length) reorganised.missing = problems.missing;
+    result.proposal = { concepts: sortConcepts(concepts), weeks: req.weeks, added, reorganised };
+    deps.outcome?.(label, [`**Proposed** ${reorganised.topics.length} topics for Week ${week}, in place of ${Object.keys(reorganised.replaced).length}:`, "",
+      ...reorganised.topics.map((t) => `- \`${t.id}\` ${t.label}${t.covers ? ` · ${t.covers}` : ""}${t.from.length ? ` (from ${t.from.join(", ")})` : ""}`)].join("\n"));
+    return result;
+  }
+
   if (req.step === "concepts") {
     const admin = req.sources.filter((s) => s.class === "admin" && s.state !== "deleted");
     const others = req.sources.filter((s) => (s.class === "readable" || s.class === "problem") && s.state !== "deleted");
@@ -1200,13 +1275,15 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
       }
       aborted();
     }
-    // The rest only as an outline: each file's first pages, where the headings are.
+    // The rest only as an outline: each file's first pages, then how every later one begins. A deck
+    // whose first three slides were all the model saw came back as topics for three slides.
     const outline: string[] = [];
     for (const s of others) {
       if (budget < 5_000) break;
       try {
         const pages = await pagesOf(s, await fileOf(s));
-        const head = normalizeText(pages.slice(0, 3).join(" ")).slice(0, 3_000);
+        const later = openings(pages.map((p, i) => (i < 3 ? "" : p)), 100, 6_000).split("\n").slice(Math.min(3, pages.length)).join("\n");
+        const head = `${normalizeText(pages.slice(0, 3).join(" ")).slice(0, 3_000)}${later.trim() ? `\nLater pages begin:\n${later}` : ""}`;
         budget -= head.length;
         outline.push(`## ${s.path}\n${head}`);
       } catch (e) {
@@ -1303,7 +1380,8 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
         const prev = done.get(s.id);
         done.set(s.id, prev ? joinParts(prev, b) : b);
       }
-    } else if ((s.state === "processed" || s.state === "failed") && s.processed === s.fingerprint) {
+    } else if (s.state !== "deleted" && s.state !== "new" && s.processed === s.fingerprint) {
+      // "changed" with the same bytes: its week's topics changed, and it waits to be read again.
       // A failed reread leaves the last successful reading of these bytes in use.
       const b = await loadBreakdown(work, s.fingerprint);
       // Upgrading a legacy solution can reopen its original file. Planning and
@@ -1311,6 +1389,19 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
       if (b) done.set(s.id, scope || req.planning ? b : await wholeSolutions(s, b));
       else if (await readJson(join(work, "units", `${s.fingerprint}.json`))) result.warnings.push(`${s.name}: its breakdown is from an older padSync and was left out; Reprocess it to bring it back`);
     }
+  }
+
+  // Files read before a week's topics were worked out again: their evidence goes to the topics that
+  // took the old ones over, until the files are read again.
+  if (req.retired && Object.keys(req.retired).length) {
+    const heirs = (id: string, seen = new Set<string>()): string[] => {
+      const next = req.retired![id];
+      if (byId.has(id) || !Array.isArray(next) || seen.has(id)) return [id];
+      seen.add(id);
+      return next.flatMap((n) => heirs(n, seen));
+    };
+    for (const [id, b] of done) if (b.units.some((u) => u.concepts.some((c) => !byId.has(c))))
+      done.set(id, { ...b, units: b.units.map((u) => ({ ...u, concepts: [...new Set(u.concepts.flatMap((c) => heirs(c)))] })) });
   }
 
   // Never let file completion order decide duplicate IDs or paired solutions.
@@ -1631,8 +1722,9 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
           }
           if(ordinary){
             const matches = bookMap ?? mapPassages(pages,topics)!;
+            const leaves = topicLeaves(topics.map(c=>({...c,week:c.week ?? conceptWeek(c.id,byId)})));
             for(const n of eligible){
-              const concepts=matches.get(n);
+              const concepts=bookMap ? matches.get(n) : matches.get(n)?.filter(id=>leaves.has(id));
               const quote=pages[n-1].trim();
               if(direct.has(n) || !concepts || concepts.length!==1 || scanned.has(n) || reusablePages.has(n) ||
                  figures?.[n-1] || protectedText(quote) || quote.length>2400)continue;
@@ -2227,6 +2319,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     return result;
   }
   const policy = req.policy;
+  const assessment = teaching ? str(req.assessment, 600) || undefined : undefined;
   const writers = Number.isInteger(policy?.writers) && policy!.writers > 0 ? Math.min(4, policy!.writers) : deps.writers;
   const reviewOnly = req.step==="pages" && req.applyHandwriting===true;
   if (!reviewOnly && policy?.adaptive && weekOrder.length && (!teaching || weekOrder.length > 1) && req.commentary !== false && !req.plainFirst) {
@@ -2312,7 +2405,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     const notes = direction ? Object.fromEntries(concepts.map(c => [c.id, [req.notes?.[c.id], direction].filter(Boolean).join("\n")])) : req.notes;
     if (writeNow) {
       try {
-        writing = await writeWeek({ teaching, inspect, readPage, ink: deps.ink, concepts, tree: byId, nearby, units: (id) => byConcept.get(id) ?? [], agent: deps.agent, cacheDir: work, reviewer: deps.reviewer ?? JSON.stringify(req.roles?.reviewer), progress: deps.progress, warnings: result.warnings, label, outcome: deps.outcome, cacheOnly, reviewOnly, preview, notes, ...(writers ? { writers } : {}) });
+        writing = await writeWeek({ teaching, inspect, readPage, ink: deps.ink, concepts, tree: byId, nearby, units: (id) => byConcept.get(id) ?? [], agent: deps.agent, cacheDir: work, reviewer: deps.reviewer ?? JSON.stringify(req.roles?.reviewer), progress: deps.progress, warnings: result.warnings, label, outcome: deps.outcome, cacheOnly, reviewOnly, preview, notes, assessment, ...(writers ? { writers } : {}) });
         missing.push(...(writing.missing ?? []));
       } catch (e) {
         aborted();
@@ -2362,7 +2455,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     for (const [id] of [...leans].sort((a, b) => b[1] - a[1])) {
       const w = conceptWeek(id, byId);
       if (!byId.has(id) || w >= week) continue;
-      if (!earlierWriting.has(id)) earlierWriting.set(id, await cachedComposed(byId.get(id)!, byConcept.get(id) ?? [], byId, work, req.notes?.[id], teachingReviewer(teaching, deps.reviewer ?? JSON.stringify(req.roles?.reviewer)), nearby.get(id)));
+      if (!earlierWriting.has(id)) earlierWriting.set(id, await cachedComposed(byId.get(id)!, byConcept.get(id) ?? [], byId, work, req.notes?.[id], teachingReviewer(teaching, deps.reviewer ?? JSON.stringify(req.roles?.reviewer)), nearby.get(id), assessment));
       const r = earlierWriting.get(id)?.recall[0];
       buildsOn.push({ id, week: w, ...(r ? { q: r.q, a: r.text, cite: r.cite } : {}) });
       if (buildsOn.length >= 6) break;
@@ -2396,7 +2489,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     const priority = req.priority?.length ? new Map(req.priority.map((p, rank) => [p.id, { rank, level: p.level }])) : undefined;
     const ctx = { course: req.course, week, writing, extras, report: weekReport, ...(forYou?.size ? { forYou } : {}), byId: unitById, weekInfo: req.weeks.find((w) => w.n === week), concepts, tree: byId, units: byConcept, ...(priority ? { priority } : {}), cutouts: await cutDrawings(writing?.composed.values() ?? []) };
     // Pictures make pages big. A week that doesn't fit keeps the first drawings of each section, then
-    // drops the Reference's pictures, then the Overview's.
+    // drops the Lesson's pictures, then the Overview's.
     const render = (refPictures: boolean, overviewPictures: boolean, drawings?: number): PageOut[] => {
       const ref = referencePage({ ...ctx, doc: docId(req.course, week, "reference"), pictures: refPictures, drawings });
       const overview = overviewPage({ ...ctx, doc: docId(req.course, week, "overview"), pictures: overviewPictures });
@@ -2408,8 +2501,8 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     let pages = render(true, true);
     let cost = pageCost(pages);
     let left = "";
-    for (const [r, o, drawings, note] of [[true, true, 4, "some of the Reference's drawings"], [true, true, 2, "most of the Reference's drawings"],
-      [false, true, 0, "the Reference's pictures"], [false, false, 0, "its pictures"]] as const) {
+    for (const [r, o, drawings, note] of [[true, true, 4, "some of the Lesson's drawings"], [true, true, 2, "most of the Lesson's drawings"],
+      [false, true, 0, "the Lesson's pictures"], [false, false, 0, "its pictures"]] as const) {
       if (cost + reviewBytes <= PAGE_BUDGET) break;
       pages = render(r, o, drawings);
       cost = pageCost(pages);
@@ -2479,7 +2572,7 @@ export function conceptStats(breakdowns: Iterable<Breakdown>): Record<string, Co
 
 export function pageTitle(course: string, week: number, kind: "overview" | "reference", weeks: Week[]) {
   const label = weeks.find((w) => w.n === week)?.label;
-  return `${course} · ${week ? `Week ${week}` : "Unscheduled"} ${kind === "overview" ? "Overview" : "Reference"}${label ? ` · ${label}` : ""}`;
+  return `${course} · ${week ? `Week ${week}` : "Unscheduled"} ${kind === "overview" ? "Overview" : "Lesson"}${label ? ` · ${label}` : ""}`;
 }
 
 /** The job's output: one readable line per thing that happened. */

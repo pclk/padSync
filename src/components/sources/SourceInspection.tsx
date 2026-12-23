@@ -209,7 +209,7 @@ export function SourceInspection({ review: r }: { review: Review }) {
             </p>
             <details className="text-sm">
               <summary className="cursor-pointer font-medium">Source quality and reuse</summary>
-              <label className="mt-3 flex items-center gap-2">Reference writing
+              <label className="mt-3 flex items-center gap-2">Lesson writing
                 <select className="field" disabled={!!active || assigning} value={r.plan.teaching ?? "balanced"}
                   onChange={e=>r.edit({teaching:e.target.value as SourcePlan["teaching"]})}>
                   <option value="learning">Learning-first · more original examples</option>

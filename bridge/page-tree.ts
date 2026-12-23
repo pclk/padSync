@@ -23,8 +23,8 @@ export type Sem =
   | { k: "problem"; unit: string; source: string; cite: string; title: string; text: string; marks?: number; pastYear?: boolean; practice?: { via: string; kind: string; week?: number } }
   /** A problem's solution, folded; `source` when it came from a paired answer file. */
   | { k: "solution"; cite: string; text: string; open: boolean; source?: string }
-  /** Something folded away: an answer, more sources, how the section was made, a clip as said. */
-  | { k: "disclosure"; role: "answer" | "more" | "made" | "verbatim"; summary: string; open: boolean; text?: string }
+  /** Something folded away: a hint, an answer, more sources, how the section was made, a clip as said. */
+  | { k: "disclosure"; role: "hint" | "answer" | "more" | "made" | "verbatim"; summary: string; open: boolean; text?: string }
   /** Pieces side by side (a comparison). */
   | { k: "columns" }
   | { k: "question"; role: "recall" | "predict" | "refresh"; text: string }

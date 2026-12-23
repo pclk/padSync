@@ -184,6 +184,13 @@ describe("drawings from whole pages", () => {
   });
 });
 
+it("asks for one sitting's worth: a few chosen questions, and every one from a question sheet", () => {
+  const prompt = composePrompt("concepts.json", "learning", false, false, true);
+  expect(prompt).toContain("at most 6 questions for a concept");
+  expect(prompt).toContain("never a list to work through");
+  expect(prompt).toContain('every distinct exercise on a page whose material is "question"');
+});
+
 it("doesn't ask for the same answer twice", () => {
   const { html } = referencePage(context(written([{ t: "say", ...said("MATLAB calls it `ans`.", "u2") }], {
     prequestion: { q: "What name does MATLAB give its default variable?", ...said("`ans`.", "u2") },
@@ -273,4 +280,31 @@ it("cuts a heavy deck's drawings out sharply once, and keeps them on the page", 
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+});
+
+describe("a hint before each solution", () => {
+  const problemUnit = slide(3, { kind: "problem", visual: undefined, image: undefined, quote: "Find the angle between u and v.", solution: "cos θ = 0, so 90°.", title: "Discussion 1" });
+  it("is kept for a worked question and a problem that has a solution, and folds above the answer", () => {
+    const evidence = evidenceFor(topic, [slide(2), problemUnit], tree);
+    const c = checkComposed({
+      body: [{ t: "say", origin: "derived", question: "Is (1,2) orthogonal to (2,-1)?", hint: "What must the dot product be?", text: "Yes: it is 0.", cite: ["s1"] },
+        { t: "say", text: "No question here.", hint: "Dropped.", cite: ["s1"] }],
+      problems: ["p1"], hints: { p1: "Start from the dot product formula.", p9: "Nothing to hint at." },
+    }, "C1", evidence, [], "learning");
+    expect(c.body.map((b) => ("hint" in b ? b.hint : undefined))).toEqual(["What must the dot product be?", undefined]);
+    expect(c.hints).toEqual({ u3: "Start from the dot product formula." });
+    const { html } = referencePage(context(c, [slide(2), problemUnit]));
+    const at = (words: string) => html.indexOf(words);
+    expect(at("What must the dot product be?")).toBeGreaterThan(at("Is (1,2) orthogonal"));
+    expect(at("What must the dot product be?")).toBeLessThan(at("Yes: it is 0."));
+    expect(at("Start from the dot product formula.")).toBeLessThan(at("cos θ = 0"));
+    expect(html.match(/<details class="hint"/g)).toHaveLength(2);
+    // Folded: opening the hint never opens the answer.
+    expect(html).not.toMatch(/<details class="hint"[^>]* open/);
+  });
+
+  it("is asked for in the writing, and how the student is assessed goes with every topic", () => {
+    expect(composePrompt("concepts.json", "learning", false, false, true)).toContain('also needs a "hint"');
+    expect(JSON.stringify(evidenceFor(topic, [slide(2)], tree, undefined, undefined, "Finals on paper").json)).toContain("Finals on paper");
+  });
 });

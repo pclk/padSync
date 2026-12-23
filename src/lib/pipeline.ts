@@ -13,7 +13,7 @@ import type { CourseConcept, CourseData, CourseWeek, Entity, FolderEntity, Noteb
 //
 //   Propose concepts  the syllabus → a concept tree, which you approve here (stored on the course folder)
 //   Process sources   new and changed files → concept-keyed pieces → the weekly Overview and
-//                     Reference pages, which go into the course's notebooks; the files are marked
+//                     Lesson pages, which go into the course's notebooks; the files are marked
 //                     processed (or failed, with why)
 //   Render pages      the given weeks again, from what the Mac already has
 //
@@ -37,7 +37,7 @@ export interface PipelineResult {
   sourcePlan?: SourceProposal;
   coverage?: Coverage;
   assignments?: import("../../bridge/week-assignment").WeekAssignment[];
-  proposal?: { concepts: CourseConcept[]; weeks: CourseWeek[]; added: string[] };
+  proposal?: { concepts: CourseConcept[]; weeks: CourseWeek[]; added: string[]; reorganised?: import("../../bridge/topics").Reorganised };
   processed: { id: string; fingerprint: string; parts?: string[]; units: number; dropped: number; events: number }[];
   failed: { id: string; error: string }[];
   skipped: { id: string; reason: string }[];
@@ -69,7 +69,7 @@ export interface PipelineJob {
 /** The pipeline.json a job carries: the course's tree and every live source. */
 export type ReadingReceipt = Pick<PipelineResult["processed"][number], "id" | "fingerprint" | "parts">;
 
-export function pipelineRequest(course: FolderEntity, sources: SourceEntity[], step: PipelineStep, extra: import("../../bridge/ink-steps").InkOptions & import("../../bridge/course-workflow").LearningOptions & { applyHandwriting?: boolean; handwriting?: import("../../bridge/handwriting").VerificationMode; inkDecisions?: import("../../bridge/handwriting").InkDecision[]; roles?: RoleSettings; escalate?: boolean; segment?: boolean; planning?: Planning; receipts?:ReadingReceipt[]; routing?: PipelineResult["routing"]; studio?:import("../../bridge/studio").StudioRequest; policy?: {adaptive: boolean; instructions: string; writers: number; separateReview?: boolean; maxCalls?: number; maxTokens?: number; mechanicalModel?: string}; fallbacks?: import("./chat-ui").ModelChoice[]; only?: string[]; reusePending?: boolean; weekScope?: number[]; sourceWeeks?: Record<string, number>; pageRanges?: Record<string, string>; weeksToRender?: number[]; note?: string; previous?: CourseConcept[]; commentary?: boolean; smallParts?: boolean; fullBooks?: boolean; quality?: import("../../bridge/course-workflow").QualitySettings; holdScans?: boolean; maxMathsPages?: number; priority?: { id: string; level: "high" | "medium" | "low" }[]; study?: Record<string, StudyOpen>; urgency?: number[]; plainFirst?: boolean; inkWeeks?: number[] } = {}) {
+export function pipelineRequest(course: FolderEntity, sources: SourceEntity[], step: PipelineStep, extra: import("../../bridge/ink-steps").InkOptions & import("../../bridge/course-workflow").LearningOptions & { applyHandwriting?: boolean; handwriting?: import("../../bridge/handwriting").VerificationMode; inkDecisions?: import("../../bridge/handwriting").InkDecision[]; roles?: RoleSettings; escalate?: boolean; segment?: boolean; planning?: Planning; receipts?:ReadingReceipt[]; routing?: PipelineResult["routing"]; studio?:import("../../bridge/studio").StudioRequest; policy?: {adaptive: boolean; instructions: string; writers: number; separateReview?: boolean; maxCalls?: number; maxTokens?: number; mechanicalModel?: string}; fallbacks?: import("./chat-ui").ModelChoice[]; only?: string[]; reusePending?: boolean; weekScope?: number[]; sourceWeeks?: Record<string, number>; pageRanges?: Record<string, string>; reorganise?: { week: number; sources: string[] }; weeksToRender?: number[]; note?: string; previous?: CourseConcept[]; commentary?: boolean; smallParts?: boolean; fullBooks?: boolean; quality?: import("../../bridge/course-workflow").QualitySettings; holdScans?: boolean; maxMathsPages?: number; priority?: { id: string; level: "high" | "medium" | "low" }[]; study?: Record<string, StudyOpen>; urgency?: number[]; plainFirst?: boolean; inkWeeks?: number[] } = {}) {
   const c = course.data.course!;
   // A plain-page follow-up can be queued before the first result passes review.
   // Supply its checked evidence without marking any source processed in the database.
@@ -86,7 +86,9 @@ export function pipelineRequest(course: FolderEntity, sources: SourceEntity[], s
     sources: sources.filter((s) => !s.deleted && s.data.state !== "deleted").map(({id,data}) => {
       const receipt = ready.get(id);
       const checked = receipt?.fingerprint === data.fingerprint ? receipt : undefined;
-      const previous = checked ?? data.processed;
+      // Topics changed since it was read: a new reading replaces its saved page ranges.
+      const reread = !checked && data.processed?.stale && extra.only?.includes(id);
+      const previous = checked ?? (reread ? { ...data.processed!, parts: undefined } : data.processed);
       return {
         id, ...(extra.planning ? {size:data.size} : {}), path: data.path, name: data.name, fingerprint: data.fingerprint, class: data.class as SourceClass,
         ...(previous?.parts ? { readParts: previous.parts } : {}),
@@ -96,6 +98,8 @@ export function pipelineRequest(course: FolderEntity, sources: SourceEntity[], s
     }),
     // What students still found hard in a section, for the Mac to write it again with (plan 4.1).
     ...(step !== "assign" && c.writingNotes && Object.keys(c.writingNotes).length ? { notes: Object.fromEntries(Object.entries(c.writingNotes).map(([k, v]) => [k, v.note])) } : {}),
+    ...(c.retired && Object.keys(c.retired).length ? { retired: c.retired } : {}),
+    ...(c.assessment ? { assessment: c.assessment } : {}),
     ...options,
   };
 }
@@ -443,7 +447,7 @@ export async function applyResult(courseId: string, jobId: string, r: PipelineRe
   return applyCourseRefresh(await planCourseRefresh(courseId, jobId, r, now), r, now);
 }
 
-/** "3 processed, 1 failed · Week 5 Reference: 2 new, 4 updated, 1 to the orphan tray". */
+/** "3 processed, 1 failed · Week 5 Lesson: 2 new, 4 updated, 1 to the orphan tray". */
 export function applySummary(a: ApplySummary, r: PipelineResult) {
   if (a.alreadyApplied) return "Already applied.";
   const parts = [

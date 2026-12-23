@@ -63,7 +63,7 @@ import {
   vocabularyHint,
 } from "./lib.ts";
 import type { RecoveryControls, RecoveryStatus } from "./live-routing.ts";
-import { liveRoute, login, pipelineChoices, providerFailure, providerRefusal, ProviderUnavailable, RetryWithFiles, RouteChanged, resumablePipeline, type Choice } from "./pipeline-fallback.ts";
+import { liveRoute, login, pipelineChoices, providerFailure, providerRefusal, ProviderUnavailable, RetryWithFiles, RouteChanged, UnreadableAnswer, resumablePipeline, type Choice } from "./pipeline-fallback.ts";
 import { buildDirectJsonPrompt, canDirectJson, parseJsonOutput, phaseEffortOptions, PIPELINE_SYSTEM_PROMPT, validExtraction } from "./pipeline-opt.ts";
 import { blockedUntil, reserveUntil } from "./usage-windows.ts";
 import { pipelineMeter, reachedLimit } from "./pipeline-tokens.ts";
@@ -713,7 +713,9 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
           }
         } catch {
           if (codexInline) throw new RetryWithFiles("Codex returned invalid " + outFile);
-          throw new Error(`${label}: ${outFile} isn't valid JSON`);
+          // Kept with the step, so what went wrong can be seen afterwards.
+          await exchange("call/" + step, { ...artifact, unreadable: text.slice(0, 200_000) });
+          throw new UnreadableAnswer(`${label}: ${outFile} isn't valid JSON`);
         }
         if (codexInline) {
           const notes = (parsed as { problems?: unknown }).problems;

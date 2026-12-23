@@ -5440,7 +5440,7 @@
       },
       "output": [
         "A deletion is nested in another.",
-        "No source quote: check it against the Reference.",
+        "No source quote: check it against the Lesson.",
         "No note on what it tests."
       ]
     },
@@ -5460,7 +5460,7 @@
       },
       "output": [
         "It asks more than one question.",
-        "No source quote: check it against the Reference.",
+        "No source quote: check it against the Lesson.",
         "No note on what it tests."
       ]
     },
@@ -5496,7 +5496,7 @@
       },
       "output": [
         "A cloze card needs a {{c1::…}} deletion.",
-        "No source quote: check it against the Reference.",
+        "No source quote: check it against the Lesson.",
         "No note on what it tests."
       ]
     },

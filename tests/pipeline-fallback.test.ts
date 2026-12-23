@@ -2,7 +2,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { liveRoute, providerFailure, providerRefusal, ProviderUnavailable, RetryWithFiles, pipelineChoices, quotaError, QuotaRejected, resumablePipeline, type Choice } from "../bridge/pipeline-fallback";
+import { liveRoute, providerFailure, providerRefusal, ProviderUnavailable, RetryWithFiles, UnreadableAnswer, pipelineChoices, quotaError, QuotaRejected, resumablePipeline, type Choice } from "../bridge/pipeline-fallback";
 import { taskSettings } from "@/lib/course-models";
 import { editFallbacks } from "@/lib/course-processing";
 import type { CatalogAccount } from "@/lib/chat-types";
@@ -238,6 +238,34 @@ it("rechecks routing and retries broken inline JSON only once, then checkpoints 
   expect(route).toHaveBeenCalledTimes(2);
   await expect(agent({ ...task, label: "invalid" })).rejects.toThrow("malformed");
   expect(calls).toEqual([false, true, false, true]);
+});
+
+it("asks once more for an answer it couldn't read", async () => {
+  let calls = 0;
+  const { agent } = await resumablePipeline({ ...setup(), attempt: async (_, t) => {
+    if (++calls === 1 || t.label === "always") throw new UnreadableAnswer("composed.json isn't valid JSON");
+    return "ok";
+  } });
+  expect(await agent(task)).toBe("ok");
+  expect(calls).toBe(2);
+  await expect(agent({ ...task, label: "always" })).rejects.toThrow("isn't valid JSON");
+  expect(calls).toBe(4);
+});
+
+it("gives pictures to check to the planner when the reviewer can't open them, and to the writer after that", async () => {
+  const role = (agent: Choice["agent"], model: string): Choice => ({ agent, options: { model } });
+  const reviewer = role("antigravity", "neon"), planner = role("codex", "astra"), writer = role("claude", "opus");
+  const used: string[] = [];
+  const run = async (byRole: NonNullable<Awaited<ReturnType<typeof liveRoute>>["byRole"]>, images?: string[]) => {
+    const { agent } = await resumablePipeline({ ...setup(), route: async () => ({ choices, byRole }),
+      attempt: async c => { used.push(c.options.model!); return { reject: [] }; } });
+    return agent({ ...task, phase: "check", label: JSON.stringify(byRole), ...(images ? { images } : {}) });
+  };
+  await run({ reviewer: [reviewer], planner: [planner], writer: [writer] });
+  await run({ reviewer: [reviewer], planner: [planner], writer: [writer] }, ["page.jpg"]);
+  await run({ reviewer: [reviewer], planner: [reviewer], writer: [writer] }, ["page.jpg"]);
+  expect(used).toEqual(["neon", "astra", "opus"]);
+  await expect(run({ reviewer: [reviewer], writer: [reviewer] }, ["page.jpg"])).rejects.toThrow("image-capable reviewer");
 });
 
 it("backs off across parallel files after a rejection and restores throughput on a healthy login", async () => {

@@ -58,6 +58,7 @@ struct MacPipelineWorkspace: View {
     @State private var tokenBudget = 0
     @State private var tokenLimit = 0
     @State private var time = ""
+    @State private var assessment = ""
     @State private var initialized = false
     @State private var review = ""
     @State private var plan = JSONValue.null
@@ -261,6 +262,7 @@ struct MacPipelineWorkspace: View {
                 budget = policy.num("maxCalls")
                 tokenBudget = policy.num("maxTokens")
                 time = data.str("time")
+                assessment = data.str("assessment")
                 manual = data.yes("manual")
                 initialized = true
             }
@@ -856,6 +858,11 @@ struct MacPipelineWorkspace: View {
                     Text("Course instructions")
                     TextField("Instructions for new runs", text: $instructions, axis: .vertical).lineLimit(3...8)
                 }
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("How you're assessed")
+                    TextField("Midterm and final on paper, with MATLAB as a calculator", text: $assessment, axis: .vertical).lineLimit(2...6)
+                    Text("Worked examples and practice lean towards this the next time a page is written.").font(Pad.xs).foregroundStyle(Pad.textMuted)
+                }
                 Picker("Parallel writers", selection: $writers) {
                     Text("Automatic").tag(0)
                     ForEach(1...4, id: \.self) { n in Text(String(n)).tag(n) }
@@ -878,7 +885,7 @@ struct MacPipelineWorkspace: View {
                     let policy: [String: Any] = ["adaptive": adaptive, "instructions": instructions, "writers": writers,
                                                   "separateReview": separate, "maxCalls": budget, "maxTokens": tokenBudget,
                                                   "mechanicalModel": mechanicalModel]
-                    perform("settings", ["policy": policy, "manual": manual, "time": time])
+                    perform("settings", ["policy": policy, "manual": manual, "time": time, "assessment": assessment])
                 }.buttonStyle(.pad(.primary)).disabled(!(0...10000).contains(budget) || !(0...1_000_000_000).contains(tokenBudget))
             }
         }.disabled(!initialized || busy)

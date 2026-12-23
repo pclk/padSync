@@ -111,7 +111,7 @@ export function cardChecks(c: Pick<CardData, "type" | "front" | "back" | "source
       out.push(`The maths in the ${field} isn't closed.`);
     }
   }
-  if (!c.source?.quote?.trim()) out.push("No source quote: check it against the Reference.");
+  if (!c.source?.quote?.trim()) out.push("No source quote: check it against the Lesson.");
   if (!c.why?.trim()) out.push("No note on what it tests.");
   return out;
 }

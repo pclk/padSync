@@ -111,6 +111,10 @@ export interface CourseData {
   /** The approved concept tree (empty until the first approval). */
   concepts?: CourseConcept[];
   weeks?: CourseWeek[];
+  /** Topics that left the tree when a week's were worked out again → the ones that took them over. Their ids are never used again. */
+  retired?: Record<string, string[]>;
+  /** How you're assessed, in your words: worked examples and practice lean towards it. */
+  assessment?: string;
   /** Pipeline jobs whose results were applied (the latest few), so another device doesn't apply one twice. */
   applied?: string[];
   /**
@@ -320,6 +324,8 @@ export type SourceState = "new" | "changed" | "processed" | "failed" | "deleted"
 export interface ProcessedInfo {
   /** Separate PDF ranges already checked. More pages can be added later. */
   parts?: string[];
+  /** Its week's topics changed since: read it again, though what it gave still counts until then. */
+  stale?: true;
   fingerprint: string;
   at: number;
   units?: number;

@@ -30,7 +30,7 @@ try {
     await page.getByRole("button",{name:"Inspect sources",exact:true}).click({timeout:20000});
     const dialog=page.getByRole("dialog",{name:"Inspect sources"});
     await dialog.getByText("Source quality and reuse",{exact:true}).click();
-    const mode=dialog.getByLabel(/^Reference writing/);
+    const mode=dialog.getByLabel(/^Lesson writing/);
     if (first) {
       assert.equal(await mode.inputValue(),"balanced");
       assert.equal(await dialog.getByLabel(/^Handwriting detail/).count(),0);

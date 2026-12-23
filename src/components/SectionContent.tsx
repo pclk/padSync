@@ -15,7 +15,7 @@ const KIND_LABEL: Record<NonNullable<SectionData["kind"]>, [string, string]> = {
   notes: ["Notes", "bg-amber-50 text-amber-800"],
   summary: ["Summary", "bg-sky-50 text-sky-700"],
   review: ["Review", "bg-emerald-50 text-emerald-700"],
-  reference: ["Reference", "bg-slate-100 text-slate-500"],
+  reference: ["Lesson", "bg-slate-100 text-slate-500"],
 };
 
 export function SectionHeader({ section, index }: { section: SectionEntity; index: number }) {

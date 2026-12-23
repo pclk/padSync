@@ -7,7 +7,7 @@
         "ios/Packages/PadModel/Sources/PadModel/Cards.swift",
         "ios/Packages/PadModel/Sources/PadModel/FSRS.swift"
       ],
-      "sha256": "131fd39318521bc9af1fac999730e65d82a4e812d37f2af8365eca8f6db0f400"
+      "sha256": "dcfa0c27d0540ebb9e4e249aa59b9fee185e1cee659193cbb0ffb74140f65044"
     },
     {
       "ts": "src/lib/library.ts",
@@ -108,7 +108,7 @@
     {
       "ts": "src/lib/study-file.ts",
       "swift": "ios/Packages/PadModel/Sources/PadModel/AskBundle.swift",
-      "sha256": "fe2fedda23a4bc0c626d7360699e24d46be6da22cfdd5d85d9ebb10dd8a87a3f"
+      "sha256": "5e0685813d92a5216f268965dfe8e045c68aa2f3734aca3d3927216bf317bed0"
     },
     {
       "ts": "src/lib/html-page.ts",

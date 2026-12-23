@@ -158,7 +158,7 @@ struct MacSourceInspection: View {
             }.disabled(busy)
             if let quality = data.quality {
                 Menu("Source quality and reuse") {
-                    Picker("Reference writing", selection: Binding(get: { data.teaching ?? "balanced" },
+                    Picker("Lesson writing", selection: Binding(get: { data.teaching ?? "balanced" },
                         set: { change(["teaching": $0]) })) {
                         Text("Learning-first · more original examples").tag("learning")
                         Text("Balanced · read originals and solve").tag("balanced")

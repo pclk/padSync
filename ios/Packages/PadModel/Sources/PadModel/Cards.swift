@@ -193,7 +193,7 @@ public enum Cards {
                 out.append("The maths in the \(field) isn't closed.")
             }
         }
-        if (sourceQuote ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { out.append("No source quote: check it against the Reference.") }
+        if (sourceQuote ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { out.append("No source quote: check it against the Lesson.") }
         if (why ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { out.append("No note on what it tests.") }
         return out
     }

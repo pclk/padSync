@@ -14,7 +14,7 @@ When priorities conflict, the earlier one takes precedence.
 ### 1. Support the study task
 
 The course pipeline produces an **Overview** for questions before a lecture and a
-**Reference** for working through concepts afterwards. In Read and Recite, the
+**Lesson** for working through concepts afterwards. In Read and Recite, the
 student explains a concept back to the AI. The study record carries open questions
 and misconceptions into the next session. Check generated quotations against the
 originals so students can trace an explanation back to its source.
