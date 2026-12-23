@@ -135,6 +135,13 @@ final class FullNativeTests: XCTestCase {
         XCTAssertLessThan(elapsedMs, 50)
     }
 
+    func testMixedMathAndWidget() {
+        let widget = "```interactive\n<canvas></canvas>\n```"
+        XCTAssertEqual(MacChatAnswer.parts("$x$\n" + widget + "\n$y$"), [.text("$x$\n"), .widget(widget), .text("\n$y$")])
+        let partial = "$x$\n```interactive\n<script>"
+        XCTAssertEqual(MacChatAnswer.parts(partial), [.text(partial)])
+    }
+
     func testMacRichTextMarkdownAndMath() {
         let md = """
         # Spectral Theorem

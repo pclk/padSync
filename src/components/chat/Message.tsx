@@ -5,6 +5,7 @@ import type { SectionEntity } from "@/lib/types";
 import { editNeedsFork } from "@/lib/chat-ui";
 import { formatUsd, type turnCost } from "@/lib/chat-cost";
 import { VOICE_PATH_RE } from "@/lib/context";
+import { enhanceReply } from "@/lib/chat-prose";
 import { renderChatMarkdown, renderMarkdown } from "@/lib/markdown";
 import { WIDGET_HEIGHT, WIDGET_MAX_HEIGHT, WIDGET_THEME } from "@/lib/widget";
 import { ReturnedFiles } from "@/components/ReturnedFiles";
@@ -234,26 +235,8 @@ function MessageView({
   }, [points, reply]);
   const isStreaming = t.status === "running";
   useEffect(() => {
-    if (isStreaming) return;
-    const buttons: HTMLButtonElement[] = [];
-    body.current?.querySelectorAll("pre").forEach((pre) => {
-      const b = document.createElement("button");
-      b.textContent = "Copy";
-      b.className = "chat-code-copy";
-      b.setAttribute("aria-label", "Copy code");
-      b.onclick = () => {
-        void navigator.clipboard
-          .writeText(pre.querySelector("code")?.textContent ?? "")
-          .then(() => {
-            b.textContent = "Copied";
-            setTimeout(() => (b.textContent = "Copy"), 1500);
-          });
-      };
-      pre.append(b);
-      buttons.push(b);
-    });
-    return () => buttons.forEach((b) => b.remove());
-  }, [t.output, isStreaming]);
+    if (!isStreaming && body.current) return enhanceReply(body.current, text => navigator.clipboard.writeText(text));
+  }, [reply, isStreaming, reading]);
   // Interactive blocks (lib/widget.ts): each frame takes the height its page reports, follows the
   // app's theme, and has Reset (run it again) and Code (show what it runs).
   useEffect(() => {
@@ -469,6 +452,7 @@ function MessageView({
           {reading && (reply || !hintTurn) && (
             <div
               ref={body}
+              data-streaming={isStreaming || undefined}
               className="prose-pad chat-prose break-words"
               dangerouslySetInnerHTML={{ __html: renderChatMarkdown(reply, { streaming: t.status === "running" }) }}
             />

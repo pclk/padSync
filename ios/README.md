@@ -8,7 +8,7 @@ the Mac.
 
 Start with [the iOS app chapter](../docs/developer/06-ios.md) for PencilKit,
 printed layouts, offline packs and recovery. The app uses WebKit in limited
-places, including recovery from older builds and isolated course previews.
+places, including recovery from older builds and isolated course previews and chat replies.
 The renderer under `ios/PadSync/Renderer/` ships with the Mac.
 
 ## Build and run
@@ -18,12 +18,13 @@ Accounts**. Run commands from the repository root.
 
 ```bash
 brew install xcodegen
+npm ci
 (cd ios && xcodegen)
 open ios/PadSync.xcodeproj
 ```
 
 Choose the PadSync scheme and an iPad or iPhone simulator, then press ⌘R.
-Regenerate the project after pulling changes to its sources or `ios/project.yml`.
+Regenerate the project after pulling changes to its sources, `ios/project.yml` or the shared chat renderer. XcodeGen builds the offline reader with Node.
 
 ## Install on a device
 

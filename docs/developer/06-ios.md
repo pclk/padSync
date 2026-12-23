@@ -11,8 +11,7 @@ The app owns its [[SQLite|sqlite]] database and offline queues through [[GRDB|gr
 Safari can clear the web [[PWA|pwa]]'s storage independently.
 
 Printed pages use shared [[layout artifacts|artifact]] or native layouts.
-[[WebKit|wkwebview]] handles legacy data import and isolated course previews
-and activities.
+[[WebKit|wkwebview]] handles legacy data import, isolated course previews and activities, and rich chat replies.
 
 ## How the app is put together
 
@@ -147,9 +146,9 @@ Markdown, [[KaTeX|katex]] maths, code, study blocks and HTML pages.
 Reveals never move a page, on the Mac or the iPad: answers, reasons, definitions and HTML fold-outs
 open in a card over the page, so ink written beside them stays attached (plan step 4.0).
 
-Everything else that isn't printed on a page (card faces, the reply viewer, solutions) uses the
-native **flow renderer**, `Render/RichText.swift`: the same Markdown dialect, with maths typeset by
-SwiftMath (pinned to a commit) and padSync's colour macros.
+Card faces and solutions use the native **flow renderer** in `Render/RichText.swift`, with
+SwiftMath and padSync's colour macros. Rich chat answers use the same offline reader as the Mac.
+`Chat/ChatAnswer.swift` keeps plain replies native and falls back to the flow renderer if the reader fails.
 
 PDF pages are drawn by PDFKit from bytes fetched through `/api/pdfs` and cached on disk
 (`PDFStore.swift`; the files themselves, `PDFFiles` in PadData). Rasters are capped in size, since a tall page at high resolution can exhaust

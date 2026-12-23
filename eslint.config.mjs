@@ -21,6 +21,7 @@ export default defineConfig([
     ".next/**",
     "mac/build/**",
     "mac/MarkdownReader/**",
+    "{ios,mac}/ChatReader/**",
     "**/.build/**",
   ]),
 ]);

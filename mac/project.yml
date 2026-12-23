@@ -2,7 +2,7 @@
 # project itself is not committed. See mac/README.md and docs/mac-app-plan.md.
 name: PadSyncMac
 options:
-  preGenCommand: node reader/build.mjs
+  preGenCommand: node reader/build.mjs && node ../scripts/build-chat-reader.mjs
   bundleIdPrefix: com.weiheng
   deploymentTarget:
     macOS: "15.0"
@@ -26,8 +26,12 @@ targets:
     type: application
     platform: macOS
     sources:
+      - path: ChatReader
+        type: folder
+        buildPhase: resources
       - path: ../src/notebook/Notebook.xcassets
       - path: PadSyncMac
+      - path: ../ios/PadSync/Chat/ChatAnswer.swift
       - path: ../ios/PadSync/Library/HandwritingReview.swift
       - path: ../ios/PadSync/Settings/NotebookConnection.swift
       - path: ../docs/developer
@@ -92,6 +96,7 @@ targets:
     platform: macOS
     sources:
       - path: PadSyncMacTests
+      - path: ../ios/PadSyncTests/ChatAnswerTests.swift
     dependencies:
       - target: PadSyncMac
       - package: GRDB
