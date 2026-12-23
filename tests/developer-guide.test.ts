@@ -2,6 +2,8 @@ import { readdir, readFile } from "node:fs/promises";
 import { expect, it } from "vitest";
 import { loadGuide } from "@/components/doc/guide";
 
+const guide = loadGuide();
+
 it("keeps the bundled Mac chapter titles and the web guide's navigation in sync", async () => {
   const files = (await readdir("docs/developer")).filter((file) => file.endsWith(".md")).sort();
   const titles: string[] = [];
@@ -12,7 +14,7 @@ it("keeps the bundled Mac chapter titles and the web guide's navigation in sync"
     if (/^\d+-/.test(file)) titles.push(heading.slice(2));
   }
 
-  const { chapters, parts } = await loadGuide();
+  const { chapters, parts } = await guide;
   expect(chapters.map((c) => c.title)).toEqual([...titles, "Glossary"]);
   expect(parts).toHaveLength(chapters.length);
   for (const [index, chapter] of chapters.entries()) {
@@ -22,7 +24,7 @@ it("keeps the bundled Mac chapter titles and the web guide's navigation in sync"
 });
 
 it("resolves internal guide links in both the web and Mac readers", async () => {
-  const { chapters, parts } = await loadGuide();
+  const { chapters, parts } = await guide;
   const html = parts.join("\n");
   // MacGuide handles chapter fragments only, deriving them from the bundled titles.
   // The web glossary is generated, so it has no corresponding Mac chapter.
@@ -38,7 +40,7 @@ it("resolves internal guide links in both the web and Mac readers", async () => 
 
 it("ships every guide illustration with a description, dimensions and a resolved asset URL", async () => {
   const { resolveFigures } = await import("@/components/doc/DocFigures");
-  const { parts } = await loadGuide();
+  const { parts } = await guide;
   const html = parts.join("\n");
   const files = (await readdir("docs/developer/figures")).filter((name) => name.endsWith(".svg"));
   const referenced = Array.from(html.matchAll(/data-figure="figures\/([^"]+)"/g), (match) => match[1]);

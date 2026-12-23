@@ -1,4 +1,4 @@
-// The Mac app makes canonical layout artifacts (docs/native-app-plan.md §6.2, step 4.3) and the
+// The Mac app makes canonical layout artifacts (native app plan §6.2, step 4.3) and the
 // native iPad draws them: a padSync HTML page imported in the Mac's browser; the real Mac app
 // (a Debug build from mac/, signed in to the same local Worker) lays it out with WebKit and uploads
 // its vector PDF and geometry; the native iPad opening the notebook draws the Mac's artifact, not
@@ -24,8 +24,8 @@ function appPath() {
   if (process.env.MAC_APP) return process.env.MAC_APP;
   const app = path.join(root, "mac/build/Build/Products/Debug/padSync.app");
   if (!existsSync(app) || process.env.REBUILD_MAC) {
-    execFileSync("xcodegen", [], { cwd: path.join(root, "mac"), stdio: "ignore" });
-    execFileSync(path.join(root, "scripts/apple-build.sh"), ["-project", "PadSyncMac.xcodeproj", "-scheme", "PadSyncMac", "-configuration", "Debug", "-derivedDataPath", "build", "-destination", "platform=macOS", "build"], { cwd: path.join(root, "mac"), stdio: "ignore" });
+    execFileSync(process.execPath, [path.join(root, "scripts/xcodegen-if-stale.mjs"), "mac"], { cwd: root, stdio: "ignore" });
+    execFileSync(path.join(root, "scripts/apple-build.sh"), ["-project", "PadSyncMac.xcodeproj", "-scheme", "PadSyncMac", "-configuration", "Debug", "-derivedDataPath", "build", "-destination", "platform=macOS", "ONLY_ACTIVE_ARCH=YES", "ARCHS=arm64", "COMPILER_INDEX_STORE_ENABLE=NO", "DEBUG_INFORMATION_FORMAT=dwarf", "build"], { cwd: path.join(root, "mac"), stdio: "ignore" });
   }
   return app;
 }
@@ -53,7 +53,7 @@ try {
     env: { ...process.env, PADSYNC_TEST_BASE_URL: h.macBase, PADSYNC_TEST_SESSION: h.session, PADSYNC_BRIDGE_CONFIG: path.join(h.work, "bridge.json") },
     stdio: ["ignore", "ignore", process.env.DEBUG ? "inherit" : "ignore"],
   });
-  const up = await until(() => ctl("/health").then((x) => x.ok).catch(() => false), 30_000);
+  const up = await until(() => ctl("/health").then((x) => x.ok).catch(() => false), 30_000, 25);
   check(!!up, "the Mac app is up");
   await ctl("/action", { type: "open", path: `/notebook?id=${notebook}` });
   const can = await until(() => inApp(`return typeof window.padsyncProduceArtifacts === "function" && !!window.webkit?.messageHandlers?.padsyncMacArtifact`).catch(() => false), 40_000);

@@ -10,7 +10,8 @@ V=.claude/skills/verify/scripts/verify.mjs
 node $V                        # the plan: each check, why it was chosen (files), its rough minutes
 node $V --run                  # the change's own checks: no simulator, second device or Mac window
 node $V --run --only dev:ink   # one device check, when the change alters what it tests
-node $V --run --only ios-unit --test InkTilesTests   # one Swift test class (or Class/testName; mac-unit too)
+node $V --run --only ios-unit --test InkTilesTests   # one Swift test class (or Class/testName, or auto; mac-unit too)
+node $V --run --only ios-ui                          # opt-in PadSyncUITests (PadSyncUI scheme)
 node $V --run --full           # everything the files map to: only when the owner asks for it
 ```
 
@@ -33,19 +34,30 @@ browser batches, three Apple builds and three Vitest batches while the Mac has r
 which check didn't run. A run with both kinds of device check does its browser
 checks in the simulator lane, so it queues once. Before using a historical checkout, read
 `scripts/two-device/README.md` under “Sharing the Mac across worktrees”.
-The verifier runs up to four local checks at once, then the native
-scenarios in sequence, then up to two browser checks at once. `PADSYNC_VERIFY_SERIAL=1`
-reduces both pools to one. Use `scripts/apple-build.sh` for scripted Xcode builds.
+The verifier runs up to four local Node checks at once alongside a separate Apple build queue
+(so Apple build slots never stall fast checks), then native scenarios in sequence, then browser
+checks in parallel through `scripts/two-device/suite.mjs` against a single direct-Miniflare Worker.
+`PADSYNC_VERIFY_SERIAL=1` reduces both pools to one. Use `scripts/apple-build.sh` for scripted Xcode builds.
 
 ## What it doesn't repeat
 
-Passes from the last 24 hours are kept in `~/.padsync/verified`, for every worktree on this Mac.
+Passes from the last 24 hours are kept in `~/.padsync/verified` (merge-survival) and
+`~/.padsync/verified-subsys` (O(1) per-subsystem content-addressed hashes), for every worktree on
+this Mac. Built `out/`, iOS simulator `padSync.app`, and Mac `padSync.app` artifacts are APFS-cloned
+through `~/.padsync/build-cache` (4 GB LRU cap).
 
-- **Identical code:** a check that passed on exactly these files isn't run again, including after a commit, or in a merge worktree. A pass counts only if no file changed while the check ran.
+- **Identical code:** a check whose subsystem hash matches isn't run again, including after a commit,
+  with `--files`, or in a merge worktree. A pass counts only if no file changed while the check ran.
+- **Fast web builds & lint:** quick `build` runs with `PADSYNC_FAST_BUILD=1` (tagged separately from
+  prod builds) and restores `out/` from cache when unchanged; quick `lint` runs cached `eslint` on
+  changed JS/TS files only when config and lockfiles are untouched.
+- **Static import graph:** `unit-related` follows bounded depth-2 runtime imports (skipping comments
+  and `import type`/`export type`) instead of basename matching; `--test auto` does declaration-based
+  selection for `ios-unit` and `mac-unit`.
 - **`main` moved:** if none of the files that differ is one this change touches (docs aside), passes still count. Only checks that read what `main` changed run again (`recheck` in the rules): the typecheck for TypeScript, `ios-build` or `mac-build` for Swift. A change to a file every check runs on (`rerunAll`: lockfiles, build settings, the device harness) voids the passes.
-- **Older runs:** a new run stops an earlier one from the same worktree if the code has changed since and the new run includes all of its checks. The stopped run exits 1 and says so.
+- **Older runs:** a new run stops an older one from the same worktree if the code has changed since and the new run includes all of its checks. The stopped run exits 1 and says so.
 
-Reused checks show `reused: true` and when they passed. Say so when you report. A check named with `--only` or `--include` always runs, and so does everything with `--fresh`, `--headed`, `SHOTS` or `TEST_RUNNER_*`. The build always runs before a two-device check.
+Reused checks show `reused: true` and when they passed. Say so when you report. A check named with `--only` or `--include` always runs, and so does everything with `--fresh`, `--headed`, `SHOTS` or `TEST_RUNNER_*`. `build` stays in the plan before two-device checks and restores `out/` from cache when its input hash matches (rebuild with `--fresh` or `--only build`).
 
 ## How it chooses
 

@@ -46,7 +46,7 @@ try {
       size: bytes.length, fingerprint: doc.slice("source-".length), modifiedAt: now, addedAt: now, seenAt: now }),
   ] }) });
 
-  if (!existsSync(path.join(ios, "PadSync.xcodeproj"))) execFileSync("xcodegen", { cwd: ios, stdio: "inherit" });
+  execFileSync(process.execPath, [path.join(repo, "scripts/xcodegen-if-stale.mjs"), "ios"], { cwd: repo, stdio: "inherit" });
   const env = {
     ...process.env,
     TEST_RUNNER_PADSYNC_TEST_BASE_URL: BASE,
@@ -58,12 +58,17 @@ try {
   const log = path.join(work, "xcodebuild.log");
   console.log(`xcodebuild log: ${log}`);
   const derived = path.join(ios, "build");
-  xcode = spawn("sh", ["-c", `exec "${repo}/scripts/apple-build.sh" test -parallel-testing-enabled NO -project PadSync.xcodeproj -scheme PadSync -derivedDataPath "${derived}" -destination "platform=iOS Simulator,id=${sim.udid}" CODE_SIGNING_ALLOWED=NO -only-testing:PadSyncTests/NativeWebSyncTests > "${log}" 2>&1`], { cwd: ios, env, stdio: "ignore" });
+  if (process.env.PADSYNC_IOS_TESTS_BUILT !== "1") {
+    const buildLog = path.join(work, "xcodebuild-build.log");
+    console.log(`xcodebuild build log: ${buildLog}`);
+    execFileSync("sh", ["-c", `exec "${repo}/scripts/apple-build.sh" build-for-testing -project PadSync.xcodeproj -scheme PadSync -derivedDataPath "${derived}" -destination "platform=iOS Simulator,id=${sim.udid}" ONLY_ACTIVE_ARCH=YES ARCHS=arm64 COMPILER_INDEX_STORE_ENABLE=NO CODE_SIGNING_ALLOWED=NO > "${buildLog}" 2>&1`], { cwd: ios, env, stdio: "ignore" });
+  }
+  xcode = spawn("sh", ["-c", `exec "${repo}/scripts/apple-build.sh" test-without-building -parallel-testing-enabled NO -project PadSync.xcodeproj -scheme PadSync -derivedDataPath "${derived}" -destination "platform=iOS Simulator,id=${sim.udid}" -only-testing:PadSyncTests/NativeWebSyncTests > "${log}" 2>&1`], { cwd: ios, env, stdio: "ignore" });
   const finished = new Promise((done) => xcode.on("exit", (code) => done(code)));
 
   // 1. The stroke: the same entity on the Mac, live.
   const strokeFile = path.join(coord, "stroke-id");
-  const built = await until(() => existsSync(strokeFile) || xcode.exitCode !== null, 15 * 60_000);
+  const built = await until(() => existsSync(strokeFile) || xcode.exitCode !== null, 15 * 60_000, 25);
   const id = existsSync(strokeFile) ? readFileSync(strokeFile, "utf8").trim() : null;
   check(!!built && !!id, "the native test drew and synced a stroke", id ?? `xcodebuild exited ${xcode.exitCode}`);
   if (id) {

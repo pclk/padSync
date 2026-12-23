@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { error, json, type Area, type RoomContext } from "./types";
 
-// Canonical layout artifacts (docs/native-app-plan.md §6.2, step 4.3): for one layout revision of a
+// Canonical layout artifacts (native app plan §6.2, step 4.3): for one layout revision of a
 // section's printed content (src/lib/layout-revision.ts), the vector PDF its first producer drew and
 // the geometry that goes with it (heights, block tops, tap regions, text runs). Every device with ink
 // on that revision draws this one, so handwriting stays where it was written.

@@ -1,4 +1,4 @@
-// The ported-files manifest (docs/native-app-plan.md §3.1): each TypeScript file with a Swift twin
+// The ported-files manifest (native app plan §3.1): each TypeScript file with a Swift twin
 // is listed in ios/Packages/PORTED.json with the hash of the version the twin was checked against.
 // A change to a listed TS file fails this check until the manifest is bumped in the same PR — the
 // nudge to update (and re-review) the Swift port, which goldens alone miss for a new branch no

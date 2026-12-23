@@ -3,7 +3,7 @@ import { compareMetrics, conceptReport, coverageOf, leadsFor, metricsOf, reading
 import type { PageUnit } from "../bridge/pages";
 import type { Composed } from "../bridge/compose";
 
-// What a course run made and took out (bridge/report.ts, docs/course-generation-plan.md 0.1, 1.1, 2.1).
+// What a course run made and took out (bridge/report.ts, course generation plan 0.1, 1.1, 2.1).
 
 const unit = (id: string, o: Partial<PageUnit> = {}): PageUnit => ({
   id, kind: "passage", concepts: ["C1"], quote: "word ".repeat(100).trim(), sourceId: "s", sourceName: "Notes.pdf", sourcePath: "Week 1/Notes.pdf", sourceClass: "readable", ...o,

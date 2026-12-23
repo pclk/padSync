@@ -42,18 +42,25 @@ runs the unit tests that import the changed files and compiles the app they
 belong to. It never waits for a simulator, a second device or a Mac window.
 The device checks for those files are listed as `optional`. Run one of them by
 name if the change alters the behaviour it tests. `--test` narrows the iOS or
-Mac tests to one class. `--full` runs everything, and is for when the owner
-asks for it.
+Mac tests to one class (`--test auto` picks classes from changed Swift
+declarations); `--only ios-ui` runs `PadSyncUITests` on the `PadSyncUI` scheme.
+`--full` runs everything, and is for when the owner asks for it.
 
 `--only` restricts the plan to named checks and `--include` adds checks. Repeat `--skip` for each unwanted check or
 supply a comma-separated list. Scenarios marked `worker` also require a
-site build and a private Worker. See `.claude/skills/verify/verify-rules.json`.
+site build (restored from the APFS cache when unchanged, or built with
+`PADSYNC_FAST_BUILD=1`) and a private direct-Miniflare Worker. See
+`.claude/skills/verify/verify-rules.json`.
 
-Passes from the last 24 hours count in any worktree on the Mac. A check that
-passed on identical code is skipped, so committing repeats nothing. After
-`main` moves under files the change doesn't touch, only checks that read what
-`main` changed run again, such as the typecheck. Starting a run after an edit
-stops the older run it replaces. Pass `--fresh` to repeat everything.
+Passes from the last 24 hours count in any worktree on the Mac (both
+per-subsystem content-addressed hits in `~/.padsync/verified-subsys` and
+merge-survival checks in `~/.padsync/verified`). Built `out/` and `.app`
+bundles are APFS-cloned through `~/.padsync/build-cache` (4 GB LRU). Fast Node
+checks run up to four at a time separately from the Apple compile lock.
+Performance microbenchmarks are gated behind `PADSYNC_RUN_BENCHMARKS=1`.
+After `main` moves under files the change doesn't touch, only checks that read
+what `main` changed run again, such as the typecheck. Starting a run after an
+edit stops the older run it replaces. Pass `--fresh` to repeat everything.
 
 | Change | What to run and look for |
 | --- | --- |
@@ -113,11 +120,13 @@ The server keeps state under the ignored `.cloudflare` directory inside `worker/
 Restart it after rebuilding. Plain Vite development can drop socket upgrades.
 Polling can still deliver saved rows while live strokes never appear.
 
-`scripts/two-device/suite.mjs` runs the scenarios in order, sharing a Chromium
-process. Each gets fresh contexts so a [[service worker|service-worker]] from an earlier
-build cannot affect the result. The runner stops at the first failure and
-prints the rerun command. `HEADED=1` shows the browsers. Scenarios with
-screenshot support write to `SHOTS=<dir>`.
+`scripts/two-device/suite.mjs` runs the scenarios in parallel (default
+`PADSYNC_E2E_CONCURRENCY=4`, `PADSYNC_E2E_SW_CONCURRENCY=2`), sharing one Chromium
+process and one direct-Miniflare Worker. Each scenario runs in its own isolated
+`test-*` room with fresh contexts so a [[service worker|service-worker]] from an
+earlier build cannot affect the result. When all scenarios finish, the runner
+prints a timing summary and rerun command for any failures. `HEADED=1` shows the
+browsers. Scenarios with screenshot support write to `SHOTS=<dir>`.
 
 | Scenarios | What must travel between clients |
 | --- | --- |
@@ -281,8 +290,7 @@ comparability warning for heat and battery.
 For a repeatable web benchmark use a production build and a separate local
 Worker. The script seeds its own data and times user actions. Set
 `BENCH_PORT` if port 8791 is in use. Compare like-for-like runs and record
-the conditions and results alongside `PERF_LEDGER.md` and
-`docs/performance-plan.md`.
+the conditions and results in `PERF_LEDGER.md`.
 
 ```bash
 npm run build
@@ -395,6 +403,8 @@ node .claude/skills/ship/scripts/ship.mjs --targets worker,mac --config Release
 
 For planned work, keep the acceptance criteria, changed files, checks and
 observed results together in the relevant plan. Leave physical-device,
-credentialled or live-model checks pending until someone runs them.
+credentialled or live-model checks pending until someone runs them, and list
+them in `docs/owner-checks.md`. Remove a plan once it is built: its reasons
+belong in the guide and git keeps the rest.
 Use [History and decisions](#md-history-and-decisions) for the rationale
 behind past designs and update the matching chapter when behaviour changes.

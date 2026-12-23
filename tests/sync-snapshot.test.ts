@@ -81,9 +81,26 @@ describe("snapshots", () => {
 
   it("switches a device far behind from pages to a snapshot from its cursor", async () => {
     // Still more than SNAPSHOT_GAP behind after the first page.
+    // RoomCore initializes SYNC_SCHEMA in its constructor with cachedHead=null, so seeding directly
+    // before the first sync avoids 25 HTTP/Zod round trips while exercising the real pull/snapshot path.
     const total = SNAPSHOT_GAP + 5000;
-    for (let i = 0; i < total; i += 1000) {
-      await pushFromMac(Array.from({ length: Math.min(1000, total - i) }, (_, j) => row(`r${i + j}`, String(i + j).padStart(6, "0"), { data: {} })));
+    api.sql("begin");
+    try {
+      for (let i = 0; i < total; i += 500) {
+        const n = Math.min(500, total - i);
+        const placeholders = Array.from({ length: n }, () => "(?,'stroke','nb','s1','{}',?,0,?)").join(",");
+        const binds: (string | number)[] = [];
+        for (let j = 0; j < n; j++) {
+          const idx = i + j;
+          binds.push(`r${idx}`, stamp(String(idx).padStart(6, "0")), idx + 1);
+        }
+        api.sql(`insert into entities (id, kind, notebook_id, parent_id, data, hlc, deleted, seq) values ${placeholders}`, ...binds);
+      }
+      api.sql("insert into meta (key, value) values ('head', ?) on conflict(key) do update set value = excluded.value", total);
+      api.sql("commit");
+    } catch (e) {
+      api.sql("rollback");
+      throw e;
     }
     await setMeta("cursor", 0);
     expect(await snapshotOnce()).toBeNull();

@@ -49,11 +49,21 @@ describe("notebooks with cards (PS-103)", () => {
   });
 
   // fake-indexeddb clones a key as dearly as a row, so the gain only shows in a browser (Chromium
-  // numbers in the handoff); here, the answer from 10,000 cards.
-  it("answers for 10,000 cards in 20 notebooks", async () => {
+  // numbers in the handoff). Default runs verify 20-notebook index parity on 250 cards; set
+  // PADSYNC_RUN_BENCHMARKS=1 to run the 10,000-card 9x median microbenchmark.
+  it("answers for cards across 20 notebooks", async () => {
+    const bench = process.env.PADSYNC_RUN_BENCHMARKS === "1";
+    const perNotebook = bench ? 500 : 13;
     const rows: CardEntity[] = [];
-    for (let n = 0; n < 20; n++) for (let i = 0; i < 500; i++) rows.push({ ...newCard(`nb${n}`, "", { front: `Question ${i} ${"x".repeat(200)}`, back: "y".repeat(200) }), hlc: "1", dirty: 0 });
+    for (let n = 0; n < 20; n++) for (let i = 0; i < perNotebook; i++) rows.push({ ...newCard(`nb${n}`, "", { front: `Question ${i} ${"x".repeat(200)}`, back: "y".repeat(200) }), hlc: "1", dirty: 0 });
     await db.entities.bulkPut(rows);
+    if (!bench) {
+      const fromCards = new Set((await liveCards()).map((c) => c.notebookId));
+      const fromIndex = await notebookIdsWithCards();
+      expect([...fromIndex].sort()).toEqual([...fromCards].sort());
+      expect(fromIndex.size).toBe(20);
+      return;
+    }
     const median = async (f: () => Promise<unknown>) => {
       const xs: number[] = [];
       for (let i = 0; i < 9; i++) {

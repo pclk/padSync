@@ -1,4 +1,4 @@
-// Fails when the committed golden fixtures (docs/native-app-plan.md step 0.3) differ from what the
+// Fails when the committed golden fixtures (native app plan step 0.3) differ from what the
 // TypeScript produces now: regenerates them into a temp tree and compares byte for byte, so a TS
 // change that alters a ported module's output can't land without updated goldens (and Swift).
 import { execFileSync } from "node:child_process";
@@ -20,8 +20,9 @@ const same = (x, y) => {
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
 const committed = path.join(root, "ios/Packages/PadModel/Tests/PadModelTests/Golden");
 const fresh = mkdtempSync(path.join(tmpdir(), "padsync-golden-"));
+const vitest = path.join(root, "node_modules/.bin/vitest");
 try {
-  execFileSync("npx", ["vitest", "run", "--config", "vitest.golden.config.mts"], { cwd: root, stdio: "inherit", env: { ...process.env, GOLDEN_OUT: fresh } });
+  execFileSync(vitest, ["run", "--config", "vitest.golden.config.mts"], { cwd: root, stdio: "inherit", env: { ...process.env, TZ: "Asia/Singapore", GOLDEN_OUT: fresh } });
   const a = readdirSync(committed).filter((f) => f.endsWith(".json")).sort();
   const b = readdirSync(fresh).filter((f) => f.endsWith(".json")).sort();
   const problems = [];

@@ -7,11 +7,10 @@ import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildAgentPrompt, prepareJobDir, runAgent, sweepStaleJobDirs, withJobDir } from "../bridge/lib.ts";
 
-let root: string;
-beforeEach(async () => { root = await realpath(await mkdtemp(join(tmpdir(), "sol-review-"))); });
-afterEach(async () => { await rm(root, { recursive: true, force: true }); });
-
 describe("additional job directory coverage", () => {
+  let root: string;
+  beforeEach(async () => { root = await realpath(await mkdtemp(join(tmpdir(), "sol-review-"))); });
+  afterEach(async () => { await rm(root, { recursive: true, force: true }); });
   it("canonicalizes a symlinked temp root, including spaces", async () => {
     const target = join(root, "real temp");
     const alias = join(root, "alias temp");
@@ -79,7 +78,8 @@ describe("additional job directory coverage", () => {
 
 // Regression: SIGTERM exits while claim is in flight, abandoning a server-claimed job.
 // Fixed: shutdown waits for the in-flight claim and reports the returned job as stopped.
-it("reports a job claimed during shutdown before exiting", async () => {
+it.concurrent("reports a job claimed during shutdown before exiting", async () => {
+  const dir = await realpath(await mkdtemp(join(tmpdir(), "sol-review-claim-")));
   let claimed!: () => void;
   const claimSeen = new Promise<void>((r) => { claimed = r; });
   let updates = 0;
@@ -91,7 +91,7 @@ it("reports a job claimed during shutdown before exiting", async () => {
       claimed(); // Model a committed claim whose response has not reached the bridge.
       setTimeout(() => res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ job: {
         id: "claimed", agent: "claude", question: "Q", context: "private", image: null,
-      } })), 200);
+      } })), 100);
     } else {
       updates++;
       res.writeHead(200, { "content-type": "application/json" }).end('{"status":"error","cancelled":false}');
@@ -100,10 +100,10 @@ it("reports a job claimed during shutdown before exiting", async () => {
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
   const addr = server.address() as { port: number };
-  const cfg = join(root, "bridge.json");
-  await writeFile(cfg, JSON.stringify({ server: `http://127.0.0.1:${addr.port}`, token: "test", agents: ["claude"], claudeBin: process.execPath }));
+  const cfg = join(dir, "bridge.json");
+  await writeFile(cfg, JSON.stringify({ server: `http://127.0.0.1:${addr.port}`, token: "test", agents: ["claude"], claudeBin: process.execPath, speech: false }));
   const child = spawn(process.execPath, [resolve("bridge/padsync-bridge.ts"), "run"], {
-    env: { ...process.env, TMPDIR: root, PADSYNC_BRIDGE_CONFIG: cfg, PADSYNC_SERVER: "", PADSYNC_TOKEN: "" }, stdio: "ignore",
+    env: { ...process.env, TMPDIR: dir, PADSYNC_BRIDGE_CONFIG: cfg, PADSYNC_SERVER: "", PADSYNC_TOKEN: "" }, stdio: "ignore",
   });
   const exited = once(child, "exit");
   try {
@@ -115,13 +115,15 @@ it("reports a job claimed during shutdown before exiting", async () => {
     child.kill("SIGKILL");
     server.closeAllConnections();
     await new Promise<void>((r) => server.close(() => r()));
+    await rm(dir, { recursive: true, force: true });
   }
 });
 
 // Regression: a hung progress request used to hold shutdown past its 10 s hard exit, so the
 // "bridge stopped" report was never sent.
-it("reports the job and exits 0 on SIGTERM even while a progress request hangs", async () => {
-  const fake = join(root, "fake-claude.mjs");
+it.concurrent("reports the job and exits 0 on SIGTERM even while a progress request hangs", async () => {
+  const dir = await realpath(await mkdtemp(join(tmpdir(), "sol-review-hang-")));
+  const fake = join(dir, "fake-claude.mjs");
   await writeFile(fake, `#!/usr/bin/env node
 if (process.argv.includes("--version")) { console.log("1"); process.exit(0); }
 console.log(JSON.stringify({ type: "assistant", message: { content: [{ type: "text", text: "thinking" }] } }));
@@ -146,10 +148,10 @@ setTimeout(() => {}, 60000);
   });
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
-  const cfg = join(root, "bridge.json");
-  await writeFile(cfg, JSON.stringify({ server: `http://127.0.0.1:${(server.address() as { port: number }).port}`, token: "t", agents: ["claude"], claudeBin: fake }));
+  const cfg = join(dir, "bridge.json");
+  await writeFile(cfg, JSON.stringify({ server: `http://127.0.0.1:${(server.address() as { port: number }).port}`, token: "t", agents: ["claude"], claudeBin: fake, speech: false }));
   const child = spawn(process.execPath, [resolve("bridge/padsync-bridge.ts"), "run"], {
-    env: { ...process.env, TMPDIR: root, PADSYNC_BRIDGE_CONFIG: cfg, PADSYNC_SERVER: "", PADSYNC_TOKEN: "" }, stdio: "ignore",
+    env: { ...process.env, TMPDIR: dir, PADSYNC_BRIDGE_CONFIG: cfg, PADSYNC_SERVER: "", PADSYNC_TOKEN: "", PADSYNC_BRIDGE_FLUSH_MS: "20" }, stdio: "ignore",
   });
   try {
     await progress;
@@ -159,10 +161,11 @@ setTimeout(() => {}, 60000);
     expect((await exited)[0]).toBe(0);
     expect(Date.now() - started).toBeLessThan(9000);
     expect(finals).toEqual([expect.objectContaining({ status: "error", error: expect.stringMatching(/bridge was stopped/) })]);
-    expect((await readdir(root)).filter((n) => n.startsWith("padsync-job-"))).toEqual([]);
+    expect((await readdir(dir)).filter((n) => n.startsWith("padsync-job-"))).toEqual([]);
   } finally {
     child.kill("SIGKILL");
     server.closeAllConnections();
     await new Promise<void>((r) => server.close(() => r()));
+    await rm(dir, { recursive: true, force: true });
   }
 });

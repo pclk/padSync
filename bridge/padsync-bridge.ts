@@ -121,6 +121,10 @@ const MAX_BACKOFF_MS = 60_000;
 const SLOW_CLAIM_MS = 2000;
 // How often new text goes to padSync while the agent writes (only the new part is sent).
 const FLUSH_MS = envMs("PADSYNC_BRIDGE_FLUSH_MS", 250);
+const FINAL_RETRY_MS = envMs("PADSYNC_BRIDGE_FINAL_RETRY_MS", 1000);
+const CONTROL_RETRY_MS = envMs("PADSYNC_BRIDGE_RETRY_MS", 2000);
+const PIPELINE_POLL_MS = process.env.PADSYNC_BRIDGE_RETRY_MS ? envMs("PADSYNC_BRIDGE_RETRY_MS", 3000) : undefined;
+const PROGRESS_MS = envMs("PADSYNC_BRIDGE_PROGRESS_MS", 1000);
 /** Sentences of a dialogue reply voiced ahead of the device; it asks for any beyond these itself. */
 const VOICE_AHEAD_MAX = 12;
 // padSync's choice, from each claim (its performance preset): Saver sends less often, Fast more.
@@ -176,7 +180,7 @@ async function setup() {
   console.log(`Saved ${configPath()} (mode 600). Token works: device "${me.device.name}".`);
 }
 
-/** `status --json`: what the Mac app's menu-bar item shows (docs/mac-app-plan.md, 4.4). No token,
+/** `status --json`: what the Mac app's menu-bar item shows (docs/developer/06-mac-app.md). No token,
  *  only whether one is set and works. */
 async function statusJson() {
   const cfg = await loadConfig();
@@ -412,11 +416,11 @@ async function handleSourcesJob(api: BridgeApi, cfg: BridgeConfig, job: ClaimedJ
     // The report as scan.json, never as JSON cut short in the output. Retried if the Worker can't
     // take it right now; never turned into an error.
     const final = scanUpdate(report, MAX_OUTPUT);
-    await deliverFinal(api, job.id, final, { signal: shutdown.signal }).catch((e: Error) => log(`job ${job.id}: couldn't deliver the scan: ${e.message}`));
+    await deliverFinal(api, job.id, final, { signal: shutdown.signal, delayMs: FINAL_RETRY_MS }).catch((e: Error) => log(`job ${job.id}: couldn't deliver the scan: ${e.message}`));
   } catch (e) {
     log(`job ${job.id}: sources failed: ${(e as Error).message}`);
     if (abort.signal.aborted && !shutdown.signal.aborted) return; // cancelled in padSync
-    await deliverFinal(api, job.id, { status: "error", error: (e as Error).message }, { signal: shutdown.signal }).catch(() => {});
+    await deliverFinal(api, job.id, { status: "error", error: (e as Error).message }, { signal: shutdown.signal, delayMs: FINAL_RETRY_MS }).catch(() => {});
   } finally {
     progress.stop();
     shutdown.signal.removeEventListener("abort", onShutdown);
@@ -469,7 +473,7 @@ function progressReporter(api: BridgeApi, jobId: string, abort: AbortController)
       busy = false;
     }
   };
-  const timer = setInterval(() => void tick(), 1000);
+  const timer = setInterval(() => void tick(), PROGRESS_MS);
   return {
     route(l: string) {
       routing = l;
@@ -563,7 +567,7 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
         abort.signal.throwIfAborted();
         if (!await refresh()) {
           abort.signal.throwIfAborted();
-          await sleep(2000);
+          await sleep(CONTROL_RETRY_MS);
           continue;
         }
         if (control.paused && !loggedPause) log("job " + job.id + ": paused by user; waiting for Resume");
@@ -582,7 +586,7 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
           progress.route("Usage paused · " + exhausted() + " limit reached. Raise it in the run controls.");
           await sendUsage();
         }
-        await sleep(2000);
+        await sleep(CONTROL_RETRY_MS);
       } while (true);
       return control;
     };
@@ -746,6 +750,7 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
       control.routing, catalog.accounts, job.subagents?.disabled, req.roles);
     resume = await resumablePipeline({
       choices, attempt, meter, progress: progress.route, signal: abort.signal,
+      ...(PIPELINE_POLL_MS !== undefined ? { pollMs: PIPELINE_POLL_MS } : {}),
       directory: join(dirname(configPath()), "pipeline-checkpoints", id),
       route: async () => {
         await controls(true);
@@ -822,7 +827,7 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
     await reporting;
     const names = new Map((req.sources ?? []).map((s) => [s.id, s.name]));
     // A course's whole run: retried until the Worker has it, and never reported as an error after it finished.
-    const delivered = await deliverFinal(api, job.id, { output: resultSummary(result, names), status: "done", files: [{ path: "result.json", mime: "application/json", text: JSON.stringify({ ...result, ...(control.routing ? { routing: control.routing } : {}), tokenUsage: meter.result() }) }] }, { signal: shutdown.signal, attempts: 9 })
+    const delivered = await deliverFinal(api, job.id, { output: resultSummary(result, names), status: "done", files: [{ path: "result.json", mime: "application/json", text: JSON.stringify({ ...result, ...(control.routing ? { routing: control.routing } : {}), tokenUsage: meter.result() }) }] }, { signal: shutdown.signal, attempts: 9, delayMs: FINAL_RETRY_MS })
       .then(() => true, (e: Error) => (log(`job ${job.id}: couldn't deliver the result: ${e.message}`), false));
     if (delivered) await resume?.clear().catch(() => {});
     if (delivered) log(`job ${job.id} done: ${result.processed.length} processed, ${result.failed.length} failed, ${result.pages.length} page(s)`);
@@ -841,7 +846,7 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
     }
     await resume?.clear().catch(() => {});
     log(`job ${job.id}: pipeline failed: ${(e as Error).message}`);
-    await deliverFinal(api, job.id, { status: "error", error: (e as Error).message }, { signal: shutdown.signal }).catch(() => {});
+    await deliverFinal(api, job.id, { status: "error", error: (e as Error).message }, { signal: shutdown.signal, delayMs: FINAL_RETRY_MS }).catch(() => {});
   } finally {
     progress.stop();
     shutdown.signal.removeEventListener("abort", onShutdown);
@@ -976,7 +981,7 @@ async function handleJob(api: BridgeApi, cfg: BridgeConfig, job: ClaimedJob, tra
     if (planKey) {
       const hit = await readCachedPlan(planKey).catch(() => null);
       if (hit) {
-        await deliverFinal({ update: (_id, x) => update(x) }, job.id, { status: "done", output: "Solution plan ready (from this Mac's cache).", files: [{ path: PLAN_OUT_FILE, mime: "application/json", text: hit }] }, { signal: shutdown.signal });
+        await deliverFinal({ update: (_id, x) => update(x) }, job.id, { status: "done", output: "Solution plan ready (from this Mac's cache).", files: [{ path: PLAN_OUT_FILE, mime: "application/json", text: hit }] }, { signal: shutdown.signal, delayMs: FINAL_RETRY_MS });
         log(`job ${job.id}: solution plan from the cache`);
         return;
       }
@@ -1224,7 +1229,7 @@ async function handleJob(api: BridgeApi, cfg: BridgeConfig, job: ClaimedJob, tra
     const thinking = result.thinking ?? "";
     // The finish is retried while the Worker can't take it (deliverFinal); a finish that still
     // doesn't arrive is left for padSync to notice, never reported as an error of the answer.
-    const finalUpdate = (u: Parameters<BridgeApi["update"]>[1]) => deliverFinal({ update: (_id, x) => update(x) }, job.id, u, { signal: shutdown.signal });
+    const finalUpdate = (u: Parameters<BridgeApi["update"]>[1]) => deliverFinal({ update: (_id, x) => update(x) }, job.id, u, { signal: shutdown.signal, delayMs: FINAL_RETRY_MS });
     try {
       if (result.status !== "done") await finalUpdate({ output: result.output, thinking, status: "error", error: result.error });
       else if (!files.length) await finalUpdate({ output: result.output, thinking, status: "done", sessionId: result.sessionId });
@@ -1253,7 +1258,7 @@ async function handleJob(api: BridgeApi, cfg: BridgeConfig, job: ClaimedJob, tra
       return;
     }
     log(`job ${job.id} failed: ${(e as Error).message}`);
-    await deliverFinal({ update: (_id, x) => update(x) }, job.id, { status: "error", error: (e as Error).message }, { signal: shutdown.signal }).catch(() => {});
+    await deliverFinal({ update: (_id, x) => update(x) }, job.id, { status: "error", error: (e as Error).message }, { signal: shutdown.signal, delayMs: FINAL_RETRY_MS }).catch(() => {});
   } finally {
     clearInterval(ticker);
     cues.end(job.id);

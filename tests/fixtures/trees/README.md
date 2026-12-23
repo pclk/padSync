@@ -1,8 +1,8 @@
 # Reference concept trees
 
 A person's concept tree for a real course, to measure the pipeline's proposals against
-(`node scripts/pipeline-eval.ts <COURSE> tree-eval --runs 3 --reference tests/fixtures/trees/<COURSE>.json`,
-docs/course-generation-plan.md 0.3). One file per course, `<COURSE>.json`:
+(`node scripts/pipeline-eval.ts <COURSE> tree-eval --runs 3 --reference tests/fixtures/trees/<COURSE>.json`).
+One file per course, `<COURSE>.json`:
 
 ```json
 {

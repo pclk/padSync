@@ -180,15 +180,25 @@ if (cmd === "plan" || cmd === "merge") {
 } else if (cmd === "branches") {
   const branches = (await git(["for-each-ref", "--format=%(refname:short)", "refs/heads"])).out.split("\n").filter((b) => b && b !== into);
   const wts = (await git(["worktree", "list", "--porcelain"])).out.split("\n\n").map((b) => ({ p: /^worktree (.+)$/m.exec(b)?.[1], b: /^branch refs\/heads\/(.+)$/m.exec(b)?.[1] }));
-  const rows = [];
-  for (const b of branches) {
-    const patches = (await git(["cherry", into, b])).out.split("\n").filter(Boolean);
-    const unmerged = patches.filter((l) => l.startsWith("+")).length;
-    const wt = wts.find((w) => w.b === b)?.p ?? null;
-    const dirty = wt && existsSync(wt) ? (await git(["-C", wt, "status", "--porcelain"])).out.split("\n").filter(Boolean).length : 0;
-    const current = (await git(["rev-parse", "--abbrev-ref", "HEAD"])).out === b;
-    rows.push({ branch: b, unmergedCommits: unmerged, worktree: wt, uncommitted: dirty, current, safeToDelete: unmerged === 0 && dirty === 0 && !current && !(wt === REPO) });
-  }
+  const currentBranch = (await git(["rev-parse", "--abbrev-ref", "HEAD"])).out;
+  const rows = new Array(branches.length);
+  let nextIdx = 0;
+  const concurrency = Math.min(8, branches.length);
+  await Promise.all(Array.from({ length: concurrency }, async () => {
+    while (nextIdx < branches.length) {
+      const idx = nextIdx++;
+      const b = branches[idx];
+      const wt = wts.find((w) => w.b === b)?.p ?? null;
+      const [patchesRes, dirtyRes] = await Promise.all([
+        git(["cherry", into, b]),
+        wt && existsSync(wt) ? git(["-C", wt, "status", "--porcelain"]) : Promise.resolve({ out: "" }),
+      ]);
+      const unmerged = patchesRes.out.split("\n").filter((l) => l.startsWith("+")).length;
+      const dirty = dirtyRes.out ? dirtyRes.out.split("\n").filter(Boolean).length : 0;
+      const current = currentBranch === b;
+      rows[idx] = { branch: b, unmergedCommits: unmerged, worktree: wt, uncommitted: dirty, current, safeToDelete: unmerged === 0 && dirty === 0 && !current && !(wt === REPO) };
+    }
+  }));
   const steps = [];
   if (a.cleanup && a.yes) {
     for (const r of rows.filter((x) => x.safeToDelete)) {

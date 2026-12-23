@@ -5,13 +5,13 @@
 //   B. a stroke drawn on the Mac; the iPad erases it; the same tombstone everywhere.
 // Run with `npm run build` done (see README.md):  node scripts/two-device/ft001-native-mac-harness.mjs
 import { existsSync } from "node:fs";
+import { pathToFileURL } from "node:url";
 import { bbox, normColor, strokeXY } from "./compare.mjs";
-import { checker, harness, macDraw, macEditSelection, readIndexedDb, until, wait } from "./native-harness.mjs";
+import { checker, harness, macDraw, macEditSelection, readIndexedDb, until } from "./native-harness.mjs";
 
-const { check, done } = checker();
-const h = await harness();
 const RED = "#dc2626";
-try {
+
+export async function run(h, { check } = checker()) {
   // --- A. iPad → Mac → iPad -------------------------------------------------------------------
   const { id: notebook, sectionId } = await h.ipad.action("createNotebook", { title: "FT-001" });
   await h.ipad.action("openNotebook", { id: notebook });
@@ -48,7 +48,6 @@ try {
   await h.ipad.action("openNotebook", { id: notebook });
   const mac2 = await h.reopenMac();
   await mac2.page.goto(`${h.macBase}/notebook?id=${notebook}`, { waitUntil: "load" });
-  await wait(1500);
   const reopened = await h.converge(notebook, 20_000);
   check(reopened.ok, "the three stores agree after both reopen cold", reopened.ok ? JSON.stringify(reopened.summary) : JSON.stringify(reopened.firstMismatch));
 
@@ -84,11 +83,19 @@ try {
     const rows = await h.ipad.rows(notebook);
     check(rows.find((r) => r.id === sid)?.deleted === true, "the erased stroke is a tombstone in the iPad's store");
   }
-} catch (e) {
-  check(false, "the run finished", e.stack ?? String(e));
-} finally {
-  const work = h.work;
-  await h.close();
-  check(process.env.KEEP || !existsSync(work), "the run's room and profiles are gone");
 }
-done();
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const { check, done } = checker();
+  const h = await harness();
+  try {
+    await run(h, { check });
+  } catch (e) {
+    check(false, "the run finished", e.stack ?? String(e));
+  } finally {
+    const work = h.work;
+    await h.close();
+    check(process.env.KEEP || !existsSync(work), "the run's room and profiles are gone");
+  }
+  done();
+}

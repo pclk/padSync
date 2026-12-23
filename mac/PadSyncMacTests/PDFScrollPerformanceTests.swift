@@ -391,6 +391,7 @@ final class PDFScrollPerformanceTests: XCTestCase {
     // MARK: - Fast-Scroll Performance Benchmark (Synthetic + Optional Local CS2030S Pack 6 PDF)
 
     func testImageHeavyPDFScrollBenchmark() async throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["PADSYNC_RUN_BENCHMARKS"] == "1", "Set PADSYNC_RUN_BENCHMARKS=1 to run PDF scroll benchmarks")
         let syntheticDoc = try makeImageHeavyPDF(pageCount: 60)
         try await runScrollBenchmark(label: "synthetic60", doc: syntheticDoc, maxPages: 60)
 

@@ -6,7 +6,7 @@ import { StudyBlock } from "@/components/StudyBlocks";
 import { toggleDisclosure } from "@/lib/page-taps";
 import type { Block } from "@/lib/types";
 
-// Reveals keep the page's geometry (docs/native-app-plan.md §6.5, step 4.0): what a reveal shows
+// Reveals keep the page's geometry (native app plan §6.5, step 4.0): what a reveal shows
 // floats in a card over the page, and the blanks, lines and closed layout stay exactly as they were,
 // so ink written on or around them stays attached on the Mac and the iPad.
 

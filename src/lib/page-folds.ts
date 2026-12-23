@@ -2,7 +2,7 @@ import { renderHtmlBody } from "./html-page";
 
 // What a page's drop-down holds, taken out of the page to show in a card over it (FoldCard.tsx), with
 // its pictures, maths and own drop-downs. The page itself never opens one in place: that would move
-// the lines under it, and the ink with them (docs/native-app-plan.md §6.5). The iPad's PageFold.swift
+// the lines under it, and the ink with them (native app plan §6.5). The iPad's PageFold.swift
 // reads the same drop-down from the same HTML.
 
 export interface PageFold {

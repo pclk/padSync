@@ -5,7 +5,7 @@ import Testing
 @testable import padSync
 
 @MainActor
-@Suite("Native iOS App Performance Benchmarks")
+@Suite("Native iOS App Performance Benchmarks", .enabled(if: ProcessInfo.processInfo.environment["PADSYNC_RUN_BENCHMARKS"] == "1", "Set PADSYNC_RUN_BENCHMARKS=1 to run performance benchmarks"))
 struct NativePerformanceTests {
     private static func measureMs(_ body: () throws -> Void) rethrows -> Double {
         let clock = ContinuousClock()

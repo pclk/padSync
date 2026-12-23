@@ -7,7 +7,7 @@ import type { Block, HtmlSide, SectionData } from "@/lib/types";
 import { FoldCard } from "./FoldCard";
 import { htmlPx } from "./SectionContent";
 
-// An annotated printed page drawn from its canonical artifact (docs/native-app-plan.md §6.2), when
+// An annotated printed page drawn from its canonical artifact (native app plan §6.2), when
 // that artifact isn't this page's own layout: an iPad laid it out first and the ink was written on
 // that. Its controls (reveals, folds, links) come from the artifact's tap regions; the page never
 // moves, open or closed.

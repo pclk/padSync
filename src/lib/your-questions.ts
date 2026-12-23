@@ -1,4 +1,4 @@
-// "Your questions" on a generated page, live (docs/course-generation-plan.md 2.2): the page carries a slot
+// "Your questions" on a generated page, live (course generation plan 2.2): the page carries a slot
 // (`<div data-study-questions="C5.1">` with a hint as its fallback, bridge/pages.ts) and the renderer
 // fills it from the concept's study record (src/lib/study.ts) when the page is shown, so a question
 // asked in the Survey dialogue on any device appears without the page being made again.

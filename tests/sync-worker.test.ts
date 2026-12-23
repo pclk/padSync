@@ -297,7 +297,8 @@ describe("reply budgets (PS-003, PS-007, PS-046, PS-093)", () => {
   it("reads only the rows a page sends, however big the room's rows are", () => {
     const s = store();
     const image = "i".repeat(500_000);
-    for (let i = 0; i < 500; i += 50) push(s, i, Array.from({ length: 50 }, (_, j) => row(`img${i + j}`, String(i + j + 1), { kind: "image", data: { src: image } })));
+    // 100 rows x 500 KB (~50 MB) is >16x PULL_BYTES (3 MB) and >3x SNAPSHOT_BYTES (16 MB).
+    for (let i = 0; i < 100; i += 25) push(s, i, Array.from({ length: 25 }, (_, j) => row(`img${i + j}`, String(i + j + 1), { kind: "image", data: { src: image } })));
     s.read.rows = 0;
     const first = push(s, 0, []).result;
     expect(first.more).toBe(true);
@@ -305,7 +306,7 @@ describe("reply budgets (PS-003, PS-007, PS-046, PS-093)", () => {
     expect(first.changes.length).toBeLessThan(7);
     expect(bytes(first)).toBeLessThanOrEqual(PULL_BYTES);
     expect(s.read.rows).toBeLessThanOrEqual(first.changes.length);
-    // Paging through all 500: no gaps, no repeats.
+    // Paging through all 100: no gaps, no repeats.
     const seen: string[] = [...first.changes.map(c => c.id)];
     let cursor = first.cursor, more = first.more;
     while (more) {
@@ -313,7 +314,7 @@ describe("reply budgets (PS-003, PS-007, PS-046, PS-093)", () => {
       seen.push(...r.changes.map(c => c.id));
       cursor = r.cursor; more = r.more;
     }
-    expect(seen).toEqual(Array.from({ length: 500 }, (_, i) => `img${i}`));
+    expect(seen).toEqual(Array.from({ length: 100 }, (_, i) => `img${i}`));
 
     // A snapshot reads in small batches too, fresh or not.
     for (const fresh of [false, true]) {

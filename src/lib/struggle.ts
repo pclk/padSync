@@ -1,4 +1,4 @@
-// Pages to improve (docs/course-generation-plan.md 4.1, 4.2): the concepts whose Reference sections aren't working,
+// Pages to improve (course generation plan 4.1, 4.2): the concepts whose Reference sections aren't working,
 // judged by what happened after students read them: gaps and misconceptions their Recite dialogues
 // recorded, and cards they don't recall. Rewriting one sends the Mac a note of what was hard; it
 // writes the section again from the sources (still checked), and only that section changes. The

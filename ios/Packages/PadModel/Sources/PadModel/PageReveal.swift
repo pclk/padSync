@@ -1,6 +1,6 @@
 import Foundation
 
-// What a reveal chip on a printed page shows (docs/native-app-plan.md step 7.1, §6.5): the hidden
+// What a reveal chip on a printed page shows (native app plan step 7.1, §6.5): the hidden
 // part of its study block, from the block's own data, the way StudyBlocks.tsx fills its reveal
 // card. The artifact's geometry names the chip by block index and its place among that block's
 // chips (src/lib/artifact-geometry.ts); the page's layout never changes when it opens.

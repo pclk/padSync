@@ -4,7 +4,7 @@ import Foundation
 import Observation
 import Security
 
-/// The app's own sign-in (docs/native-app-plan.md §7.13, worker/src/api/native-auth.ts): a native
+/// The app's own sign-in (native app plan §7.13, worker/src/api/native-auth.ts): a native
 /// session from GitHub through `ASWebAuthenticationSession` and PKCE, kept in this device's Keychain
 /// and sent as `Authorization: Session-Token …` (`Server.request`). Until it exists the web view's
 /// cookie still signs requests in, so upgrading never signs anyone out.

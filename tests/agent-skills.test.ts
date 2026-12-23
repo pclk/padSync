@@ -9,7 +9,8 @@ import { parseDevices, parseXcconfig, pickDevice } from "../.claude/skills/_lib/
 import { classifyFailure } from "../.claude/skills/ship/scripts/install.mjs";
 import { expiryOf } from "../.claude/skills/ship/scripts/expiry.mjs";
 import { idMatcher, mentions, parsePlan, summarize } from "../.claude/skills/plan-loop/scripts/plan-lib.mjs";
-import { addedByFile, relatedTests, RULES, select } from "../.claude/skills/verify/scripts/verify.mjs";
+import { addedByFile, relatedSwiftTests, relatedTests, RULES, select } from "../.claude/skills/verify/scripts/verify.mjs";
+import { SUBSYSTEMS, subsystemHashes } from "../.claude/skills/verify/scripts/history.mjs";
 import { parseLedger, scenarioSteps, stabilityViolations, strokesFromRecording } from "../.claude/skills/ink-bug/scripts/ink-lib.mjs";
 import { collate, deviceRoles, resolveRoster } from "../.claude/skills/panel/scripts/panel-lib.mjs";
 import { compareReports, detect, hotspots, parseLatency, parseSync, STAGES, toMs } from "../.claude/skills/triage-report/scripts/triage.mjs";
@@ -24,7 +25,7 @@ const read = (p: string) => readFileSync(join(repo, p), "utf8");
 describe("ship", () => {
   it("knows when deploy.yml runs (its paths filter, last match wins)", () => {
     expect(deployWillRun(["ios/PadSync/App.swift"])).toBe(false);
-    expect(deployWillRun(["docs/native-app-plan.md", "README.md"])).toBe(false);
+    expect(deployWillRun(["docs/owner-checks.md", "README.md"])).toBe(false);
     expect(deployWillRun(["docs/developer/03-sync.md"])).toBe(true);
     expect(deployWillRun(["src/lib/sync.ts", "ios/x.swift"])).toBe(true);
     expect(deployWillRun(["bridge/lib.ts"])).toBe(true);
@@ -144,12 +145,6 @@ describe("plan-loop", () => {
     const p = parsePlan(plan);
     expect(p.steps.map((s: { id: string; status: string }) => `${s.id}:${s.status}`)).toEqual(["1:done", "2:open"]);
   });
-
-  it("parses the repo's real plans without open work the progress files say is done", () => {
-    const native = parsePlan(read("docs/native-app-plan.md"), read("docs/native-app-progress.md"));
-    expect(native.steps.length).toBeGreaterThan(40);
-    expect(summarize(native).open).toBe(0);
-  });
 });
 
 describe("verify", () => {
@@ -235,9 +230,83 @@ describe("verify", () => {
     expect(linux.skipped.some((s: { check: string }) => s.check === "ios-unit")).toBe(true);
   });
 
-  it("finds the tests that import a changed module", () => {
-    const tests = { "tests/a.test.ts": 'import { x } from "@/lib/sync";', "tests/b.test.ts": 'import { y } from "@/lib/cards";', "tests/c.test.ts": "" };
-    expect(relatedTests(["src/lib/sync.ts", "tests/c.test.ts"], Object.keys(tests), (t: string) => tests[t as keyof typeof tests]).sort()).toEqual(["tests/a.test.ts", "tests/c.test.ts"]);
+  it("finds the tests that import a changed module without basename false positives", () => {
+    const tests = {
+      "tests/a.test.ts": 'import { x } from "@/lib/sync";',
+      "tests/b.test.ts": 'import { y } from "@/lib/cards";',
+      "tests/c.test.ts": "",
+      "tests/types-only.test.ts": 'import type { T } from "@/lib/types";\nimport { type U } from "../worker/src/api/types";',
+      "tests/commented.test.ts": '// import { z } from "@/lib/sync";\n/* import { w } from "@/lib/sync"; */',
+      "tests/lib-types.test.ts": 'import { isKind } from "@/lib/types";',
+      "tests/indirect.test.ts": 'import { helper } from "@/lib/wrapper";',
+    };
+    const readTest = (t: string) => tests[t as keyof typeof tests];
+    // Backward-compatible 3-arg call.
+    expect(relatedTests(["src/lib/sync.ts", "tests/c.test.ts"], Object.keys(tests), readTest)).toEqual(["tests/a.test.ts", "tests/c.test.ts"]);
+    // Zero basename false positives (worker/src/api/types.ts does NOT match @/lib/types).
+    expect(relatedTests(["worker/src/api/types.ts"], Object.keys(tests), readTest)).toEqual([]);
+    // Type-only imports and comments are ignored.
+    expect(relatedTests(["src/lib/types.ts"], Object.keys(tests), readTest)).toEqual(["tests/lib-types.test.ts"]);
+    // Depth-2 transitive runtime imports are followed; type-only re-exports are ignored.
+    const modules: Record<string, string> = {
+      "src/lib/leaf.ts": "export const leaf = 1;",
+      "src/lib/mid.ts": 'export { leaf } from "./leaf";',
+      "src/lib/wrapper.ts": 'import { leaf } from "./mid"; export const helper = () => leaf;',
+      "src/lib/type-bridge.ts": 'export type { Leaf } from "./leaf";',
+      "src/lib/type-consumer.ts": 'import { type Leaf } from "./type-bridge"; export const unrelated = 2;',
+    };
+    const graphTests = {
+      "tests/indirect.test.ts": 'import { helper } from "@/lib/wrapper";',
+      "tests/type-consumer.test.ts": 'import { unrelated } from "@/lib/type-consumer";',
+    };
+    expect(relatedTests(["src/lib/leaf.ts"], Object.keys(graphTests), (t: string) => graphTests[t as keyof typeof graphTests], {
+      moduleFiles: Object.keys(modules),
+      readModule: (m: string) => modules[m] ?? null,
+      exists: (p: string) => p in modules || p in graphTests,
+    })).toEqual(["tests/indirect.test.ts"]);
+  });
+
+  it("selects related Swift test classes from changed declarations", () => {
+    const tmp = mkdtempSync(join(tmpdir(), "swift-select-"));
+    try {
+      mkdirSync(join(tmp, "ios/PadSync/Notebook"), { recursive: true });
+      mkdirSync(join(tmp, "ios/PadSyncTests"), { recursive: true });
+      writeFileSync(join(tmp, "ios/PadSync/Notebook/InkTiles.swift"), "final class InkTileCache {}\n");
+      writeFileSync(join(tmp, "ios/PadSyncTests/InkTilesTests.swift"), "@Suite struct InkTilesTests { let c = InkTileCache() }\n");
+      writeFileSync(join(tmp, "ios/PadSyncTests/OtherTests.swift"), "// mentions InkTileCache only in comment\nfinal class OtherTests: XCTestCase {}\n");
+      expect(relatedSwiftTests(["ios/PadSync/Notebook/InkTiles.swift"], "PadSyncTests", tmp)).toEqual(["InkTilesTests"]);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("hashes subsystems independently from git ls-tree + dirty files", async () => {
+    const tmp = mkdtempSync(join(tmpdir(), "subsys-hash-"));
+    try {
+      const g = (...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd: tmp, encoding: "utf8" });
+      g("init", "-q", "-b", "main");
+      mkdirSync(join(tmp, "src/lib"), { recursive: true });
+      mkdirSync(join(tmp, "ios/PadSync"), { recursive: true });
+      writeFileSync(join(tmp, "src/lib/a.ts"), "export const a = 1;\n");
+      writeFileSync(join(tmp, "ios/PadSync/A.swift"), "struct A {}\n");
+      g("add", "-A");
+      g("commit", "-qm", "init");
+
+      const base = await subsystemHashes(tmp);
+      expect(base).not.toBeNull();
+      expect(Object.keys(base!.hashes).sort()).toEqual(Object.keys(SUBSYSTEMS).sort());
+
+      // Dirtying only Swift leaves web-out, typecheck, and lint unchanged.
+      writeFileSync(join(tmp, "ios/PadSync/A.swift"), "struct A { let x = 1 }\n");
+      const afterIos = await subsystemHashes(tmp);
+      expect(afterIos!.hashes["ios-sim"]).not.toBe(base!.hashes["ios-sim"]);
+      expect(afterIos!.hashes["web-out"]).toBe(base!.hashes["web-out"]);
+      expect(afterIos!.hashes.typecheck).toBe(base!.hashes.typecheck);
+      expect(afterIos!.hashes.lint).toBe(base!.hashes.lint);
+      expect(afterIos!.all).not.toBe(base!.all);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
   });
 });
 

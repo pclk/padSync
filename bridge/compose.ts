@@ -1304,7 +1304,7 @@ function conceptRows(concepts: Concept[], composed: Map<string, Composed>, evs: 
   });
 }
 
-// ── For you: the student's open gaps, answered from the sources (docs/course-generation-plan.md 2.3) ──
+// ── For you: the student's open gaps, answered from the sources (course generation plan 2.3) ──
 
 /** Bumped when the For-you prompt or shape changes. */
 export const FOR_YOU_VERSION = 2;

@@ -247,7 +247,7 @@ async function shipBridge() {
 async function shipMac() {
   const t0 = Date.now();
   const macDir = path.join(REPO, "mac");
-  const gen = await run("xcodegen", [], { cwd: macDir, timeout: 120_000 });
+  const gen = await run(process.execPath, [path.join(REPO, "scripts/xcodegen-if-stale.mjs"), "mac"], { cwd: REPO, timeout: 120_000 });
   if (gen.code !== 0) { record("mac", false, Date.now() - t0, `xcodegen: ${cap(gen.stderr, 300)}`); return; }
   const b = await run(path.join(REPO, "scripts/apple-build.sh"), ["-project", "PadSyncMac.xcodeproj", "-scheme", "PadSyncMac", "-configuration", "Release", "-derivedDataPath", "build", "-destination", "platform=macOS", "build"], { cwd: macDir, timeout: 30 * 60_000 });
   if (b.code !== 0) {

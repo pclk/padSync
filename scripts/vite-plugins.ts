@@ -1,12 +1,78 @@
 // The web app's build steps beyond Vite's own (vite.config.ts).
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import { mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import type { Plugin } from "vite";
 import { loadGuide } from "../src/components/doc/guide";
 import { DARK_QUERY, THEME_COLORS, themeScript } from "../src/lib/theme";
 
 const GUIDE_ID = "virtual:padsync-guide";
-const GUIDE_DIR = path.resolve(import.meta.dirname, "../docs/developer");
+const REPO_ROOT = path.resolve(import.meta.dirname, "..");
+const GUIDE_DIR = path.join(REPO_ROOT, "docs/developer");
+
+async function walkFiles(dir: string): Promise<string[]> {
+  const out: string[] = [];
+  async function walk(cur: string) {
+    for (const entry of await readdir(cur, { withFileTypes: true })) {
+      if (entry.name.startsWith(".")) continue;
+      const full = path.join(cur, entry.name);
+      if (entry.isDirectory()) await walk(full);
+      else out.push(full);
+    }
+  }
+  await walk(dir);
+  return out.sort();
+}
+
+async function guideCacheKey(): Promise<string> {
+  const h = createHash("sha256");
+  const guideFiles = await walkFiles(GUIDE_DIR);
+  const extraFiles = [
+    path.join(REPO_ROOT, "src/components/doc/guide.ts"),
+    path.join(REPO_ROOT, "src/lib/markdown.ts"),
+    path.join(REPO_ROOT, "package-lock.json"),
+  ];
+  for (const file of [...guideFiles, ...extraFiles].sort()) {
+    const rel = path.relative(REPO_ROOT, file);
+    const data = await readFile(file).catch(() => null);
+    if (!data) continue;
+    h.update(rel);
+    h.update("\0");
+    h.update(data);
+    h.update("\0");
+  }
+  return h.digest("hex");
+}
+
+async function cachedGuide() {
+  const key = await guideCacheKey();
+  const candidates = [
+    path.join(os.homedir(), ".padsync/build-cache/guide"),
+    path.join(REPO_ROOT, "node_modules/.cache/padsync-guide"),
+  ];
+  for (const dir of candidates) {
+    const file = path.join(dir, `${key}.json`);
+    const hit = await readFile(file, "utf8").catch(() => null);
+    if (hit !== null) {
+      try { return JSON.parse(hit) as Awaited<ReturnType<typeof loadGuide>>; } catch { /* rebuild on corrupt cache */ }
+    }
+  }
+  const built = await loadGuide();
+  const serialized = JSON.stringify(built);
+  for (const dir of candidates) {
+    try {
+      await mkdir(dir, { recursive: true });
+      const tmp = path.join(dir, `${key}.${process.pid}.${randomUUID()}.tmp`);
+      await writeFile(tmp, serialized);
+      await rename(tmp, path.join(dir, `${key}.json`));
+      break;
+    } catch {
+      // Try fallback cache dir if HOME isn't writable.
+    }
+  }
+  return built;
+}
 
 /** The developer guide (/doc) as a module: docs/developer rendered at build time, so the browser
  *  only displays it. An unknown glossary term fails the build (guide.ts). In development, editing a
@@ -18,7 +84,7 @@ export function guidePlugin(): Plugin {
     async load(id) {
       if (id !== "\0" + GUIDE_ID) return;
       this.addWatchFile(GUIDE_DIR);
-      return `export default ${JSON.stringify(await loadGuide())};`;
+      return `export default ${JSON.stringify(await cachedGuide())};`;
     },
     configureServer(server) {
       server.watcher.add(GUIDE_DIR);

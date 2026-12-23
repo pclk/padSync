@@ -22,7 +22,7 @@ export function pageTapTarget(pointerType: string, under: Element[], page: Eleme
 export const isTap = (down: { x: number; y: number }, up: { x: number; y: number }, slop = 8) => Math.hypot(up.x - down.x, up.y - down.y) <= slop;
 
 /**
- * Opens or closes the disclosure a summary belongs to, without moving the page (docs/native-app-plan.md
+ * Opens or closes the disclosure a summary belongs to, without moving the page (native app plan
  * §6.5): its content goes into a card that floats under the summary (`[data-reveal-card]`,
  * globals.css), so the details element is as tall open as closed. One that started open keeps the
  * room it took, so closing it moves nothing either. Ink above, inside and below stays attached.

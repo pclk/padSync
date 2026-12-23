@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { equal, sessionHeader, sign, tokenLogin } from "../auth";
+import { equal, isTestMultiRoom, sessionHeader, sign, TEST_ROOM_RE, tokenLogin } from "../auth";
 import { error, json, type ApiContext, type Area, type Env, type RoomContext } from "./types";
 
 // Notebook PDFs in R2 (formerly Vercel routes on S3-compatible storage). The
@@ -71,17 +71,26 @@ export async function pdfKey(owner: string, id: string) {
 }
 
 // Signed URLs. The payload starts "pdf:", which no session cookie payload (base64url) can.
-const signed = (what: string, exp: number, env: Env) => sign(`pdf:${what}:${exp}`, env.SESSION_SECRET!);
+const signed = (what: string, exp: number, env: Env, room?: string) => sign(room ? `pdf:${what}:${exp}:${room}` : `pdf:${what}:${exp}`, env.SESSION_SECRET!);
 async function signedUrl(ctx: ApiContext, path: string, what: string, seconds: number) {
   const exp = Math.floor(Date.now() / 1000) + seconds;
   const url = new URL(path, ctx.url.origin);
+  const login = ctx.caller?.login.toLowerCase();
+  const room = isTestMultiRoom(ctx.env) && login && TEST_ROOM_RE.test(login) ? login : undefined;
+  if (room) url.searchParams.set("room", room);
   url.searchParams.set("exp", String(exp));
-  url.searchParams.set("sig", await signed(what, exp, ctx.env));
+  url.searchParams.set("sig", await signed(what, exp, ctx.env, room));
   return url.href;
 }
 async function validSignature(ctx: ApiContext, what: string) {
   const exp = Number(ctx.url.searchParams.get("exp")), sig = ctx.url.searchParams.get("sig") ?? "";
-  return !!ctx.env.SESSION_SECRET && Number.isInteger(exp) && exp > Date.now() / 1000 && equal(sig, await signed(what, exp, ctx.env));
+  if (!ctx.env.SESSION_SECRET || !Number.isInteger(exp) || exp <= Date.now() / 1000) return false;
+  const rawRoom = ctx.url.searchParams.get("room")?.toLowerCase();
+  if (isTestMultiRoom(ctx.env) && rawRoom) {
+    if (!TEST_ROOM_RE.test(rawRoom)) return false;
+    return equal(sig, await signed(what, exp, ctx.env, rawRoom));
+  }
+  return equal(sig, await signed(what, exp, ctx.env));
 }
 
 const hasBody = (o: R2Object): o is R2ObjectBody => "body" in o;
@@ -183,7 +192,7 @@ export const files: Area = {
     /**
      * PDFs nobody can reach: uploads abandoned for a day, notebooks deleted over 30 days ago, or a
      * notebook that never synced in 30 days. A deleted notebook's PDF is kept for the 30 days the
-     * iPad's Recently deleted can restore it (docs/native-app-plan.md 6.7); its tombstone's hlc
+     * iPad's Recently deleted can restore it (native app plan 6.7); its tombstone's hlc
      * starts with when it was deleted (ms). A room with no notebooks at all is new or not yet
      * imported, not proof that every notebook is gone, so then only abandoned uploads count.
      * A source copy belongs to all live courses with that fingerprint. Compute the set once
@@ -391,7 +400,7 @@ export const files: Area = {
       // (Authorization: Session …, signed with SYNC_SECRET, as for the /admin/* paths).
       method: "POST", path: "/api/pdfs/import", auth: "none",
       async handler(ctx) {
-        const login = await tokenLogin(sessionHeader(ctx.req.headers.get("authorization")), "session", ctx.env.SYNC_SECRET, ctx.env.ALLOWED_GITHUB_LOGIN ?? "pclk");
+        const login = await tokenLogin(sessionHeader(ctx.req.headers.get("authorization")), "session", ctx.env.SYNC_SECRET, ctx.env.ALLOWED_GITHUB_LOGIN ?? "pclk", Date.now(), isTestMultiRoom(ctx.env));
         if (!login) return error(401, "unauthorized");
         const parsed = z.object({ rows: z.array(importRow).max(500) }).safeParse(await ctx.req.json().catch(() => null));
         if (!parsed.success) return error(400, "rows must be up to 500 PDF records");

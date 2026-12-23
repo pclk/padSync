@@ -90,13 +90,12 @@ struct InkTilesTests {
         defer { w.isHidden = true }
         let v = open(try database(pages: 1), pages: 1, in: w)[0]
         defer { v.teardown() }
-        try await until { v.strokesLoaded && InkTiles.layers(in: v.canvas).contains { $0.contents != nil } }
-        try await Task.sleep(for: .milliseconds(300))
+        try await until(10) { v.strokesLoaded && InkTiles.layers(in: v.canvas).contains { $0.contents != nil } }
         let tile = try #require(InkTiles.layers(in: v.canvas).first { $0.contents != nil })
         tile.contents = nil
         #expect(!lost(v).isEmpty)
         let ink = v.canvas.drawing.strokes.count
-        try await until { lost(v).isEmpty }
+        try await until(10) { lost(v).isEmpty }
         #expect(lost(v).isEmpty)
         #expect(v.canvas.drawing.strokes.count == ink)
         #expect(!v.unsavedInk)
@@ -122,8 +121,12 @@ struct InkTilesTests {
         let w = try window()
         defer { w.isHidden = true }
         let pages = open(db, pages: 2, in: w)
-        try await until { pages.allSatisfy { $0.canvas.frame.height > 0 } }
-        try await Task.sleep(for: .seconds(2.6))
+        try await until(10) {
+            pages.allSatisfy {
+                $0.strokesLoaded && $0.tileWatchDone && $0.canvas.frame.height > 0
+                    && InkTiles.layers(in: $0.canvas).contains { $0.contents != nil }
+            }
+        }
         for v in pages {
             #expect(v.canvas.drawing.strokes.count == 120)
             #expect(lost(v).isEmpty)

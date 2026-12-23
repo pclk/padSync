@@ -105,7 +105,10 @@ final class ShellResizeTests: XCTestCase {
     // MARK: Helpers
 
     private func settle() async throws {
-        try await Task.sleep(for: .milliseconds(250))
+        window.layoutIfNeeded()
+        window.contentView?.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(15))
+        window.layoutIfNeeded()
         window.contentView?.layoutSubtreeIfNeeded()
     }
 
@@ -141,7 +144,7 @@ final class ShellResizeTests: XCTestCase {
         target.mouseDown(with: try event(.leftMouseDown, x))
         for step in 1...5 where dx != 0 {
             target.mouseDragged(with: try event(.leftMouseDragged, x + dx * CGFloat(step) / 5))
-            try await Task.sleep(for: .milliseconds(20))
+            try await Task.sleep(for: .milliseconds(5))
         }
         target.mouseUp(with: try event(.leftMouseUp, x + dx))
         try await settle()

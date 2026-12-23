@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { existsSync, readFileSync } from "node:fs";
+import { stripTypeScriptTypes } from "node:module";
 import { join } from "node:path";
-import ts from "typescript";
 import { afterEach, describe, expect, it } from "vitest";
 import { calloutAnchor, dismissAllPageCallouts, parsePageCallout, showPageCallout } from "@/lib/page-callout";
 
@@ -75,7 +75,7 @@ describe.skipIf(!chromePath || !!process.env.CI)("in a browser", () => {
     try {
       const p = await browser.newPage({ viewport: { width: 1200, height: 800 } });
       await p.setContent(`<html><body style="margin:0"><div id="section-s1"><div class="html-page" style="width:800px"><section data-concept="C5.1"><h2>Equivalence relations</h2>${"<p>Line of the proof.</p>".repeat(40)}</section></div></div></body></html>`);
-      const js = ts.transpileModule(readFileSync(join(__dirname, "../src/lib/page-callout.ts"), "utf8"), { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
+      const js = stripTypeScriptTypes(readFileSync(join(__dirname, "../src/lib/page-callout.ts"), "utf8"), { mode: "strip" });
       await p.addScriptTag({ type: "module", content: `${js}\nwindow.__callout = { showPageCallout, parsePageCallout, dismissPageCallout };` });
       await p.waitForFunction(() => !!(window as unknown as { __callout?: unknown }).__callout);
       const measure = () => p.evaluate(() => ({ page: (document.querySelector(".html-page") as HTMLElement).getBoundingClientRect().height, doc: document.documentElement.scrollHeight, p: (document.querySelectorAll("p")[10] as HTMLElement).getBoundingClientRect().top }));

@@ -46,6 +46,7 @@ import { HtmlColumn, htmlPx } from "../SectionContent";
 import { ChatPanel } from "../chat/ChatPanel";
 import { RefreshPreview } from "./RefreshPreview";
 import { PipelineRun, useRunSteps } from "./PipelineRun";
+import { onRoomFrame } from "@/lib/sync-socket";
 import { SourcePreview, type PreviewText } from "./SourcePreview";
 import "./workspace.css";
 
@@ -234,9 +235,20 @@ function Run({ course, sources, run, live, queued, output, ...board }: Props & {
   useEffect(() => {
     if (!id) return;
     const controller = new AbortController();
-    let timer: ReturnType<typeof setTimeout>,
-      since = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let due = 0;
+    let since = 0;
+    let busy = false;
+    let again = false;
+    const schedule = (ms: number) => {
+      if (controller.signal.aborted || (timer && due <= Date.now() + ms)) return;
+      if (timer) clearTimeout(timer);
+      due = Date.now() + ms;
+      timer = setTimeout(() => { timer = undefined; void poll(); }, ms);
+    };
     const poll = async () => {
+      if (busy) { again = true; return; }
+      busy = true;
       try {
         const delta = await readWorkspace(id, since, controller.signal);
         if (controller.signal.aborted) return;
@@ -258,12 +270,18 @@ function Run({ course, sources, run, live, queued, output, ...board }: Props & {
         }
       } catch (e) {
         if (!controller.signal.aborted) fail((e as Error).message);
+      } finally {
+        busy = false;
       }
-      if (live && !controller.signal.aborted) timer = setTimeout(poll, 2500);
+      if (controller.signal.aborted) return;
+      if (again) { again = false; schedule(80); }
+      else if (live) schedule(2500);
     };
     void poll();
+    const off = live ? onRoomFrame((f) => { if (f.t === "job" && f.jobId === id) schedule(80); }) : () => {};
     return () => {
-      clearTimeout(timer);
+      off();
+      if (timer) clearTimeout(timer);
       controller.abort();
     };
   }, [id, live]);

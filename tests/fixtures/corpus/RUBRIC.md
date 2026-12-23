@@ -13,9 +13,9 @@ each item on these five criteria, 0–2 each (0 = fails, 1 = usable with a fix, 
 | `missingNuance` | Conditions, exceptions or edge cases the source states that the item drops (2 = none dropped). |
 
 Any 0 is a finding: write what's wrong and where in the item's **Notes**. `node scripts/corpus-check.mjs`
-writes `rubric.md` in its output folder, one row per item ready to fill in; copy the completed
-table into the checklist of `docs/course-generation-plan.md` step 0.2 with the reviewer and date,
-and set `approval` in `manifest.json`.
+writes `rubric.md` in its output folder, one row per item ready to fill in. Save the completed
+table beside this file as `rubric-<date>.md` with the reviewer's name, and set `approval` in
+`manifest.json`.
 
 ## Approving the corpus
 

@@ -4,3 +4,4 @@
 Config/Local.xcconfig
 xcuserdata/
 /ChatReader/
+/.xcodegen-hash

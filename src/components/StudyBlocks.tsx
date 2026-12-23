@@ -8,7 +8,7 @@ import { SPACE_PX, type Block, type SpaceSize } from "@/lib/types";
 // answers stay hidden, in renders too, until the Show chip is tapped. The chip sits above the ink
 // layer (z-10), so a pencil tap reveals instead of drawing.
 //
-// A reveal never moves the page (docs/native-app-plan.md §6.5): what it shows opens in a card that
+// A reveal never moves the page (native app plan §6.5): what it shows opens in a card that
 // floats under its chip, over the page, and the blanks stay where they are, so ink written on or
 // around them stays attached on every device, open or closed.
 

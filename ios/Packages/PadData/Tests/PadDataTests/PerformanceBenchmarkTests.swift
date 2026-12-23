@@ -4,7 +4,7 @@ import GRDB
 import PadModel
 @testable import PadData
 
-@Suite("PadData Performance Benchmarks")
+@Suite("PadData Performance Benchmarks", .enabled(if: ProcessInfo.processInfo.environment["PADSYNC_RUN_BENCHMARKS"] == "1", "Set PADSYNC_RUN_BENCHMARKS=1 to run performance benchmarks"))
 struct PerformanceBenchmarkTests {
     private static func makeStroke(id: String, nb: String, sec: String, seed: Int, hlc: String = "") -> Entity {
         var pts: [JSONValue] = []

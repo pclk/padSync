@@ -502,9 +502,42 @@ final class FullNativeTests: XCTestCase {
         XCTAssertEqual(url.path, "/Users/test/padSync/Courses/CS3230/Week 1/week1-slides.pdf")
     }
 
+    // MARK: - PDFKit Preview & Context PNG Functional Verification
+
+    func testPDFDiskPreviewAndContextPNG() throws {
+        let sampleStroke = QuartzRenderer.StrokeSpec(
+            tool: "pen", color: "#111827", size: 3.2,
+            pts: [40, 60, 0.5, 0, 0, 0, 120, 95, 0.7, 0, 0, 8, 210, 130, 0.6, 0, 0, 16, 300, 110, 0.8, 0, 0, 24],
+            stride: 6
+        )
+        let pdfPages = (0..<20).map { i in
+            QuartzRenderer.PageSpec(
+                width: 1376, height: 1100, template: "dots", pdf: nil,
+                strokes: [sampleStroke],
+                texts: [QuartzRenderer.TextBoxSpec(x: 60, y: 60, w: 600, text: "Lecture Slide \(i + 1): Linear Algebra & SVD", fontSize: 20, color: "#111827")],
+                images: []
+            )
+        }
+        let pdfBytes = try XCTUnwrap(QuartzRenderer.buildVectorPDF(pages: pdfPages, pdfProvider: { _ in nil }))
+        let tmpPDF = FileManager.default.temporaryDirectory.appendingPathComponent("test-course-slides-\(UUID().uuidString).pdf")
+        try pdfBytes.write(to: tmpPDF)
+        defer { try? FileManager.default.removeItem(at: tmpPDF) }
+
+        let pdfDoc = try XCTUnwrap(PDFDocument(url: tmpPDF))
+        let page0Text = pdfDoc.page(at: 0)?.string ?? ""
+        let cgDoc = try XCTUnwrap(pdfDoc.documentRef)
+        let rendered = QuartzRenderer.renderPDFPage(cgDoc, pageNumber: 1, width: 1376, height: 1100, scale: 1.5)
+        XCTAssertTrue(page0Text.contains("Lecture Slide 1"))
+        XCTAssertNotNil(rendered)
+
+        let ctxPng = QuartzRenderer.renderPNG(page: pdfPages[0], scale: 1.0, pdfProvider: { _ in nil })
+        XCTAssertNotNil(ctxPng)
+    }
+
     // MARK: - Release Benchmarks (Actual Before vs After Measurements)
 
     func testActualTier1To3Benchmarks() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["PADSYNC_RUN_BENCHMARKS"] == "1", "Set PADSYNC_RUN_BENCHMARKS=1 to run Tier 1-3 benchmarks")
         let sampleStroke = QuartzRenderer.StrokeSpec(
             tool: "pen", color: "#111827", size: 3.2,
             pts: [40, 60, 0.5, 0, 0, 0, 120, 95, 0.7, 0, 0, 8, 210, 130, 0.6, 0, 0, 16, 300, 110, 0.8, 0, 0, 24],

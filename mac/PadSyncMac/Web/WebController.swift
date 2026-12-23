@@ -302,7 +302,7 @@ struct PageNotice: Equatable, Sendable {
 }
 
 /// WebKit's private switch that stops a covered window from counting as hidden
-/// (docs/mac-app-plan.md, 4.1). Checked before use: if a macOS update removes it, covered windows are
+/// (docs/developer/06-mac-app.md). Checked before use: if a macOS update removes it, covered windows are
 /// throttled like minimised ones and nothing else changes.
 enum Occlusion {
     static let selector = NSSelectorFromString("_setWindowOcclusionDetectionEnabled:")

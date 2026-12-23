@@ -1,6 +1,7 @@
 # Native app: baselines and the renderer spike
 
-Measurements for docs/native-app-plan.md steps 0.2 (baselines), 0.8 (platform spike) and 0.9
+Measurements for the native app plan (now in git history,
+`git show 0695d4b6:docs/native-app-plan.md`), steps 0.2 (baselines), 0.8 (platform spike) and 0.9
 (renderer spike), and the D1, D3 and D4 decisions they settle. Every later phase is compared with
 these numbers (`node scripts/profile-ipad.mjs compare`).
 

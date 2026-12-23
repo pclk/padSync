@@ -189,3 +189,64 @@
 - `ios/Packages/PadData` (`swift test -c release`): PASS (70/70 tests + benchmarks)
 - `ios/PadSync` (`xcodebuild ... ARCHS=arm64 build`): PASS (`BUILD SUCCEEDED`)
 - `mac/PadSyncMac` (`xcodebuild ... test`): PASS (42/42 tests, 0 failures)
+
+---
+
+## Earlier pass: 11 December 2026
+
+The first performance pass, measured before the two rounds above, so its "Optimized" numbers are not
+their baseline: the fixtures and builds differ.
+
+### Browser actions
+
+Playwright Chromium against a production build and a private local Worker (`scripts/benchmark-app.mjs`),
+seeded with 40 notebooks, 6 folders, 160 sections, about 2,355 strokes and 200 cards with their review
+state. The budget was 500 ms an action.
+
+| Action | Baseline | Optimized | Speedup | Status |
+|---|---:|---:|---:|:---:|
+| Cold load + initial sync (3,000 entities) | 977.3 ms | 370.2 ms | 2.6× | PASS |
+| Warm reload Library (40 notebooks) | 833.9 ms | 115.0–132.5 ms | 6.3–7.3× | PASS |
+| Library search filter (40 → 1) | 27.3 ms | 23.5 ms | 1.2× | FAST |
+| Library switch Grid → List | 69.8 ms | 58.5 ms | 1.2× | FAST |
+| Open heavy notebook (20 secs, 600 strokes) | 826.1 ms | 129.6 ms | 6.4× | PASS |
+| Scroll 5× through heavy notebook | 201.0 ms | 197.1 ms | 1.0× | PASS |
+| Draw & commit pen stroke | 212.2 ms | 213.1 ms | 1.0× | PASS |
+| API `GET /notebooks/:id/history` | 7.0 ms | 5.4–7.9 ms | — | FAST |
+| API `GET /chat/threads` | 4.4 ms | 3.8–5.0 ms | — | FAST |
+| Open `/cards` (200 cards + states) | 837.3 ms | 71.2 ms | 11.8× | FAST |
+| Open `/sources` (course) | 833.9 ms | 82.4 ms | 10.1× | FAST |
+| Open `/settings` | 832.3 ms | 66.6 ms | 12.5× | FAST |
+| SPA navigate Settings → Library | 116.7 ms | 100.7 ms | 1.2× | PASS |
+| SPA open heavy notebook (click from Library) | 116.6 ms | 104.0 ms | 1.1× | PASS |
+
+### Web and Worker subsystems
+
+| Subsystem | Baseline | Optimized | Speedup |
+|---|---:|---:|---:|
+| `renderStreaming` (40 chunks, 6 KB md + untagged code + math) | 150.7 ms | 24.7 ms | 6.1× |
+| `lastEditedTimes` (40 notebooks) | 10.8 ms | 5.1 ms | 2.1× |
+| `putEntities` rewrite 200 strokes (with `keepRevisions`) | 41.4 ms | 33.7 ms | 1.2× (batched IDB tx) |
+| `Worker DO GET /api/notebooks/:id/history` (10k entities, 10 calls) | 12.0 ms | 9.3 ms | 1.3× (O(log N) index) |
+| Entry HTML modulepreloads (`out/index.html`) | 23 chunks (incl. 516 KB `html-page`) | 2 chunks | -91% upfront preloads |
+| Entry CSS on `/` (`out/assets/index-*.css`) | 150 KB (incl. KaTeX + hljs) | 120 KB | -20% CSS on `/` |
+
+### Native
+
+`PerformanceBenchmarkTests` in `PadData` (Release, a 10,000-row SQLite store on disk) and
+`NativePerformanceTests` in the app (iPad Pro 13-inch simulator).
+
+| Native Hot Path | Baseline | Optimized | Speedup |
+|---|---:|---:|---:|
+| `PadData` `SyncEngine.preparePush` (3× 100 strokes, Release) | 25.73 ms | **0.73 ms** | **35.2×** |
+| `PadData` `localHistory` (5× on 10k-row DB, Release) | 12.28 ms | **3.08 ms** | **4.0×** |
+| `PadData` `save` rewrite 200 strokes w/ `keepRevision` (Release) | 29.69 ms | **10.37 ms** | **2.9×** |
+| `PadData` `applySnapshot putNewer` (2,000 rows, Release) | 9.84 ms | **3.97 ms** | **2.5×** |
+| `PadSync` `LibraryModel` folder counts (20 passes) | 3.11 ms | **0.07 ms** | **44.4×** |
+| `PadSync` `MathSpeech.words` (480 formulas) | 114.14 ms | **3.76 ms** | **30.4×** |
+| `PadSync` `CardsModel` queue & `nextDue` (20 passes) | 7.52 ms | **0.32 ms** | **23.5×** |
+| `PadSync` `UIColor.hex` (5,000 calls) | 8.31 ms | **1.15 ms** | **7.2×** |
+| `PadSync` `MathTypesetter.normalize` (480 formulas) | 7.33 ms | **1.14 ms** | **6.4×** |
+| `PadSync` `TodayModel.refresh` (5×) | 19.86 ms | **5.65 ms** | **3.5×** |
+| `PadSync` `StrokeCodec.bottom` (500 strokes × 10) | 4.31 ms | **2.12 ms** | **2.03×** |
+| `PadSync` total native benchmark runtime | 228 ms | **69 ms** | **3.3×** |
