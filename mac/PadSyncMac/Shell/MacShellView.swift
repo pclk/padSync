@@ -14,8 +14,7 @@ struct MacShellView: View {
     @State private var mountedSources = false
     @State private var mountedChats = false
     @State private var width: CGFloat = 1200
-    @AppStorage("padsync.library.sidebarWidth") private var sidebarWidth = 254.0
-    @State private var dragStart: Double?
+    @AppStorage("padsync.library.sidebarWidth") private var sidebarWidth = SidebarResizer.standard
     private var sidebarThreshold: CGFloat? {
         switch app.route {
         case .library, .books, .deleted, .chats, .sources: 965
@@ -23,6 +22,12 @@ struct MacShellView: View {
         case .guide: 1120
         case .notebook, .settings, .web: nil
         }
+    }
+    /// One width on every screen with the sidebar, less only where the page beside it needs the room.
+    private var shownSidebarWidth: CGFloat {
+        let page = (sidebarThreshold ?? 965) - 250
+        let range = SidebarResizer.range
+        return min(max(range.lowerBound, sidebarWidth), max(range.lowerBound, min(range.upperBound, width - page)))
     }
     private var fitsSidebar: Bool { sidebarThreshold.map { width >= $0 } ?? false }
     private var compact: Bool { sidebarThreshold != nil && (!sidebarVisible || !fitsSidebar) }
@@ -40,35 +45,30 @@ struct MacShellView: View {
 
     var body: some View {
         GeometryReader { bounds in
-            shell.frame(width: bounds.size.width, height: bounds.size.height)
+            // Anything too tall for the window runs off the bottom, never above the top.
+            shell(height: bounds.size.height).frame(width: bounds.size.width, height: bounds.size.height, alignment: .topLeading)
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         }
         .environment(app.settings)
         .ignoresSafeArea(.container, edges: .top)
     }
 
-    private var shell: some View {
+    private func shell(height: CGFloat) -> some View {
         HStack(spacing: 0) {
             // An open notebook takes the whole window; the sidebar hides on its own (P-23).
             // Settings replaces the sidebar with its own list (P-36).
             // Keep MacSidebar mounted and collapse width to 0 when hidden so warm Library ↔ Notebook swaps avoid tearing down & rebuilding the entire sidebar tree.
             let showSidebar = sidebarVisible && fitsSidebar
-            let available = min(max(210, sidebarWidth), min(340, max(210, width - 715)))
             navigation
-                .frame(width: showSidebar ? (isLibraryGroup || isSources ? available : 254) : 0)
+                .frame(width: showSidebar ? shownSidebarWidth : 0)
                 .clipped()
                 .opacity(showSidebar ? 1 : 0)
                 .allowsHitTesting(showSidebar && (!isLibraryGroup || app.libraryDialog == nil))
                 .accessibilityHidden(!showSidebar)
                 .disabled(!showSidebar || (isLibraryGroup && app.libraryDialog != nil))
                 .overlay(alignment: .trailing) {
-                    if isLibraryGroup && showSidebar && app.libraryDialog == nil {
-                        Color.clear.frame(width: 7).contentShape(Rectangle())
-                            .onHover { inside in if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() } }
-                            .gesture(DragGesture(coordinateSpace: .global).onChanged { drag in
-                                if dragStart == nil { dragStart = available }
-                                sidebarWidth = min(340, max(210, (dragStart ?? available) + drag.translation.width))
-                            }.onEnded { _ in dragStart = nil })
+                    if showSidebar && (!isLibraryGroup || app.libraryDialog == nil) {
+                        SidebarResizer(width: $sidebarWidth, shown: shownSidebarWidth)
                     }
                 }
             VStack(spacing: 0) {
@@ -89,7 +89,7 @@ struct MacShellView: View {
                         } label: { Image(systemName: "sidebar.left") }
                             .accessibilityLabel("Show sidebar")
                             .help("Show sidebar")
-                            .popover(isPresented: $showNavigation) { navigation.frame(width: 252, height: 638) }
+                            .popover(isPresented: $showNavigation) { navigation.frame(width: 252, height: min(660, max(420, height - 48))) }
                         Button(action: app.goBack) { Image(systemName: "chevron.left") }.help("Back").disabled(!app.canGoBack)
                         Button { app.paletteOpen = true } label: { Label("Go to…", systemImage: "magnifyingglass") }
                         Spacer()
@@ -97,7 +97,7 @@ struct MacShellView: View {
                         .frame(height: 36).background(WindowDragArea()).background(Pad.chrome).zIndex(3)
                 }
                 detailView
-                    .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
+                    .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .top)
             }
             .overlay(alignment: .top) {
                 // Pages with open space at the top drag from there; screens with a top bar drag from the bar.
@@ -275,5 +275,67 @@ struct MacShellView: View {
     private var isSources: Bool {
         if case .sources = app.route { return true }
         return false
+    }
+}
+
+/// The gutter between the sidebar and the page: drag to resize, double-click for the standard width.
+struct SidebarResizer: View {
+    static let standard = 254.0
+    static let range: ClosedRange<CGFloat> = 210...340
+
+    @Binding var width: Double
+    /// The width on screen, which a narrow window can hold below the saved one.
+    let shown: CGFloat
+    @State private var start: CGFloat?
+    @State private var hovering = false
+
+    var body: some View {
+        Grip(moved: { dx in
+            let from = start ?? shown
+            start = from
+            set(from + dx)
+        }, ended: { start = nil }, reset: { width = Self.standard })
+            .frame(width: 10)
+            .overlay(alignment: .trailing) {
+                Capsule().fill(start == nil ? Pad.slate300 : Pad.accent)
+                    .frame(width: 3, height: 40).padding(.trailing, 2.5)
+                    .opacity(hovering || start != nil ? 1 : 0)
+                    .animation(.easeOut(duration: 0.12), value: hovering)
+                    .allowsHitTesting(false)
+            }
+            .onHover { hovering = $0 }
+            .help("Drag to resize the sidebar. Double-click to reset.")
+            .accessibilityElement()
+            .accessibilityLabel("Sidebar width")
+            .accessibilityValue("\(Int(shown)) points")
+            .accessibilityAdjustableAction { set(shown + ($0 == .increment ? 10 : -10)) }
+    }
+
+    private func set(_ value: CGFloat) {
+        width = min(Self.range.upperBound, max(Self.range.lowerBound, value))
+    }
+
+    /// AppKit's own mouse tracking, as a split view's divider has: the resize cursor, and a drag that
+    /// starts with the first click on a window behind another.
+    struct Grip: NSViewRepresentable {
+        let moved: (CGFloat) -> Void
+        let ended: () -> Void
+        let reset: () -> Void
+
+        final class GripView: NSView {
+            var grip: Grip?
+            private var origin: CGFloat = 0
+            override var mouseDownCanMoveWindow: Bool { false }
+            override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+            override func resetCursorRects() { addCursorRect(bounds, cursor: .columnResize) }
+            override func mouseDown(with event: NSEvent) {
+                origin = event.locationInWindow.x
+                if event.clickCount == 2 { grip?.reset() }
+            }
+            override func mouseDragged(with event: NSEvent) { grip?.moved(event.locationInWindow.x - origin) }
+            override func mouseUp(with event: NSEvent) { grip?.ended() }
+        }
+        func makeNSView(context: Context) -> GripView { GripView() }
+        func updateNSView(_ view: GripView, context: Context) { view.grip = self }
     }
 }
