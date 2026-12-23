@@ -1010,16 +1010,22 @@ folder. Nobody files it under a week or types a page range (`bridge/week-book.ts
    *Textbook · matched to every week it covers*. **Hold** keeps it off the pages. Source-faithful runs
    treat it as an ordinary file.
 2. **Reading it once.** The Mac takes its sections from the bookmarks and the running heads. A scan
-   gets local OCR. No model is called.
+   gets local OCR. No model is called. Page numbers are the printed ones, worked out from the pages
+   around each one, so a block says *p. 41* and an answer *p. A11*, as the book does.
 3. **Matching a week.** The same numbered result in both ("Theorem 1.2.12") counts most, because a
    lecturer who teaches from a book keeps its numbers. Otherwise code compares the words. A week takes
    at most two books and 120 of their pages.
-4. **Choosing the parts.** A model sees those sections' numbered lines, what each concept's section
-   already covers and works through, and what the writer said the course's own files don't give. It
-   fills those gaps first, and names the lines worth having: a definition the slides skip, a proof they only state, a worked
-   example, exercises with the answers printed at the back. The choice is cached.
+4. **Choosing the parts.** A model sees those sections' numbered lines (down to a lone `x = 4` or a
+   row of a matrix), what each concept's section already covers and works through, and what the
+   writer said the course's own files don't give. It fills those gaps first, and names the lines worth
+   having: a definition the slides skip, a proof they only state, a worked example, exercises with
+   the answers printed at the back. The choice is cached.
 5. **Showing them.** Code crops those lines out of the book's own pages. Nothing is retyped, so a
-   scan's garbled formulas never reach your notes.
+   scan's garbled formulas never reach your notes. A scan's text can miss an equation or a drawing
+   altogether, so the model can't name it. Where a part runs on to the next page or column, the crop
+   reaches the page's edge unless other text is in between, and a figure's caption brings the drawing
+   above it. An edge that would slice a matrix or a fraction moves out to the next blank row. Blank
+   space above and below is trimmed off.
 
 They go under **From the book**, in amber blocks apart from the course's material. Definitions,
 explanations, examples and practice are in sight. Proofs and extras are folded, and so are the full

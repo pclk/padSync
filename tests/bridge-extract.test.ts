@@ -173,3 +173,37 @@ it.skipIf(!hasUv)("ingests a standalone image and renders a single JPEG for the 
   expect((await extractPages(jpg)).pages).toHaveLength(1);
   await expect(renderPdfPages(path, [2])).rejects.toThrow("only one page");
 }, 120_000);
+
+// A textbook part that runs over a page break is cropped to the page's edge (bridge/textbook.ts partBoxes).
+it.skipIf(!hasUv)("trims the blank over and under a clip but not its width, a scan's specks being no print", () => {
+  const got = python([
+    "from extract import trim_blank_rows",
+    "im = Image.new('RGB', (400, 800), 'white')",
+    "im.paste((0, 0, 0), (200, 304, 230, 306))", // a minus sign on its own
+    "im.paste((0, 0, 0), (100, 340, 180, 360))",
+    "im.paste((120, 120, 120), (50, 700, 52, 702))", // a speck
+    "print(trim_blank_rows(im).size, trim_blank_rows(Image.new('RGB', (40, 80), 'white')).size)",
+  ]);
+  expect(got).toBe("(400, 88) (40, 80)");
+}, 120_000);
+
+// Exercise 13(c) on p. 222 of Anton & Busby: the scan's text ends the matrix above its last row.
+it.skipIf(!hasUv)("lets the rest of a matrix into a clip whose edge would slice it, but not a neighbour", () => {
+  const got = python([
+    "from extract import clear_of_ink",
+    "im = Image.new('RGB', (600, 2000), 'white')",
+    "im.paste((0, 0, 0), (100, 400, 104, 520))", // its bracket, 400–519
+    "im.paste((0, 0, 0), (100, 530, 500, 550))", // the next line, 530–549
+    "clip = lambda top, bottom: clear_of_ink(im, top, bottom, 0, 600)",
+    "print(clip(380, 505), clip(415, 525), clip(380, 460), clip(545, 600), clip(380, 535))",
+  ]);
+  // Its last row, its first one, too far to be a slip, and a neighbour's sliver left as they are.
+  expect(got).toBe("(380, 520) (400, 525) (380, 460) (545, 600) (380, 535)");
+}, 120_000);
+
+function python(lines: string[]) {
+  const code = ["import sys; sys.path.insert(0, sys.argv[1])", "from PIL import Image", ...lines].join("\n");
+  const r = spawnSync("uv", ["run", "--no-project", "--quiet", "--python", "3.12", "--with", PY_PACKAGES.find((p) => p.startsWith("pillow"))!, "python", "-B", "-c", code, join(__dirname, "../bridge")], { encoding: "utf8" });
+  expect(r.status, r.stderr).toBe(0);
+  return r.stdout.trim();
+}

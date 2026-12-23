@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import type { PipelineSource } from "../bridge/pipeline";
-import { bookName, bookSections, boxesFor, checkPicks, isBook, matchSections, maybeBook, printedNumbers, type Line, type Outline } from "../bridge/textbook";
+import { bookName, bookSections, boxesFor, checkPicks, isBook, matchSections, maybeBook, partBoxes, printedNumbers, type Line, type Outline } from "../bridge/textbook";
 import { CourseBooks, type BookTools } from "../bridge/week-book";
 
 // A course's textbook beside its weekly files (bridge/textbook.ts, bridge/week-book.ts): found and
@@ -61,8 +61,18 @@ describe("finding a book and its sections", () => {
   });
 
   it("works out the printed page numbers", () => {
-    expect(book.printed[20]).toBe(12);
+    expect(book.printed[20]).toBe("12");
     expect(book.printed[3]).toBeUndefined();
+  });
+
+  it("reads the back of the book's own numbers, not the exercise numbers its pages start and end with", () => {
+    // Body pages 1–20 numbered plainly, then answers numbered A1, A2, … as Anton & Busby's are.
+    const body = Array.from({ length: 20 }, (_, i) => `${i + 1} Chapter 1 Vectors\nthe matrices A1 and A2 act on R3 \ntext`);
+    const ends = [9, 21, 5, 13, 29, 3, 17, 7, 25, 11];
+    const back = Array.from({ length: 10 }, (_, i) => `${ends[i]}. (a) x = 3\n${i % 2 ? `A${i + 1} Answers to Odd-Numbered Exercises` : `Answers to Odd-Numbered Exercises A ${i + 1}`}\nA2 R4\n${ends[9 - i]}. x = 4\n${ends[(i + 3) % 10]}`);
+    const got = printedNumbers([...body, ...back]);
+    expect(got.slice(0, 20)).toEqual(Array.from({ length: 20 }, (_, i) => String(i + 1)));
+    expect(got.slice(20)).toEqual(Array.from({ length: 10 }, (_, i) => `A${i + 1}`));
   });
 });
 
@@ -116,6 +126,53 @@ describe("what the model picked", () => {
     const [right] = boxesFor({ page: 18, a: 9, b: 10 }, two);
     expect(right.x0).toBeGreaterThan(0.5);
     expect(boxesFor({ page: 18, a: 6, b: 9 }, two)).toHaveLength(2);
+  });
+});
+
+// Pages of Anton & Busby, with the lines where they are in the scan.
+describe("a part that runs over a page break", () => {
+  const head = line("42 Chapter 2 Systems of Linear Equations", 0.036, 0.05, 0.4);
+  const cut = (spans: { page: number; a: number; b: number }[], of: Record<number, Line[]>) => partBoxes(spans, new Map(Object.entries(of).map(([p, l]) => [Number(p), l])));
+
+  it("keeps what's left at the foot of the page and the head of the next, though the lines given leave it out", () => {
+    // Example 3 (p. 41): the simplified system under "This yields". Example 6 (p. 220): an equation the scan's text doesn't have at all.
+    const foot = [head, line("Solve the linear system", 0.8), line("to the second equation. This yields the simplified system", 0.89), line("x+y = 4", 0.921, 0.22, 0.3), line("0 = - 6", 0.943, 0.25, 0.3)];
+    const top = [head, line("0 0 1", 0.075, 0.3, 0.4), line("The second equation is contradictory, so there is no solution.", 0.12), line("Another matter.", 0.2)];
+    const [a, b] = cut([{ page: 53, a: 1, b: 2 }, { page: 54, a: 2, b: 2 }], { 53: foot, 54: top });
+    expect(a.y1).toBe(1);
+    expect(b.y0).toBeGreaterThan(0.056); expect(b.y0).toBeLessThan(0.075);
+    expect(b.y1).toBeLessThan(0.2);
+    // The same lines on their own stop where they did.
+    expect(cut([{ page: 53, a: 1, b: 2 }], { 53: foot })[0].y1).toBeLessThan(0.93);
+    expect(cut([{ page: 53, a: 1, b: 2 }, { page: 60, a: 2, b: 2 }], { 53: foot, 60: top })[0].y1).toBeLessThan(0.93);
+  });
+
+  it("but not a sentence, another exercise or a page number that was left out", () => {
+    const of = (last: Line) => cut([{ page: 53, a: 1, b: 1 }, { page: 54, a: 1, b: 1 }], { 53: [head, line("the end of it.", 0.8), last], 54: [head, line("Then this.", 0.1)] })[0].y1;
+    expect(of(line("A new paragraph begins", 0.86))).toBeLessThan(0.84);
+    expect(of(line("8. x + y = 4", 0.86))).toBeLessThan(0.84);
+    expect(of(line("41", 0.95, 0.8, 0.85))).toBeCloseTo(0.946, 2);
+    // A heading above the lines on the next page isn't theirs either.
+    const next = cut([{ page: 53, a: 1, b: 1 }, { page: 54, a: 2, b: 2 }], { 53: [head, line("the end of it.", 0.8)], 54: [head, line("Section summary", 0.1), line("Then this.", 0.2)] })[1];
+    expect(next.y0).toBeGreaterThan(0.18);
+  });
+
+  it("goes on from the foot of one column to the head of the next", () => {
+    const two = [head, ...Array.from({ length: 8 }, (_, i) => line(`left ${i} words`, 0.1 + i * 0.05, 0.08, 0.48)), ...Array.from({ length: 8 }, (_, i) => line(`right ${i} words`, 0.2 + i * 0.05, 0.52, 0.92))];
+    const [l, r] = cut([{ page: 18, a: 7, b: 10 }], { 18: two });
+    expect(l.y1).toBe(1);
+    expect(r.y0).toBeLessThan(0.07);
+    expect(cut([{ page: 18, a: 7, b: 8 }], { 18: two })[0].y1).toBeLessThan(0.5);
+  });
+
+  it("brings the drawing above a caption", () => {
+    // Figure 3.4.5 (p. 130): three planes with a letter here and there, then the caption under them.
+    const figure = [head, line("v3", 0.12, 0.4, 0.42), line("Figure 3.4.5", 0.235, 0.1, 0.2), line("Linearly dependent", 0.235, 0.25, 0.35), line("LINEAR INDEPENDENCE We will now show", 0.27)];
+    expect(cut([{ page: 141, a: 2, b: 3 }], { 141: figure })[0].y0).toBeLessThan(0.07);
+    // Not the paragraph over the drawing, and not beside a margin figure.
+    const under = [head, line("This is what it looks like.", 0.1), ...figure.slice(2)];
+    const [b] = cut([{ page: 141, a: 2, b: 3 }], { 141: under });
+    expect(b.y0).toBeGreaterThan(0.12); expect(b.y0).toBeLessThan(0.13);
   });
 });
 
@@ -173,6 +230,19 @@ describe("the book's part of a week", () => {
     expect(got.rest.flatMap((r) => r.pages.map((p) => p.page))).toEqual([17, 18, 19, 20]);
     expect(got.used).toEqual([{ id: "book", name: "Contemporary linear algebra", sections: ["§1.2"], pages: 7, parts: 2 }]);
     expect(got.waiting).toBe(false);
+  });
+
+  it("shows the model every line with a letter or number in it, and says where answers are as the book does", async () => {
+    const maths = ["x + y = 4", "0 = - 6", "1 0 - 2", "5", ".", "-"].map((t, i) => line(t, 0.1 + i * 0.05));
+    const t = await setup(async () => picked);
+    t.tools.lines.mockImplementation(async (_: string, wanted: number[]) => Object.fromEntries(wanted.map((p) => [p, p === 16 ? maths : linesOf()])));
+    t.tools.text.mockResolvedValue(pages.map((x, i) => (i >= 185 ? `19. x = 3\nA${i - 184} Answers\n${x}` : x)));
+    const files: Record<string, string>[] = [];
+    t.run.mockImplementation((async (task: { files: Record<string, string> }) => { files.push(task.files); return picked; }) as never);
+    const got = (await t.get(await t.open()))!;
+    const given = JSON.parse(files[0]["book-sections.json"]) as { sections: { pages: { page: number; lines: string }[] }[] };
+    expect(given.sections[0].pages.find((p) => p.page === 16)!.lines.split("\n")).toEqual(["0: x + y = 4", "1: 0 = - 6", "2: 1 0 - 2", "3: 5"]);
+    expect(got.parts.get("C1")![1].answers!.where).toBe("Contemporary linear algebra, p. A7");
   });
 
   it("asks and draws nothing again when the week is rendered again", async () => {
