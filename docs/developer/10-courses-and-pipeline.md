@@ -801,7 +801,8 @@ partial rewrites or missing summaries require a separate call.
    In Balanced and Learning-first, the writer can also place up to five **drawings**. Each is a
    tight crop of a supplied page, set beside the sentence that explains it. Answer pages are never
    cropped. `cutDrawings` in `bridge/pipeline.ts` cuts them from the PDF and keeps them in the
-   course's `.padsync/figures` folder.
+   course's `.padsync/figures` folder. Each box gets a little room so that no label is cut in half, and
+   `without_scraps` in `bridge/ink_math.py` then removes any edge of a neighbouring drawing that it caught.
 2. **The week**: a summary, why it matters, and the week's one idea.
 3. **Checks** match citations to the supplied material locally. Balanced and
    Learning-first also run supported symbolic checks on derivations. A detected

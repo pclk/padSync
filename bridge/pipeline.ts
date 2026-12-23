@@ -2249,7 +2249,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
       const s = u && admitted(u);
       if (b.t !== "show" || !b.crop || !u?.image || !u.page || !s) continue;
       const key = cutKey(u.id, b.crop);
-      const name = `${s.fingerprint.slice(0, 16)}-c${u.page}-${createHash("sha256").update(b.crop.join(",")).digest("hex").slice(0, 8)}.jpg`;
+      const name = `${s.fingerprint.slice(0, 16)}-c${u.page}-${createHash("sha256").update(`2 ${b.crop.join(",")}`).digest("hex").slice(0, 8)}.jpg`;
       const file = join(work, "figures", name);
       const have = await readFile(file).catch(() => null);
       if (have) out.set(key, `data:image/jpeg;base64,${have.toString("base64")}`);
@@ -2262,7 +2262,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
           ? await deps.pdfPages(await fileOf(s), [...new Set(cuts.map((c) => c.page))], 2400) : {};
         const images = await deps.ink<string[]>({ crops: cuts.map((c) => {
           const page = sharp[`page-${c.page}.jpg`];
-          return { image: page ? Buffer.from(page).toString("base64") : c.image, rect: c.crop, side: 1000 };
+          return { image: page ? Buffer.from(page).toString("base64") : c.image, rect: c.crop, side: 1000, drawing: true };
         }) });
         await mkdir(join(work, "figures"), { recursive: true });
         for (const [i, c] of cuts.entries()) {
