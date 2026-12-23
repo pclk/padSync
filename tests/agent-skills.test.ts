@@ -16,7 +16,7 @@ import { compareReports, detect, hotspots, parseLatency, parseSync, STAGES, toMs
 import { change, monthly, totalsOf } from "../.claude/skills/cf-usage/scripts/cf-usage.mjs";
 import { planTour } from "../.claude/skills/screenshot-tour/scripts/tour-lib.mjs";
 import { checkTerms, pathRefs } from "../.claude/skills/dev-docs-sync/scripts/docs-check.mjs";
-import { deployWillRun, remindersFor, targetsFor } from "../.claude/skills/ship/scripts/ship-lib.mjs";
+import { deployWillRun, lastShipped, remindersFor, targetsFor } from "../.claude/skills/ship/scripts/ship-lib.mjs";
 
 const repo = join(import.meta.dirname, "..");
 const read = (p: string) => readFileSync(join(repo, p), "utf8");
@@ -41,6 +41,16 @@ describe("ship", () => {
     expect(targetsFor(["ios/PadSync/Notebook/SectionView.swift"]).sort()).toEqual(["ipad", "iphone"]);
     expect(targetsFor(["mac/PadSyncMac/App/AppDelegate.swift"])).toEqual(["mac"]);
     expect(targetsFor(["ios/README.md"])).toEqual([]);
+  });
+  it("counts from the newest install, whichever command made it", () => {
+    const shipped = { iphone: { sha: "old", at: "2026-12-13T07:24:52Z" }, mac: { sha: "m1", at: "2026-12-23T07:22:48Z" } };
+    const installs = {
+      a: { kind: "iphone", sha: "old", at: "2026-12-13T07:22:47Z" },
+      b: { kind: "iphone", sha: "new+dirty", at: "2026-12-23T06:52:33Z" },
+    };
+    expect(lastShipped("iphone", shipped, installs)).toBe("new");
+    expect(lastShipped("mac", shipped, installs)).toBe("m1");
+    expect(lastShipped("ipad", shipped, installs)).toBeNull();
   });
 
   it("reminds about saved sync timings when defaults change", () => {

@@ -19,20 +19,21 @@ it finishes in seconds. Skip it for docs, instructions and merge commits. The ow
 said not to run full verification: it kept threads in the queue for up to an hour.
 
 `--only` requests the named checks even on a clean tree and includes a fresh build for Worker checks.
-For a new worktree install both sets of dependencies (`npm ci`, `npm ci --prefix worker`) and set
-up local test secrets as described in `scripts/two-device/README.md`.
+In a new worktree run `node scripts/setup-worktree.mjs` first: it brings the packages and the local
+test secrets.
 
 Other options: `--base <ref>` (the default is the merge-base with origin/main, plus uncommitted and untracked files), `--files a,b`, `--include <id>`, `--skip <id>`, `--keep-going`, `--headed` (show the browsers), `--fresh` (ignore earlier passes).
 
 List options accept repeated flags and comma lists. For example, `--skip ios-unit --skip native-harness`
 and `--skip ios-unit,native-harness` are equivalent.
 
-On macOS, let queued checks finish. Across worktrees there is one simulator lane, one browser lane,
-one Apple build and one Vitest batch at a time. If the lane is busy, do other work first, or ship and say
+On macOS, let queued checks finish. Across worktrees there is one simulator run at a time, and up to three
+browser batches, three Apple builds and three Vitest batches while the Mac has room for them
+(`scripts/host-lock.mjs`). If the lane is busy, do other work first, or ship and say
 which check didn't run. A run with both kinds of device check does its browser
 checks in the simulator lane, so it queues once. Before using a historical checkout, read
 `scripts/two-device/README.md` under “Sharing the Mac across worktrees”.
-The verifier runs up to two local checks at once, then the native
+The verifier runs up to four local checks at once, then the native
 scenarios in sequence, then up to two browser checks at once. `PADSYNC_VERIFY_SERIAL=1`
 reduces both pools to one. Use `scripts/apple-build.sh` for scripted Xcode builds.
 

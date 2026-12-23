@@ -13,6 +13,7 @@ import { existsSync, mkdirSync, readdirSync, renameSync, statSync } from "node:f
 import { homedir } from "node:os";
 import path from "node:path";
 import { cap, config, devices, emit, git, parseArgs, pickDevice, readState, REPO, run, wait, writeState } from "../../_lib/padsync.mjs";
+import { copyLocalFiles, mainCheckout } from "../../_lib/worktree.mjs";
 
 /** Failure types, most specific first. `retry`: worth retrying on its own after a pause. Pure data (tested). */
 export const FAILURES = [
@@ -95,12 +96,20 @@ async function xcodegenIfStale(dir) {
 
 /**
  * Builds, installs and launches on one device. Returns { ok, steps, needsUser, device, failure? }.
- * Exported for ship.mjs.
+ * `beforeInstall` runs between the build and the install. Exported for ship.mjs.
  */
-export async function installTo(want, { configuration = "Debug", build = true, launch = true, waitUnlock = 120 } = {}) {
-  const cfg = config();
+export async function installTo(want, { configuration = "Debug", build = true, launch = true, waitUnlock = 120, beforeInstall } = {}) {
   const steps = [];
   const needsUser = [];
+  // A new worktree lacks the signing team, which git ignores: without it Xcode says "sign in".
+  const home = await mainCheckout();
+  const copied = copyLocalFiles(home, REPO);
+  if (copied.length) steps.push({ name: "local settings", ok: true, detail: `copied ${copied.join(", ")} from ${home}` });
+  const cfg = config();
+  if (build && !cfg.team) {
+    const fix = `No signing team: set DEVELOPMENT_TEAM in ${path.join(home, "ios/Config/Local.xcconfig")} (see Local.xcconfig.example). Worktrees copy it from there.`;
+    return { ok: false, steps: [...steps, { name: "signing team", ok: false, detail: "ios/Config/Local.xcconfig is missing or names no team" }], needsUser: [fix], failure: { type: "SIGNING", retry: false, fix } };
+  }
   const list = await devices();
   if (!list.ok) return { ok: false, steps: [{ name: "list devices", ok: false, detail: list.error }], needsUser: ["xcrun devicectl failed: is Xcode installed and opened once?"] };
   const defaults = readState("devices.json", {});
@@ -136,9 +145,11 @@ export async function installTo(want, { configuration = "Debug", build = true, l
   }
   if (!existsSync(app)) return { ok: false, steps: [...steps, { name: "find app", ok: false, detail: `${app} missing; build first` }], needsUser: [], device: dev };
 
+  await beforeInstall?.();
+
   // Install (and launch), retrying while the device is locked or briefly unreachable.
-  const deadline = Date.now() + waitUnlock * 1000;
-  const attempt = async (name, args) => {
+  const attempt = async (name, args, seconds = waitUnlock) => {
+    const deadline = Date.now() + seconds * 1000;
     let told = false;
     for (;;) {
       const r = await run("xcrun", ["devicectl", "device", ...args], { timeout: 10 * 60_000 });
@@ -173,11 +184,14 @@ export async function installTo(want, { configuration = "Debug", build = true, l
   }
 
   if (launch) {
-    const l = await attempt("launch", ["process", "launch", "--device", dev.identifier, cfg.iosBundleId]);
+    const l = await attempt("launch", ["process", "launch", "--device", dev.identifier, cfg.iosBundleId], Math.min(waitUnlock, 20));
     if (!l.ok) {
-      steps.push({ name: "launch", ok: false, detail: l.f.type });
-      // An untrusted developer only shows at launch; the install itself is fine.
-      return { ok: l.f.type === "LOCKED", steps, needsUser: [l.f.fix], device: dev, failure: l.f };
+      // The new version is installed and opens when tapped. Only an untrusted developer, which shows
+      // up first at launch, keeps it from running.
+      const installed = l.f.type === "LOCKED" || l.f.type === "DEVICE_UNAVAILABLE";
+      steps.push({ name: "launch", ok: installed ? "skipped" : false, detail: installed ? `${l.f.type}: installed, not opened` : l.f.type });
+      if (installed) return { ok: true, steps, needsUser, device: dev };
+      return { ok: false, steps, needsUser: [l.f.fix], device: dev, failure: l.f };
     }
     steps.push({ name: "launch", ok: true });
   }

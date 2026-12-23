@@ -28,6 +28,20 @@ how the Mac app parks, wakes or opens links, or what `pageAwake()` gates, that's
 Run the ten-minute park (`-- --soak`) or audible probes (`-- --audio`) only when requested. The browser tab stays supported: a
 change that works only in the app needs a fallback in the tab, or a stated reason.
 
+## Starting and waiting
+
+- Before you build or test in a new worktree: `node scripts/setup-worktree.mjs`. In a few seconds it brings
+  the npm packages, the local test secrets and the Apple signing team, which a fresh worktree lacks.
+- Run a long command once, in one blocking call with the longest wait your tool allows. The skill scripts
+  end with one JSON line that has the result, so don't `sleep`, tail logs, poll `gh` or start a second run.
+  Claude Code: anything that may pass 10 minutes goes in `run_in_background`; then end the turn (in T3,
+  after `t3_background_wait`) and you are woken when it finishes.
+- Don't read a skill script to learn how to call it. Its `SKILL.md` and its `next` output say.
+- Your own probe or screenshot against a private Worker:
+  `node scripts/two-device/with-worker.mjs -- node <script>` (the address is in `BASE`).
+- The shell is zsh: quote globs and paths with `[`, `?` or `*`, and don't name a variable `status`. PIL and
+  ImageMagick aren't installed: use `sips` for images.
+
 ## Parallel worktrees
 
 Use one worktree per task. Before native checks or benchmarks in an older worktree, check
@@ -54,14 +68,15 @@ change the diagnosis or setup before another run.
 The owner authorizes shipping each turn's completed changes without another confirmation,
 unless the current request says otherwise. Skip this workflow when the turn made no changes.
 
-1. Test your change as above, once. GitHub Actions handles deployment.
-   Commit only this turn's work. Fetch the latest `origin/main` and integrate the work into
-   `main` using the merge-threads workflow when working on a branch. Keep unrelated work out.
-2. Resolve conflicts while preserving both sides' intent. After a clean merge, `npm run typecheck` is
-   enough; don't repeat the tests. If the remote advances, integrate again and push.
-3. Push `main` to GitHub without force, verify the remote contains the commit, and use the ship
-   workflow to deploy and install affected targets. Report the commit and shipping outcome.
-   If blocked, explain what remains and why. Leave unrelated changes intact.
+1. Test your change as above, once.
+2. Land it: `node .claude/skills/land/scripts/land.mjs --commit "<message>" --add <new files>`. It commits,
+   merges the latest `origin/main`, checks only what both sides changed, pushes without force, updates the
+   shared checkout, then deploys and installs what changed. GitHub Actions does the deployment. Don't do
+   these steps by hand or in a second worktree.
+3. If it stops, its `next` line says what to do. Resolve conflicts preserving both sides' intent, rerun only
+   the tests for those files, and run it again.
+4. Report the commit and the shipping outcome. If blocked, explain what remains and why. Keep unrelated
+   work out of the commit and leave it intact.
 
 ## Working defaults
 
@@ -73,23 +88,26 @@ unless the current request says otherwise. Skip this workflow when the turn made
 - Physical devices, their names and connection: `node .claude/skills/ship/scripts/install.mjs --list`
   — don't ask the owner for them.
 - Always build and install the target app after making changes: the owner tests changes directly in
-  the built application (e.g., `node .claude/skills/ship/scripts/ship.mjs --targets mac --config Release`
-  for `mac/` changes, and `ipad`/`iphone` via `ship.mjs` for `ios/` changes).
+  the built application. `land.mjs` does this. To install again without landing anything:
+  `node .claude/skills/ship/scripts/ship.mjs --targets mac --config Release` (or `ipad`, `iphone`).
 
 ## Agent skills
 
-Recurring work has scripts under `.claude/skills/<skill>/scripts/` (Claude Code loads each folder's
-`SKILL.md` as a skill; any agent can run the scripts). Each ends by printing one JSON line.
+Recurring work has scripts under `.claude/skills/<skill>/scripts/`. Claude Code loads each folder's
+`SKILL.md` as a skill, and so do Codex and Antigravity through the link `.agents/skills`: edit the files in
+`.claude/skills` only. Codex sees just the names, so this table is where it learns what each one is for.
+Each script ends by printing one JSON line.
 
 | Skill | For |
 | --- | --- |
-| `ship` | push main (deploy), restart the bridge, build and install on the iPad / iPhone, the Mac app |
+| `land` | finishing a thread: commit, merge main, check, push, deploy and install, in one command |
+| `ship` | what is already on main: redeploy, restart the bridge, install on the iPad / iPhone, the Mac app |
 | `verify` | the quick checks for a change (`verify-rules.json`), and one device check by name when it needs it |
 | `plan-loop` | working a `docs/*-plan.md` to completion: claim, gate, evidence, handoff |
 | `ink-bug` | ink bugs test-first: fixtures, native stability scenarios, the regression ledger |
 | `triage-report` | pasted sync stats, chat latency reports, job traces |
 | `panel` | multi-model reviews with the device roles and real screenshots |
-| `merge-threads` | merging other threads' branches into main in a temporary worktree |
+| `merge-threads` | merging other threads' branches into main; freeing the disk space of settled threads |
 | `cf-usage` | real Cloudflare usage and cost against the plan and the sync presets' forecast |
 | `screenshot-tour` | real screenshots of each device's screens, in one HTML sheet |
 | `dev-docs-sync` | keeping `docs/developer` (/doc) and `terms.json` true after a change |

@@ -180,7 +180,7 @@ export async function devices() {
 }
 
 /**
- * Picks a physical device by "ipad", "iphone", a name or a UDID. Prefers USB over Wi-Fi, then the
+ * Picks a physical device by "ipad", "iphone", a name or a UDID. Prefers one that can be reached, then USB over Wi-Fi, then the
  * one named in ~/.padsync/devices.json as the default for that kind. Pure (tested).
  */
 export function pickDevice(list, want, defaults = {}) {
@@ -194,7 +194,7 @@ export function pickDevice(list, want, defaults = {}) {
   }
   const ofKind = physical.filter((d) => d.kind === w);
   const preferred = defaults[w];
-  const rank = (d) => (d.connection === "usb" ? 0 : 2) + (preferred && (d.model === preferred || d.name === preferred || d.udid === preferred) ? 0 : 1);
+  const rank = (d) => (d.tunnel === "unavailable" ? 4 : 0) + (d.connection === "usb" ? 0 : 2) + (preferred && (d.model === preferred || d.name === preferred || d.udid === preferred) ? 0 : 1);
   return [...ofKind].sort((a, b) => rank(a) - rank(b))[0] ?? null;
 }
 
