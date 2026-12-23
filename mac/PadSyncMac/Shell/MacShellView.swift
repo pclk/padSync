@@ -17,7 +17,7 @@ struct MacShellView: View {
     @AppStorage("padsync.library.sidebarWidth") private var sidebarWidth = SidebarResizer.standard
     private var sidebarThreshold: CGFloat? {
         switch app.route {
-        case .library, .books, .deleted, .chats, .sources: 965
+        case .library, .books, .archive, .deleted, .chats, .sources: 965
         case .cards: app.cardChatVisible ? 1360 : 1150
         case .guide: 1120
         case .notebook, .settings, .web: nil
@@ -252,6 +252,7 @@ struct MacShellView: View {
     private var libraryMode: MacLibraryView.Mode {
         switch app.route {
         case .books: .books
+        case .archive: .archive
         case .deleted: .deleted
         default: .library
         }
@@ -259,7 +260,7 @@ struct MacShellView: View {
 
     private var isLibraryGroup: Bool {
         switch app.route {
-        case .library, .books, .deleted: true
+        case .library, .books, .archive, .deleted: true
         default: false
         }
     }

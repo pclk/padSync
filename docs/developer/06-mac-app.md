@@ -201,6 +201,7 @@ device's work. See `mac/PadSyncMacTests/NotebookEditingTests.swift`.
   Rebuild and install after edits to refresh this copy. The browser's `/doc` updates
   with the site deployment.
 - **Navigate** with ⌘K to find notebooks, conversations and commands. ⌃⌘S toggles the sidebar.
+  Archived folders, their notebooks and those notebooks' chats stay out of ⌘K.
   ⌘[ and ⌘] step through history, including folder and deck selections.
   Drag the gap beside the sidebar to resize it on any screen, or double-click the gap for the
   standard width. In a short window Library, Cards, Chats and Books scroll with the collections.
@@ -208,8 +209,12 @@ device's work. See `mac/PadSyncMacTests/NotebookEditingTests.swift`.
 - **Library** keeps top-level notebooks in the grid. **Continue** shows shortcuts into
   other folders, skipping pinned notebooks. **All recent** includes the whole library.
   Blank notebooks use a title cover until content arrives. A cover you choose stays in place.
+- **Archive** a folder by right-clicking it in the Library or the sidebar. Select several to archive a
+  semester at once. `LibraryArchive.swift` lists them with **Unarchive**.
 - **Courses** open on **Overview**, with the course notebooks and the usual Library sidebar.
   Switch to **Sources**, **AI activity**, **Review** or **Study** above the course title.
+  The path, tabs and title stay in place as you switch: both screens use `LibraryBar` and
+  `CourseHeader` (`CourseHeader.swift`). Only the buttons on the right change.
   **Tools** opens Topics, the inspector, the run log and settings. Choose **All weeks**
   to browse teaching weeks. Right-click a course in the sidebar to open **Sources**
   directly. ⌘K → **Sources** returns to the last

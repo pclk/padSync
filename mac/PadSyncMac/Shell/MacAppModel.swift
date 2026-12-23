@@ -10,6 +10,7 @@ import PadModel
 enum MacRoute: Hashable {
     case library
     case books
+    case archive
     case deleted
     case cards(MacCardsView.Tab)
     case notebook(id: String, sectionId: String?)
@@ -61,7 +62,7 @@ enum MacRoute: Hashable {
 
     var webPath: String {
         switch self {
-        case .library, .books, .deleted: return "/"
+        case .library, .books, .archive, .deleted: return "/"
         case .cards(let tab):
             switch tab {
             case .review: return "/cards"
@@ -387,6 +388,16 @@ final class MacAppModel {
             openSources(courseId: id)
             sources.workspaceTab = panel
         }
+    }
+
+    /// Archives a folder, or brings it back; an open folder that goes away gives way to the one above it.
+    func setArchived(_ ids: [String], _ on: Bool) -> MacLibraryModel.Undo? {
+        guard let undo = library.setArchived(ids, on) else { return nil }
+        let folders = library.snapshot.folderMap
+        if on, let gone = ids.first(where: { Library.isWithin(currentFolderId, $0, folders: folders) }) {
+            currentFolderId = Library.folderOf(folders[gone]?.folderId, folders: folders)
+        }
+        return undo
     }
 
     func openSources(courseId: String? = nil) {

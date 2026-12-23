@@ -199,9 +199,11 @@ approved concepts are kept as they are.
 
 ### One week's topics again
 
-A first proposal can file a whole deck under one topic, or make twenty of a page of syntax. **Work
-out topics again** beside a week, under **Study pages**, sends a `concepts` job with `reorganise`
-(`bridge/topics.ts`). The model reads how every slide of the week's files begins and names the
+A first proposal can file a whole deck under one topic, or make twenty of a page of syntax.
+Processing files never fixes that, because it files them under the topics you approved. On the Mac,
+open the **…** menu beside the approved topics and choose **Work out Week N topics again**. In a
+browser, open the concept list under **Study pages** and pick the week. Either sends a `concepts`
+job with `reorganise` (`bridge/topics.ts`). The model reads how every slide of the week's files begins and names the
 slides each topic covers. Code asks once more if slides are in no topic, if several topics come
 from the same slide, or if there are far too many. The review shows any slides still left out.
 
@@ -210,8 +212,8 @@ gives new topics numbers never used before, and records which topics took over e
 changes until you choose **Approve only** or **Approve and rewrite Week N**. Then
 `approveWeekTopics` in `src/lib/week-topics.ts` moves cards, study records, writing notes and saved
 week matches to the new topics. `course.retired` keeps the old ids, so passages read before still
-have a place. The week's files are marked to be read again. **Read files again** does that for a
-week without changing its topics.
+have a place. The week's files are marked to be read again. To read a week again without changing
+its topics, select its files and choose **Reprocess**.
 
 ## Step 2: processing the files
 
@@ -1063,8 +1065,8 @@ Calculate impact before modifying existing work.
   maths retained as images, OCR pages and skipped textbook pages.
 - **Result.** A typical summary reads `3 processed, 1 failed · Week 5 Lesson: 2 new, 4 updated · calendar: 3 added`.
   Use **Render weeks …** for weeks omitted by the 2 MB result cap (pictures don't count towards it).
-  Older runs could leave out a week's pictures to fit that limit. **Read files again**
-  rebuilds the week with pictures sent separately.
+  Older runs could leave out a week's pictures to fit that limit. Select the week's files
+  and choose **Reprocess** to rebuild it with pictures sent separately.
 
 **Source notes** describe the pages a writer saw for one part of one topic. A definition
 or table it couldn't find may appear elsewhere in the finished Lesson. Check the Lesson

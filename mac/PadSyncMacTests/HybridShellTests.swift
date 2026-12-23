@@ -33,7 +33,7 @@ final class HybridShellTests: XCTestCase {
         XCTAssertEqual(AppDelegate.initialShellMode(arguments: ["padSync", "-testControlPort", "47811", "-nativeShell"]), .native)
     }
 
-    /// The sidebar has no Sources row: a course's row opens its Sources from its right-click menu.
+    /// The sidebar has no Sources row: a course's row opens its Sources from its right-click menu. Every folder's archives it.
     func testSidebarCourseMenuOpensItsSources() async throws {
         let db = try AppDatabase.inMemory()
         func folder(_ id: String, _ data: [String: JSONValue]) -> Entity {
@@ -54,7 +54,7 @@ final class HybridShellTests: XCTestCase {
         host.layoutSubtreeIfNeeded()
         try await Task.sleep(for: .milliseconds(200))
 
-        // Right-click down the middle of the sidebar: only the course's row answers with a menu.
+        // Right-click down the middle of the sidebar: only the folders' rows answer with a menu, courses first.
         var menus: [(y: CGFloat, menu: NSMenu)] = []
         for y in stride(from: CGFloat(4), to: size.height, by: 8) {
             let at = NSPoint(x: 120, y: y)
@@ -63,9 +63,10 @@ final class HybridShellTests: XCTestCase {
             if let menu = host.menu(for: event), !menu.items.isEmpty { menus.append((y, menu)) }
         }
         XCTAssertFalse(menus.isEmpty)
-        XCTAssertTrue(menus.allSatisfy { $0.menu.items.map(\.title) == ["Open Sources"] }, "\(menus.map { $0.menu.items.map(\.title) })")
-        XCTAssertLessThan((menus.last?.y ?? 0) - (menus.first?.y ?? 0), 44, "one row")
-        try XCTUnwrap(menus.first).menu.performActionForItem(at: 0)
+        let titles = menus.map { $0.menu.items.map(\.title) }
+        XCTAssertEqual(Set(titles), [["Open Sources", "Archive"], ["Archive"]])
+        XCTAssertLessThan((menus.last?.y ?? 0) - (menus.first?.y ?? 0), 82, "two rows")
+        try XCTUnwrap(menus.first { $0.menu.items.count == 2 }).menu.performActionForItem(at: 0)
         XCTAssertEqual(app.route, .sources(courseId: "course"))
         XCTAssertEqual(app.sources.selectedCourseId, "course")
     }

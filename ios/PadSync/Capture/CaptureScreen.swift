@@ -350,7 +350,7 @@ struct CaptureTargetPicker: View {
         NavigationStack {
             let q = query.lowercased()
             // Recently edited first, as in the library (L-473).
-            List(Library.select(library.snapshot.notebooks, query: "", sort: .recent, edited: library.snapshot.edited)
+            List(Library.select(library.snapshot.notebooks.filter { !library.isArchived($0) }, query: "", sort: .recent, edited: library.snapshot.edited)
                     .filter { q.isEmpty || $0.title.lowercased().contains(q) }, id: \.id) { nb in
                 NavigationLink(nb.title) { SectionList(database: database, notebookId: nb.id, pick: pick).navigationTitle(nb.title) }
             }

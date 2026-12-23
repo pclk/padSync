@@ -7,6 +7,7 @@ enum ShellRoute: Hashable {
     case today
     case books
     case cards
+    case archive
     case deleted
     case settings
 
@@ -16,6 +17,7 @@ enum ShellRoute: Hashable {
         case .today: "Today"
         case .books: "Books"
         case .cards: "Cards"
+        case .archive: "Archive"
         case .deleted: "Recently deleted"
         case .settings: "Settings"
         }
@@ -51,6 +53,9 @@ struct PadShell: View {
                     }
                 }
                 Section {
+                    if !library.snapshot.archived.isEmpty || route == .archive {
+                        Label("Archive", systemImage: "archivebox").tag(ShellRoute.archive)
+                    }
                     Label("Recently deleted", systemImage: "trash").tag(ShellRoute.deleted)
                     Label("Settings", systemImage: "gearshape").tag(ShellRoute.settings)
                 }
@@ -110,6 +115,8 @@ struct PadShell: View {
             BooksView(library: model.library).navigationTitle("Books")
         case .cards:
             CardsBrowser()
+        case .archive:
+            ArchiveView(library: model.library) { path.append($0) }
         case .deleted:
             RecentlyDeletedView(library: model.library)
         case .settings:
@@ -132,7 +139,7 @@ struct FolderNode: Identifiable, Hashable {
 }
 
 /// Where the iPhone's Account button leads, pushed over Cards.
-enum PhonePlace: Hashable { case library, settings }
+enum PhonePlace: Hashable { case library, archive, settings }
 
 /// A folder in the phone's library, pushed by its id.
 struct PhoneFolder: Hashable { let id: String }
@@ -153,8 +160,11 @@ struct PhoneShell: View {
                         .navigationDestination(for: PhonePlace.self) { place in
                             switch place {
                             case .library:
-                                LibraryContentView(library: library, folder: "") { path.append(PhoneFolder(id: $0)) }
+                                LibraryContentView(library: library, folder: "", onOpenFolder: { path.append(PhoneFolder(id: $0)) },
+                                                   onOpenArchive: { path.append(PhonePlace.archive) })
                                     .navigationTitle("Library")
+                            case .archive:
+                                ArchiveView(library: library) { path.append(PhoneFolder(id: $0)) }
                             case .settings:
                                 SettingsScreen()
                             }

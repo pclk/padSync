@@ -82,6 +82,11 @@ the home screen:
   deleted*) and exported. Deleting a folder moves whatever was inside it up to the nearest surviving folder, so nothing is
   lost, and undoing puts everything back where it was (`deleteFolders`, `restoreFolders` in
   `src/lib/store.ts`).
+- **Archive** puts a finished semester away: choose **Archive** from a folder's menu. The folder and
+  everything inside it leave the library, search, *Continue*, *Today*, pickers and the Mac's ⌘K. The
+  sidebar shows **Archive** once it holds something. Open a folder there to read or search inside it,
+  or choose **Unarchive**. Books stay on their shelf and cards stay in review (`setArchived` in
+  `src/lib/store.ts`, `isHidden` in `src/lib/library.ts`, `ArchiveList.tsx`).
 - **Search** is literal and case-insensitive over titles, plus handwriting search inside the iOS app
   (the app's native store recognises handwriting with Apple's Vision framework).
 - **Continue** offers recent notebooks.

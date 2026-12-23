@@ -43,6 +43,27 @@ struct TodayModelTests {
         #expect(today.activities.first?.reason == "0 due, 1 new", "the book's card isn't the course's")
     }
 
+    @Test func anArchivedCourseIsNotSuggestedListedOrFound() async throws {
+        let db = try seed()
+        try db.save([row("sem", .folder, ["name": "Semester 1"]), row("course", .folder, ["name": "Algebra", "folderId": "sem", "course": .object(["code": "MA201"])])])
+        let library = LibraryModel(database: db, sync: SyncEngine(db: db))
+        while !library.snapshot.loaded { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(library.folders(in: "").map(\.id) == ["sem"] && library.recent().map(\.id) == ["nb1"])
+
+        try library.setArchived("sem", true)
+        while library.snapshot.archived.isEmpty { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(library.snapshot.archived.map(\.id) == ["sem"] && library.snapshot.archivedIds == ["sem", "course", "week1"])
+        #expect(library.folders(in: "").isEmpty && library.recent().isEmpty && library.notebooks(in: "", query: "groups").isEmpty)
+        #expect(library.folders(in: "sem").map(\.id) == ["course"] && library.notebooks(in: "course", query: "groups").map(\.id) == ["nb1"])
+        #expect(library.books.map(\.id) == ["book"], "a book is on the shelf, not in the folder")
+        #expect(try await db.writer.read { try TodayModel.inputs($0) }.courses.isEmpty)
+
+        try library.setArchived("sem", false)
+        while !library.snapshot.archived.isEmpty { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(library.folders(in: "").map(\.id) == ["sem"])
+        #expect(try await db.writer.read { try TodayModel.inputs($0) }.courses.map(\.id) == ["course"])
+    }
+
     @Test func doneIsKeptForTheDayAndLogged() async throws {
         let db = try seed()
         let today = TodayModel(database: db, sync: SyncEngine(db: db))

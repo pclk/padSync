@@ -4,6 +4,7 @@ import SwiftUI
 
 /// ⌘K: go anywhere and do anything from the keyboard (owner's answer P-12). Places, notebooks,
 /// courses and folders, and the main actions, filtered as you type; ↑↓ move, Return runs, Esc closes.
+/// Archived folders and what's inside them stay out; the Archive itself is a place to go.
 struct MacCommandPalette: View {
     @Bindable var app: MacAppModel
     @State private var query = ""
@@ -108,7 +109,7 @@ struct MacCommandPalette: View {
             .prefix(60).map { $0 }
     }
 
-    private var commands: [Command] {
+    var commands: [Command] {
         let lib = app.library
         var out: [Command] = [
             Command(id: "go-library", title: "Library", subtitle: nil, icon: "books.vertical", shortcut: "⌘1") { app.currentFolderId = ""; app.route = .library },
@@ -126,19 +127,23 @@ struct MacCommandPalette: View {
             Command(id: "new-folder", title: "New folder…", subtitle: nil, icon: "folder.badge.plus", shortcut: nil) { app.route = .library; app.libraryDialog = .folderName(under: app.currentFolderId, group: nil) },
             Command(id: "shortcuts", title: "Keyboard shortcuts", subtitle: nil, icon: "keyboard", shortcut: "⌘/") { app.shortcutsOpen = true },
         ]
+        if !lib.snapshot.archived.isEmpty {
+            out.append(Command(id: "go-archive", title: "Archive", subtitle: nil, icon: "archivebox", shortcut: nil) { app.route = .archive })
+        }
         for command in MacCommand.allCases where command.enabled(app) {
             out.append(Command(id: command.rawValue, title: command.title, subtitle: nil, icon: "command", shortcut: command.shortcut) { command.run(app) })
         }
         for row in matches {
             guard let scope = row.notebookId, scope == "sources" || scope.hasPrefix("cards:") || lib.snapshot.notebookMap[scope] != nil else { continue }
+            if let nb = lib.snapshot.notebookMap[scope.replacing("cards:", with: "")], lib.isArchived(nb) { continue }
             out.append(Command(id: "thread-" + row.id, title: row.title, subtitle: "Chat", icon: "bubble.left", shortcut: nil) {
                 app.openChat(threadId: row.id, notebookId: scope)
             })
         }
-        if let id = lib.ipadNotebookId, let nb = lib.snapshot.notebookMap[id] {
+        if let id = lib.ipadNotebookId, let nb = lib.snapshot.notebookMap[id], !lib.isArchived(nb) {
             out.insert(Command(id: "ipad", title: nb.title, subtitle: "On your iPad", icon: "ipad.landscape", shortcut: nil) { app.openNotebook(nb.id) }, at: 0)
         }
-        for f in lib.snapshot.folders {
+        for f in lib.snapshot.folders where !lib.snapshot.archivedIds.contains(f.id) {
             out.append(Command(id: "f-\(f.id)", title: f.name, subtitle: f.courseCode != nil ? "Course" : "Folder", icon: f.courseCode != nil ? "graduationcap" : "folder", shortcut: nil) {
                 app.currentFolderId = f.id
                 app.route = .library

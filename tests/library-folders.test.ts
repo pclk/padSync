@@ -3,9 +3,10 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { db } from "@/lib/db";
-import { folderOf, folderPath, isWithin, sortFolders } from "@/lib/library";
-import { createFolder, createNotebook, deleteFolder, listFolders, listNotebooks, moveToFolder } from "@/lib/store";
-import type { FolderEntity, NotebookEntity } from "@/lib/types";
+import { buildDailySession } from "@/lib/daily-session";
+import { archivedFolders, folderOf, folderPath, isHidden, isWithin, sortFolders } from "@/lib/library";
+import { createFolder, createNotebook, deleteFolder, listCurrentNotebooks, listFolders, listNotebooks, moveToFolder, setArchived, updateData } from "@/lib/store";
+import type { FolderData, FolderEntity, NotebookEntity } from "@/lib/types";
 
 const live = vi.hoisted(() => ({ values: [] as unknown[], call: 0 }));
 vi.mock("@/lib/sync", () => ({ requestSync: vi.fn(), requestEditSync: vi.fn() }));
@@ -60,6 +61,74 @@ describe("folder store", () => {
     expect((await listFolders()).map((f) => f.id).sort()).toEqual([parent, inner].sort());
     expect(((await db.entities.get(inner)) as FolderEntity).data.folderId).toBe(parent);
     expect((await listNotebooks()).find((n) => n.id === id)?.data.folderId).toBe(parent);
+  });
+});
+
+describe("archived folders", () => {
+  it("takes what's inside along, and shows it again only from in there", () => {
+    const map = new Map([{ ...folder("y1", "Year 1"), data: { name: "Year 1", createdAt: 1, archivedAt: 5 } } as FolderEntity, folder("cs", "CS1231S", "y1"), folder("y2", "Year 2")].map((f) => [f.id, f]));
+    const archived = archivedFolders(map);
+    expect([...archived].sort()).toEqual(["cs", "y1"]);
+    expect(isHidden("cs", "", archived, map)).toBe(true);
+    expect(isHidden("cs", "y2", archived, map)).toBe(true);
+    expect(isHidden("cs", "y1", archived, map)).toBe(false);
+    expect(isHidden("y2", "", archived, map)).toBe(false);
+  });
+
+  it("is written on the folder alone, leaves pickers and Today, and comes back unchanged", async () => {
+    const id = await createFolder("CS1231S");
+    await updateData<FolderData>(id, (d) => ({ ...d, course: { code: "CS1231S" } }));
+    const inner = await createFolder("Week 1", id);
+    const notes = await createNotebook("Proofs", [], undefined, undefined, undefined, inner);
+    const loose = await createNotebook("Scratch");
+    const before = (await db.entities.get(id))!.data;
+    const courses = async () => (await buildDailySession(1_765_000_000_000)).activities.map((a) => a.courseCode);
+    expect(await courses()).toEqual(["CS1231S"]);
+
+    expect(await setArchived([id, notes, "gone"], true)).toEqual([id]);
+    expect(((await db.entities.get(id)) as FolderEntity).data.archivedAt).toBeGreaterThan(0);
+    expect(((await db.entities.get(inner)) as FolderEntity).data).not.toHaveProperty("archivedAt");
+    expect((await listCurrentNotebooks()).map((n) => n.id)).toEqual([loose]);
+    expect(await courses()).toEqual([""]);
+    expect(await setArchived([id], true)).toEqual([]);
+
+    expect(await setArchived([id], false)).toEqual([id]);
+    expect((await db.entities.get(id))!.data).toEqual(before);
+    expect((await listCurrentNotebooks()).map((n) => n.id).sort()).toEqual([loose, notes].sort());
+  });
+
+  describe("in the library", () => {
+    const old = { ...folder("old", "CS1231S"), data: { name: "CS1231S", createdAt: 1, archivedAt: 5 } } as FolderEntity;
+    const folders = [old, folder("w1", "Proof week", "old"), folder("live", "CS2040S")];
+    const notebooks = [nb("n1", "Proof notes", "w1"), nb("n2", "Proof of heaps", "live"), nb("n3", "Loose")];
+    const render = () => { live.call = 0; live.values = [notebooks, new Map(), undefined, new Map(), folders]; return renderToStaticMarkup(createElement(Library)); };
+    it("leaves the lists, the sidebar and Continue, with the Archive one step away", () => {
+      const html = render();
+      expect(html).toContain("CS2040S");
+      expect(html).toContain("Archive</button>");
+      expect(html).not.toContain("CS1231S");
+      expect(html).not.toContain("Proof notes");
+    });
+    it("is out of search, unless you search inside it", () => {
+      sessionStorage.setItem("padsync.library.query", "proof");
+      const everywhere = render();
+      expect(everywhere).toContain("Proof of heaps");
+      expect(everywhere).not.toContain("Proof notes");
+      expect(everywhere).not.toContain("Proof week");
+      sessionStorage.setItem("padsync.library.folder", "old");
+      const within = render();
+      expect(within).toContain("Proof notes");
+      expect(within).toContain("Proof week");
+      expect(within).toContain("“CS1231S” is archived");
+    });
+    it("is listed in the Archive, to open or bring back", () => {
+      sessionStorage.setItem("padsync.library.folder", "archive");
+      const list = render().match(/<ul aria-label="Archived folders"[\s\S]*?<\/ul>/)?.[0] ?? "";
+      expect(list).toContain("CS1231S");
+      expect(list).toContain("1 item");
+      expect(list).toContain("Unarchive");
+      expect(list).not.toContain("Proof week");
+    });
   });
 });
 

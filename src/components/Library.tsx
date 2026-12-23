@@ -5,7 +5,7 @@ import { forgetPdf, sweepStoredPdfs } from "@/lib/pdf";
 
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import {
-  folderOf, folderPath, formatEdited, isWithin, itemName, movable, parentFolder, rangeIds, selectNotebooks, sortFolders,
+  archivedFolders, folderOf, folderPath, formatEdited, isHidden, isWithin, itemName, movable, parentFolder, rangeIds, selectNotebooks, sortFolders,
   type LibraryItem, type LibrarySort,
 } from "@/lib/library";
 import { useLiveQuery } from "dexie-react-hooks";
@@ -13,7 +13,7 @@ import { db, deviceId } from "@/lib/db";
 import { studyTitle } from "@/lib/weekly-pages";
 import {
   createFolder, createNotebook, deleteFolders, lastEditedTimes, listFolders, listNotebooks, moveItems, putEntities, restoreFolders, sectionCountsByNotebook,
-  setDeleted as setEntitiesDeleted,
+  setArchived, setDeleted as setEntitiesDeleted,
 } from "@/lib/store";
 import type { FolderEntity, NotebookEntity, PresenceEntity, SectionData } from "@/lib/types";
 import { SyncBadge } from "./SyncBadge";
@@ -29,7 +29,8 @@ import { FidelityPreviewDialog } from "./FidelityPreviewDialog";
 import type { ConversionReport } from "@/lib/fidelity";
 import { downloadFile } from "@/lib/download";
 import { LABELS as JOB_LABELS, useCourseJobs } from "@/lib/course-jobs";
-import { BOOKS, CourseBanner, FOLDER_KEY, LibrarySidebar, sourcesHref } from "./LibraryNav";
+import { ARCHIVE, BOOKS, CourseBanner, FOLDER_KEY, LibrarySidebar, sourcesHref } from "./LibraryNav";
+import { ArchiveList } from "./ArchiveList";
 import { Bookshelf } from "./Bookshelf";
 import { onShelf } from "@/lib/reading";
 import { updateData } from "@/lib/store";
@@ -220,8 +221,9 @@ export default function Library() {
   // Books sit on their own shelf (Bookshelf.tsx); everything else in the library is about notebooks.
   const live = useMemo(() => all?.filter((n) => !onShelf(n.data)), [all]);
   const books = useMemo(() => all?.filter((n) => onShelf(n.data)), [all]);
-  const shelf = folder === BOOKS;
+  const shelf = folder === BOOKS, archive = folder === ARCHIVE;
   const byId = useMemo(() => new Map((folders ?? []).map((f) => [f.id, f])), [folders]);
+  const archived = useMemo(() => archivedFolders(byId), [byId]);
   const items = useMemo(() => new Map<string, Item>([...(folders ?? []), ...(all ?? [])].map((i) => [i.id, i])), [folders, all]);
   // Precompute child counts per folder in a single O(N + F) pass instead of O(F * (N + F)).
   const childCounts = useMemo(() => {
@@ -232,10 +234,10 @@ export default function Library() {
     }
     for (const fl of folders ?? []) {
       const f = folderOf(fl, byId);
-      if (f) m.set(f, (m.get(f) ?? 0) + 1);
+      if (f && !isHidden(fl.id, f, archived, byId)) m.set(f, (m.get(f) ?? 0) + 1);
     }
     return m;
-  }, [live, folders, byId]);
+  }, [live, folders, byId, archived]);
   // A folder deleted on another device drops back to the top level.
   const current = byId.has(folder) ? folder : "";
   const path = useMemo(() => folderPath(current, byId), [current, byId]);
@@ -243,16 +245,16 @@ export default function Library() {
   const term = query.trim().toLocaleLowerCase();
   const searching = !!term;
   // A search looks through every folder; otherwise the library shows the open folder.
-  const scope = useMemo(() => (searching ? live ?? [] : (live ?? []).filter((n) => folderOf(n, byId) === current)), [searching, live, byId, current]);
+  const scope = useMemo(() => (live ?? []).filter((n) => { const f = folderOf(n, byId); return searching ? !isHidden(f, current, archived, byId) : f === current; }), [searching, live, byId, current, archived]);
   const sorted = useMemo(() => selectNotebooks(scope, query, sort, edited), [scope, query, sort, edited]);
-  const folderList = useMemo(() => (folders ?? []).filter((f) => (searching ? f.data.name.toLocaleLowerCase().includes(term) : folderOf(f, byId) === current)), [folders, searching, term, byId, current]);
+  const folderList = useMemo(() => (folders ?? []).filter((f) => !isHidden(f.id, current, archived, byId) && (searching ? f.data.name.toLocaleLowerCase().includes(term) : folderOf(f, byId) === current)), [folders, searching, term, byId, current, archived]);
   const shownFolders = useMemo(() => (sort === "newest" || sort === "oldest"
     ? [...folderList].sort((a, b) => (sort === "newest" ? b.data.createdAt - a.data.createdAt : a.data.createdAt - b.data.createdAt) || a.id.localeCompare(b.id))
     : sortFolders(folderList)), [folderList, sort]);
   // Courses come first and get their own cards; the rest are plain folders.
   const shownCourses = useMemo(() => shownFolders.filter((f) => f.data.course?.code), [shownFolders]);
   const shownPlain = useMemo(() => shownFolders.filter((f) => !f.data.course?.code), [shownFolders]);
-  const order = useMemo(() => (shelf ? [] : [...shownCourses, ...shownPlain, ...sorted].map((i) => i.id)), [shelf, shownCourses, shownPlain, sorted]);
+  const order = useMemo(() => (shelf || archive ? [] : [...shownCourses, ...shownPlain, ...sorted].map((i) => i.id)), [shelf, archive, shownCourses, shownPlain, sorted]);
   // Items can vanish under the selection (moved, deleted, synced away); only what is shown counts.
   const sel = order.filter((id) => selected.has(id));
   const selecting = selectMode || sel.length > 0;
@@ -402,6 +404,17 @@ export default function Library() {
     void mutate(async () => {
       await flip(true);
       showToast(nbs.length === 1 ? `Moved “${nbs[0].data.title}” to Books` : `Moved ${plural(nbs.length, "book")} to Books`, () => flip(false));
+    });
+  };
+
+  /** Puts folders away with everything inside them, or brings them back. */
+  const archiveFolders = (ids: string[], on: boolean) => {
+    const fs = resolve(ids).filter((i) => i.kind === "folder");
+    if (!fs.length) return;
+    clearSelection();
+    void mutate(async () => {
+      const changed = await setArchived(ids, on);
+      showToast(`${on ? "Archived" : "Unarchived"} ${fs.length === 1 ? `“${itemName(fs[0])}”` : plural(fs.length, "folder")}`, async () => { await setArchived(changed, !on); });
     });
   };
 
@@ -673,6 +686,9 @@ export default function Library() {
       { id: "move", icon: "folderMove", label: "Move to…" },
       { id: "cut", icon: "copy", label: "Cut to move elsewhere", hint: "⌘X" },
       !!up.length && { id: "move-up", icon: "arrowUp", label: upLabel, hint: "⌘↑" },
+      all.every((i) => i.kind === "folder") && (all.every((i) => i.kind === "folder" && i.data.archivedAt)
+        ? { id: "unarchive", icon: "archive", label: one ? "Unarchive" : `Unarchive ${plural(all.length, "folder")}` }
+        : all.every((i) => !archived.has(i.id)) && { id: "archive", icon: "archive", label: one ? "Archive" : `Archive ${plural(all.length, "folder")}` }),
       { id: "group", icon: "folderPlus", label: one ? "New folder with this" : `New folder with ${plural(all.length, "item")}` },
       all.every((i) => selected.has(i.id))
         ? { id: "deselect", icon: "x", label: all.length === 1 ? "Deselect" : "Clear selection" }
@@ -733,6 +749,8 @@ export default function Library() {
       case "delete": return setDeleting(ids);
       case "export-pdf": return exportPdf(ids);
       case "shelve": return shelve(ids);
+      case "archive": return archiveFolders(ids, true);
+      case "unarchive": return archiveFolders(ids, false);
     }
   };
 
@@ -875,8 +893,10 @@ export default function Library() {
   const here = path.at(-1);
   // The course the open folder is, or sits inside: its sources lead the page.
   const course = path.findLast((f) => f.data.course?.code);
+  // Inside the archive: the folder that put this one there.
+  const putAway = path.find((f) => f.data.archivedAt);
   const recent = !loading && live.length > 0 && (folders.length > 0 || live.length > 3 || opened.size > 0)
-    ? continueNotebooks(live, edited, opened, 4)
+    ? continueNotebooks(live.filter((n) => !archived.has(folderOf(n, byId))), edited, opened, 4)
     : [];
   const follow = ipadNb || undefined;
   // Resume on the notebook the sidebar already shows goes on its row, not again in the strip (H-095).
@@ -903,6 +923,7 @@ export default function Library() {
             path={path}
             recent={wide ? recent.filter((nb) => nb.id !== follow?.id) : []}
             shelf={shelf}
+            archive={archive}
             busyCourses={new Set(courseJobs.map((j) => j.courseId))}
             ipad={wide ? follow : undefined}
             resume={sidebarResume}
@@ -919,7 +940,7 @@ export default function Library() {
       <main
         ref={mainRef}
         onPointerDown={marquee.onPointerDown}
-        onContextMenu={(e) => { if (!shelf && e.target instanceof Element && !e.target.closest("a, button, input, select, textarea, [data-item-id], [data-no-marquee]")) { e.preventDefault(); openMenu([], e.clientX, e.clientY); } }}
+        onContextMenu={(e) => { if (!shelf && !archive && e.target instanceof Element && !e.target.closest("a, button, input, select, textarea, [data-item-id], [data-no-marquee]")) { e.preventDefault(); openMenu([], e.clientX, e.clientY); } }}
         onDragOver={(e) => { if (dragHasFiles(e)) { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; } }}
         onDrop={(e) => { if (dragHasFiles(e)) { e.preventDefault(); pdf.current?.importFiles(Array.from(e.dataTransfer.files), shelf ? "" : current, shelf); } }}
         className={`min-h-screen min-w-0 flex-1 px-4 pt-4 sm:px-8 sm:pt-8 ${selecting ? "pb-32" : "pb-16"}`}
@@ -933,7 +954,7 @@ export default function Library() {
           {!wide && <SyncBadge align="start" />}
         </div>
 
-        {!shelf && <>
+        {!shelf && !archive && <>
         <header className="mb-5 flex flex-wrap items-center justify-between gap-x-4 gap-y-3" aria-labelledby="library-title">
           <div className="min-w-0">
             {!!path.length && (
@@ -994,6 +1015,13 @@ export default function Library() {
         </header>
 
         {error && <p role="alert" className="mb-4 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">{error}</p>}
+        {putAway && (
+          <div className="mb-4 flex items-center gap-2 rounded-lg bg-slate-100 px-3 py-2 text-sm text-slate-600">
+            <Icon name="archive" className="shrink-0" />
+            <span className="min-w-0 flex-1 truncate">“{putAway.data.name}” is archived</span>
+            <button type="button" disabled={busy} onClick={() => archiveFolders([putAway.id], false)} className="btn btn-secondary btn-sm shrink-0">Unarchive</button>
+          </div>
+        )}
         {course && <CourseBanner course={course} inside={course !== here} />}
         {/* Wide, the sidebar has this; narrow, it's a drawer, so it shows here. */}
         {!wide && follow && (
@@ -1006,20 +1034,24 @@ export default function Library() {
         </>}
 
         {/* One compact home strip (P-15): today's next step, and where another device left off. */}
-        {!current && !shelf && (
+        {!current && !shelf && !archive && (
           <div data-home-strip className="mb-4 flex flex-col gap-3 empty:hidden">
             <DailySession onNewCourse={() => setCreatingCourse({ under: "" })} />
             <ResumeBanner hideNotebook={sidebarResume ? follow?.id : undefined} />
           </div>
         )}
         {current && !course && <ResumeBanner />}
-        <div data-no-marquee><PdfImport ref={pdf} folderId={current} inline={!shelf && nothingAtAll} books={shelf} /></div>
+        <div data-no-marquee><PdfImport ref={pdf} folderId={current} inline={!shelf && !archive && nothingAtAll} books={shelf} /></div>
 
         {shelf ? (
           <Bookshelf books={books ?? []} counts={counts} edited={edited} opened={opened} now={now}
             onOpen={(b, newTab) => open(b, newTab)} onImport={() => pdf.current?.open()}
             onRename={setRenaming} onDelete={setDeleting} onExport={exportPdf} />
-        ) : <>
+        ) : archive ? <>
+          {error && <p role="alert" className="mb-4 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">{error}</p>}
+          <ArchiveList folders={(folders ?? []).filter((f) => archived.has(f.id) && !archived.has(folderOf(f, byId)))} all={byId} inside={inside} busy={busy}
+            onOpen={setFolder} onUnarchive={(id) => archiveFolders([id], false)} />
+        </> : <>
         {!wide && !searching && !current && !!recent.length && (
           <section aria-labelledby="continue-heading" className="mb-3" data-no-marquee>
             <h2 id="continue-heading" className="section-label mb-2">Continue</h2>
@@ -1152,7 +1184,7 @@ export default function Library() {
         ? <FolderNameDialog folder={renaming} onCancel={() => setRenaming(null)} onSave={(name) => rename(renaming, name)} />
         : <RenameDialog notebook={renaming} onCancel={() => setRenaming(null)} onRename={(title) => rename(renaming, title)} />)}
       {naming && <FolderNameDialog count={naming.group?.length} onCancel={() => setNaming(null)} onSave={(name) => (naming.group ? group(naming.group, name) : newFolder(name, naming.under ?? current))} />}
-      {moving && <MoveDialog items={resolve(moving)} folders={folders ?? []} onCancel={() => setMoving(null)} onMove={(to) => moveTo(moving, to)}
+      {moving && <MoveDialog items={resolve(moving)} folders={(folders ?? []).filter((f) => !isHidden(f.id, current, archived, byId))} onCancel={() => setMoving(null)} onMove={(to) => moveTo(moving, to)}
         onCreate={async (name, under) => createFolder(name, under || undefined)} />}
       {deleting && <DeleteDialog items={resolve(deleting)} inside={inside} onCancel={() => setDeleting(null)} onDelete={() => remove(deleting)} />}
       {checkedExport && <FidelityPreviewDialog report={checkedExport.report} onCancel={() => setCheckedExport(null)} onContinue={() => renderPdf(checkedExport.nbs)} />}
@@ -1171,7 +1203,7 @@ function GroupHeading({ label, first }: { label: string; first?: boolean }) {
   );
 }
 
-type MenuAction = "shelve" | "new-notebook" | "new-course" | "new-folder" | "select-all" | "cut" | "paste" | "open" | "open-tab" | "sources" | "rename" | "move" | "move-up" | "group" | "deselect" | "select" | "delete" | "export-pdf";
+type MenuAction = "shelve" | "archive" | "unarchive" | "new-notebook" | "new-course" | "new-folder" | "select-all" | "cut" | "paste" | "open" | "open-tab" | "sources" | "rename" | "move" | "move-up" | "group" | "deselect" | "select" | "delete" | "export-pdf";
 export interface MenuEntry<A extends string = MenuAction> { id: A; icon: IconName; label: string; hint?: string; danger?: boolean }
 
 /** A context menu at a point, kept on screen. Closes on Escape, a press outside, scroll or resize. */

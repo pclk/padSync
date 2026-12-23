@@ -13,10 +13,6 @@ import type { CardEntity, CourseConcept, CourseWeek, Entity, FolderEntity, Sourc
 // until you approve. Then the tree takes the new topics, and cards, dialogues and notes follow the
 // old ones to the topics that took them over.
 
-/** A week's topics as you'd count them: a heading that only groups others isn't one. */
-export const topicsOf = (concepts: CourseConcept[], week: number) =>
-  concepts.filter((c) => c.week === week && (c.id.includes(".") || !concepts.some((x) => x.parent === c.id)));
-
 /** The files of a week, as the file list has them. A textbook isn't one: it joins every week it covers by itself. */
 export async function weekFiles(folder: FolderEntity, week: number) {
   const course = folder.data.course!;
@@ -33,8 +29,8 @@ export async function startWeekTopics(folder: FolderEntity, week: number, revise
   return startPipeline(folder, "concepts", { reorganise: { week, sources: own.map((s) => s.id) }, ...revise });
 }
 
-/** Reads a week's files again and writes its pages again. */
-export async function rereadWeek(folder: FolderEntity, week: number) {
+/** Reads a week's files again and writes its pages again, with the topics just approved. */
+async function rereadWeek(folder: FolderEntity, week: number) {
   const own = await weekFiles(folder, week);
   if (!own.length) throw new Error(`No files are assigned to Week ${week} yet. Set a week for its slides first.`);
   // Files on hold, kept for reference or shut out by the preset stay out, as in any other run.
@@ -142,7 +138,7 @@ export async function approveWaitingWeek(folder: FolderEntity, saved: { result: 
   const keys = courseKeys(folder.id);
   await approveWeekTopics(folder.id, { ...p, reorganised: p.reorganised });
   writeValue(keys.proposal, null);
-  writeValue(keys.pipelineLast, `Week ${week} has ${topics.length} topics. ${rewrite ? "Reading its files again to write its pages." : "Read its files again to write its pages with them."}`);
+  writeValue(keys.pipelineLast, `Week ${week} has ${topics.length} topics. ${rewrite ? "Reading its files again to write its pages." : "Process its files to write its pages with them."}`);
   if (!rewrite) return;
   return rereadWeek((await db.entities.get(folder.id)) as FolderEntity, week);
 }

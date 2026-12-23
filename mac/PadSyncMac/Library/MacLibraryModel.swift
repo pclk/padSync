@@ -30,7 +30,12 @@ final class MacLibraryModel {
         var foldersByParent: [String: [LibraryFolder]] = [:]
         var notebooksByFolder: [String: [LibraryNotebook]] = [:]
         var books: [LibraryNotebook] = []
+        /// The courses in use: archived ones are left out.
         var courses: [LibraryFolder] = []
+        /// The folders you archived, for the Archive (one inside another archived folder is in there).
+        var archived: [LibraryFolder] = []
+        /// Every archived folder, the ones inside an archived one included (`Library.archivedFolders`).
+        var archivedIds: Set<String> = []
         var recent: [LibraryNotebook] = []
         var nonShelfCount = 0
         var loaded = false
@@ -146,9 +151,14 @@ final class MacLibraryModel {
         MacAppModel.places.set(opened.mapValues { NSNumber(value: $0) }, forKey: Self.openedKey)
     }
 
+    /// In an archived folder, so out of the library, ⌘K and search. Books are on their shelf, not in a folder.
+    func isArchived(_ nb: LibraryNotebook) -> Bool {
+        !nb.onShelf && snapshot.archivedIds.contains(nb.folderId ?? "")
+    }
+
     /// The notebooks opened or edited last across every folder (`continueNotebooks`).
     func continueNotebooks(limit: Int = 4, excluding: Set<String> = []) -> [LibraryNotebook] {
-        let live = snapshot.notebooks.filter { !$0.onShelf && !excluding.contains($0.id) }
+        let live = snapshot.notebooks.filter { !$0.onShelf && !excluding.contains($0.id) && !isArchived($0) }
         func rank(_ nb: LibraryNotebook) -> Int64 { max(opened[nb.id] ?? 0, snapshot.edited[nb.id] ?? nb.createdAt) }
         return Array(live.sorted { a, b in
             let ra = rank(a), rb = rank(b)
@@ -221,13 +231,16 @@ final class MacLibraryModel {
         s.folderMap = fmap
         s.notebookMap = Dictionary(uniqueKeysWithValues: s.notebooks.map { ($0.id, $0) })
 
+        s.archivedIds = Library.archivedFolders(fmap)
         var fByParent: [String: [LibraryFolder]] = [:]
         for f in s.folders {
             let p = Library.folderOf(f.folderId, folders: fmap)
-            fByParent[p, default: []].append(f)
+            if Library.isHidden(f.id, from: p, archived: s.archivedIds, folders: fmap) { s.archived.append(f) }
+            else { fByParent[p, default: []].append(f) }
         }
+        s.archived = Library.sortFolders(s.archived)
         s.foldersByParent = fByParent.mapValues { Library.sortFolders($0) }
-        s.courses = Library.sortFolders(s.folders.filter { $0.courseCode != nil })
+        s.courses = Library.sortFolders(s.folders.filter { $0.courseCode != nil && !s.archivedIds.contains($0.id) })
 
         var nByFolder: [String: [LibraryNotebook]] = [:]
         var books: [LibraryNotebook] = []
@@ -236,8 +249,8 @@ final class MacLibraryModel {
             if nb.onShelf {
                 books.append(nb)
             } else {
-                nonBooks.append(nb)
                 let p = Library.folderOf(nb.folderId, folders: fmap)
+                if !s.archivedIds.contains(p) { nonBooks.append(nb) }
                 nByFolder[p, default: []].append(nb)
             }
         }
@@ -261,7 +274,10 @@ final class MacLibraryModel {
         if query.isEmpty {
             return Library.select(snapshot.notebooksByFolder[folder] ?? [], query: "", sort: sort, edited: snapshot.edited)
         }
-        let all = snapshot.notebooks.filter { !$0.onShelf }
+        // Archived notebooks are found only from inside their archived folder.
+        let all = snapshot.notebooks.filter {
+            !$0.onShelf && !Library.isHidden($0.folderId ?? "", from: folder, archived: snapshot.archivedIds, folders: snapshot.folderMap)
+        }
         let found = Library.select(all, query: query, sort: sort, edited: snapshot.edited)
         guard !folder.isEmpty else { return found }
         // Search the open folder first, then everywhere (P-47): matches inside it lead.

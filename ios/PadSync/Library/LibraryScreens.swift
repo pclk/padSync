@@ -198,3 +198,37 @@ struct RecentlyDeletedView: View {
         .navigationTitle("Recently deleted")
     }
 }
+
+/// The folders you archived (LibraryArchive on the Mac): look inside one, or bring it back. The iPhone only looks.
+struct ArchiveView: View {
+    @Environment(AppModel.self) private var model
+    let library: LibraryModel
+    let open: (String) -> Void
+
+    var body: some View {
+        List {
+            if library.snapshot.archived.isEmpty {
+                ContentUnavailableView("Nothing archived", systemImage: "archivebox",
+                    description: Text("Touch and hold a folder on your iPad and choose Archive when you're done with it."))
+            } else {
+                Section {
+                    ForEach(library.snapshot.archived) { f in
+                        HStack {
+                            Button { open(f.id) } label: {
+                                Label(f.name, systemImage: f.courseCode == nil ? "folder" : "graduationcap")
+                                    .frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
+                            }
+                            .buttonStyle(.plain)
+                            if !model.isPhone {
+                                Button("Unarchive") { try? library.setArchived(f.id, false) }.buttonStyle(.bordered)
+                            }
+                        }
+                    }
+                } footer: {
+                    Text("Hidden from Library, search and Today. Their cards stay in review.")
+                }
+            }
+        }
+        .navigationTitle("Archive")
+    }
+}

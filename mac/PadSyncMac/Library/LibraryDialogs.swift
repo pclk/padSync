@@ -97,7 +97,7 @@ private struct LibraryDestinationPicker: View {
         PadMenu {
             Button("Library") { folder = "" }
             Divider()
-            ForEach(model.snapshot.folders.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }) { f in
+            ForEach(model.snapshot.folders.filter { $0.id == folder || !model.snapshot.archivedIds.contains($0.id) }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }) { f in
                 Button(model.breadcrumb(for: f.id).map(\.name).joined(separator: " › ")) { folder = f.id }
             }
         } label: {
@@ -468,7 +468,7 @@ struct MoveDialog: View {
         var seen = Set<String>()
         return model.opened.sorted { $0.value > $1.value }.prefix(12).compactMap { pair in
             guard let folder = model.snapshot.notebookMap[pair.key]?.folderId,
-                  !blocked(folder), seen.insert(folder).inserted else { return nil }
+                  !blocked(folder), !model.snapshot.archivedIds.contains(folder), seen.insert(folder).inserted else { return nil }
             return model.snapshot.folderMap[folder]
         }
     }
@@ -540,7 +540,7 @@ struct MoveDialog: View {
         let term = filter.trimmingCharacters(in: .whitespacesAndNewlines)
         if !term.isEmpty {
             let hits = model.snapshot.folders.filter {
-                !blocked($0.id) && ($0.name.localizedCaseInsensitiveContains(term) || ($0.courseCode ?? "").localizedCaseInsensitiveContains(term))
+                !blocked($0.id) && !Library.isHidden($0.id, from: source ?? "", archived: model.snapshot.archivedIds, folders: model.snapshot.folderMap) && ($0.name.localizedCaseInsensitiveContains(term) || ($0.courseCode ?? "").localizedCaseInsensitiveContains(term))
             }
             ScrollView {
                 LazyVStack(alignment: .leading) {
