@@ -143,10 +143,8 @@ struct MacReviewSheet: View {
                     }
                 }
                 if changes.contains(where: \.adding) {
-                    Picker("Add new items to", selection: $destination) {
-                        Text("Choose notebook").tag("")
-                        ForEach(app.library.snapshot.notebooks.filter { !$0.onShelf }) { Text($0.title).tag($0.id) }
-                    }.padding(.horizontal)
+                    PadSelect(selection: $destination,
+                        options: [("", "Choose notebook")] + app.library.snapshot.notebooks.filter { !$0.onShelf }.map { ($0.id, $0.title) }, title: "Add new items to", expands: true).padding(.horizontal)
                 }
                 HStack {
                     Button("Select all") { selected = Set(changes.map(\.id)) }
@@ -159,10 +157,8 @@ struct MacReviewSheet: View {
             }
         }
         .task { await load() }
-        .alert("Remove \(picked.filter(\.deleting).count) cards and apply the selected changes?", isPresented: $confirm) {
-            Button("Cancel", role: .cancel) {}
-            Button("Apply changes", role: .destructive, action: apply)
-        }
+        .padDialog("Remove \(picked.filter(\.deleting).count) cards and apply the selected changes?", isPresented: $confirm,
+                   action: "Apply changes", cancel: "Cancel", destructive: true, perform: apply)
     }
 
     private func preview(_ d: JSONValue, _ proposal: MacProposal) -> String {

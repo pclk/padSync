@@ -153,12 +153,9 @@ final class BridgeMenu: NSObject, NSMenuDelegate {
     @objc func setUp() {
         Task {
             guard let location = await chooseLocation() else { return }
-            let confirm = NSAlert()
-            confirm.messageText = "Set up this Mac to answer AI requests?"
-            confirm.informativeText = "padSync makes a device token for this Mac, saves it in ~/.config/padsync/bridge.json and installs the bridge as a background agent from \(location.repository)."
-            confirm.addButton(withTitle: "Set Up")
-            confirm.addButton(withTitle: "Cancel")
-            guard confirm.runModal() == .alertFirstButtonReturn else { return }
+            guard await PadDialog.present("Set up this Mac to answer AI requests?",
+                message: "padSync makes a device token for this Mac, saves it in ~/.config/padsync/bridge.json and installs the bridge as a background agent from \(location.repository).",
+                action: "Set Up", cancel: "Cancel") != nil else { return }
             do {
                 let token = try await makeToken()
                 let result = await Bridge.setUp(location, server: Server.baseURL, token: token)
@@ -188,11 +185,7 @@ final class BridgeMenu: NSObject, NSMenuDelegate {
     }
 
     private func report(_ title: String, _ detail: String, error: Bool = true) {
-        let alert = NSAlert()
-        alert.alertStyle = error ? .warning : .informational
-        alert.messageText = title
-        alert.informativeText = String(detail.suffix(800))
-        alert.runModal()
+        Task { await PadDialog.present(title, message: String(detail.suffix(800)), warning: error) }
     }
 }
 

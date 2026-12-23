@@ -326,7 +326,7 @@ struct MacNotebookView: View {
     }
 
     private var zoomMenu: some View {
-        Menu {
+        PadMenu {
             Button("Fit Width") { model.fitsWidth = true; model.zoom = fitZoom(paneWidth) }
             Button("Actual Size") { model.fitsWidth = false; model.zoom = 1 }
             Divider()
@@ -338,27 +338,27 @@ struct MacNotebookView: View {
                 Image(systemName: "chevron.down").font(Pad.font(9))
             }.foregroundStyle(Pad.textMuted).frame(height: 30).contentShape(Rectangle())
         }
-        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+        .buttonStyle(.plain)
         .help("Zoom and fit width").accessibilityLabel("Zoom")
         .accessibilityValue("\(Int((model.zoom * 100).rounded()))%")
     }
 
     private var insertMenu: some View {
-        Menu {
+        PadMenu {
             Button("Paste onto Page") { model.editor.paste() }
             Button("Add Text Box…") { model.editor.addText() }
             Button("Insert Image…") { model.editor.choosePicture() }
         } label: {
             Image(systemName: "plus").frame(width: 30, height: 30).contentShape(Rectangle())
         }
-        .menuStyle(.button).buttonStyle(PadIconButtonStyle(size: 30)).menuIndicator(.hidden)
+        .buttonStyle(PadIconButtonStyle(size: 30))
         .disabled(model.sections.isEmpty || !model.editor.available)
         .help("Add text or an image. Click a page and press ⌘V to paste there.")
         .accessibilityLabel("Insert on page")
     }
 
     private var moreMenu: some View {
-        Menu {
+        PadMenu {
             Group {
                 Button("Copy Page as Image") { Task { await model.copySectionPNGToClipboard(sectionId: model.activeSectionId) } }
                 Button("Export as PDF…") { Task { await model.exportVectorPDFWithSavePanel() } }
@@ -368,7 +368,7 @@ struct MacNotebookView: View {
         } label: {
             Image(systemName: "ellipsis").frame(width: 30, height: 30).contentShape(Rectangle())
         }
-        .menuStyle(.button).buttonStyle(PadIconButtonStyle(size: 30)).menuIndicator(.hidden)
+        .buttonStyle(PadIconButtonStyle(size: 30))
         .help("More").accessibilityLabel("More")
     }
 
@@ -474,8 +474,8 @@ private struct NotebookPageStatus: View {
         if !pending.isEmpty {
             let failed = pending.contains { model.pageState($0) == .failed }
             HStack {
-                if !failed { ProgressView().controlSize(.small) }
-                Menu(failed ? "Some pages couldn’t load" : "Preparing \(pending.count) pages…") {
+                if !failed { ProgressView() }
+                PadMenu(failed ? "Some pages couldn’t load" : "Preparing \(pending.count) pages…") {
                     ForEach(pending, id: \.id) { page in
                         Button("Page \(page.index + 1) · \(model.pageState(page) == .failed ? "Failed" : "Loading")") {
                             model.requestJump(page.id, offset: 0)

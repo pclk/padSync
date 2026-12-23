@@ -58,7 +58,7 @@ struct MacToolSheet: View {
             HStack {
                 Text(tool.title).font(.headline).lineLimit(1)
                 Spacer()
-                if busy { ProgressView().controlSize(.small) }
+                if busy { ProgressView() }
                 Button("Done") { dismiss() }.keyboardShortcut(.cancelAction).disabled(busy)
             }.padding(16)
             Divider()
@@ -124,7 +124,7 @@ struct MacGuide: View {
                     if showBack { Button(action: back) { Label("Back", systemImage: "chevron.left") } }
                     Text("Developer Guide").font(.headline).fixedSize()
                     if compact {
-                        Menu {
+                        PadMenu {
                             ForEach(visible) { item in
                                 Button(item.title) { selected = item.id }
                             }
@@ -132,7 +132,7 @@ struct MacGuide: View {
                         .fixedSize().disabled(visible.isEmpty)
                     }
                     Spacer()
-                    TextField("Search the guide", text: $query).frame(minWidth: 120, maxWidth: 220)
+                    PadField(placeholder: "Search the guide", text: $query).frame(minWidth: 120, maxWidth: 220)
                 }
                 .padding(.horizontal, 16).frame(height: 52).background(WindowDragArea())
                 Divider()

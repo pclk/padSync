@@ -106,15 +106,18 @@ struct NotebookConnectionSettings: View {
                 Spacer()
                 Label(route.rawValue, systemImage: route.icon).foregroundStyle(.secondary)
             }
+            #if os(iOS)
             Picker("Notebook connection", selection: $connection.preferLocal) {
                 Text("Automatic").tag(true)
                 Text("Server only").tag(false)
             }
             .labelsHidden()
-            #if os(iOS)
             .segmentedUnlessLarge(typeSize)
             #else
-            .pickerStyle(.segmented)
+            PadSegmented(selection: $connection.preferLocal, items: [
+                .init(value: true, label: "Automatic", icon: nil, help: "Automatic"),
+                .init(value: false, label: "Server only", icon: nil, help: "Server only")
+            ]).accessibilityLabel("Notebook connection")
             #endif
             Text(route.detail(config: sync.config, automatic: connection.preferLocal))
             Text(connection.preferLocal

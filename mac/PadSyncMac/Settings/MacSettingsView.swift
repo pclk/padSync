@@ -147,13 +147,9 @@ struct MacSettingsView: View {
             }
         }
         .onChange(of: query) { destination = nil }
-        .alert("Re-download everything on this Mac?", isPresented: $recovering) {
-            Button("Cancel", role: .cancel) {}
-            Button("Re-download") { model.recoverSync() }
-        } message: {
-            Text("Local edits are sent first. This Mac then requests all synced data again.")
-
-        }
+        .padDialog("Re-download everything on this Mac?", isPresented: $recovering,
+                   message: "Local edits are sent first. This Mac then requests all synced data again.",
+                   action: "Re-download", cancel: "Cancel") { model.recoverSync() }
         .task { await model.refresh() }
     }
 
@@ -321,7 +317,7 @@ struct MacSettingsView: View {
     }
 
     private func toggle(_ title: String, _ binding: Binding<Bool>) -> some View {
-        row(title) { Toggle(title, isOn: binding).labelsHidden().toggleStyle(.switch) }
+        row(title) { Toggle(title, isOn: binding).toggleStyle(PadToggleStyle(isSwitch: true, iconOnly: true)) }
     }
 
     private func toolRow(_ title: String, _ detail: String, _ fragment: String) -> some View {
@@ -447,7 +443,7 @@ struct MacSettingsView: View {
             }
             Toggle(choice.label, isOn: Binding(get: { range != nil }, set: { enabled in
                 Task { await model.setRange(choice, enabled ? choice.fullRange : nil) }
-            })).labelsHidden().toggleStyle(.switch)
+            })).toggleStyle(PadToggleStyle(isSwitch: true, iconOnly: true))
         }
     }
 

@@ -61,7 +61,7 @@ struct MacGuideIllustration: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("Enlarge diagram. " + figure.description)
                 .help("Enlarge diagram")
-                .sheet(isPresented: $expanded) { viewer(image) }
+                .padSheet(isPresented: $expanded) { viewer(image) }
             } else {
                 Text(figure.description).foregroundStyle(.secondary)
             }

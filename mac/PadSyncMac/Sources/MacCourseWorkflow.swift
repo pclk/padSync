@@ -64,38 +64,36 @@ struct MacCourseWorkflow: View {
                 Button("Save") {
                     if let bytes = try? JSONEncoder().encode(config),
                        let object = try? JSONSerialization.jsonObject(with: bytes) as? [String: Any] { save(object) }
-                }.keyboardShortcut(.defaultAction)
+                }.buttonStyle(.padPrimary).keyboardShortcut(.defaultAction)
             }.padding(.horizontal, 20).padding(.top, 18)
-            Form {
-                Section("Source planning") {
-                    Picker("Mode", selection: $config.mode) {
-                        Text("Manual").tag("manual")
-                        Text("Assisted").tag("assisted")
-                        Text("Autonomous").tag("auto")
-                    }.pickerStyle(.segmented)
+            PadForm {
+                PadFormSection("Mode") {
+                    PadSegmented(selection: $config.mode, items: [
+                        .init(value: "manual", label: "Manual", icon: nil, help: "Manual"),
+                        .init(value: "assisted", label: "Assisted", icon: nil, help: "Assisted"),
+                        .init(value: "auto", label: "Autonomous", icon: nil, help: "Autonomous")
+                    ]).accessibilityLabel("Mode")
                     if config.mode == "manual" {
-                        Text("Read the files you select without a planning pass.").foregroundStyle(.secondary)
+                        Text("Read the files you select without a planning pass.").foregroundStyle(Pad.textMuted)
                     } else {
                         Text(config.mode == "assisted"
                             ? "Review the proposed files before reading, including scheduled updates."
                             : "Let the planner choose from eligible files, including scheduled updates.")
                         Text("AI week assignment also checks PDF page ranges. The week and file limits for page updates still apply.")
-                            .foregroundStyle(.secondary)
-                        TextField("Course priorities", text: $config.instructions, axis: .vertical).lineLimit(2...5)
-                        TextField("Reusable strategy", text: $config.strategy, axis: .vertical).lineLimit(2...6)
+                            .foregroundStyle(Pad.textMuted)
+                        TextField("Course priorities", text: $config.instructions, axis: .vertical).padInput().lineLimit(2...5)
+                        TextField("Reusable strategy", text: $config.strategy, axis: .vertical).padInput().lineLimit(2...6)
                         TextField("Coverage criteria, one per line", text: Binding(
                             get: { config.criteria.joined(separator: "\n") },
                             set: { config.criteria = $0.components(separatedBy: "\n") }
-                        ), axis: .vertical).lineLimit(2...6)
-                        Text("Leave these blank to learn a strategy and criteria from the first update.").foregroundStyle(.secondary)
+                        ), axis: .vertical).padInput().lineLimit(2...6)
+                        Text("Leave these blank to learn a strategy and criteria from the first update.").foregroundStyle(Pad.textMuted)
                         Toggle("Keep my strategy and criteria unchanged", isOn: $config.locked)
-                        Picker("Supplementary rounds · up to two files each", selection: $config.rounds) {
-                            ForEach(0...2, id: \.self) { Text(String($0)).tag($0) }
-                        }
+                        PadSelect(selection: $config.rounds, options: (0...2).map { ($0, String($0)) }, title: "Supplementary rounds · up to two files each")
                     }
                 }
-            }.formStyle(.grouped)
-        }.frame(width: 640, height: config.mode == "manual" ? 220 : 520)
+            }.padding(.horizontal, 18)
+        }.frame(width: 640, height: config.mode == "manual" ? 258 : 580)
     }
 }
 
@@ -116,10 +114,10 @@ struct MacReadingReview: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 10) {
                     if let estimate = plan.estimate {
-                        Text("Original primary selection · \(estimate), excluding coverage checks and supplements.").foregroundStyle(.secondary)
+                        Text("Original primary selection · \(estimate), excluding coverage checks and supplements.").foregroundStyle(Pad.textMuted)
                     }
                     Text(plan.proposal.strategy)
-                    Text(plan.proposal.criteria.joined(separator: " · ")).foregroundStyle(.secondary)
+                    Text(plan.proposal.criteria.joined(separator: " · ")).foregroundStyle(Pad.textMuted)
                     if let coverage = plan.coverage {
                         Text("\(coverage.rounds) supplementary rounds · \(coverage.gaps.count) reported gaps").font(.headline)
                         Text(coverage.reason)
@@ -132,16 +130,13 @@ struct MacReadingReview: View {
                                 Text(file.path).fontWeight(.medium).textSelection(.enabled)
                                 if let pages = file.pages { Text("Pages " + pages).font(.caption) }
                                 else if let count = file.estimate { Text("\(count) pages").font(.caption) }
-                                Text(file.reason).foregroundStyle(.secondary)
+                                Text(file.reason).foregroundStyle(Pad.textMuted)
                             }
                             Spacer()
                             if plan.jobId != nil {
-                                Picker("Use", selection: Binding(get: { choices[file.id] ?? file.use },
-                                    set: { choices[file.id] = $0 })) {
-                                    Text("Read first").tag("read")
-                                    Text("Reserve").tag("reserve")
-                                    Text("Skip").tag("skip")
-                                }.labelsHidden().frame(width: 118)
+                                PadSelect(selection: Binding(get: { choices[file.id] ?? file.use },
+                                    set: { choices[file.id] = $0 }),
+                                    options: [("read", "Read first"), ("reserve", "Reserve"), ("skip", "Skip")], expands: true).frame(width: 126).accessibilityLabel("Use")
                             } else {
                                 Text(plan.coverage?.added.contains(file.id) == true ? "Supplement" : file.use.capitalized)
                             }
@@ -151,10 +146,10 @@ struct MacReadingReview: View {
             }
             if let id = plan.jobId {
                 HStack {
-                    Text("Reserve files can fill gaps. Skipped files stay pending.").foregroundStyle(.secondary)
+                    Text("Reserve files can fill gaps. Skipped files stay pending.").foregroundStyle(Pad.textMuted)
                     Spacer()
                     Button("Dismiss") { submit(id, nil) }
-                    Button("Approve and read") { submit(id, choices) }.keyboardShortcut(.defaultAction)
+                    Button("Approve and read") { submit(id, choices) }.buttonStyle(.padPrimary).keyboardShortcut(.defaultAction)
                         .disabled(!plan.proposal.files.contains { (choices[$0.id] ?? $0.use) == "read" })
                 }
             }

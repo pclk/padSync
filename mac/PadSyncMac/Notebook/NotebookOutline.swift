@@ -47,7 +47,7 @@ struct NotebookOutline: View {
                 Text(pages.isEmpty ? "No pages yet" : "No matching pages")
                     .font(Pad.sm).foregroundStyle(Pad.textMuted).padding(.horizontal, 16)
                 if !q.isEmpty {
-                    Button("Clear filter") { query = "" }.buttonStyle(.link).padding(.horizontal, 16)
+                    Button("Clear filter") { query = "" }.buttonStyle(PadRowStyle(link: true)).padding(.horizontal, 16)
                 }
                 Spacer()
             } else {

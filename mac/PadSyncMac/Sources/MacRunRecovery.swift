@@ -34,14 +34,14 @@ struct MacRunRecovery: View {
             HStack {
                 Text("Models & recovery").font(.title2.bold())
                 Spacer()
-                if working { ProgressView().controlSize(.small) }
+                if working { ProgressView() }
                 Button("Reload models") {
                     perform { models = try decode(await reload()) }
                 }
             }.padding(16)
             if !error.isEmpty { Text(error).foregroundStyle(.red).padding(.horizontal).textSelection(.enabled) }
-            Form {
-                Section("This run") {
+            PadForm {
+                PadFormSection("This run") {
                     if !status.str("limit").isEmpty {
                         Text("Run \(status.str("limit")) limit reached. Change it in Direct to allow more calls.").foregroundStyle(.orange)
                     }
@@ -62,7 +62,7 @@ struct MacRunRecovery: View {
                     } else { Text("Waiting for the bridge to report its active models.") }
                     Text("Current calls finish on their existing model. Waiting and future calls use your changes. Completed work stays in place.").foregroundStyle(.secondary)
                 }
-                Section("Model choices for this run only") {
+                PadFormSection("Model choices for this run only") {
                     RunModelButton(title: "Pipeline model", models: models, value: primary, original: "Original pipeline model") { id in
                         guard id != primary else { return }
                         primary = id
@@ -82,7 +82,7 @@ struct MacRunRecovery: View {
                     }
                     if missing { Text("A selected model is unavailable. Choose a replacement or restore the original settings.").foregroundStyle(.orange) }
                 }
-                Section("Fallbacks") {
+                PadFormSection("Fallbacks") {
                     Toggle("Keep the run’s original fallback list", isOn: $inheritFallbacks)
                     if !inheritFallbacks {
                         ForEach(fallbacks, id: \.self) { id in
@@ -102,7 +102,7 @@ struct MacRunRecovery: View {
                     Text("Changing the pipeline model starts with no fallbacks. Add logins in the order you want to use them.").foregroundStyle(.secondary)
                 }
                 if status.num("failedCount") > 0 {
-                    Section("Failed files (\(status.num("failedCount")))") {
+                    PadFormSection("Failed files (\(status.num("failedCount")))") {
                         if status.yes("reading") {
                             Toggle("Retry failed files once after reading the remaining files", isOn: $retryFailed)
                         } else { Text("When this run finishes, select failed files in the sidebar to try them again.") }
@@ -112,7 +112,7 @@ struct MacRunRecovery: View {
                         }
                     }
                 }
-            }.formStyle(.grouped)
+            }.padding(.horizontal, 18)
             HStack {
                 Button("Restore original models") { submit(["routing": NSNull()]) }
                 Spacer()
@@ -123,10 +123,10 @@ struct MacRunRecovery: View {
                         .disabled(missing)
                 }
                 if paused && status.str("limit").isEmpty { Button("Apply & resume") { apply(resume: true) }.disabled(missing) }
-                Button("Apply") { apply() }.buttonStyle(.borderedProminent).disabled(missing)
+                Button("Apply") { apply() }.buttonStyle(.padPrimary).disabled(missing)
             }.padding(16)
         }
-        .frame(minWidth: 660, idealWidth: 690, minHeight: 510, idealHeight: 630)
+        .frame(minWidth: 710, idealWidth: 760, minHeight: 510, idealHeight: 630)
         .disabled(working)
         .onAppear {
             do { models = try decode(data.rows("models")) }
