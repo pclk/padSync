@@ -233,8 +233,9 @@ The following modules implement practice and assessment.
 
 ### Practice from what went wrong
 
-- **Mistake cards** (`mistake-cards.ts`): lasso some wrong working and pick *Make card*. A picture of
-  the selected ink and the page's text go to the AI, which drafts one card on the mistaken reasoning.
+- **Mistake cards** (`mistake-cards.ts`): on the web, with the lasso circle on (Settings → Lasso),
+  lasso some wrong working and pick *Make card*. The iPad app's lasso leaves it out. A picture of the
+  selected ink and the page's text go to the AI, which drafts one card on the mistaken reasoning.
   The draft is a pending card from the start, with the picture and where it came from.
 - **Practice from difficulties** (`inferred-practice.ts`): the course's own chats and study records
   go to the AI, which names the reasoning difficulties that keep coming back (quoting the turns that

@@ -35,7 +35,7 @@ through **one route**, `AppModel.route`: `padsync://notebook/<id>?section=…&of
 | `PadSync/Notebook/` | The editor: `NotebookViewController` (the scrolling column, folding "Questions only" runs), `SectionView` (one page), `SolutionOverlay` (reveal, earlier correction, delayed checks), `MaterialSheet`, `PaperSheet`, `ExamBar`, `Contents`, `PageHistorySheet`, `TextBoxes` (incl. voice-note playback), `PDFStore`, and the rest. |
 | `PadSync/Cards/` | `CardsModel` (queue, answers, approvals, edits), the iPhone's review and approval (`PhoneCards`), the iPad's browse and edit (`CardsBrowser`), `CardReminders`, `JobCollector`. |
 | `PadSync/Capture/` | The iPhone's camera and voice capture to a notebook page. |
-| `PadSync/Chat/` | Prompts' outbox and client, the reply viewer, citations, mistake cards. |
+| `PadSync/Chat/` | Prompts' outbox and client, the reply viewer, citations. |
 | `PadSync/Render/` | Printed pages: `PrintedContent` (which layout a page draws), `ArtifactView` (an artifact as tiles), `NativePageLayout` (this device's own layout of a page with no artifact yet), `PageActionsView` (its tap regions); and `RichText`, the flow renderer: Markdown with maths for card faces, replies and solutions. |
 | `PadSync/Settings/` | Account, sync, appearance, writing, gestures, lasso, prompts, cards, reminders. |
 | `PadSync/Store/` | Recovery from legacy WebKit storage. |
@@ -176,13 +176,18 @@ synced device settings (`padsync.rail`, `prompts`, `gestures`, `lasso`, `tool`):
     and its colour are one stroke. Both show the same layout.
   - A quick flick picks from the first ring only, however far it goes. The second ring opens to the
     finger after 0.15 s on an item, so a flick to Ask AI opens the prompts and never sends one.
+  - Picking **Lasso** switches it between freehand and rectangle, and its icon shows which. It has no
+    second ring. A held finger draws the lasso, so the Pencil keeps the tool it had.
   - A coloured ring around the circle shows what dialogue mode is doing. While the AI speaks, the
     circle is a stop button.
   - The iPad's browser version keeps its separate circles (chapter 5).
 - **Finger gestures**: two-, three- and four-finger taps, double taps, and press-and-hold with a
   filling ring. Holding can start a lasso, with the magnifying lens.
-- **The lasso circle**: Ask AI (fans out the prompts), and under ⋯ delete, duplicate, colour, bigger,
-  smaller. Drag the dashed box to move ink. Each edit is one undo step.
+- **The lasso circle**: Ask AI (fans out the prompts), and under ⋯ delete, duplicate, copy, and crop
+  when a picture is selected. Copy keeps ink as ink, to place with a tap, and puts a picture of it on
+  the system clipboard for other apps. A rectangle with no ink or picture in it copies that part of
+  the page as a picture. Drag the dashed box to move ink, or its handles to resize it. The painter
+  tool changes colours. Each edit is one undo step.
 - **Apple Pencil**: double tap and squeeze follow Settings → Apple Pencil (previous tool, eraser, or
   the tools: a fan where the Pencil hovers, or the dial when it doesn't). Hover previews the nib. The
   last tool, colour and width are remembered across launches.
@@ -261,7 +266,7 @@ Offline, `AskOutbox` freezes the request and retries with the same
 [[idempotent]] client request id. It reuses a known thread or creates one
 with a separate stable request id. Outbox replay sends no `chatping`.
 
-**Structured jobs** the iPad starts (a card from a lassoed mistake) are completed by `JobCollector`,
+**Structured jobs** (a card the web app asked for from a lassoed mistake) are completed by `JobCollector`,
 which polls the job while the app is in front and fills in the draft card when it's done.
 
 ## The old web screens

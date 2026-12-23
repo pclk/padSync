@@ -115,4 +115,42 @@ struct LassoUndoTests {
         vc.undoTap()
         #expect(try row(db, id)?.data["color"]?.string == "#00ff00")
     }
+
+    /// Copy's picture for other apps: the rectangle drawn, a free loop with all it took, or just
+    /// the selection, never past the page.
+    @Test func copyTakesAPictureOfWhatWasSelected() {
+        let page = CGRect(x: 0, y: 0, width: 800, height: 600)
+        let box = CGRect(x: 100, y: 100, width: 200, height: 50)
+        var sel = InkSelection(sectionId: "A", keys: [], box: box)
+        #expect(sel.pictureArea(on: page) == box)
+        sel.bounds = CGRect(x: 80, y: 90, width: 100, height: 100)
+        #expect(sel.pictureArea(on: page) == CGRect(x: 80, y: 90, width: 220, height: 100))
+        sel.area = CGRect(x: 700, y: 500, width: 200, height: 200)
+        #expect(sel.pictureArea(on: page) == CGRect(x: 700, y: 500, width: 100, height: 100))
+        sel.area = CGRect(x: 900, y: 700, width: 50, height: 50)
+        #expect(sel.pictureArea(on: page) == nil)
+    }
+
+    /// A snapshot of part of a page is that part at its own size, with the ink where it was drawn.
+    @Test func aSnapshotOfAnAreaHoldsTheInkThere() async throws {
+        let (_, vc, window) = try await host()
+        defer { vc.stop(); window.isHidden = true }
+        let a = try #require(vc.views["A"])
+        a.canvas.drawing = PKDrawing(strokes: [line(x: 300, y: 250, created: 1000)])
+        let inked = try #require(a.snapshot(scale: 2, area: CGRect(x: 290, y: 240, width: 130, height: 20)).cgImage)
+        #expect(inked.width == 260 && inked.height == 40)
+        let empty = try #require(a.snapshot(scale: 2, area: CGRect(x: 290, y: 440, width: 130, height: 20)).cgImage)
+        #expect(darkest(inked) < 80 && darkest(empty) > 120)
+    }
+
+    /// The darkest pixel's brightness, 0–255.
+    private func darkest(_ image: CGImage) -> UInt8 {
+        var px = [UInt8](repeating: 255, count: image.width * image.height)
+        px.withUnsafeMutableBytes { buf in
+            let ctx = CGContext(data: buf.baseAddress, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width,
+                                space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)
+            ctx?.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        }
+        return px.min() ?? 255
+    }
 }

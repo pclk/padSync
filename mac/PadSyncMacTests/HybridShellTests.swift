@@ -558,6 +558,28 @@ final class HybridShellTests: XCTestCase {
         XCTAssertNil(options.inkSelection([outside]))
     }
 
+    func testNotebookChatStartsWithTheIPadsScreen() async throws {
+        let db = try AppDatabase.inMemory()
+        let store = MacStore(database: db, transport: StubTransport())
+        try db.save(["a", "b"].map { id in
+            Entity(id: id, kind: .section, notebookId: "book", parentId: "", data: .object([:]),
+                   hlc: "", deleted: false, dirty: true)
+        })
+        let model = MacNotebookModel(notebookId: "book", store: store, artifactMaker: ArtifactMaker())
+        for _ in 0..<50 where !model.loaded { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(model.chat.contextScope, .screen)
+        XCTAssertNil(model.iPadScreen, "no iPad yet: this window's page goes instead")
+
+        store.socket.onView(["notebookId": "book", "sectionId": "b", "deviceKind": "ipad", "at": 10,
+                             "view": ["x0": 0.0, "x1": 800.0, "slices": [["sectionId": "b", "y0": 30.0, "y1": 110.0]]] as [String: Any]])
+        XCTAssertEqual(model.iPadScreen?.sectionId, "b")
+        model.followIPad = false
+        XCTAssertEqual(model.iPadScreen?.sectionId, "b", "reading ahead on the Mac doesn't change what goes")
+
+        store.socket.onView(["notebookId": "other", "sectionId": "z", "deviceKind": "ipad", "at": 20])
+        XCTAssertNil(model.iPadScreen)
+    }
+
     func testContextFollowsIPadUntilPaused() async throws {
         let db = try AppDatabase.inMemory()
         let store = MacStore(database: db, transport: StubTransport())

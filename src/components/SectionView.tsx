@@ -354,7 +354,7 @@ export const SectionView = memo(function SectionView(p: Props) {
         </div>
       )}
       {p.sent && (
-        // Tinted, edged in the accent: what goes to the AI with the next message. With the mouse
+        // Tinted, edged in the accent: what goes with the next message, as the chat says. With the mouse
         // over the pages it becomes a border outside the page instead (globals.css .sent-band), so
         // a screenshot or a shared screen shows the page as it is.
         <div
@@ -363,27 +363,17 @@ export const SectionView = memo(function SectionView(p: Props) {
           data-page-overlay
           className={`sent-band pointer-events-none absolute inset-x-0 z-10 ${p.sentY0 === undefined ? "sent-band-whole" : ""}`}
           style={{ top: p.sentY0 ?? 0, height: (p.sentY1 ?? height) - (p.sentY0 ?? 0), "--sent-line": `${1 / p.zoom}px`, "--sent-out": `${4 / p.zoom}px` } as CSSProperties}
-        >
-          {((p.sentY1 ?? height) - (p.sentY0 ?? 0)) * p.zoom >= 32 && (
-            <span className="sent-band-label absolute origin-top-right whitespace-nowrap rounded-full bg-white/95 px-2 py-1 text-[11px] font-medium leading-4 text-brand-700 shadow-sm" style={{ top: 6 / p.zoom, right: 6 / p.zoom, transform: `scale(${1 / p.zoom})` }}>
-              Sent to AI
-            </span>
-          )}
-        </div>
+        />
       )}
       {p.ipadHere && (
-        // Just outside the page, so it never covers the writing.
+        // Where the iPad is, just outside the page, so it never covers the writing.
         <div
           aria-hidden
           data-ipad-here
           data-page-overlay
           className="pointer-events-none absolute z-10 border-amber-500/65"
           style={{ inset: -7 / p.zoom, borderWidth: 1 / p.zoom, borderStyle: "solid", borderRadius: 8 / p.zoom }}
-        >
-          <span className="absolute origin-top-left whitespace-nowrap rounded-full bg-amber-50/95 px-2 py-1 text-[11px] font-medium leading-4 text-amber-900 shadow-sm" style={{ transform: `scale(${1 / p.zoom})`, top: 12 / p.zoom, left: 12 / p.zoom }}>
-            iPad
-          </span>
-        </div>
+        />
       )}
       {cropImage && p.onCropDone && (
         <CropFrame
