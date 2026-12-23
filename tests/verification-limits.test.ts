@@ -42,6 +42,7 @@ describe.runIf(process.platform === "darwin")("Mac verification limits", () => {
       return { cwd, timeout: 15000, env: {
         ...process.env, HOME: home, PATH: home + ":" + process.env.PATH,
         SIMULATOR_ID: "", PADSYNC_SIMULATOR_LEASE: "", PADSYNC_REPO: cwd, ID: id,
+        PADSYNC_HOST_LOCK_SETTLE_MS: "50", PADSYNC_HOST_LOCK_SAMPLE_MS: "50", PADSYNC_HOST_LOCK_RETRY_MS: "50",
       } };
     };
     const cleanup = () => rmSync(home, { recursive: true, force: true });

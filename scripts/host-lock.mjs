@@ -32,7 +32,9 @@ export const LANES = {
 /** An extra job must leave the CPU under `cpu`%, `memory`% of memory available and `disk` GB free. */
 const HEADROOM = { cpu: 80, memory: 25, disk: 15 };
 /** After an extra job starts, nothing else extra does until its own load shows up in the numbers. */
-const SETTLE_MS = 15_000;
+const SETTLE_MS = Number(process.env.PADSYNC_HOST_LOCK_SETTLE_MS ?? 15_000);
+const SAMPLE_MS = Number(process.env.PADSYNC_HOST_LOCK_SAMPLE_MS ?? 3000);
+const RETRY_MS = Number(process.env.PADSYNC_HOST_LOCK_RETRY_MS ?? 2000);
 
 /** The limits in force: the ones above, with the owner's changes from limits.json (pure, tested). */
 export function limitsFrom(text) {
@@ -66,7 +68,7 @@ const cpuTimes = () => os.cpus().reduce((sum, { times }) => {
 
 async function machine(signal) {
   const from = cpuTimes();
-  await wait(3000, undefined, { signal });
+  await wait(SAMPLE_MS, undefined, { signal });
   const to = cpuTimes();
   const [memory, pressure] = execFileSync("/usr/sbin/sysctl", ["-n", "kern.memorystatus_level", "kern.memorystatus_vm_pressure_level"], { encoding: "utf8" }).trim().split("\n").map(Number);
   const disk = statfsSync(stateDir);
@@ -184,7 +186,7 @@ async function headroom(lane, job, limit, others, signal) {
     next();
     if (!said) console.error(said = `Waiting to start another ${lane} job: ${short}`);
     if (!(await flock("busy", others, signal))[1]) return;
-    await wait(2000, undefined, { signal });
+    await wait(RETRY_MS, undefined, { signal });
   }
 }
 
