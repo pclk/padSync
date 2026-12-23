@@ -313,7 +313,23 @@ final class MacChatModel {
         applyDefault(settings.prefs["chat.defaultModel"])
     }
 
+    private var defaultModel: JSONValue?
+
+    var modelChoice: JSONValue {
+        .object(["agent": .string(selectedAgent), "options": .object(selectedOptions)])
+    }
+
+    var isDefaultModel: Bool {
+        guard let def = defaultModel?.object else { return false }
+        let options = def["options"]
+        return def["agent"]?.string == selectedAgent
+            && (options?["model"]?.string ?? "") == selectedModel
+            && (options?["account"]?.string ?? selectedAgent) == (selectedAccount.isEmpty ? selectedAgent : selectedAccount)
+            && options?["effort"]?.string == selectedEffort
+    }
+
     private func applyDefault(_ value: JSONValue?) {
+        defaultModel = value
         if let def = value?.object {
             selectedAgent = def["agent"]?.string ?? "claude"
             selectedModel = def["options"]?["model"]?.string ?? ""
@@ -364,6 +380,7 @@ final class MacChatModel {
     }
 
     func startNewThread() {
+        if defaultModel?.object != nil { applyDefault(defaultModel) }
         branchedFrom = nil
         selectedThreadId = nil
         turns = []

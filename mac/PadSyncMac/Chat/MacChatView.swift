@@ -7,6 +7,7 @@ import SwiftUI
 /// Replaces the heavy `ScopedWebView("/notebook?id=...")` side panel so opening a notebook
 /// requires zero WebKit boot, zero duplicate `NotebookEditor`, and zero second IndexedDB/WebSocket.
 struct MacChatView: View {
+    @Environment(MacSettingsModel.self) private var settings
     @Bindable var model: MacChatModel
     var notebook: MacNotebookModel? = nil
     /// Opens the dedicated review of what a turn sent back (P-27), by job id.
@@ -463,6 +464,21 @@ struct MacChatView: View {
                     .contentShape(Rectangle())
                 }
                 .help("Model")
+                let isDefault = model.isDefaultModel
+                let action = isDefault ? "Clear default for new chats" : "Make this model and effort the default for new chats"
+                Button {
+                    let choice: JSONValue = isDefault ? .null : model.modelChoice
+                    Task {
+                        await settings.savePreference("chat.defaultModel", choice)
+                        if let error = settings.error { model.error = error }
+                    }
+                } label: {
+                    Image(systemName: isDefault ? "star.fill" : "star")
+                }
+                .buttonStyle(.borderless)
+                .disabled(settings.loading || settings.saving)
+                .help(action)
+                .accessibilityLabel(action)
                 if let choice = model.catalog.first(where: { $0.agent == model.selectedAgent && $0.model == model.selectedModel && $0.account == model.selectedAccount }) {
                     Menu {
                         Text("Account · " + (choice.account.isEmpty ? choice.agent : choice.account))

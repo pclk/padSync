@@ -359,6 +359,21 @@ final class FullNativeTests: XCTestCase {
         XCTAssertEqual(chat.catalog.count, 2)
         XCTAssertEqual(chat.selectedOptions["account"], .string("codex_work"))
         XCTAssertEqual(chat.selectedOptions["effort"], .string("high"))
+        XCTAssertTrue(chat.isDefaultModel)
+        chat.selectedEffort = "low"
+        XCTAssertFalse(chat.isDefaultModel)
+        chat.startNewThread()
+        XCTAssertEqual(chat.selectedEffort, "high")
+        let freshSettings = MacSettingsModel(store: store, client: client)
+        freshSettings.onChatSettingsChanged = { chat.applySettings(freshSettings) }
+        chat.selectedEffort = "low"
+        await freshSettings.savePreference("chat.defaultModel", chat.modelChoice)
+        XCTAssertTrue(chat.isDefaultModel)
+        chat.selectedModel = "other"
+        chat.startNewThread()
+        XCTAssertEqual(chat.selectedModel, "m")
+        XCTAssertEqual(chat.selectedEffort, "low")
+        freshSettings.onChatSettingsChanged = nil
         await settings.savePreference("chat.defaultModel", .null)
         chat.applySettings(settings)
         XCTAssertTrue(chat.selectedOptions.isEmpty)

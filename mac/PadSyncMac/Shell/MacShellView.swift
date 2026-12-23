@@ -43,6 +43,7 @@ struct MacShellView: View {
             shell.frame(width: bounds.size.width, height: bounds.size.height)
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         }
+        .environment(app.settings)
         .ignoresSafeArea(.container, edges: .top)
     }
 

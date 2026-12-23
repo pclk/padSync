@@ -107,7 +107,8 @@ final class MacSettingsModel {
     }
 
     func savePreference(_ key: String, _ value: JSONValue) async {
-        guard prefsLoaded, !loading, !saving else { return }
+        // The composer can write a complete model choice before Settings has opened.
+        guard prefsLoaded || key == "chat.defaultModel", !loading, !saving else { return }
         saving = true
         error = nil
         defer { saving = false }
