@@ -181,6 +181,9 @@ struct LibraryGridSnapshot: Equatable {
     let folderID: String
     let isPlainFolder: Bool
     let hasNewNotebook: Bool
+
+    /// A course's Overview starts at the same edge as its tabs and title.
+    var isCourse: Bool { !folderID.isEmpty && !isPlainFolder && !searching }
 }
 
 struct LibraryGridCallbacks {
@@ -658,7 +661,9 @@ final class LibraryDocumentView: NSView, NSDraggingSource {
     }
 
     func handleContainerWidth(_ width: CGFloat, visibleRect: CGRect) {
-        guard width > 0, abs(width - containerWidth) > 0.5 else { return }
+        guard width > 0 else { return }
+        // Taller at the same width: the layout holds, but more rows show.
+        guard abs(width - containerWidth) > 0.5 else { syncVisibleViews(visibleRect: visibleRect); return }
         containerWidth = width
         recomputeLayout(visibleRect: visibleRect)
     }
@@ -683,11 +688,10 @@ final class LibraryDocumentView: NSView, NSDraggingSource {
     private func recomputeLayout(visibleRect: CGRect) {
         guard let snap = snapshot else { return }
         let w = max(320, containerWidth)
-        let maxContentW: CGFloat = 1152
-        let sidePad: CGFloat = 32
-        let innerW = min(maxContentW, max(200, w - sidePad * 2))
+        let sidePad = snap.isCourse ? LibraryGridMetrics.courseInset(w) : 32
+        let innerW = min(LibraryGridMetrics.maxWidth, max(200, w - sidePad * 2))
         contentW = innerW
-        contentX = ((w - innerW) / 2).rounded()
+        contentX = snap.isCourse ? sidePad : ((w - innerW) / 2).rounded()
 
         // Reserve exact vertical space for the sibling SwiftUI header & pinned shelf.
         headerHeight = headerHeightProvider?(w) ?? 0

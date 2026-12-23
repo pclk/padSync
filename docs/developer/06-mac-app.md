@@ -212,6 +212,8 @@ device's work. See `mac/PadSyncMacTests/NotebookEditingTests.swift`.
   semester at once. `LibraryArchive.swift` lists them with **Unarchive**.
 - **Courses** open on **Overview**, with the course notebooks and the usual Library sidebar.
   Switch to **Sources**, **AI activity**, **Review** or **Study** above the course title.
+  The path, tabs and title stay in place as you switch: both screens use `LibraryBar` and
+  `CourseHeader` (`CourseHeader.swift`). Only the buttons on the right change.
   **Tools** opens Topics, the inspector, the run log and settings. Choose **All weeks**
   to browse teaching weeks. Right-click a course in the sidebar to open **Sources**
   directly. ⌘K → **Sources** returns to the last

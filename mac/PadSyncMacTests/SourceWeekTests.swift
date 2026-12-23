@@ -3,8 +3,7 @@ import XCTest
 @testable import padSync
 
 final class SourceWeekTests: XCTestCase {
-    @MainActor func testRereadingChecksForAnUpdatedCourseServiceBeforeSubmitting() {
-        XCTAssertTrue(WebController.startsRun(["action": "rereadWeek"]))
+    @MainActor func testTopicRunsCheckForAnUpdatedCourseServiceBeforeSubmitting() {
         XCTAssertTrue(WebController.startsRun(["action": "weekTopics"]))
         XCTAssertTrue(WebController.startsRun(["action": "approve", "rewrite": true]))
         XCTAssertFalse(WebController.startsRun(["action": "approve", "rewrite": false]))

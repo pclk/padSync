@@ -2,8 +2,16 @@ import Foundation
 import PadModel
 
 enum LibraryGridMetrics {
+    static let maxWidth: CGFloat = 1152
+
+    /// The bar's labels and spacing tighten below this, or a course code has no room in the path.
+    static func compactBar(_ width: CGFloat) -> Bool { width < 1024 }
+
+    /// The margin of every course page, and of the tabs and title above it.
+    static func courseInset(_ width: CGFloat) -> CGFloat { width > 960 ? 32 : 14 }
+
     static func columns(width: CGFloat, count: Int, inFolder: Bool = false) -> Int {
-        let available = min(1152, max(200, width - 64))
+        let available = min(maxWidth, max(200, width - 64))
         let limit = inFolder || (count > 0 && count <= 4 && count != 3) ? 2 : 3
         return min(limit, max(1, Int((available + 22) / 306)))
     }
