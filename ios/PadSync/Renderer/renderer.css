@@ -1719,22 +1719,17 @@ code .doc-term, .doc-term code {
   color: var(--text);
   font-weight: 650;
 }
-.edge-top, .edge-left {
+.edge-left {
   box-shadow: var(--shadow-lift);
   transition: translate 160ms ease-out 120ms, opacity 80ms linear 120ms;
 }
-.edge-top:not(:hover, :has(:focus-visible), :has([aria-expanded="true"])), .edge-left:not(:hover, :has(:focus-visible)) {
+.edge-left:not(:hover, :has(:focus-visible)) {
   opacity: 0;
+  translate: calc(-100% + 6px) 0;
   transition-delay: 250ms, 330ms;
 }
-.edge-top:not(:hover, :has(:focus-visible), :has([aria-expanded="true"])) {
-  translate: 0 calc(-100% + 6px);
-}
-.edge-left:not(:hover, :has(:focus-visible)) {
-  translate: calc(-100% + 6px) 0;
-}
 @media (prefers-reduced-motion: reduce) {
-  .edge-top, .edge-left {
+  .edge-left {
     transition-duration: 0s;
   }
 }
@@ -2460,7 +2455,7 @@ code .doc-term, .doc-term code {
   [data-item-id] .item-actions {
     opacity: 0;
   }
-  [data-item-id]:is(:hover, :focus-within, [data-selected]) .item-actions {
+  [data-item-id]:is(:hover, :focus-within, [data-selected]) .item-actions, .item-actions[aria-expanded="true"] {
     opacity: 1;
   }
 }

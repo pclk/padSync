@@ -243,8 +243,7 @@ device's work. See `mac/PadSyncMacTests/NotebookEditingTests.swift`.
   also sends PDFs imported before this was the default. A single PDF can become a problem sheet
   with paired solutions. Notebook entries, extracted text, HTML and EPUB content still sync
   when signed in. EPUBs go to Books.
-- **Read** with only the page and the chat in the window. Rest the pointer on the top edge for the
-  notebook's bar and the window's own buttons (`TopEdgeBar.swift`). With VoiceOver the bar stays. ⌘J
+- **Read** with the page and the chat under the notebook's bar, which stays in view. ⌘J
   shows or hides the chat. ⇧⌘F filters Contents by title or page number, over the page. Page previews
   use the canvas cache. **Fit Width** keeps
   the page edges visible as you resize the window or toggle Chat. Manual zoom turns it off.
