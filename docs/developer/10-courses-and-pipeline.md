@@ -225,7 +225,8 @@ approved concepts are kept as they are.
 
 A first proposal can file a whole deck under one topic, or make twenty of a page of syntax.
 Processing files never fixes that, because it files them under the topics you approved. On the Mac,
-pick the week and choose **Work out Week N topics again** under **Sources**. With all weeks shown it is
+pick the week in **Sources** and choose **Work out Week N topics again**.
+For a week with a published lesson, expand **Files and processing** first. With all weeks shown it is
 the menu **Work out a week's topics**. In a browser, open the concept list under **Study pages** and
 pick the week. A new week that only has files is offered too, and gets its first topics this way.
 While a review waits, the Mac shows that instead. Either sends a `concepts`
@@ -608,14 +609,25 @@ the model anything.
 
 **Rewrite from scratch** has every section of the week written and checked again, with nothing
 reused from the saved writing. Earlier revisions aren't carried over. A lecture whose rewrite fails
-keeps the lesson it had. The textbook's parts stay unless you tick **Choose the textbook parts
-again too**. The sheet shows the usage to expect first. That is what the same week took last time
-on this device, or another week when this one has no record (`rewriteForecast` in
-`src/lib/pipeline-estimate.ts`).
+keeps the lesson it had. The textbook's parts stay unless you ask for new excerpts.
+
+**Rebuild both pages** remakes the Overview and Lesson from saved readings and writing.
+Use it for layout fixes and new checks. AI can still fill gaps or check textbook images.
+Review a waiting proposal before starting another rebuild.
+
+In Mac **Sources**, open an action to see its scope and cost before it starts. The info button
+explains the estimate. The local bridge checks the week's saved writing and textbook images
+without starting a job (`bridge/week-estimate.ts`). A rebuild with everything saved expects zero
+AI tokens. Missing image checks are estimated from previous checks per excerpt when available.
+Repairs can change the total. Writing uses the same week's history, and an edit needs a previous
+edit of the same topic or whole week. Choosing new excerpts adds selection work and can need
+new image checks. When there isn't enough information, the panel says what is unknown.
+The browser uses historical writing costs (`rewriteForecast` in `src/lib/pipeline-estimate.ts`)
+because it can't inspect the Mac's saved files.
 
 | Where | What to use |
 | --- | --- |
-| Mac app, a week in **Sources** | **Regenerate week**, **Revise lesson…** and **Rewrite from scratch…** under its pages |
+| Mac app, a week in **Sources** | **Edit specific parts**, **Rebuild both pages** and **Rewrite the entire lesson** under its pages |
 | Mac app, an open page | **Actions**: **Revise section…**, **Revise Week…**, **Rewrite Week… from scratch…** |
 | Browser | **Controls**: **Revise the lesson** and **Rewrite from scratch…** |
 | Course chat | `/revise 5 what to change` |

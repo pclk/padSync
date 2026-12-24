@@ -1029,6 +1029,8 @@ export function breakdownPrompt(p: { tree: string; text: string; meta: string; p
  * `recipe`: how this step should use sub-agents (docs/developer/09-chat-and-voice.md), when the setting allows any.
  */
 export type AgentTask = (t: {
+  /** Textbook image check. Only count first looks, not recuts or repeat looks. */
+  bookParts?: number;
   reviewEffort?: "low" | "medium";
   independentInk?: boolean;
   figurePages?: number[];
@@ -1081,6 +1083,8 @@ export interface PipelineDeps {
   snapshot?: (page: PageOut, state: "draft" | "ready", warnings: string[]) => Promise<void>;
   /** Where the course folders are (bridge/sources.ts). */
   root: string;
+  /** Read the same week cache keys as a rebuild, without writing, generating or delivering pages. */
+  estimate?: WeekWork;
   /** Optional cache for an offline evaluation with its own generated units and figures. */
   cacheDir?: string;
   /** Visual fingerprints and optional prose boundaries for selected PDF pages. */
@@ -1148,8 +1152,20 @@ function parseRequest(raw: unknown): PipelineRequest {
 
 const docId = (course: string, week: number, kind: string) => `${course.toLowerCase().replace(/[^a-z0-9]+/g, "-")}/w${String(week).padStart(2, "0")}/${kind}`;
 
+export interface WeekWork {
+  missing: string[];
+  checked: number;
+  unchecked: number;
+  pick: boolean;
+  unknown: boolean;
+}
+
 export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Promise<PipelineResult> {
   const req = parseRequest(rawRequest);
+  const estimate = deps.estimate;
+  if (estimate && (req.step !== "pages" || req.weeksToRender?.length !== 1 || req.revise || req.rewrite ||
+    req.studio || req.applyHandwriting || req.plainFirst || req.commentary === false || req.planning))
+    throw new Error("Estimate one week from saved material.");
   const folder = join(deps.root, req.course);
   const work = deps.cacheDir ?? workDir(folder);
   const result: PipelineResult = { version: 1, step: req.step, course: req.course, processed: [], failed: [], skipped: [], pages: [], deferredWeeks: [], touched: [], warnings: [] };
@@ -1161,6 +1177,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     const file = join(folder, ...s.path.split("/"));
     if (s.path.split("/").some((p) => !p || p === "." || p === ".." || p.startsWith("."))) throw new Error("unsafe path");
     const now = await sha256(file).catch(() => null);
+    if (estimate && now !== s.fingerprint) estimate.unknown = true;
     if (!now) throw new Error("the file isn't in the course folder any more; Update sources again");
     if (now !== s.fingerprint) throw new Error("the file changed since the last Update sources; update again first");
     return file;
@@ -1219,6 +1236,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
    */
   const wholeSolutions = async (s: PipelineSource, b: Breakdown): Promise<Breakdown> => {
     if (b.solutionsWhole || !b.units.some((u) => u.solution)) return b;
+    if (estimate) { estimate.unknown = true; return b; }
     try {
       const pages = [...(await textOf(s, await fileOf(s))).pages];
       for (const [p] of pages.entries()) {
@@ -1450,6 +1468,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
       const b = await loadBreakdown(work, s.fingerprint);
       // Upgrading a legacy solution can reopen its original file. Planning and
       // limited reads may only use the saved breakdown of unselected sources.
+      if (estimate && (!b || b.inkPages?.length && !teaching)) estimate.unknown = true;
       if (b) done.set(s.id, scope || req.planning ? b : await wholeSolutions(s, b));
       else if (await readJson(join(work, "units", `${s.fingerprint}.json`))) result.warnings.push(`${s.name}: its breakdown is from an older padSync and was left out; Reprocess it to bring it back`);
     }
@@ -2442,7 +2461,8 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
   const assessment = teaching ? str(req.assessment, 600) || undefined : undefined;
   const writers = Number.isInteger(policy?.writers) && policy!.writers > 0 ? Math.min(4, policy!.writers) : deps.writers;
   const reviewOnly = req.step==="pages" && req.applyHandwriting===true;
-  if (!reviewOnly && policy?.adaptive && weekOrder.length && (!teaching || weekOrder.length > 1) && req.commentary !== false && !req.plainFirst) {
+  if (estimate && policy?.adaptive && !teaching) estimate.missing.push("study plan");
+  if (!estimate && !reviewOnly && policy?.adaptive && weekOrder.length && (!teaching || weekOrder.length > 1) && req.commentary !== false && !req.plainFirst) {
     const label = "Plan the study sequence";
     deps.progress(label);
     const outline = weekOrder.map(week => ({
@@ -2494,6 +2514,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     const concepts = sortConcepts(req.concepts.filter((c) => conceptWeek(c.id, byId) === week &&
       (primary(c.id).length || (teaching && writable(c.id).some(u => (u.visual && u.image) ||
         (u.kind === "passage" && nearby.get(c.id)?.length))))));
+    if (estimate && !concepts.length) throw new Error("No saved material found for this week.");
     if (!concepts.length && change) throw new Error(`Week ${week} has no lesson to ${change}.`);
     if (!concepts.length) {
       // Nothing left in the week: an empty page, so its old sections go to the orphan tray.
@@ -2512,7 +2533,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     }
     const writeNow = req.commentary !== false && !req.plainFirst;
     // Past the time budget, a week renders only from the cache (an older recipe's included) or waits (plan 3.1, 3.4).
-    const cacheOnly = reviewOnly || (writeNow && written > 0 && nowMs() - writeStart > (req.budgetMs ?? WRITE_BUDGET_MS));
+    const cacheOnly = !!estimate || reviewOnly || (writeNow && written > 0 && nowMs() - writeStart > (req.budgetMs ?? WRITE_BUDGET_MS));
     const missing: string[] = [];
     let writing: WeekWriting | undefined;
     const preview = deps.snapshot && !cacheOnly ? async (draft: Pick<WeekWriting, "composed" | "week" | "rest" | "alsoIn">) => {
@@ -2558,7 +2579,11 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
         for (const u of clips) if (tidy.has(u.id)) u.readable = tidy.get(u.id);
       }
     }
-    if (cacheOnly && missing.length && !reviewOnly) {
+    if (estimate) {
+      estimate.missing.push(...missing, ...(writing?.stale ?? []));
+      if (!writing) estimate.unknown = true;
+    }
+    if (!estimate && cacheOnly && missing.length && !reviewOnly) {
       // Not all of it is in the cache: rather than a page half written, the week waits for the next job.
       result.deferredWeeks.push(week);
       deps.progress(`${label}: waits for the next job (the run's writing time is used up)`);
@@ -2624,7 +2649,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
         const reports = new Map(weekReport.concepts.map((r) => [r.concept, r]));
         book = await books.week({
           week, label, agent: deps.agent, cacheOnly: !writeNow || cacheOnly, progress: deps.progress, outcome: deps.outcome,
-          kept, ...(change ? { parts: req.rewrite?.textbook ? "again" as const : "keep" as const } : {}),
+          kept, estimate, ...(change ? { parts: req.rewrite?.textbook ? "again" as const : "keep" as const } : {}),
           texts: await weekTexts(week), add: (data, mime) => pictures.add(data, mime),
           concepts: concepts.map((c) => ({ id: c.id, label: c.label, missing: [...(reports.get(c.id)?.missing ?? []), ...(reports.get(c.id)?.lacks ?? [])], taught: taught(writing?.composed.get(c.id), primary(c.id)) })),
         });
@@ -2639,6 +2664,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
       }
       if (book) weekReport.book = book.used.map(({ name, sections, pages, parts }) => ({ name, sections, pages, parts }));
     }
+    if (estimate) return result;
     deps.progress(`${label}: pages`);
     const priority = req.priority?.length ? new Map(req.priority.map((p, rank) => [p.id, { rank, level: p.level }])) : undefined;
     const ctx = { course: req.course, week, writing, extras, report: weekReport, ...(book ? { book } : {}), ...(forYou?.size ? { forYou } : {}), byId: unitById, weekInfo: req.weeks.find((w) => w.n === week), concepts, tree: byId, units: byConcept, ...(priority ? { priority } : {}), cutouts: await cutDrawings(writing?.composed.values() ?? []) };

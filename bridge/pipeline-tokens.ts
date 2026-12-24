@@ -16,6 +16,8 @@ export interface PipelineUsage extends TokenCounts {
   calls: number;
   reported: number;
   fallbackModels?: string[];
+  /** A subset of check, never added to the run total a second time. */
+  bookChecks?: { input: number; output: number; parts: number };
   // Group reported calls by stage for future estimates.
   phases: Partial<Record<RunPhase, TokenCounts & { calls: number }>>;
 }
@@ -59,7 +61,7 @@ export function pipelineMeter(now=Date.now) {
   const totals: PipelineUsage = { calls: 0, reported: 0, input: 0, output: 0, phases: {} };
   return {
     restore(snapshot: PipelineUsage) { Object.assign(totals, snapshot); },
-    begin(agent: string, phase?: RunPhase, fallback?: string) {
+    begin(agent: string, phase?: RunPhase, fallback?: string, bookParts?: number) {
       if (fallback && !totals.fallbackModels?.includes(fallback)) (totals.fallbackModels ??= []).push(fallback);
       totals.calls++;
       const started=now();
@@ -71,6 +73,12 @@ export function pipelineMeter(now=Date.now) {
         reported = true;
         if (totals.reported++ === 0) Object.assign(totals, usage);
         else add(totals, usage);
+        if (phase === "check" && bookParts !== undefined) {
+          const checks = totals.bookChecks ??= { input: 0, output: 0, parts: 0 };
+          checks.input += usage.input;
+          checks.output += usage.output;
+          checks.parts += bookParts;
+        }
         if (phase) {
           const ms=totals.phaseMs ??= {};
           ms[phase]=(ms[phase]??0)+Math.max(0,now()-started);

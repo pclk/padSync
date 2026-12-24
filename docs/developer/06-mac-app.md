@@ -226,8 +226,10 @@ device's work. See `mac/PadSyncMacTests/NotebookEditingTests.swift`.
   course. The amber number beside a course counts its new, changed and failed files
   (`MacSourcesModel.pendingFiles`). A spinner replaces it while a job runs.
   In **Sources**, choose a week to open its published **Overview** or **Lesson**.
-  The trash button beside each moves just that notebook and its annotations to
-  **Recently Deleted** after confirmation. Run previews remain in **AI activity**.
+  Right-click either page to move just that notebook and its annotations to
+  **Recently Deleted** after confirmation. A week with a lesson shows three actions,
+  each with its scope and expected AI usage. Open **Files and processing** for
+  file updates and model settings. Run previews remain in **AI activity**.
   When signed in, the app also uploads scanned course PDFs under 50 MB each.
   It checks the file against the scan first. This runs on launch, on reconnect
   and after a scan, independently of notebook import options.

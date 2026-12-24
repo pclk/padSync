@@ -50,6 +50,7 @@ struct MacPipelineWorkspace: View {
     @State private var note = ""
     /// The lesson a Revise or Rewrite sheet is about, and the one topic to revise ("" for all of it).
     @State private var lessonWeek = 0
+    @State private var prices: JSONValue?
     @State private var topic = ""
     @State private var textbook = false
     @State private var week = 1
@@ -83,7 +84,7 @@ struct MacPipelineWorkspace: View {
 
     private enum Detail: String, Identifiable {
         case file = "Source details", inputs = "Model inputs", activity = "Study activity"
-        case revise = "Revise lesson", scratch = "Rewrite from scratch"
+        case revise = "Edit specific parts", scratch = "Rewrite the entire lesson", rebuild = "Rebuild both pages"
         case rewrite = "Rewrite section", edit = "Edit section", create = "Create a page", direct = "Direct this run"
         var id: String { rawValue }
     }
@@ -194,6 +195,20 @@ struct MacPipelineWorkspace: View {
         .onChange(of: [current.str("book"), current.str("state"), part.rowID], initial: true) { _, _ in
             model.rewriteTarget = current.str("book").isEmpty || current.str("state") == "draft" || part.rowID.isEmpty ? nil :
                 ["courseId": course, "action": "workspace", "op": "rewrite", "book": current.str("book"), "section": part.rowID]
+        }
+        .task(id: priceKey) {
+            prices = nil
+            guard let n = priceWeek else { return }
+            do {
+                try await Task.sleep(for: .milliseconds(180))
+                guard let location = AppDelegate.shared?.bridge?.location else { prices = .null; return }
+                let input = try await request("weekEstimate", ["week": n])
+                let result = await MacWeekPrice.load(input, location: location)
+                guard !Task.isCancelled else { return }
+                prices = result["week"]?.int == Int64(n) ? result : .null
+            } catch {
+                if !Task.isCancelled { prices = .null }
+            }
         }
         .task(id: key + [String(active), step, String(tab == "Run log" || tab == "Activity")]) {
             guard active else { return }
@@ -355,9 +370,31 @@ struct MacPipelineWorkspace: View {
         }
     }
 
+    private var priceWeek: Int? {
+        guard active else { return nil }
+        if sheet == .revise || sheet == .scratch || sheet == .rebuild { return lessonWeek }
+        guard tab == "Pipeline", let n = selectedWeek?.id, lesson(n) != nil, !live else { return nil }
+        return n
+    }
+
+    private var priceKey: [String] {
+        [course, String(priceWeek ?? -1), data.str("jobId"), data.str("status"), String(model.materialsRevision),
+         sheet?.rawValue ?? "", String(data.rows("queue").count)]
+    }
+
+    private func price(_ item: Detail, topic: String = "", textbook: Bool = false) -> MacWeekPrice {
+        guard let prices else { return MacWeekPrice(live ? .null : nil) }
+        if item == .revise && !topic.isEmpty {
+            return MacWeekPrice(prices.rows("topics").first { $0.rowID == topic } ?? prices["otherTopic"] ?? .null)
+        }
+        let key = item == .revise ? "revise" : item == .rebuild ? "rebuild" : textbook ? "reselect" : "rewrite"
+        return MacWeekPrice(prices[key] ?? .null)
+    }
+
     private func lesson(_ n: Int) -> JSONValue? { data.rows("lessons").first { $0.num("week") == n } }
     private var custom: Bool { current.str("doc").contains("/custom-") }
     private func change(_ sheet: Detail, week n: Int) {
+        prices = nil
         lessonWeek = n
         topic = ""
         note = ""
@@ -534,7 +571,7 @@ struct MacPipelineWorkspace: View {
                     .help("Changes writing order. Choose weeks in Sources before starting to limit file reading.")
                     Button(skip.contains(week) ? "Unskip" : "Skip writing") { patch(["skip": skip.contains(week) ? skip.filter { $0 != week } : skip + [week]]) }
                 }
-                Button("Regenerate week") { perform("render", ["week": week]) }
+                Button("Rebuild both pages…") { change(.rebuild, week: week) }.disabled(live)
                     .help("Make the week's pages again from its saved lesson, writing only what is missing")
             }.disabled(busy || !initialized)
         }
@@ -1008,7 +1045,7 @@ struct MacPipelineWorkspace: View {
     private func detailView(_ item: Detail) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text(item == .rewrite && !custom ? "Revise section" : [.revise, .scratch].contains(item) ? "\(item.rawValue) · Week \(lessonWeek)" : item.rawValue).font(.headline)
+                Text(item == .rewrite && !custom ? "Revise section" : [.revise, .scratch, .rebuild].contains(item) ? "\(item.rawValue) · Week \(lessonWeek)" : item.rawValue).font(.headline)
                 Spacer()
                 Button("Close") { sheet = nil }.keyboardShortcut(.cancelAction)
             }
@@ -1020,7 +1057,7 @@ struct MacPipelineWorkspace: View {
             case .activity:
                 MacStudyPreview(markup: detail.str("tool"), activity: true).frame(minWidth: 650, minHeight: 465)
             case .file: fileDetails
-            case .revise, .scratch: lessonChange(item)
+            case .revise, .scratch, .rebuild: lessonChange(item)
             default: editor(item)
             }
         }.padding(18).frame(minWidth: 510, idealWidth: 680, minHeight: 335, idealHeight: 480)
@@ -1057,31 +1094,50 @@ struct MacPipelineWorkspace: View {
         }
     }
 
-    /// Change a week's saved lesson: only what is asked for, or all of it again.
+    /// Opening an action never starts a job. The scope and any extra book work are visible first.
     private func lessonChange(_ item: Detail) -> some View {
         let saved = lesson(lessonWeek) ?? .null
-        return VStack(alignment: .leading, spacing: 12) {
-            if item == .revise {
-                Text("Only what you ask about changes. The rest of the lesson and its textbook parts stay. You review the changes before they are applied.")
-                    .foregroundStyle(.secondary)
+        let estimate = price(item, topic: topic, textbook: textbook)
+        let editing = item == .revise
+        let rebuilding = item == .rebuild
+        return VStack(alignment: .leading, spacing: 14) {
+            if editing {
+                Text("AI reads the saved lesson and relevant slides, then edits and checks only the parts you ask about.")
+                    .foregroundStyle(Pad.textBody)
                 PadSelect(selection: $topic, options: [("", "All of Week \(lessonWeek)")] + saved.rows("topics").map {
                     ($0.rowID, $0.rowID + " · " + $0.str("label"))
                 }, title: "Part of the lesson", expands: true)
-                Text("What to change").font(Pad.smMedium)
-                PadTextArea(placeholder: "Explain the projections more simply, and add a worked example…", text: $note)
-                Button("Revise") { perform("revise", ["week": lessonWeek, "section": topic, "note": note]) }
-                    .buttonStyle(.pad(.primary))
-                    .disabled(busy || note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                Text("What should change?").font(Pad.smMedium)
+                PadTextArea(placeholder: "Add a worked example showing how to tell if two vectors are perpendicular…", text: $note)
+            } else if rebuilding {
+                Text("Rebuild the Overview and Lesson from saved material. AI fills gaps and checks any textbook images that still need it. This won’t reread your files.")
+                    .foregroundStyle(Pad.textBody)
             } else {
-                Text("Every section is written again from the slides, and earlier revisions aren't carried over. You review the new lesson before it replaces this one.")
-                    .foregroundStyle(.secondary)
-                Text(saved.str("usage")).font(Pad.smMedium)
-                Toggle("Choose the textbook parts again too", isOn: $textbook)
-                if textbook, !saved.str("textbook").isEmpty { Text(saved.str("textbook")).font(Pad.smMedium) }
-                Spacer()
-                Button("Rewrite Week \(lessonWeek)") { perform("scratch", ["week": lessonWeek, "textbook": textbook]) }
-                    .buttonStyle(.pad(.primary)).disabled(busy)
+                Text("AI writes and checks every section again from the slides. Earlier edits won’t carry over. The current textbook excerpts stay unless you choose new ones.")
+                    .foregroundStyle(Pad.textBody)
+                Toggle("Choose new textbook excerpts too", isOn: $textbook)
             }
+            VStack(alignment: .leading, spacing: 6) {
+                Label(estimate.label, systemImage: "cpu").font(Pad.baseMedium).foregroundStyle(Pad.brand700)
+                Text(estimate.detail).foregroundStyle(Pad.textBody)
+                Text("Estimates include input and output. Actual usage can vary.").font(Pad.xs).foregroundStyle(Pad.textMuted)
+            }.font(Pad.sm).frame(maxWidth: .infinity, alignment: .leading)
+                .padding(14).background(Pad.brand50, in: RoundedRectangle(cornerRadius: 10))
+            if !editing { Spacer(minLength: 0) }
+            Text(rebuilding && !data.yes("manual")
+                 ? "Pages may publish automatically. Changes that need your approval go to Review."
+                 : "You’ll review the changes before they replace your pages.")
+                .font(Pad.sm).foregroundStyle(Pad.textMuted)
+            Button {
+                if editing { perform("revise", ["week": lessonWeek, "section": topic, "note": note]) }
+                else if rebuilding { perform("render", ["week": lessonWeek]) }
+                else { perform("scratch", ["week": lessonWeek, "textbook": textbook]) }
+            } label: {
+                Text(editing ? "Draft changes for review" : rebuilding ? "Rebuild both pages" : "Draft a new lesson")
+                    .frame(maxWidth: .infinity)
+            }.buttonStyle(.padPrimary)
+                .disabled(busy || live || prices == nil || model.runningJob(courseId: course) != nil ||
+                          (editing && note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
         }
     }
 
@@ -1149,43 +1205,77 @@ private extension MacPipelineWorkspace {
                 if !singlePane || !compactPlan { sourceFiles.frame(maxWidth: .infinity) }
                 ScrollView {
                     VStack(alignment: .leading, spacing: 20) {
-                        VStack(alignment: .leading, spacing: 16) {
-                            HStack {
-                                Text(selectedWeek.map { "Week \($0.id) update" } ?? "Course update")
-                                    .font(Pad.font(19, .semibold))
-                                Spacer()
-                                Button { app.showCourse(course, panel: "Settings") } label: { Image(systemName: "slider.horizontal.3") }
-                                    .buttonStyle(.padIcon).help("Course settings")
-                            }
-                            if let selectedWeek {
-                                pageLinks(selectedWeek.id)
-                                if lesson(selectedWeek.id) != nil {
-                                    PadActions {
-                                        Button("Regenerate week") { perform("render", ["week": selectedWeek.id]) }
-                                            .help("Make the week's pages again from its saved lesson, writing only what is missing")
-                                        Button("Revise lesson…") { change(.revise, week: selectedWeek.id) }
-                                        Button("Rewrite from scratch…") { change(.scratch, week: selectedWeek.id) }
-                                    }.buttonStyle(.pad(.secondary, small: true)).disabled(busy)
-                                }
-                                Divider()
-                            }
-                            HStack {
-                                Text("Review before publishing").font(Pad.smMedium)
-                                Spacer()
-                                Toggle("Review before publishing", isOn: Binding(get: { data.yes("manual") }, set: { enabled in
-                                    guard let policy = data["policy"] else { return }
-                                    perform("settings", ["policy": policy.any, "manual": enabled, "time": data.str("time")])
-                                })).toggleStyle(PadToggleStyle(isSwitch: true, iconOnly: true))
-                            }.disabled(!initialized || busy)
-                                .help("Require approval before publishing new pages in this course")
-                            updatePlan.disabled(busy)
-                        }.padding(20).padCard(radius: 14)
+                        updateCard
                         recentActivity
                     }.padding(2)
                 }.frame(width: singlePane ? (compactPlan ? nil : 0) : min(410, max(340, workspaceWidth * 0.32)))
                     .clipped().allowsHitTesting(!singlePane || compactPlan).accessibilityHidden(singlePane && !compactPlan)
             }
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var updateCard: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Text(selectedWeek.map { "Week \($0.id)" } ?? "Course update")
+                        .font(Pad.font(26, .semibold))
+                    Spacer()
+                    Button { app.showCourse(course, panel: "Settings") } label: { Image(systemName: "slider.horizontal.3") }
+                        .buttonStyle(.padIcon).help("Course settings")
+                }
+                if let week = selectedWeek {
+                    Text([model.selectedCourse?.name, week.label == "Week \(week.id)" ? nil : week.label]
+                        .compactMap { $0 }.joined(separator: " · "))
+                        .font(Pad.sm).foregroundStyle(Pad.textMuted).lineLimit(2)
+                }
+            }
+            if let n = selectedWeek?.id {
+                HStack(spacing: 10) { pageLinks(n) }
+                if let pending = data.rows("queue").first(where: { $0.rows("weeks").contains(.int(Int64(n))) }) {
+                    Button {
+                        review = pending.rowID
+                        model.workspaceTab = "Review"
+                    } label: {
+                        Label("Review Week \(n) changes", systemImage: "checklist").frame(maxWidth: .infinity)
+                    }.buttonStyle(.padPrimary)
+                }
+                if lesson(n) != nil { weekActions(n) }
+                Divider()
+            }
+            if selectedWeek.flatMap({ lesson($0.id) }) == nil {
+                HStack {
+                    Text("Review before publishing").font(Pad.smMedium)
+                    Spacer()
+                    Toggle("Review before publishing", isOn: Binding(get: { data.yes("manual") }, set: { enabled in
+                        guard let policy = data["policy"] else { return }
+                        perform("settings", ["policy": policy.any, "manual": enabled, "time": data.str("time")])
+                    })).toggleStyle(PadToggleStyle(isSwitch: true, iconOnly: true))
+                }.disabled(!initialized || busy)
+                    .help("Require approval before publishing new pages in this course")
+            }
+            updatePlan.disabled(busy)
+        }.padding(20).padCard(radius: 14)
+    }
+
+    private func weekActions(_ n: Int) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("What would you like to do?").font(Pad.font(17, .semibold)).padding(.bottom, 3)
+            MacWeekAction(title: Detail.revise.rawValue, icon: "square.and.pencil",
+                          summary: "Choose one topic or the whole week. AI edits and checks only what you request.",
+                          price: price(.revise)) { change(.revise, week: n) }
+            Divider().padding(.leading, 34)
+            MacWeekAction(title: Detail.rebuild.rawValue, icon: "rectangle.2.swap",
+                          summary: "Keep the saved writing. AI fills gaps and runs any checks still needed.",
+                          price: price(.rebuild)) { change(.rebuild, week: n) }
+            Divider().padding(.leading, 34)
+            MacWeekAction(title: Detail.scratch.rawValue, icon: "arrow.counterclockwise",
+                          summary: "Write every section again from the slides. Earlier edits won’t carry over.",
+                          price: price(.scratch)) { change(.scratch, week: n) }
+            Divider()
+            Label("You review edits and rewrites before publishing.", systemImage: "checkmark.rectangle.stack")
+                .font(Pad.xs).foregroundStyle(Pad.textMuted).padding(.top, 7)
+        }.disabled(busy || live || model.runningJob(courseId: course) != nil)
     }
 
     private func deletePage(_ id: String, page: MacWeekPage) {
@@ -1209,33 +1299,37 @@ private extension MacPipelineWorkspace {
                 guard let page = MacWeekPage(doc: row.rowID) else { return false }
                 return page.week == n && page.kind == kind
             } : nil
-            HStack(spacing: 8) {
-                Button {
-                    if let published { openNotebook(published.key) }
-                    else if let candidate {
-                        book = ""; doc = candidate.rowID; model.workspaceTab = "Activity"; compactDetail = true; step = ""
-                    }
-                } label: {
-                    HStack(spacing: 14) {
-                        Image(systemName: kind == .overview ? "book" : "book.closed")
-                            .foregroundStyle(.white).font(Pad.baseMedium).frame(width: 34, height: 43)
-                            .background((kind == .overview ? Pad.slate500 : Pad.brand600).gradient, in: RoundedRectangle(cornerRadius: 5))
-                        VStack(alignment: .leading, spacing: 5) {
-                            Text(kind.label).font(Pad.baseMedium)
-                            Text(published != nil ? "Published" : candidate != nil ? "Run preview" : "No page yet")
-                                .font(Pad.xs).foregroundStyle(Pad.textMuted)
-                        }
-                        Spacer()
-                        if candidate != nil || published != nil { Image(systemName: "chevron.right") }
-                    }.contentShape(Rectangle())
-                }.buttonStyle(.plain).disabled(published == nil && candidate == nil)
-                if let published {
-                    Button { deleting = (published.key, published.value) } label: { Image(systemName: "trash") }
-                        .buttonStyle(.padIcon).help("Delete \(published.value.name)…")
-                        .accessibilityLabel("Delete \(published.value.name)")
-                        .disabled(busy || live || model.runningJob(courseId: course) != nil)
+            Button {
+                if let published { openNotebook(published.key) }
+                else if let candidate {
+                    book = ""; doc = candidate.rowID; model.workspaceTab = "Activity"; compactDetail = true; step = ""
                 }
-            }
+            } label: {
+                HStack(spacing: 9) {
+                    Image(systemName: kind == .overview ? "book" : "arrow.up.right")
+                        .foregroundStyle(.white).font(Pad.baseMedium).frame(width: 29, height: 39)
+                        .background((kind == .overview ? Pad.slate500 : Pad.brand600).gradient, in: RoundedRectangle(cornerRadius: 5))
+                        .overlay(alignment: .leading) { Rectangle().fill(.black.opacity(0.15)).frame(width: 1).padding(.leading, 3) }
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(kind.label).font(Pad.font(14, .medium))
+                        Text(published != nil ? "Published" : candidate != nil ? "Run preview" : "No page yet")
+                            .font(Pad.xs).foregroundStyle(Pad.textMuted)
+                    }
+                    Spacer(minLength: 0)
+                    if candidate != nil || published != nil {
+                        Image(systemName: "chevron.right").font(Pad.font(11)).foregroundStyle(Pad.textFaint)
+                    }
+                }.lineLimit(1).padding(10).frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Pad.slate50, in: RoundedRectangle(cornerRadius: 10))
+                    .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Pad.border))
+                    .contentShape(Rectangle())
+            }.buttonStyle(.plain).disabled(published == nil && candidate == nil)
+                .padContextMenu(enabled: published != nil) {
+                    if let published {
+                        Button("Delete \(published.value.name)…", role: .destructive) { deleting = (published.key, published.value) }
+                            .disabled(busy || live || model.runningJob(courseId: course) != nil)
+                    }
+                }
         }
     }
 

@@ -116,7 +116,7 @@ export async function checkCuttings(o: {
   const about = (p: Part) => ({ part: p.id, kind: p.pick.kind, title: p.pick.title, ...(p.pick.why ? { why: p.pick.why } : {}), topic: concept.get(p.pick.concept)?.label ?? p.pick.concept });
   const named = (p: Part) => [...p.images.map((box, i) => ({ label: `${i + 1}`, box })), ...p.answers.map((box, i) => ({ label: `A${i + 1}`, box }))];
 
-  const look = async (some: Part[], again: boolean) => {
+  const look = async (some: Part[], again: boolean, retry = false) => {
     const taught = Object.fromEntries([...new Set(some.map((p) => p.pick.concept))].map((id) => [concept.get(id)?.label ?? id, concept.get(id)?.taught ?? ""]));
     const pictures = await o.tools.pictures(some.flatMap((p) => named(p).map((x) => x.box)));
     let at = 0;
@@ -124,7 +124,7 @@ export async function checkCuttings(o: {
     const label = `${o.label}: look over ${some.length} textbook cutting${some.length === 1 ? "" : "s"}${again ? " again" : ""}, ${some[0].id} to ${some.at(-1)!.id}`;
     const files = Object.fromEntries(some.map((p, i) => [`${p.id}.jpg`, sheets[i]]));
     const got = row(row(await o.agent({
-      label, phase: "check", reviewEffort: "medium", outFile: "looked.json", images: Object.keys(files),
+      label, phase: "check", bookParts: again || retry ? 0 : some.length, reviewEffort: "medium", outFile: "looked.json", images: Object.keys(files),
       files: { "parts.json": JSON.stringify({ parts: some.map(about), taught }), ...files },
       prompt: (dir) => lookPrompt(`${dir}/parts.json`),
     })).parts);
@@ -138,7 +138,7 @@ export async function checkCuttings(o: {
     }
     // One it forgot is asked about again. At least one was answered, so this ends.
     const unseen = some.filter((p) => !(p.id in got));
-    if (unseen.length) await look(unseen, again);
+    if (unseen.length) await look(unseen, again, true);
     o.outcome?.(label, lines.length ? [`${lines.length} of ${some.length} to cut again:`, ...lines].join("\n") : `All ${some.length} are whole.`);
   };
 
@@ -155,7 +155,7 @@ export async function checkCuttings(o: {
     const files = Object.fromEntries(pages.map(({ page }, i) => [`page-${page}.jpg`, images[i]]));
     const label = `${o.label}: cut ${some.map((p) => p.id).join(", ")} from the textbook again`;
     const got = row(await o.agent({
-      label, phase: "check", reviewEffort: "medium", outFile: "recut.json", images: Object.keys(files),
+      label, phase: "check", bookParts: 0, reviewEffort: "medium", outFile: "recut.json", images: Object.keys(files),
       files: {
         "recut.json": JSON.stringify({
           parts: some.map((p) => ({ ...about(p), pictures: p.images.map((b) => ({ page: b.page, box: boxOf(b) })), ...(p.answers.length ? { answers: p.answers.map((b) => ({ page: b.page, box: boxOf(b) })) } : {}), problems: p.problems })),

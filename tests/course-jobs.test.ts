@@ -664,7 +664,7 @@ describe("course jobs", () => {
       html: `<section data-concept="C1.10"><h2>Projections</h2><p>${text}</p></section>` }];
     const counts = (input: number, output: number) => ({ input, output, calls: 1 });
     const result = (text: string, more: Partial<PipelineResult> = {}): PipelineResult => ({ ...proposal([]), step: "pages", proposal: undefined, pages: pages(text), ...more });
-    const usage = { ...counts(200_000, 80_000), reported: 3, phases: { write: counts(57_000, 48_000), check: counts(70_000, 10_000), outline: counts(100_000, 32_000) } };
+    const usage = { ...counts(227_000, 90_000), calls: 3, reported: 3, phases: { write: counts(57_000, 48_000), check: counts(70_000, 10_000), outline: counts(100_000, 32_000) } };
 
     const first = await startPipeline((await db.entities.get(courseId)) as FolderEntity, "pages", { weeksToRender: [1], commentary: true });
     finish(first, result("First.", { tokenUsage: usage }));
@@ -673,6 +673,11 @@ describe("course jobs", () => {
     const status = async () => await nativeSources({ courseId, op: "status" }) as { lessons: unknown[]; queue: { id: string }[] };
     expect((await status()).lessons).toEqual([{ id: "1", week: 1, topics: [{ id: "C1", label: "Vectors" }, { id: "C1.10", label: "Projections" }],
       usage: "Expect about 185k tokens, which is what Week 1 used last time.", textbook: "Choosing the textbook parts again adds about 132k tokens." }]);
+
+    const before = posted.length;
+    const preview = await nativeSources({ courseId, op: "weekEstimate", week: 1 }) as { job: { files: { text: string }[] } };
+    expect(JSON.parse(preview.job.files[0].text)).toMatchObject({ step: "pages", weeksToRender: [1], commentary: true });
+    expect(posted).toHaveLength(before);
 
     // Nothing of yours is on the page, and it still waits for you.
     const revised = await nativeSources({ courseId, op: "revise", week: 1, section: "C1.10", note: " Simpler " }) as string;

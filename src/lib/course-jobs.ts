@@ -243,6 +243,7 @@ export interface RunRecord {
   model?: Processing["model"];
   tokenUsage?: PipelineResult["tokenUsage"];
   change?: CourseJob["change"];
+  revision?: { week: number; topic: string };
 }
 
 export const MAX_RUNS = 6;
@@ -461,18 +462,10 @@ export async function processFilesNow(folder: FolderEntity, files: Record<string
   return startPipeline(folder,"process",{only:Object.keys(files),reusePending:true},{direct:files, week});
 }
 
-/**
- * A pipeline step for a course, on the Mac. Proposing concepts clears the proposal waiting to be reviewed.
- * `background`: nobody pressed anything (a schedule, a refresh), so it doesn't wait for a reload.
- */
-export async function startPipeline(folder: FolderEntity, step: PipelineStep, extra: Parameters<typeof requestPipeline>[2] = {}, opts: { request?: CourseRequest; fromPhone?: boolean; background?: boolean; chain?: number; processing?: Processing; workflow?: Workflow; approved?: ReadingPlan; direct?: Record<string,string>; week?: number } = {}) {
-  // The Mac app updates its hidden page itself before it asks (mac/PadSyncMac/Sources/MacMaterialsView.swift).
-  if (!opts.background && !opts.chain && (!inMacApp() || opts.request)) await requireNewestBuild();
-  if (step === "assign") {
-    const id = await queueAssignments(folder, extra.only);
-    if (!id) throw new Error("No unassigned files to match. Check the approved topics and file selection.");
-    return id;
-  }
+type PipelineOptions = { request?: CourseRequest; fromPhone?: boolean; background?: boolean; chain?: number; processing?: Processing; workflow?: Workflow; approved?: ReadingPlan; direct?: Record<string,string>; week?: number };
+
+/** Share the exact source filters, notes, study data and models with the Mac's read-only estimate. */
+async function preparePipeline(folder: FolderEntity, step: PipelineStep, extra: NonNullable<Parameters<typeof requestPipeline>[2]>, opts: PipelineOptions) {
   const keys = courseKeys(folder.id);
   const workflow = opts.workflow ?? read(keys.workflow, defaultWorkflow);
   const adaptive = workflow.mode !== "manual" && step === "process";
@@ -575,6 +568,30 @@ export async function startPipeline(folder: FolderEntity, step: PipelineStep, ex
     extra.inkDecisions=reviews.flatMap(({data:r})=>r.decision && (!extra.weekScope || extra.weekScope.includes(r.week)) &&
       (!extra.weeksToRender || extra.weeksToRender.includes(r.week)) ? [r.decision] : []);
   }
+  return { step, extra, sources, processing, workflow, review, count };
+}
+
+export async function weekEstimateJob(folder: FolderEntity, week: number) {
+  const { sources, extra, processing } = await preparePipeline(folder, "pages", { weeksToRender: [week], commentary: true }, {});
+  return pipelineJobBody(folder, sources, "pages", extra, {}, processing.model);
+}
+
+/**
+ * A pipeline step for a course, on the Mac. Proposing concepts clears the proposal waiting to be reviewed.
+ * `background`: nobody pressed anything (a schedule, a refresh), so it doesn't wait for a reload.
+ */
+export async function startPipeline(folder: FolderEntity, step: PipelineStep, extra: Parameters<typeof requestPipeline>[2] = {}, opts: PipelineOptions = {}) {
+  // The Mac app updates its hidden page itself before it asks (mac/PadSyncMac/Sources/MacMaterialsView.swift).
+  if (!opts.background && !opts.chain && (!inMacApp() || opts.request)) await requireNewestBuild();
+  if (step === "assign") {
+    const id = await queueAssignments(folder, extra.only);
+    if (!id) throw new Error("No unassigned files to match. Check the approved topics and file selection.");
+    return id;
+  }
+  const prepared = await preparePipeline(folder, step, extra, opts);
+  const { sources, processing, workflow, review, count } = prepared;
+  step = prepared.step;
+  extra = prepared.extra;
   const id = opts.request?.id ?? await requestPipeline(folder, step, extra, {}, processing.model, sources);
   if (step === "concepts") writeValue(courseKeys(folder.id).proposal, null);
   const job: CourseJob = { id, courseId: folder.id, code: folder.data.course?.code ?? folder.data.name, kind: step, processing, workflow, review, weekScope:extra.weekScope, receipts:extra.receipts, at: Date.now(), ...(count !== undefined ? { count } : {}), ...(opts.chain ? { chain: opts.chain } : {}) };
@@ -585,15 +602,16 @@ export async function startPipeline(folder: FolderEntity, step: PipelineStep, ex
     if (opts.direct && step === "process") body.question = "Process selected files for " + job.code;
     return submitRequested(opts.request, job, body);
   }
-  add(job);
+  const week = extra.weeksToRender?.[0];
+  add(job, extra.revise && week !== undefined ? { week, topic: extra.revise.concepts?.[0] ?? "" } : undefined);
   return id;
 }
 
-function add(job: CourseJob) {
+function add(job: CourseJob, revision?: RunRecord["revision"]) {
   writeValue(courseKeys(job.courseId).notes, null);
   if (job.kind !== "scan") {
     const key = courseKeys(job.courseId).runs;
-    writeValue<RunRecord[]>(key, [{ jobId: job.id, kind: job.kind, at: job.at, model: job.processing?.model, ...(job.change ? { change: job.change } : {}) }, ...read<RunRecord[]>(key, []).filter((r) => r.jobId !== job.id)].slice(0, MAX_RUNS));
+    writeValue<RunRecord[]>(key, [{ jobId: job.id, kind: job.kind, at: job.at, model: job.processing?.model, ...(job.change ? { change: job.change } : {}), ...(revision ? { revision } : {}) }, ...read<RunRecord[]>(key, []).filter((r) => r.jobId !== job.id)].slice(0, MAX_RUNS));
   }
   setJobs([...jobs().filter((j) => j.id !== job.id), job]);
   setProgress(job.id, { status: "queued" });

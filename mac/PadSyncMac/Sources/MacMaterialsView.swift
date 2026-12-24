@@ -270,7 +270,33 @@ struct MacMaterialsView: View {
             selection.matches(pending: data.pending, rows: data.inspection?.rows ?? [], files: model.sourcesByCourse[course] ?? [])
     }
 
+    @State private var showProcessing = false
+
+    private var hasLesson: Bool {
+        guard let browsingWeek else { return false }
+        return model.currentMaterials.documents.values.contains { $0.week == browsingWeek && $0.kind == .reference }
+    }
+
     var body: some View {
+        // Keep the loader mounted while the controls are folded. It supplies the week picker too.
+        VStack(alignment: .leading, spacing: 0) {
+            if hasLesson && job == nil && error == nil && !needsScan && review?.proposal == nil {
+                DisclosureGroup("Files and processing", isExpanded: $showProcessing) { processingControls }
+            } else {
+                processingControls
+            }
+        }
+        .onChange(of: browsingWeek, initial: true) { _, _ in showProcessing = !selection.reprocess.isEmpty || !selection.requested.isEmpty }
+        .task(id: "\(active)-\(model.materialsRevision)-\(revision)-\(job?.id ?? "")") {
+            guard active else { return }
+            await load()
+        }
+        .onChange(of: pending.map(\.id)) { _, _ in revision += 1 }
+        .onChange(of: selection) { _, _ in revision += 1; showProcessing = true }
+        .onChange(of: model.currentMaterials.topics.map(\.id)) { _, _ in revision += 1 }
+    }
+
+    private var processingControls: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 10) {
                 if let job, job.kind == "process" {
@@ -446,13 +472,6 @@ struct MacMaterialsView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .task(id: "\(active)-\(model.materialsRevision)-\(revision)-\(job?.id ?? "")") {
-            guard active else { return }
-            await load()
-        }
-        .onChange(of: pending.map(\.id)) { _, _ in revision += 1 }
-        .onChange(of: selection) { _, _ in revision += 1 }
-        .onChange(of: model.currentMaterials.topics.map(\.id)) { _, _ in revision += 1 }
     }
 
     private func settingsRow(_ title: String, detail: String, icon: String, arrow: String = "chevron.right") -> some View {
@@ -559,7 +578,7 @@ struct MacMaterialsView: View {
                     }
                 }.help(topicsHelp).disabled(data.orchestration?.pending != nil)
             }
-            if (!hasFiles || data.inspection?.count == 0) && !data.weeks.isEmpty {
+            if !hasLesson && (!hasFiles || data.inspection?.count == 0) && !data.weeks.isEmpty {
                 Button(data.inspection?.mode == "all" ? "Render all pages again" : "Render selected weeks again") { send("pages") }.disabled(scopeMismatch)
             }
         }

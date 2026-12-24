@@ -392,6 +392,24 @@ describe("the book's part of a week", () => {
     expect(not.has("book")).toBe(false);
   });
 
+  it("distinguishes pending textbook checks from saved ones without cutting or asking a model", async () => {
+    const t = await setup(async () => picked);
+    await t.get(await t.open());
+    Object.assign(t.tools, { sheets: async (p: unknown[]) => p.map(() => Buffer.from("s")), ruled: async () => [] });
+    const estimate = { missing: [], checked: 0, unchecked: 0, pick: false, unknown: false };
+    const clips = t.tools.clips.mock.calls.length;
+    await t.get(await t.open(), { estimate, cacheOnly: true });
+    expect(estimate).toMatchObject({ checked: 0, unchecked: 2, pick: false });
+    expect(t.run).toHaveBeenCalledTimes(1);
+    expect(t.tools.clips.mock.calls).toHaveLength(clips);
+    t.run.mockImplementation((async () => ({ parts: { p1: {}, p2: {} } })) as never);
+    await t.get(await t.open());
+    const after = { ...estimate, unchecked: 0 };
+    await t.get(await t.open(), { estimate: after, cacheOnly: true });
+    expect(after).toMatchObject({ checked: 2, unchecked: 0, pick: false });
+    expect(t.run).toHaveBeenCalledTimes(2);
+  });
+
   it("shows the cuttings as they were left by the look-over, asks once, and says what it left out", async () => {
     let bad = true;
     const t = await setup(async () => picked);

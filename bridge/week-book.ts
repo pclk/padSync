@@ -13,7 +13,7 @@ import { pairKey } from "./pairs.ts";
 import { checkCuttings, cuttingsKey, type Checked } from "./book-check.ts";
 import { clipPages, partSheets, ruledPages, FOLDED_PICTURE, MIME, type PictureKind, type SentPicture } from "./pictures.ts";
 import type { BookPages, BookPart } from "./pages.ts";
-import { cleanText, runExtract, type AgentTask, type PipelineSource, type StepOutcome } from "./pipeline.ts";
+import { cleanText, runExtract, type AgentTask, type PipelineSource, type StepOutcome, type WeekWork } from "./pipeline.ts";
 import {
   BOOK_FOLDER, bookName, bookSections, partBoxes, isBook, matchSections, maybeBook, pickFromBook, printedNumbers, titleMatch,
   type Book, type BookConcept, type BookSection, type BookPick, type Box, type Line, type Outline, type PageLayout, type Rect, type SectionMatch, type Span,
@@ -177,6 +177,7 @@ export class CourseBooks {
     /** A revised or rewritten lesson keeps the parts chosen for it before ("keep") or gets them chosen afresh ("again"). */
     parts?: "keep" | "again";
     kept?: KeptWriting;
+    estimate?: WeekWork;
     /** The src that stands for a picture on the page (RunPictures.add). */
     add: (data: Uint8Array, mime: SentPicture["mime"]) => string;
     progress?: (s: string) => void;
@@ -217,6 +218,7 @@ export class CourseBooks {
         picks = got.picks;
         for (const p of got.pages) filed.set(p.page, p.concept);
         out.waiting ||= got.waiting;
+        if (o.estimate && got.waiting) o.estimate.pick = true;
       } catch (e) {
         if ((e as Error).message === "cancelled") throw e;
         this.#warn(`${o.label}: showing the textbook's pages without choosing from them (${(e as Error).message})`);
@@ -230,6 +232,7 @@ export class CourseBooks {
         return { spec, hidden };
       });
       const cut = await this.#checked(found, picks.map((pick) => ({ pick, images: partBoxes(pick.from, lines, drawings), answers: partBoxes(pick.answers ?? [], lines, drawings) })), lines, saved, o);
+      if (o.estimate) continue;
       const planned = picks.flatMap((p, i) => {
         const { images, answers, beyond, left } = cut[i];
         // Its pages are under "Book pages": better there, whole, than here in pieces.
@@ -283,12 +286,16 @@ export class CourseBooks {
 
   /** The cuttings as a model that looked at them left them; as code cut them, if none could. */
   async #checked(f: Found, parts: { pick: BookPick; images: Box[]; answers: Box[] }[], lines: Map<number, Line[]>, saved: KeptWriting,
-    o: { label: string; concepts: BookConcept[]; agent: AgentTask; cacheOnly?: boolean; progress?: (s: string) => void; outcome?: StepOutcome }): Promise<Checked[]> {
+    o: { label: string; concepts: BookConcept[]; agent: AgentTask; estimate?: WeekWork; cacheOnly?: boolean; progress?: (s: string) => void; outcome?: StepOutcome }): Promise<Checked[]> {
     const { sheets, ruled } = this.#tools;
     if (!parts.length || !sheets || !ruled) return parts;
     const file = join(this.#work, "books", "cuttings", `${cuttingsKey(f.source.fingerprint, parts)}.json`);
     const have = await saved.read<{ parts: Checked[] }>(file);
-    if (have?.parts.length === parts.length) return have.parts;
+    if (have?.parts.length === parts.length) {
+      if (o.estimate) o.estimate.checked += parts.length;
+      return have.parts;
+    }
+    if (o.estimate) o.estimate.unchecked += parts.filter(p => p.images.length).length;
     if (o.cacheOnly) return parts;
     try {
       const checked = await checkCuttings({

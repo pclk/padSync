@@ -183,8 +183,12 @@ export interface LessonUsage { lesson: number; textbook: number }
 /** What a run that wrote `weeks` lessons used for each; nothing when it wrote none (their pages came from the cache). */
 export function lessonUsage(usage: RunRecord["tokenUsage"], weeks: number): LessonUsage | undefined {
   const of = (...phases: RunPhase[]) => phases.reduce((n, p) => n + (usage?.phases?.[p]?.input ?? 0) + (usage?.phases?.[p]?.output ?? 0), 0);
-  if (!weeks || !of("write")) return undefined;
-  return { lesson: Math.round(of("write", "summary", "check") / weeks), textbook: Math.round(of("outline") / weeks) };
+  // A mixed run doesn't say which week paid for which calls. Book scans can dwarf all the prose.
+  if (weeks !== 1 || !usage || usage.reported !== usage.calls || usage.cacheAmbiguous || !of("write")) return undefined;
+  const book = usage.bookChecks;
+  const lesson = of("write", "summary", "check") - (book ? book.input + book.output : 0);
+  if (lesson <= 0) return undefined;
+  return { lesson, textbook: of("outline") };
 }
 
 /** What writing a week again from nothing should use, going by what it, another week or the last run took on this device. */

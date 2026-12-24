@@ -63,6 +63,7 @@ import {
   vocabularyHint,
   sendPictures,
 } from "./lib.ts";
+import { estimateWeek, reviewerKey } from "./week-estimate.ts";
 import type { RecoveryControls, RecoveryStatus } from "./live-routing.ts";
 import { liveRoute, login, pipelineChoices, providerFailure, providerRefusal, ProviderUnavailable, RetryWithFiles, RouteChanged, UnreadableAnswer, resumablePipeline, type Choice } from "./pipeline-fallback.ts";
 import { buildDirectJsonPrompt, canDirectJson, parseJsonOutput, phaseEffortOptions, PIPELINE_SYSTEM_PROMPT, validExtraction } from "./pipeline-opt.ts";
@@ -590,7 +591,7 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
       } while (true);
       return control;
     };
-    const attempt = async (choice: Choice, { files: inputsForTask, prompt, outFile, label, recipe, images, phase, onDraft, source, reviewEffort }: Parameters<AgentTask>[0], fileMode = false) => {
+    const attempt = async (choice: Choice, { files: inputsForTask, prompt, outFile, label, recipe, images, phase, onDraft, source, reviewEffort, bookParts }: Parameters<AgentTask>[0], fileMode = false) => {
       const files = readingFiles(inputsForTask, phase);
       const { agent: provider, options: baseOptions } = choice;
       const supportedEfforts = catalog.accounts
@@ -641,7 +642,7 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
         );
         // Concurrent writers may have reserved the last call while files were prepared.
         if (exhausted() || control.paused) throw new RouteChanged();
-        const capture = meter.begin(provider, phase, choice === primary || (choice.role && !choice.fallback) ? undefined : [o.model, login(choice), o.effort].filter(Boolean).join(" · "));
+        const capture = meter.begin(provider, phase, choice === primary || (choice.role && !choice.fallback) ? undefined : [o.model, login(choice), o.effort].filter(Boolean).join(" · "), bookParts);
         const taskPrompt = directJson
           ? buildDirectJsonPrompt(prompt(dir), dir, files, outFile, cleanText)
           : onDraft
@@ -791,8 +792,7 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
       },
       root: sourcesRoot(cfg),
       agent,
-      reviewer: JSON.stringify((initial.byRole?.reviewer ?? initial.choices).map(c =>
-        [c.agent, c.options.account, c.options.model, c.options.effort, req.roles?.reviewer?.effort, req.policy?.separateReview])),
+      reviewer: reviewerKey(initial, req),
       tokensUsed: () => meter.result().input + meter.result().output,
       ink: supportsImages ? inkTools(cfg.speech && cfg.speech.uvBin || "uv",abort.signal) : undefined,
       layouts: async (file, pages) => JSON.parse(await runExtract(["layouts", file, ...pages.map(String)],
@@ -1689,10 +1689,17 @@ async function doctor() {
   if (r.fails) process.exitCode = 1;
 }
 
-const commands: Record<string, () => Promise<unknown>> = { setup, status, run, install, uninstall, calendar, canvas: canvasSetup, panopto: panoptoSetup, doctor };
+async function weekEstimate() {
+  const input = JSON.parse(await readStdin("the week to estimate"));
+  const cfg = await loadConfig();
+  if (!cfg || cfg.sources === false) throw new Error("No local course folder.");
+  console.log(JSON.stringify(await estimateWeek(sourcesRoot(cfg), input)));
+}
+
+const commands: Record<string, () => Promise<unknown>> = { "week-estimate": weekEstimate, setup, status, run, install, uninstall, calendar, canvas: canvasSetup, panopto: panoptoSetup, doctor };
 const cmd = commands[process.argv[2] ?? ""];
 if (!cmd) {
-  console.log("usage: padsync-bridge <setup|status [--json]|run|install|uninstall|calendar|canvas|panopto|doctor [COURSE] [--deep]>");
+  console.log("usage: padsync-bridge <setup|status [--json]|run|install|uninstall|calendar|canvas|panopto|doctor [COURSE] [--deep]|week-estimate>");
   process.exit(1);
 }
 cmd().catch((e) => {

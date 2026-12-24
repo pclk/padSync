@@ -13,6 +13,7 @@ import {
   recordApplied,
   startPipeline,
   writeValue,
+  weekEstimateJob,
   removeReview,
   dropChange,
   type RunRecord,
@@ -132,7 +133,7 @@ export async function nativeSources(r: NativeRequest) {
   const c = folder.data.course,
     k = courseKeys(id);
   if (r.op === "tool:cancel") return (await import("./mac-course-tools")).stopCourseExport(id);
-  const edit = !["status", "reviewPlan", "insights", "trace", "inspect"].includes(r.op);
+  const edit = !["status", "weekEstimate", "reviewPlan", "insights", "trace", "inspect"].includes(r.op);
   if (edit && edits.has(id)) throw new Error("A course action is still being saved.");
   if (edit) edits.add(id);
   try {
@@ -225,6 +226,15 @@ export async function nativeSources(r: NativeRequest) {
       if (r.op === "discard" && entry.result.change) await dropChange(id, entry.jobId);
       await removeReview(id, entry.jobId);
       return;
+    }
+    if (r.op === "weekEstimate") {
+      if (!Number.isSafeInteger(r.week)) throw new Error("Choose a week.");
+      const [job, catalog] = await Promise.all([weekEstimateJob(folder, r.week!), processingCatalog()]);
+      const runs = read<RunRecord[]>(k.runs, []);
+      const history = read<Record<number, import("./pipeline-estimate").LessonUsage>>(k.lessonUsage, {})[r.week!];
+      const steps = state.steps.map(({ title, status, phase }) => ({ title, status, phase }));
+      return { job, accounts: catalog.accounts, disabled: catalog.disabled, fallback: catalog.fallback,
+        history, runs, last: { jobId: state.id, steps } };
     }
     if (r.op === "revise") return await reviseLesson(folder, r.week!, r.note ?? "", r.section || undefined);
     if (r.op === "scratch") return await rewriteLesson(folder, r.week!, !!r.textbook);
@@ -384,7 +394,7 @@ export async function nativeSources(r: NativeRequest) {
       time: read(k.schedule, ""),
       manual: read(k.manual, false),
       assessment: c.assessment ?? "",
-      queue: queue.map((q) => ({ id: q.jobId, title: q.result.pages[0] ? studyTitle(q.result.pages[0]) : "Course material" })),
+      queue: queue.map((q) => ({ id: q.jobId, weeks: [...new Set(q.result.pages.map(p => p.week))], title: q.result.pages[0] ? studyTitle(q.result.pages[0]) : "Course material" })),
       lessons: lessonChoices(folder, books.map((b) => b.data.doc)).map((l) => ({ id: String(l.week), ...l })),
       books: books.map((b) => ({ id: b.id, title: studyTitle(b.data) })),
       pages: snapshots.map((v) => ({
