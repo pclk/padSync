@@ -47,6 +47,12 @@ struct SourceInspectionData: Decodable {
     let candidates: Int?
     let available: [Int]
     let rows: [Row]
+    struct RunFile: Decodable, Identifiable {
+        let id, reason: String
+        let week: Int
+        let pages: String?
+    }
+    var runFiles: [RunFile]?
     /// Files a direct run refuses, by id, with why (`refusedFiles` in src/lib/source-plan.ts).
     var refused: [String: String]?
 }

@@ -25,7 +25,7 @@ struct MacPipelineWorkspace: View {
     let selectedWeek: MacTeachingWeek?
     let sourceFiles: AnyView
     let updatePlan: AnyView
-    let hasTopicProposal: Bool
+    let runScope: String
     let showFile: (String) -> Void
     let cite: (String, Int?, Double?) -> Void
 
@@ -1253,7 +1253,7 @@ private extension MacPipelineWorkspace {
             if singlePane {
                 PadSegmented(selection: $compactPlan, items: [
                     .init(value: false, label: "Files", icon: "folder", help: "Source files"),
-                    .init(value: true, label: "Update", icon: "sparkles", help: "Processing and estimates")
+                    .init(value: true, label: "Next run", icon: "checklist", help: "Choose files and outputs")
                 ])
             }
             if live {
@@ -1282,24 +1282,17 @@ private extension MacPipelineWorkspace {
 
     private var updateCard: some View {
         VStack(alignment: .leading, spacing: 16) {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack {
-                    Text(selectedWeek.map { "Week \($0.id)" } ?? "Course update")
-                        .font(Pad.font(26, .semibold))
-                    Spacer()
-                    Button { app.showCourse(course, panel: "Settings") } label: { Image(systemName: "slider.horizontal.3") }
-                        .buttonStyle(.padIcon).help("Course settings")
+            HStack(spacing: 10) {
+                Image(systemName: "checklist").font(Pad.font(18, .semibold)).foregroundStyle(Pad.brand700)
+                    .frame(width: 36, height: 36).background(Pad.brand50, in: RoundedRectangle(cornerRadius: 10))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(live ? "Current run" : "Next run").font(Pad.font(20, .semibold))
+                    Text(runScope)
+                        .lineLimit(1).font(Pad.xs).foregroundStyle(Pad.textMuted)
                 }
-                if let week = selectedWeek {
-                    Text([model.selectedCourse?.name, week.label == "Week \(week.id)" ? nil : week.label]
-                        .compactMap { $0 }.joined(separator: " · "))
-                        .font(Pad.sm).foregroundStyle(Pad.textMuted).lineLimit(2)
-                }
-            }
-            Text("When a lesson calls for writing or debugging code, the AI adds practice and checks the test cases.")
-                .font(Pad.sm).foregroundStyle(Pad.textMuted)
-            if let n = selectedWeek?.id {
-                HStack(spacing: 10) { pageLinks(n) }
+                Spacer()
+                Button { app.showCourse(course, panel: "Settings") } label: { Image(systemName: "slider.horizontal.3") }
+                    .buttonStyle(.padIcon).help("Course settings")
             }
             if let pending = MacReviewImpact.pending(data.rows("queue"), week: selectedWeek?.id) {
                 let scope = MacReviewImpact.scope(pending)
@@ -1314,30 +1307,30 @@ private extension MacPipelineWorkspace {
                 }.padding(.horizontal, 12).background(Pad.brand50, in: RoundedRectangle(cornerRadius: 12))
                     .disabled(busy)
             }
-            if let n = selectedWeek?.id, lesson(n) != nil {
-                if hasTopicProposal || data.rows("queue").contains(where: { $0.rows("weeks").contains(.int(Int64(n))) }) {
-                    DisclosureGroup("Lesson actions") { weekActions(n) }
-                } else { weekActions(n) }
-                Divider()
-            }
-            if selectedWeek.flatMap({ lesson($0.id) }) == nil && !hasTopicProposal && data.rows("queue").isEmpty {
-                HStack {
-                    Text("Review before publishing").font(Pad.smMedium)
-                    Spacer()
-                    Toggle("Review before publishing", isOn: Binding(get: { data.yes("manual") }, set: { enabled in
-                        guard let policy = data["policy"] else { return }
-                        perform("settings", ["policy": policy.any, "manual": enabled, "time": data.str("time")])
-                    })).toggleStyle(PadToggleStyle(isSwitch: true, iconOnly: true))
-                }.disabled(!initialized || busy)
-                    .help("Require approval before publishing new pages in this course")
-            }
             updatePlan.disabled(busy)
+            if !live && initialized && data.rows("queue").isEmpty {
+                Toggle(isOn: Binding(get: { data.yes("manual") }, set: { enabled in
+                    guard let policy = data["policy"] else { return }
+                    perform("settings", ["policy": policy.any, "manual": enabled, "time": data.str("time")])
+                })) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Review before publishing").font(Pad.smMedium)
+                        Text("Course default").font(Pad.xs).foregroundStyle(Pad.textMuted)
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                }.toggleStyle(PadToggleStyle(isSwitch: true)).disabled(busy)
+            }
+            if let n = selectedWeek?.id {
+                Divider()
+                HStack(spacing: 10) { pageLinks(n) }
+                if lesson(n) != nil {
+                    DisclosureGroup("Edit or rebuild this lesson") { weekActions(n) }
+                }
+            }
         }.padding(20).padCard(radius: 14)
     }
 
     private func weekActions(_ n: Int) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("What would you like to do?").font(Pad.font(17, .semibold)).padding(.bottom, 3)
             MacWeekAction(title: Detail.revise.rawValue, icon: "square.and.pencil",
                           summary: "Choose one topic or the whole week. AI edits and checks only what you request.",
                           price: price(.revise)) { change(.revise, week: n) }

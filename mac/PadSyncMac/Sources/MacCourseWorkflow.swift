@@ -38,6 +38,7 @@ struct MacWorkflowData: Decodable {
             let reason: String
             let added: [String]
         }
+        var outputs: MacRunOutputs?
         let proposal: Proposal
         let coverage: Coverage?
         let scope: String
@@ -113,6 +114,7 @@ struct MacReadingReview: View {
             }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 10) {
+                    if let outputs = plan.outputs { Text(outputs.summary).font(Pad.baseMedium).foregroundStyle(Pad.brand700) }
                     if let estimate = plan.estimate {
                         Text("Original primary selection · \(estimate), excluding coverage checks and supplements.").foregroundStyle(Pad.textMuted)
                     }

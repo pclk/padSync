@@ -895,6 +895,30 @@ describe("runPipeline", () => {
     expect((await extractPages(path)).pages).toEqual(["example code"]);
   });
 
+  it("limits drafts, ready pages and optional practice to the run checklist", async () => {
+    const run = async (lesson: boolean, overview: boolean) => {
+      const seen: string[] = [];
+      const result = await runPipeline(request({ outputs: {lesson, overview, practice: !lesson} }), {
+        root, extract, progress: () => {},
+        snapshot: async (page) => { seen.push(page.kind); },
+        agent: async task => {
+          const data = await agent(task) as Record<string, {body: {cite: string[]}[]; codePractice?: unknown}>;
+          if (task.outFile === "composed.json" && data["C5.1"]) {
+            data["C5.1"].codePractice = {language:"python",reason:"Practice",cite:data["C5.1"].body[0].cite};
+          }
+          return data;
+        },
+      });
+      expect(new Set(seen)).toEqual(new Set([lesson ? "reference" : "overview"]));
+      expect(result.pages.map(p => p.kind)).toEqual([lesson ? "reference" : "overview"]);
+      expect(calls.some(label => label.includes("code practice"))).toBe(false);
+      return result.pages[0];
+    };
+    expect((await run(false, true)).keepPractice).toBeUndefined();
+    expect((await run(true, false)).keepPractice).toBe(true);
+    await expect(run(false, false)).rejects.toThrow("Choose a Lesson");
+  });
+
   it("publishes and reuses only source-backed, reviewed code practice on a single Lesson", async () => {
     const extra: string[] = [];
     const run = (approved: boolean) => runPipeline(request(), {

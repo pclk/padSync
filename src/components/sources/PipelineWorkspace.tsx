@@ -1,7 +1,5 @@
 import { CourseModelPicker } from "./CourseModelPicker";
 import { fetchPipelineRuns, pipelineRuns, type RemoteRun } from "@/lib/pipeline-runs";
-import { defaultWorkflow } from "../../../bridge/course-workflow";
-import { useSourceSelection } from "./SourceInspection";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { Link } from "react-router";
@@ -66,8 +64,7 @@ type Props = {
   tab: string;
   setTab(tab: string): void;
   processing(): void;
-  picked: string[];
-  onPicked(): void;
+  runCount: number;
   studyPanel: React.ReactNode;
   orphansPanel: React.ReactNode;
   orphanCount: number;
@@ -76,10 +73,7 @@ const keyOf = (week: number, kind: string) => week + "/" + kind;
 
 export function PipelineWorkspace(props: Props) {
   const { course } = props;
-  const selection = useSourceSelection(course,props.sources,props.picked);
-  const [workflow] = useCourseValue(courseKeys(course.id).workflow, defaultWorkflow);
   const [pendingPlan] = useCourseValue(courseKeys(course.id).readingPlan, null);
-  const assisted = workflow.mode === "assisted";
   const jobs = useCourseJobs(course.id);
   const [local] = useCourseValue<RunRecord[]>(courseKeys(course.id).runs, []);
   const [remote, setRemote] = useState<{ courseId: string; rows: RemoteRun[] }>();
@@ -136,19 +130,9 @@ export function PipelineWorkspace(props: Props) {
         {run?.observed && <span>Started on another device</span>}
         {!jobs.length && !runs.some(r => r.live) && !queue.first && !props.right && (
           course.data.course?.concepts?.length ? (
-            <><button onClick={props.processing}>{selection.label} · {selection.files.length} {selection.files.length === 1 ? "file" : "files"}…</button>
-            {pendingPlan ? <button onClick={props.processing}>Review source plan</button> : <button
-              title="When a lesson calls for writing or debugging code, the AI adds practice and checks the test cases."
-              disabled={!selection.files.length}
-              onClick={() => {
-                const only = props.picked;
-                void startPipeline(course, "process", only.length ? { only, reusePending: true } : {})
-                  .then(() => { choose(""); if (only.length) props.onPicked(); if (assisted) props.processing(); })
-                  .catch((e) => fail(e.message));
-              }}
-            >
-              {assisted ? "Plan update" : props.picked.length ? (selection.reprocessing ? "Reprocess " : "Process ") + selection.files.length + " ticked" : "Process pending files"}
-            </button>}</>
+            <button onClick={props.processing}>
+              {pendingPlan ? "Review source plan" : `Next run · ${props.runCount} ${props.runCount === 1 ? "file" : "files"}`}
+            </button>
           ) : <button onClick={props.processing}>Set up concepts</button>
         )}
         {run?.live && !run.observed && <button onClick={() => void cancelCourseJob(run.jobId).catch((e) => fail(e.message))}>Cancel run</button>}

@@ -1,9 +1,10 @@
 import { Assessment, TopicsAgain, WeekProposal } from "./WeekTopics";
 import { CourseModelPicker } from "./CourseModelPicker";
 import { CourseWorkflow } from "./CourseWorkflow";
-import { defaultWorkflow } from "../../../bridge/course-workflow";
+import { RunChecklist } from "./RunChecklist";
+import { defaultWorkflow, runOutputs, type RunOutputs } from "../../../bridge/course-workflow";
 import { selectedTopics } from "@/lib/source-plan";
-import { SourceInspection, useSourceSelection } from "./SourceInspection";
+import { SourceInspection, type SourceReview } from "./SourceInspection";
 import { RefreshPreview } from "./RefreshPreview";
 import { ProcessingPresets } from "./ProcessingPresets";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
@@ -40,7 +41,17 @@ import { Icon } from "../Icons";
 
 export { processButtonLabel };
 
-export function PipelinePanel({ course, sources, onError, picked = [], onPicked }: { course: FolderEntity; sources: SourceEntity[]; onError(e: string): void; picked?: string[]; onPicked?(): void }) {
+export function PipelinePanel({ course, sources, onError, review, outputs, change, pick, onPicked }: {
+  course: FolderEntity;
+  sources: SourceEntity[];
+  onError(e: string): void;
+  review: SourceReview;
+  outputs: RunOutputs;
+  change(value: RunOutputs): void;
+  pick(ids: Set<string> | undefined): void;
+  onPicked(): void;
+}) {
+  const [submitting, setSubmitting] = useState(false);
   const keys = courseKeys(course.id);
   const job = useCourseJobs(course.id).find((j) => j.kind !== "scan");
   const [proposal, setProposal] = useCourseValue<{ jobId: string; result: PipelineResult } | null>(keys.proposal, null);
@@ -63,36 +74,42 @@ export function PipelinePanel({ course, sources, onError, picked = [], onPicked 
 
   const [workflow] = useCourseValue(keys.workflow, defaultWorkflow);
   const [pendingPlan] = useCourseValue(keys.readingPlan, null);
-  const review = useSourceSelection(course,sources,picked);
+  const picked = review.ids ?? [];
   const todo = review.files;
   const deferred = deferredWeeks.filter(n=>!review.scope || review.scope.includes(n));
   const videos = todo.filter((s) => s.data.class === "video").length;
   const weeks = [...new Set(concepts.map((c) => c.week).filter((w): w is number => w !== undefined))].sort((a, b) => a - b);
   const render = weeks.filter(n=>!review.scope || review.scope.includes(n));
-  const busy = !!job;
+  const busy = !!job || submitting;
   const label = workflow.mode === "assisted" ? "Plan update" : review.reprocessing && !job ? `Reprocess ${todo.length} ticked` : processButtonLabel({ todoCount: todo.length, pickedCount: picked.length ? todo.length : 0, job });
 
   return (
-    <section className="mb-6 rounded-2xl border border-slate-200 bg-white" aria-labelledby="pipeline">
+    <section className="mb-6 rounded-2xl border border-slate-200 bg-white" aria-label="Study pages">
+      {!job && !!concepts.length && !pendingPlan && !proposal && !refresh && (
+        <RunChecklist sources={sources} review={review} outputs={outputs} change={change} pick={pick}>
+          <button className="btn btn-primary w-full justify-between" disabled={busy || !todo.length || (!outputs.lesson && !outputs.overview)}
+            onClick={async () => {
+              setSubmitting(true);
+              try {
+                const choices = runOutputs({ ...outputs, practice: review.processing.commentary && outputs.practice });
+                const ok = await start("process", { outputs: choices, ...(picked.length ? { only: picked, reusePending: true } : {}) });
+                if (ok) onPicked();
+              } finally { setSubmitting(false); }
+            }}>
+            {submitting ? "Starting…" : !todo.length ? "Select files to start" : label}
+            <Icon name="chevronRight" />
+          </button>
+          <p className="text-xs text-slate-500">
+            {workflow.mode === "assisted" ? "Review the source plan before processing." : "These choices apply to this run only."}
+          </p>
+        </RunChecklist>
+      )}
       <div className="flex flex-wrap items-center gap-3 border-b border-slate-100 p-3">
-        <h2 id="pipeline" className="mr-auto text-sm font-semibold uppercase tracking-wide text-slate-500">Study pages</h2>
         <button className="btn btn-secondary btn-sm" disabled={busy} onClick={() => void start("concepts")}>
           {concepts.length ? "Look for new concepts" : "Propose concepts from the syllabus"}
         </button>
         <CourseModelPicker panel running={busy} key={course.id} courseId={course.id} code={course.data.course?.code} />
-        <button
-          className="btn btn-primary btn-sm"
-          disabled={busy || !!pendingPlan || !!proposal || !!refresh || !concepts.length || !todo.length}
-          onClick={async () => {
-            const ok = picked.length ? await start("process", { only: picked, reusePending: true }) : await start("process");
-            if (ok && picked.length) onPicked?.();
-          }}
-          title={concepts.length ? (picked.length ? "Process only the ticked sources" : "Tick sources below to process only those") : "Approve the concept tree first"}
-        >
-          <Icon name="refresh" className={busy && job.kind !== "concepts" ? "animate-spin motion-reduce:animate-none" : ""} /> {label}
-        </button>
       </div>
-
       {!busy && <CourseWorkflow course={course} onError={onError}/>}
       {!busy && <SourceInspection review={review}/>}
       {job && (

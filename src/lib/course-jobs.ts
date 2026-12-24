@@ -4,6 +4,7 @@ import { useLiveQuery } from "dexie-react-hooks";
 import { courseWarnings } from "./course-warnings";
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { defaultPlan, handwritingSettings, isTextbook, learningSettings, inLectureGroup, selectedTopics, skippedBooks, sourceSelection, syllabusKey } from "./source-plan";
+import { runOutputs, type RunOutputs } from "../../bridge/course-workflow";
 import { DEFAULT_PROCESSING, processingFor, type Processing } from "./course-processing";
 import { describeEstimate, estimateRun, lessonUsage, topicInputs, type LessonUsage } from "./pipeline-estimate";
 import { effectiveModels, modelChoiceFor, refreshPipelineModels, savePipelineModels, singleModel, taskSettings, validateModels,
@@ -45,6 +46,7 @@ export { clearNotices, currentNotices, dismissNotice, showNotice, useCourseNotic
 export type CourseJobKind = "scan" | PipelineStep;
 
 export interface ReadingPlan {
+  outputs?: RunOutputs;
   jobId: string;
   proposal: SourceProposal;
   context: string;
@@ -60,6 +62,7 @@ export interface ReadingPlan {
 export interface ReadingReport { proposal: SourceProposal; coverage?: Coverage; scope: string; deferredContext?: string }
 
 export interface CourseJob {
+  outputs?: RunOutputs;
   id: string;
   courseId: string;
   /** The course's code, for notices. */
@@ -455,13 +458,13 @@ async function processScheduled(job: CourseJob, folder: FolderEntity) {
 
 // Both Sources UIs submit the exact files visible at click time. Keep
 // required reviews, model preferences and scheduled settings intact.
-export async function processFilesNow(folder: FolderEntity, files: Record<string,string>, week?: number) {
+export async function processFilesNow(folder: FolderEntity, files: Record<string,string>, week?: number, outputs?: RunOutputs) {
   const keys = courseKeys(folder.id);
   if (!folder.data.course?.concepts?.length) throw new Error("Approve the course topics first.");
   if (activeCourseJobs(folder.id).length) throw new Error("This course already has a job in progress.");
   if (read(keys.proposal,null) || read(keys.readingPlan,null) || (await pendingReviews(folder.id)).length)
     throw new Error("Review the pending course changes first.");
-  return startPipeline(folder,"process",{only:Object.keys(files),reusePending:true},{direct:files, week});
+  return startPipeline(folder,"process",{only:Object.keys(files),reusePending:true,outputs},{direct:files, week});
 }
 
 type PipelineOptions = { request?: CourseRequest; fromPhone?: boolean; background?: boolean; chain?: number; processing?: Processing; workflow?: Workflow; approved?: ReadingPlan; direct?: Record<string,string>; week?: number };
@@ -475,6 +478,8 @@ async function preparePipeline(folder: FolderEntity, step: PipelineStep, extra: 
   if (step === "plan") throw new Error("Choose Assisted mode and start a page update.");
   if (opts.approved && (!adaptive || workflow.mode !== "assisted")) throw new Error("The reading mode changed. Plan again.");
   if (planning && read(keys.readingPlan, null)) throw new Error("Approve or dismiss the pending source plan first.");
+  const outputs = opts.approved?.outputs ?? extra.outputs;
+  if (outputs) extra = { ...extra, outputs: runOutputs(outputs) };
   const selected = opts.processing ?? await processingSnapshot(folder.id);
   extra = { ...extra, ...roleOptions(workflow, selected) };
   const processing = { ...selected, commentary: extra.commentary ?? selected.commentary,
@@ -544,7 +549,7 @@ async function preparePipeline(folder: FolderEntity, step: PipelineStep, extra: 
       const settings = readingSettings(folder, selection.scope, processing);
       const context = readingContext(settings, workflow, selection.files.map(s =>
         [s.id, s.data.fingerprint, selection.sourceWeeks[s.id], selection.pageRanges[s.id]]));
-      review = {settings, context, picked:extra.only, reusePending:extra.reusePending, direct, ...(opts.week ? { week: opts.week } : {}), scope:selection.label};
+      review = {settings, context, outputs: extra.outputs, picked:extra.only, reusePending:extra.reusePending, direct, ...(opts.week ? { week: opts.week } : {}), scope:selection.label};
       if (opts.approved && context !== opts.approved.context) throw new Error("Files, weeks or settings changed. Dismiss this plan and plan again.");
       extra.planning = { requireAll: direct ? true : plan.requireAll, instructions:workflow.instructions, strategy:workflow.strategy,
         criteria:workflow.criteria, locked:workflow.locked, rounds:workflow.rounds, approved:opts.approved?.proposal };
@@ -596,7 +601,7 @@ export async function startPipeline(folder: FolderEntity, step: PipelineStep, ex
   extra = prepared.extra;
   const id = opts.request?.id ?? await requestPipeline(folder, step, extra, {}, processing.model, sources);
   if (step === "concepts") writeValue(courseKeys(folder.id).proposal, null);
-  const job: CourseJob = { id, courseId: folder.id, code: folder.data.course?.code ?? folder.data.name, kind: step, processing, workflow, review, weekScope:extra.weekScope, receipts:extra.receipts, at: Date.now(), ...(count !== undefined ? { count } : {}), ...(opts.chain ? { chain: opts.chain } : {}) };
+  const job: CourseJob = { id, outputs: extra.outputs, courseId: folder.id, code: folder.data.course?.code ?? folder.data.name, kind: step, processing, workflow, review, weekScope:extra.weekScope, receipts:extra.receipts, at: Date.now(), ...(count !== undefined ? { count } : {}), ...(opts.chain ? { chain: opts.chain } : {}) };
   if (opts.fromPhone) job.fromPhone = true;
   if (extra.revise || extra.rewrite) job.change = extra.revise ? "revise" : "rewrite";
   if (opts.request) {
@@ -815,7 +820,7 @@ async function finish(job: CourseJob, done: ServerJob) {
   if (next.length && (job.chain ?? 0) < MAX_CHAIN) {
     const folder = await course(job.courseId);
     const receipts = job.receipts ?? result.processed.map(({id,fingerprint,parts})=>({id,fingerprint,parts}));
-    if (folder) await startPipeline(folder, "pages", { weeksToRender: next, weekScope:job.weekScope, receipts, routing: result.routing }, { chain: (job.chain ?? 0) + 1, fromPhone: job.fromPhone, processing: job.processing, workflow: job.workflow }).catch((e: Error) => writeValue(keys.notes, `Couldn't queue weeks ${next.join(", ")}: ${e.message}`));
+    if (folder) await startPipeline(folder, "pages", { weeksToRender: next, weekScope:job.weekScope, outputs:job.outputs, receipts, routing: result.routing }, { chain: (job.chain ?? 0) + 1, fromPhone: job.fromPhone, processing: job.processing, workflow: job.workflow }).catch((e: Error) => writeValue(keys.notes, `Couldn't queue weeks ${next.join(", ")}: ${e.message}`));
   }
   if (job.kind === "concepts") {
     writeValue<{ jobId: string; result: PipelineResult }>(keys.proposal, { jobId: job.id, result });

@@ -4,7 +4,7 @@ import { checkCourseRequests, courseModels, editCourseModels, preserveCourseMode
 import { changeControls, pipelineCommand, readWorkspace } from "./pipeline-workspace";
 import { reviseLesson } from "./lesson-changes";
 import { needsProcessing } from "./supplementary";
-import { handwritingSettings, learningSettings, inLectureGroup, qualityControls, courseWeeks, defaultPlan, editPlan, estimateFiles, pickerWeeks, refusedFiles, scopeWeeks, selectedTopics, sourceSelection, type PlanEdit } from "./source-plan";
+import { checklistFiles, handwritingSettings, learningSettings, inLectureGroup, qualityControls, courseWeeks, defaultPlan, editPlan, estimateFiles, pickerWeeks, refusedFiles, scopeWeeks, selectedTopics, sourceSelection, type PlanEdit } from "./source-plan";
 import { DEFAULT_PROCESSING, processingFor, PRESETS, type Preset } from "./course-processing";
 import { db } from "./db";
 import { approveConcepts, type PipelineResult } from "./pipeline";
@@ -20,6 +20,7 @@ type Request = ({ action: "courseRequests" } | {
   action: "weekTopics" | "nativeTool" | "renderInk" | "ink" | "decideInk" | "models" | "workflow" | "approveReading" | "dismissReading" | "assign" | "sourcePlan" | "inspect" | "workspace" | "command" | "configure" | "review" | "scan" | "concepts" | "approve" | "dismiss" | "processFiles" | "process" | "cancel" | "pages";
 }) & {
   workflow?: Workflow;
+  outputs?: import("../../bridge/course-workflow").RunOutputs;
   modelEdit?: ModelEdit;
   changes?: Record<string,Use>;
   edit?: PlanEdit;
@@ -107,7 +108,7 @@ export async function macMaterials(request: Request) {
     }
     const saved = read<{ jobId: string; result: PipelineResult } | null>(keys.proposal, null);
     const proposal = saved?.result.proposal;
-    if (action === "processFiles") return await processFilesNow(folder, request.files ?? {});
+    if (action === "processFiles") return await processFilesNow(folder, request.files ?? {}, request.week, request.outputs);
     if (action === "scan") return await startScan(courseId, course.code);
     if (action === "approve" || action === "dismiss" || (action === "concepts" && request.note)) {
       if (!proposal || !saved || saved.jobId !== jobId) throw new Error("The proposal changed. Reload to review it.");
@@ -196,7 +197,7 @@ export async function macMaterials(request: Request) {
       preserveCourseModels(courseId);
       writeValue(keys.processing, { ...prefs, selected: preset });
       const useAll = !rereads.length && sources.length === pending.length && read(keys.workflow, defaultWorkflow).mode !== "manual";
-      return await startPipeline(folder, "process", { only: useAll ? undefined : sources.map(s => s.id), reusePending: true });
+      return await startPipeline(folder, "process", { only: useAll ? undefined : sources.map(s => s.id), reusePending: true, outputs: request.outputs });
     }
     if (action === "inspect") {
       const row = sourceSelection(all,plan,course,request.file ? [request.file] : undefined).rows.find(r=>r.id===request.file);
@@ -247,7 +248,7 @@ export async function macMaterials(request: Request) {
       ...processingReview(catalog, prefs, estimateFiles(estimate), selectedTopics(concepts,estimate.scope), runs, plan.teaching==="faithful", route.config),
       orchestration: {config:read(keys.workflow,defaultWorkflow), models,
         defaults:roles.map(id => ({id,...roleDefaults[id],label:taskLabels[id]})), pending:read(keys.readingPlan,null), report},
-      inspection:{rows, refused:refusedFiles(all,plan,course,processingFor(prefs).excludeBookPdfs), label, ...learningSettings(plan), requireAll: !!plan.requireAll, ...handwritingSettings(plan), inkRetries:plan.inkRetries, inkBudget:plan.inkBudget, quality:qualityControls(plan), choices:plan.quality ?? {}, groups:estimate.groups, lectureGroup:plan.lectureGroup ?? 0, autoAssign:!!plan.autoAssign, candidates:candidates.length, ready:!!available.length, count:files.length, available:pickerWeeks(course,all,plan), mode:plan.mode, week:plan.week, lectures:plan.lectures},
+      inspection:{rows, runFiles: checklistFiles(all, plan, course, processingFor(prefs).excludeBookPdfs), refused:refusedFiles(all,plan,course,processingFor(prefs).excludeBookPdfs), label, ...learningSettings(plan), requireAll: !!plan.requireAll, ...handwritingSettings(plan), inkRetries:plan.inkRetries, inkBudget:plan.inkBudget, quality:qualityControls(plan), choices:plan.quality ?? {}, groups:estimate.groups, lectureGroup:plan.lectureGroup ?? 0, autoAssign:!!plan.autoAssign, candidates:candidates.length, ready:!!available.length, count:files.length, available:pickerWeeks(course,all,plan), mode:plan.mode, week:plan.week, lectures:plan.lectures},
       topics: concepts.length, weeks, topicWeeks: topicOptions, pending: pending.map(s => s.id),
       courseProposal: topicEstimate(topicInputs(course, all, route.config), runs),
       weekProposals: topicOptions.map(week => {

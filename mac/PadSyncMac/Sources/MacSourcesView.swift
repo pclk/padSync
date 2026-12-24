@@ -29,6 +29,7 @@ struct MacSourcesView: View {
     @State private var showFileTools = false
     @State private var showStudyMenu = false
     @State private var selection = MacSourceSelection()
+    @State private var outputs = MacRunOutputs()
     @State private var importing = false
     @State private var startingFile: String?
     @State private var message: String?
@@ -73,7 +74,7 @@ struct MacSourcesView: View {
                     MacPipelineWorkspace(app: app, model: model, web: web, active: active, openNotebook: openNotebook,
                                          original: AnyView(preview), selectedWeek: selectedTeachingWeek,
                                          sourceFiles: AnyView(sourceTable), updatePlan: AnyView(updatePanel),
-                                         hasTopicProposal: materials?.proposal != nil,
+                                         runScope: runScope,
                                          showFile: { id in selectFile(id, inspect: false); panel = .preview }) { id, page, time in
                         if model.selectedSourceId != id { model.selectedSourceId = id }
                         if citationPage != page { model.previewedTextContext = nil }
@@ -94,6 +95,7 @@ struct MacSourcesView: View {
             citationPage = nil
             seconds = nil
             selection = MacSourceSelection()
+            outputs = MacRunOutputs()
             showEstimate = false
             showTopics = false
             showAllPages = false
@@ -184,9 +186,17 @@ struct MacSourcesView: View {
     @State private var showWeeks = false
     @State private var showEstimate = false
 
+    private var runScope: String {
+        let scope = selectedTeachingWeek.map { w in
+            w.label == "Week \(w.id)" ? w.label : "Week \(w.id) · \(w.label)"
+        } ?? materials?.inspection?.label ?? "Course files"
+        let preset = materials?.presets.first { $0.id == materials?.selected }?.label
+        return [scope, preset].compactMap { $0 }.joined(separator: " · ")
+    }
+
     private var updatePanel: some View {
         MacMaterialsView(model: model, web: web, active: active, showEstimate: $showEstimate,
-                         selection: $selection, needsScan: needsScan.contains(model.selectedCourseId),
+                         selection: $selection, outputs: $outputs, needsScan: needsScan.contains(model.selectedCourseId),
                          showFiles: { showFileTools = true },
                          review: $materials, browsingWeek: selectedWeek)
     }
@@ -432,12 +442,15 @@ struct MacSourcesView: View {
 
     private func processFile(_ item: MacSourcesModel.SourceItem) {
         guard startingFile == nil, item.courseId == model.selectedCourseId else { return }
+        guard outputs.valid else { message = "Choose a Lesson, an Overview or both in Next run."; return }
+        let requested = outputs.request(commentary: materials?.writesExplanations ?? true)
         startingFile = item.id
         Task {
             defer { startingFile = nil }
             do {
                 _ = try await web.materials(["action": "processFiles", "courseId": item.courseId,
-                                             "files": [item.id: item.fingerprint]])
+                                             "outputs": requested, "files": [item.id: item.fingerprint]])
+                if item.courseId == model.selectedCourseId { outputs = MacRunOutputs() }
                 model.materialsRevision += 1
             } catch { message = error.localizedDescription }
         }
