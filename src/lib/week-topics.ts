@@ -20,7 +20,11 @@ export async function weekFiles(folder: FolderEntity, week: number) {
   const sources = await courseSources(folder.id);
   const plan = { ...read(courseKeys(folder.id).sourcePlan, defaultPlan), mode: "only" as const, week };
   const { fileWeeks } = sourceSelection(sources, plan, course);
-  return sources.filter((s) => s.data.state !== "deleted" && fileWeeks[s.id] === week && s.data.class !== "admin" && !s.data.supplementary && (plan.teaching === "faithful" || !isTextbook(s.data)));
+  return weekTopicFiles(sources, fileWeeks, week, plan.teaching === "faithful");
+}
+
+export function weekTopicFiles(sources: SourceEntity[], fileWeeks: Record<string, number>, week: number, faithful: boolean) {
+  return sources.filter((s) => s.data.state !== "deleted" && fileWeeks[s.id] === week && s.data.class !== "admin" && !s.data.supplementary && (faithful || !isTextbook(s.data)));
 }
 
 /** The weeks whose topics can be worked out: those with topics, and new ones that so far only have files. */

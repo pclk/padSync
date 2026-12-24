@@ -223,13 +223,25 @@ approved, **a concept's id never changes**: pages, ink, flashcards and study rec
 it, and a regenerated page finds its old page again by it. **Look for new concepts** later only adds;
 approved concepts are kept as they are.
 
+On the Mac, **Look for new concepts** samples the whole course even when you
+have selected files for processing. The confirmation shows how many files are
+eligible. Selecting a new subtopic selects its parents too. Clearing a new
+parent clears its children. Approval saves your choices without writing pages.
+
+For both course and week proposals, the Mac looks for a matching run in the
+recent history. It compares the week or course, file versions, approved topics,
+calendar, assessment and model settings. It estimates input plus output from a
+complete usage report. It skips retries with feedback, model fallbacks and
+ambiguous cache counts. Without a match it explains why usage varies. The
+proposal shows the actual total when the run reported all its calls.
+
 ### One week's topics again
 
 A first proposal can file a whole deck under one topic, or make twenty of a page of syntax.
 Processing files never fixes that, because it files them under the topics you approved. On the Mac,
 pick the week in **Sources** and choose **Work out Week N topics again**.
-For a week with a published lesson, expand **Files and processing** first. With all weeks shown it is
-the menu **Work out a week's topics**. In a browser, open the concept list under **Study pages** and
+For a week with a published lesson, expand **Topics and concepts** first. With all weeks shown,
+choose **Work out a week’s topics…** and pick the week in the confirmation. In a browser, open the concept list under **Study pages** and
 pick the week. A new week that only has files is offered too, and gets its first topics this way.
 While a review waits, the Mac shows that instead. Either sends a `concepts`
 job with `reorganise` (`bridge/topics.ts`). The model reads how every slide of the week's files begins and names the
@@ -243,6 +255,9 @@ changes until you choose **Approve only** or **Approve and rewrite Week N**. The
 week matches to the new topics. `course.retired` keeps the old ids, so passages read before still
 have a place. A page mainly about another week's topic isn't moved into this week. The week's files are marked to be read again. To read a week again without changing
 its topics, select its files and choose **Reprocess**.
+**Approve only** uses no AI tokens. **Approve and rewrite Week N** asks for
+confirmation before saving the topics and starting file processing. The topics
+stay approved even if that run stops.
 
 ## Step 2: processing the files
 
@@ -1187,6 +1202,13 @@ Closing all gaps removes the block on the next render but preserves the record.
 The submitting client reconciles final results with notebooks published from
 checked snapshots. Holds and manual review can leave new pages pending.
 Calculate impact before modifying existing work.
+
+On the Mac, **Preview changes** opens **Review**. Choose a proposed page to
+read it and expand **Section details** for the individual changes. The panel
+calls out sections leaving the page and files that failed. **Apply proposal**
+applies the whole proposal, including pages you are not viewing. If the impact
+has changed, refresh the preview before applying. Previewing, applying and
+discarding use the saved result and cost no AI tokens.
 
 - **Pages.** Create one notebook per page in the course folder. Match
   `padsync-doc` to `notebook.doc`, then match sections by `data-concept`.

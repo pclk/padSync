@@ -1,9 +1,36 @@
 import { pageNumbers } from "../../bridge/page-ranges";
 import { bookPdf, BOOK_FOLDER, PRESETS, type Processing } from "./course-processing";
 import { readingTree } from "../../bridge/reading-input";
+import { contentHash } from "./context";
+import { isTextbook } from "./supplementary";
 import type { RunRecord } from "./course-jobs";
 import type { RunPhase } from "./run-steps";
-import type { CourseConcept, SourceEntity } from "./types";
+import type { CourseConcept, CourseData, SourceEntity } from "./types";
+
+// Match the two concepts branches in bridge/pipeline.ts. The course samples files
+// up to a text budget, so this is an eligible count, not a promise to read them all.
+export function topicInputs(course: CourseData, sources: SourceEntity[], models: Processing["models"],
+  reorganise?: { week: number; sources: string[] }) {
+  const ids = reorganise && new Set(reorganise.sources);
+  const files = sources.filter(({ id, data: d, deleted }) => !deleted && d.state !== "deleted" &&
+    (!d.supplementary || isTextbook(d)) && (ids ? ids.has(id) && d.class !== "admin" :
+      ["admin", "readable", "problem"].includes(d.class)));
+  const key = contentHash(JSON.stringify([reorganise?.week, models, course.concepts, course.weeks, course.assessment,
+    files.map(({ id, data: d }) => [id, d.path, d.fingerprint, d.class])]));
+  return { eligible: files.length, key };
+}
+
+export function proposalUsage(usage: RunRecord["tokenUsage"]) {
+  if (!usage || usage.calls <= 0 || usage.reported !== usage.calls || usage.cacheAmbiguous ||
+      usage.input + usage.output <= 0) return;
+  return { input: usage.input, output: usage.output };
+}
+
+export function topicEstimate(inputs: ReturnType<typeof topicInputs>, runs: RunRecord[]) {
+  const match = runs.find(r => r.kind === "concepts" && r.topicKey === inputs.key &&
+    !r.tokenUsage?.fallbackModels?.length && proposalUsage(r.tokenUsage));
+  return { eligible: inputs.eligible, previous: proposalUsage(match?.tokenUsage) };
+}
 
 // What a Process run will cost before it starts (docs/developer/10-courses-and-pipeline.md, "Choosing a processing preset"): AI calls and
 // time, as a range from the files' sizes. padSync doesn't see the files' pages, so the range spans

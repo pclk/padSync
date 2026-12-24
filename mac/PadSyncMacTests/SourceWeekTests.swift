@@ -1,4 +1,5 @@
 import PadModel
+import SwiftUI
 import XCTest
 @testable import padSync
 
@@ -7,6 +8,51 @@ final class SourceWeekTests: XCTestCase {
         XCTAssertTrue(WebController.startsRun(["action": "weekTopics"]))
         XCTAssertTrue(WebController.startsRun(["action": "approve", "rewrite": true]))
         XCTAssertFalse(WebController.startsRun(["action": "approve", "rewrite": false]))
+    }
+
+    @MainActor func testTopicsAndApprovalFitTheNarrowUpdatePanel() throws {
+        let data = try JSONDecoder().decode(MaterialsReview.self, from: Data("""
+        {"courseModels":{"config":{"base":{},"roles":{},"fallbacks":[],"escalate":true},"inherited":true,"summary":"","pipelineSummary":""},
+         "accounts":[],"recent":[],"fallback":false,"selected":"saver","presets":[],
+         "weeks":[3],"topicWeeks":[3,4],"topics":1,"pending":[],"refresh":false,
+         "weekProposals":[{"week":3,"eligible":3,"previous":{"input":24567,"output":8901}}],
+         "proposal":{"id":"job","week":3,"concepts":[],"added":[],
+          "weekTopics":[{"id":"C1","label":"Solving systems using elementary row operations","covers":"Slides 1–20","from":["Systems"]}]}}
+        """.utf8))
+        let size = CGSize(width: 300, height: 1600)
+        let actions = MacTopicActions(data: data, week: 3) { _, _ in XCTFail("Opening must not submit a job") }
+        let approval = MacTopicReview(proposal: try XCTUnwrap(data.proposal)) { _, _ in XCTFail("Opening must not approve") }
+        for view in [AnyView(actions), AnyView(approval)] {
+            let fit = NSHostingController(rootView: view.padControls()).sizeThatFits(in: size)
+            XCTAssertLessThanOrEqual(fit.width, size.width)
+            XCTAssertGreaterThan(fit.height, 100)
+        }
+    }
+
+    func testConceptSelectionKeepsNestedTopicsWithTheirParents() throws {
+        let proposal = try JSONDecoder().decode(MaterialsReview.Proposal.self, from: Data("""
+        {"id":"p","added":["A","B","C","D"],"concepts":[{"id":"A","label":"A"},{"id":"B","label":"B","parent":"A"},
+          {"id":"C","label":"C","parent":"B"},{"id":"D","label":"D"}]}
+        """.utf8))
+        let all = proposal.selection(["D"], setting: "C", on: true)
+        XCTAssertEqual(all, ["A", "B", "C", "D"])
+        XCTAssertEqual(proposal.selection(all, setting: "A", on: false), ["D"])
+    }
+
+    func testPreviewSelectsTheWeekAndFlagsSectionsLeavingThePage() throws {
+        let first = JSONValue.object(["weeks": .array([.int(1)])])
+        let second = JSONValue.object(["weeks": .array([.int(3), .int(2)])])
+        XCTAssertEqual(MacReviewImpact.pending([first, second], week: 3), second)
+        XCTAssertEqual(MacReviewImpact.pending([first, second], week: 4), first)
+        XCTAssertNil(MacReviewImpact.pending([], week: nil))
+        XCTAssertEqual(MacReviewImpact.scope(second), "Weeks 2, 3")
+        let page = try JSONValue.parse(Data("""
+        {"sections":[{"action":"update"},{"action":"orphan","ink":4},{"action":"update"},{"action":"delete"},{"action":"unchanged"}]}
+        """.utf8))
+        XCTAssertEqual(MacReviewImpact.summary(page), "2 updated · 1 moved to the orphan tray · 1 removed · 1 unchanged")
+        let warnings = MacReviewImpact.attention(.object(["pages": .array([page])]))
+        XCTAssertEqual(warnings.count, 2)
+        XCTAssertTrue(warnings.first?.contains("orphan tray") == true)
     }
 
     func testWeekPagesUseNumericWeeksAndKeepTheStoredDocumentID() throws {

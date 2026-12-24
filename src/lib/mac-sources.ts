@@ -213,12 +213,16 @@ export async function nativeSources(r: NativeRequest) {
             warningSummary: courseWarnings(plan.scanWarnings),
             signature,
             pages: plan.pages.map((p) => ({ title: studyTitle(p), sections: p.sections, change: p.change })),
-            preview: await Promise.all(entry.result.pages.map(async (p) => ({
-              title: studyTitle(p),
-              markup: parseHtmlPage(await withPictures(entry.result.picturesFrom ?? entry.jobId, p.html), p.title, MAX_COURSE_PAGE_CHARS)
-                .sections.map((s) => (s.html ? display(s.html).markup : ""))
-                .join(""),
-            }))),
+            preview: await Promise.all(plan.pages.map(async ({ doc }) => {
+              // planPage skips empty pages. Keep the preview in the same order as the impact list.
+              const p = entry.result.pages.find(page => page.doc === doc)!;
+              return {
+                title: studyTitle(p),
+                markup: parseHtmlPage(await withPictures(entry.result.picturesFrom ?? entry.jobId, p.html), p.title, MAX_COURSE_PAGE_CHARS)
+                  .sections.map((s) => (s.html ? display(s.html).markup : ""))
+                  .join(""),
+              };
+            })),
           };
         if (signature !== r.signature) throw new Error("The notebook changed. Preview the impact again.");
         await recordApplied(id, await applyCourseRefresh(plan, entry.result), entry.result);
