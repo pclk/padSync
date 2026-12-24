@@ -1161,6 +1161,8 @@ private extension MacPipelineWorkspace {
                                 pageLinks(selectedWeek.id)
                                 if lesson(selectedWeek.id) != nil {
                                     PadActions {
+                                        Button("Regenerate week") { perform("render", ["week": selectedWeek.id]) }
+                                            .help("Make the week's pages again from its saved lesson, writing only what is missing")
                                         Button("Revise lesson…") { change(.revise, week: selectedWeek.id) }
                                         Button("Rewrite from scratch…") { change(.scratch, week: selectedWeek.id) }
                                     }.buttonStyle(.pad(.secondary, small: true)).disabled(busy)

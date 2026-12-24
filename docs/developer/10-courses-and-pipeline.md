@@ -225,7 +225,7 @@ approved concepts are kept as they are.
 
 A first proposal can file a whole deck under one topic, or make twenty of a page of syntax.
 Processing files never fixes that, because it files them under the topics you approved. On the Mac,
-pick the week and choose **Work out Week N topics again** under **Pipeline**. With all weeks shown it is
+pick the week and choose **Work out Week N topics again** under **Sources**. With all weeks shown it is
 the menu **Work out a week's topics**. In a browser, open the concept list under **Study pages** and
 pick the week. A new week that only has files is offered too, and gets its first topics this way.
 While a review waits, the Mac shows that instead. Either sends a `concepts`
@@ -615,7 +615,7 @@ on this device, or another week when this one has no record (`rewriteForecast` i
 
 | Where | What to use |
 | --- | --- |
-| Mac app, a week in **Pipeline** | **Revise lesson…** and **Rewrite from scratch…** under its pages |
+| Mac app, a week in **Sources** | **Regenerate week**, **Revise lesson…** and **Rewrite from scratch…** under its pages |
 | Mac app, an open page | **Actions**: **Revise section…**, **Revise Week…**, **Rewrite Week… from scratch…** |
 | Browser | **Controls**: **Revise the lesson** and **Rewrite from scratch…** |
 | Course chat | `/revise 5 what to change` |
