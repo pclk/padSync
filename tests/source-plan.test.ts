@@ -47,7 +47,9 @@ describe("Source review", () => {
     };
     expect(pick(plan)).toMatchObject({ textbook: false, files: ["w"] });
     book.data.textbook = book.data.fingerprint;
-    expect(pick(plan)).toMatchObject({ reason: "", assignment: "Textbook · matched to every week it covers", files: ["w", "b"] });
+    // Nothing to process: a run leaves it out of its files, unless you picked it.
+    expect(pick(plan)).toMatchObject({ reason: "Textbook · joins each week’s pages without processing", assignment: "Textbook · matched to every week it covers", files: ["w"] });
+    expect(sourceSelection([week, book], plan, course, ["b"]).files.map((f) => f.id)).toEqual(["b"]);
     // It isn't read as a file, so it adds nothing to the estimate's.
     expect(estimateFiles(sourceSelection([week, book], plan, course)).map((f) => f.id)).toEqual(["w"]);
     expect(skippedBooks([week, book], plan)).toEqual([]);
@@ -61,6 +63,15 @@ describe("Source review", () => {
     expect(pick({ ...plan, teaching: "faithful" }).textbook).toBe(false);
     book.data.fingerprint = "b2";
     expect(isTextbook(book.data)).toBe(false);
+  });
+  it("never selects a file marked supplementary, whatever picks it", () => {
+    const week = row("w", "Week 01/Slides.pdf"), extra = row("x", "Week 01/Formula sheet.pdf");
+    const files = (picked?: string[]) => sourceSelection([week, extra], plan, course, picked).files.map((f) => f.id);
+    expect(files()).toEqual(["w", "x"]);
+    extra.data.supplementary = true;
+    expect(files()).toEqual(["w"]);
+    expect(files(["x"])).toEqual([]);
+    expect(sourceSelection([week, extra], plan, course).rows.find((r) => r.id === "x")).toMatchObject({ reason: "Supplementary · kept out of the lessons", canAssign: false });
   });
   it("deduplicates only eligible copies in the same week and remembers a processed twin", () => {
     const a = row("a","Week 01/Slides.pdf","same");

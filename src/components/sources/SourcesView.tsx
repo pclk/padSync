@@ -11,7 +11,7 @@ import { useStoredState } from "@/lib/hooks";
 import {
   COURSE_RE,
   courseSources,
-  markProcessed,
+  markProcessed, markSupplementary,
   orphans,
   removeSource,
   restoreOrphan,
@@ -21,7 +21,7 @@ import {
   type TraceItem,
 } from "@/lib/sources";
 import { listFolders, putEntities } from "@/lib/store";
-import type { FolderEntity, ProcessedInfo, SourceClass, SourceEntity, SourceState } from "@/lib/types";
+import type { FolderEntity, ProcessedInfo, SourceClass, SourceEntity } from "@/lib/types";
 import { Dialog } from "../Dialog";
 import { Icon, type IconName } from "../Icons";
 import { SyncBadge } from "../SyncBadge";
@@ -33,7 +33,7 @@ import { cancelCourseJob, courseKeys, processFilesNow, startScan, useCourseJobs,
 
 import { CourseOffline } from "./CourseOffline";
 import { AUTHORITY_TAG, sourceAuthority } from "@/lib/evidence-check";
-import { isTextbook } from "@/lib/source-plan";
+import { isTextbook, sourceStatus, type SourceStatus } from "@/lib/supplementary";
 import { updateData } from "@/lib/store";
 import type { SourceData } from "@/lib/types";
 import { CoursePractice } from "./CoursePractice";
@@ -51,11 +51,12 @@ const CLASSES: { key: SourceClass; label: string; icon: IconName }[] = [
 const CLASS_ICON = Object.fromEntries(CLASSES.map((c) => [c.key, c.icon])) as Record<SourceClass, IconName>;
 
 /** Label, pill tone, and the dot and bar colour for each state. */
-const STATE: Record<SourceState, [string, string, string]> = {
+const STATE: Record<SourceStatus, [string, string, string]> = {
   new: ["New", "bg-sky-50 text-sky-700", "bg-sky-500"],
   changed: ["Changed", "bg-amber-50 text-amber-800", "bg-amber-500"],
   processed: ["Processed", "bg-emerald-50 text-emerald-700", "bg-emerald-500"],
   failed: ["Failed", "bg-rose-50 text-rose-700", "bg-rose-500"],
+  supplementary: ["Supplementary", "bg-slate-100 text-slate-600", "bg-slate-400"],
   deleted: ["Gone", "bg-slate-100 text-slate-500", "bg-slate-400"],
 };
 
@@ -70,7 +71,7 @@ export default function SourcesView() {
 }
 
 function noMatches(s: SourceEntity) {
-  return s.data.state === "processed" && s.data.class !== "admin" && s.data.processed?.units === 0 && !isTextbook(s.data);
+  return s.data.state === "processed" && s.data.class !== "admin" && s.data.processed?.units === 0 && sourceStatus(s.data) !== "supplementary";
 }
 
 function CourseSources({ courseId, params }: { courseId: string; params: URLSearchParams }) {
@@ -80,7 +81,7 @@ function CourseSources({ courseId, params }: { courseId: string; params: URLSear
   const jobs = useCourseJobs(courseId);
   const [starting, setStarting] = useState(false);
   const processingFiles = jobs.some(j => j.kind === "process" && j.status === "running");
-  const [filter, setFilter] = useState<SourceState | "all">("all");
+  const [filter, setFilter] = useState<SourceStatus | "all">("all");
   const [query, setQuery] = useState("");
   // By kind of file, or by the folder it sits in on the Mac (usually its week).
   const [groupBy, setGroupBy] = useStoredState<"type" | "folder">("padsync.sources.group", "type");
@@ -109,9 +110,9 @@ function CourseSources({ courseId, params }: { courseId: string; params: URLSear
   if (!folder || folder.deleted || folder.kind !== "folder")
     return <MissingCourse />;
 
-  const counts = Object.fromEntries((Object.keys(STATE) as SourceState[]).map((s) => [s, sources.filter((x) => x.data.state === s).length])) as Record<SourceState, number>;
+  const counts = Object.fromEntries((Object.keys(STATE) as SourceStatus[]).map((s) => [s, sources.filter((x) => sourceStatus(x.data) === s).length])) as Record<SourceStatus, number>;
   const term = query.trim().toLocaleLowerCase();
-  const shown = sources.filter((s) => (filter === "all" || s.data.state === filter) && (!term || s.data.path.toLocaleLowerCase().includes(term)));
+  const shown = sources.filter((s) => (filter === "all" || sourceStatus(s.data) === filter) && (!term || s.data.path.toLocaleLowerCase().includes(term)));
   const groups = groupBy === "type"
     ? CLASSES.map(({ key, label, icon }) => ({ key, label, icon, list: shown.filter((s) => s.data.class === key) }))
     : [...new Set(shown.map((s) => dirOf(s.data.path)))]
@@ -203,14 +204,14 @@ function CourseSources({ courseId, params }: { courseId: string; params: URLSear
             </header>
             <div className="space-y-3 border-b border-slate-100 p-3">
               {code ? <UpdateBar courseId={courseId} code={code} onError={setError} /> : <p className="text-xs text-slate-500">Make this folder a course to see its files.</p>}
-              {!!live.length && <Progress counts={counts} total={live.length} />}
+              {live.length > counts.supplementary && <Progress counts={counts} total={live.length - counts.supplementary} />}
               {live.some(noMatches) && !processingFiles && (
                 <p className="text-xs text-amber-800">“No matches” means the previous run found no material. Use Reprocess to try again with the current topics.</p>
               )}
               {processingFiles && <p className="text-xs text-slate-500">Saved file results update when this run is applied. Live progress is in the pipeline.</p>}
               {!!counts.failed && !processingFiles && (
                 <button className="btn btn-secondary btn-sm" disabled={starting || !!jobs.length}
-                  onClick={() => void processNow(live.filter(s => s.data.state === "failed"))}>Retry failed files ({counts.failed})</button>
+                  onClick={() => void processNow(live.filter(s => sourceStatus(s.data) === "failed"))}>Retry failed files ({counts.failed})</button>
               )}
               <CourseOffline courseId={courseId} />
               <HandwritingReview folder={folder} />
@@ -238,7 +239,7 @@ function CourseSources({ courseId, params }: { courseId: string; params: URLSear
                   </div>
                 </div>
                 <div role="group" aria-label="Show" className="flex flex-wrap gap-1.5">
-                  {(["all", ...Object.keys(STATE)] as (SourceState | "all")[]).map((st) => {
+                  {(["all", ...Object.keys(STATE)] as (SourceStatus | "all")[]).map((st) => {
                     const n = st === "all" ? sources.length : counts[st];
                     if (st !== "all" && !n) return null;
                     return (
@@ -322,7 +323,7 @@ function CourseSources({ courseId, params }: { courseId: string; params: URLSear
                 <span className="min-w-0 flex-1">
                   <span className="flex min-w-0 items-center gap-2">
                     <span className="truncate text-sm font-semibold text-slate-900" title={file.data.path}>{file.data.name}</span>
-                    <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ${STATE[file.data.state][1]}`}>{noMatches(file) ? "No matches" : STATE[file.data.state][0]}</span>
+                    <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ${STATE[sourceStatus(file.data)][1]}`}>{noMatches(file) ? "No matches" : isTextbook(file.data) ? "Textbook" : STATE[sourceStatus(file.data)][0]}</span>
                   </span>
                   <span className="flex min-w-0 items-center gap-1 text-xs text-slate-500">
                     <span className="truncate">{[dirOf(file.data.path), size(file.data.size), file.data.processed && `processed ${new Date(file.data.processed.at).toLocaleDateString()}`, isTextbook(file.data) ? "textbook, on every week it covers" : file.data.processed?.units !== undefined && `${file.data.processed.units} unit${file.data.processed.units === 1 ? "" : "s"}`, file.data.state === "failed" && file.data.error].filter(Boolean).join(" · ")}</span>
@@ -337,14 +338,21 @@ function CourseSources({ courseId, params }: { courseId: string; params: URLSear
                     {(["lecturer", "course", "textbook", "external"] as const).map((a) => <option key={a} value={a}>{AUTHORITY_TAG[a]}</option>)}
                   </select>
                 </label>
-                {code && file.data.state !== "deleted" && (
+                {code && file.data.state !== "deleted" && !isTextbook(file.data) && (
+                  <button className="btn btn-ghost btn-sm shrink-0" onClick={() => { void markSupplementary(file, !file.data.supplementary); setPicked((p) => new Set([...p].filter((id) => id !== file.id))); }}
+                    title={file.data.supplementary ? "Process this file with the course again" : "Keep this file with the course without ever processing it. Nothing in it goes into the lessons."}>
+                    <Icon name={file.data.supplementary ? "check" : "book"} />
+                    <span className="@max-lg:sr-only">{file.data.supplementary ? "Use in lessons" : "Supplementary"}</span>
+                  </button>
+                )}
+                {code && file.data.state !== "deleted" && sourceStatus(file.data) !== "supplementary" && (
                   <button className="btn btn-secondary btn-sm shrink-0" disabled={starting || !!jobs.length}
                     title={!canProcess ? "Set up topics" : file.data.state === "processed" ? "Reprocess this file" : "Process this file"}
                     onClick={() => void processNow([file])}>
                     <Icon name="refresh" /><span className="@max-lg:sr-only">{!canProcess ? "Set up topics…" : file.data.state === "processed" ? "Reprocess" : "Process"}</span>
                   </button>
                 )}
-                {file.data.state !== "deleted" && (
+                {file.data.state !== "deleted" && sourceStatus(file.data) !== "supplementary" && (
                   <button className="btn btn-ghost btn-sm shrink-0" onClick={() => void markProcessed([file], file.data.state !== "processed")} title={file.data.state === "processed" ? "Mark as not processed" : "Mark as processed (until the pipeline does it)"}>
                     <Icon name={file.data.state === "processed" ? "x" : "check"} />
                     <span className="@max-lg:sr-only">{file.data.state === "processed" ? "Unmark" : "Mark processed"}</span>
@@ -418,14 +426,14 @@ function useWide() {
 }
 
 function SourceRow({ source: s, showDir, open, onOpen, picked, onPick }: { source: SourceEntity; showDir: boolean; open: boolean; onOpen(): void; picked: boolean; onPick(on: boolean): void }) {
-  const [label, tone, dot] = noMatches(s) ? ["No matches", "bg-amber-50 text-amber-800", "bg-amber-500"] : STATE[s.data.state];
+  const [label, tone, dot] = noMatches(s) ? ["No matches", "bg-amber-50 text-amber-800", "bg-amber-500"] : [isTextbook(s.data) ? "Textbook" : STATE[sourceStatus(s.data)][0], ...STATE[sourceStatus(s.data)].slice(1)];
   const dir = showDir ? dirOf(s.data.path) : "";
   return (
     <li className={`relative flex items-center gap-2.5 px-3 py-1.5 text-sm transition-colors ${open ? "bg-brand-50" : picked ? "bg-slate-50" : "hover:bg-slate-50"}`} data-testid="source-row">
       {open && <span aria-hidden className="absolute inset-y-1.5 left-0 w-[3px] rounded-r-full bg-brand-600" />}
       {/* Padded on touch, so ticking several doesn't open the file beside it instead. */}
       <label className="-m-1 flex shrink-0 p-1 pointer-coarse:-m-2.5 pointer-coarse:p-2.5">
-        <input type="checkbox" className="h-4 w-4" aria-label={`Pick ${s.data.name} to process`} disabled={s.data.state === "deleted"} checked={picked} onChange={(e) => onPick(e.target.checked)} />
+        <input type="checkbox" className="h-4 w-4" aria-label={`Pick ${s.data.name} to process`} disabled={s.data.state === "deleted" || !!s.data.supplementary} checked={picked} onChange={(e) => onPick(e.target.checked)} />
       </label>
       <button className="min-w-0 flex-1 py-0.5 text-left" onClick={onOpen} aria-current={open ? "true" : undefined} title={s.data.path}>
         <span className={`block truncate ${open ? "font-medium text-brand-800" : s.data.state === "deleted" ? "text-slate-400 line-through" : "text-slate-800"}`}>{s.data.name}</span>
@@ -442,8 +450,8 @@ function SourceRow({ source: s, showDir, open, onOpen, picked, onPick }: { sourc
 }
 
 /** How far the course's files are through the pipeline, as one bar split by state. */
-function Progress({ counts, total }: { counts: Record<SourceState, number>; total: number }) {
-  const order: SourceState[] = ["processed", "changed", "new", "failed"];
+function Progress({ counts, total }: { counts: Record<SourceStatus, number>; total: number }) {
+  const order: SourceStatus[] = ["processed", "changed", "new", "failed"];
   return (
     <div>
       <div className="mb-1 flex items-baseline justify-between text-xs">

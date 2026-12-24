@@ -1,4 +1,5 @@
-import type { SourceState } from "@/lib/types";
+import { needsProcessing } from "@/lib/supplementary";
+import type { SourceData } from "@/lib/types";
 
 export type NarrowPane = "files" | "preview" | "panel";
 export type SourcesTab = "chat" | "pages" | "orphans";
@@ -6,7 +7,7 @@ export type SourcesTab = "chat" | "pages" | "orphans";
 export interface DefaultTabOptions {
   panelParam: string | null;
   conceptsCount: number;
-  sources: readonly { data: { state: SourceState } }[];
+  sources: readonly { data: Pick<SourceData, "state" | "fingerprint" | "textbook" | "supplementary"> }[];
 }
 
 /**
@@ -15,9 +16,7 @@ export interface DefaultTabOptions {
  */
 export function defaultSourcesTab({ panelParam, conceptsCount, sources }: DefaultTabOptions): SourcesTab {
   if (panelParam === "pages") return "pages";
-  const hasUnprocessed = sources.some(
-    (s) => s.data.state === "new" || s.data.state === "changed" || s.data.state === "failed",
-  );
+  const hasUnprocessed = sources.some((s) => needsProcessing(s.data));
   return conceptsCount === 0 || hasUnprocessed ? "pages" : "chat";
 }
 

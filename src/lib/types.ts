@@ -365,6 +365,8 @@ export interface SourceData {
   authority?: "lecturer" | "course" | "textbook" | "external";
   /** The fingerprint the Mac found to be a textbook (bridge/week-book.ts): on every week it covers, never one week's file. */
   textbook?: string;
+  /** You marked it supplementary: never processed, and nothing in it goes into the lessons (src/lib/supplementary.ts). */
+  supplementary?: true;
 }
 
 /** The scheduler's state for one thing a card asks; id `${cardId}:${n}`, parentId the card's id. */

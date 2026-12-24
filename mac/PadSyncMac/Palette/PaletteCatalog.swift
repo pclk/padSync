@@ -433,8 +433,7 @@ extension PaletteModel {
     private func fileItem(_ file: MacSourcesModel.SourceItem, course: LibraryFolder) -> PaletteItem {
         let app = app
         let local = course.courseCode.map { MacSourcesModel.localFileURL(courseCode: $0, relativePath: file.path) }
-        let states = ["new": "New", "changed": "Changed", "failed": "Failed", "processed": "Processed"]
-        let state = states[file.state] ?? file.state.capitalized
+        let state = file.statusLabel
         let open: @MainActor () -> Void = { app.openSources(courseId: course.id); app.sources.request = .file(file.id) }
         return PaletteItem("file-\(file.id)", file.name, subtitle: "\(course.name) · \(state)", icon: file.previewKind.icon, group: .files, words: file.path + " file source " + (course.courseCode ?? ""), hidden: true, step: true,
                            preview: .text(title: file.name, body: [file.path, state, ByteCountFormatter.string(fromByteCount: file.sizeBytes, countStyle: .file)].joined(separator: "\n")),

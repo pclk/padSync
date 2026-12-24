@@ -8,6 +8,7 @@ import { DEFAULT_PROCESSING, processingFor, type Processing } from "./course-pro
 import { describeEstimate, estimateRun, lessonUsage, type LessonUsage } from "./pipeline-estimate";
 import { effectiveModels, modelChoiceFor, refreshPipelineModels, savePipelineModels, singleModel, taskSettings, validateModels,
   type CourseModelOption, type CourseSelection, type ModelEdit } from "./course-models";
+import { sourceStatus } from "./supplementary";
 import { taskModel } from "./task-models";
 import { db, deviceKind, getMeta } from "./db";
 import { progressLines, runFraction, type PipelineProgress } from "./pipeline-progress";
@@ -554,7 +555,7 @@ export async function startPipeline(folder: FolderEntity, step: PipelineStep, ex
         criteria:workflow.criteria, locked:workflow.locked, rounds:workflow.rounds, approved:opts.approved?.proposal };
       extra.sourceWeeks = selection.sourceWeeks;
     }
-    if (opts.request || adaptive || plan.lectureGroup || selection.rows.some(r => r.reason.startsWith("Duplicate of ") || r.reason === "Check uncertain week match") || Object.keys(selection.pageRanges).length || selected.excludeBookPdfs || selection.scope || Object.keys(plan.files).length || sources.some(s=>s.data.processed?.parts?.length)) {
+    if (opts.request || adaptive || plan.lectureGroup || selection.rows.some(r => r.reason.startsWith("Duplicate of ") || r.reason === "Check uncertain week match") || Object.keys(selection.pageRanges).length || selected.excludeBookPdfs || selection.scope || Object.keys(plan.files).length || sources.some(s=>s.data.processed?.parts?.length || sourceStatus(s.data) === "supplementary")) {
       if (!count) throw new Error("No files left to process. Check weeks, pages and held files in Inspect sources.");
       if (!extra.only) extra.reusePending = true;
       extra.only = selection.files.map(s => s.id);
@@ -730,7 +731,8 @@ async function finish(job: CourseJob, done: ServerJob) {
   }
   if (!result) throw new Error("The Mac's result couldn't be read. Is its bridge up to date?");
   // A plan waiting for approval keeps the file list it was made for; the run after it says the same.
-  if (job.kind !== "plan" && result.books?.length) await markTextbooks(job.courseId, result.books);
+  // Source-faithful reads a book like any other file, so there it still has to be processed.
+  if (job.kind !== "plan" && result.books?.length && read(keys.sourcePlan, defaultPlan).teaching !== "faithful") await markTextbooks(job.courseId, result.books);
   if (job.kind === "plan") {
     if (result.step !== "plan" || !result.sourcePlan || !job.review) throw new Error("Missing source plan. Update the Mac bridge.");
     const folder = await course(job.courseId);

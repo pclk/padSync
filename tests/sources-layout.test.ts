@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { defaultSourcesTab, initialNarrowPane, visiblePanes } from "@/components/sources/layout";
-import type { SourceState } from "@/lib/types";
+import type { SourceData, SourceState } from "@/lib/types";
 
-const src = (state: SourceState) => ({ data: { state } });
+const src = (state: SourceState, more: Partial<SourceData> = {}) => ({ data: { state, fingerprint: "f", ...more } });
 
 describe("Sources default right-panel tab", () => {
   it("opens Study pages when the course has no approved concepts yet", () => {

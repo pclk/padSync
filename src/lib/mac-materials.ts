@@ -3,6 +3,7 @@ import { defaultWorkflow, roleDefaults, roles, type Workflow, type Use } from ".
 import { checkCourseRequests, courseModels, editCourseModels, preserveCourseModels, approveReadingPlan, pendingReviews, activeCourseJobs, cancelCourseJob, courseKeys, processFilesNow, read, startPipeline, startScan, type ReadingReport, type RunRecord, writeValue } from "./course-jobs";
 import { changeControls, pipelineCommand, readWorkspace } from "./pipeline-workspace";
 import { reviseLesson } from "./lesson-changes";
+import { needsProcessing } from "./supplementary";
 import { handwritingSettings, learningSettings, inLectureGroup, qualityControls, courseWeeks, defaultPlan, editPlan, estimateFiles, pickerWeeks, scopeWeeks, selectedTopics, sourceSelection, type PlanEdit } from "./source-plan";
 import { DEFAULT_PROCESSING, processingFor, PRESETS, type Preset } from "./course-processing";
 import { db } from "./db";
@@ -179,7 +180,7 @@ export async function macMaterials(request: Request) {
       plan = editPlan(plan,request.edit,all);
       writeValue(keys.sourcePlan,plan);
     }
-    const pending = all.filter(s => ["new", "changed", "failed"].includes(s.data.state));
+    const pending = all.filter(s => needsProcessing(s.data));
     let prefs = read(keys.processing, DEFAULT_PROCESSING);
     const sources = selected ?? pending;
     if (action === "assign") return await startPipeline(folder, "assign", { only: request.picked });

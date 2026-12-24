@@ -612,6 +612,37 @@ describe("course jobs", () => {
     expect(inFlight()).toEqual([]);
   });
 
+  it("keeps a supplementary file out of runs, topics and lessons until you use it again", async () => {
+    const { nativeSources } = await import("@/lib/mac-sources");
+    const { pendingFiles } = await import("@/lib/sources");
+    const course = await makeCourse("LinAlg");
+    const save = { ...course, data: { ...course.data, course: { code: "LinAlg", concepts: [{ id: "C1", label: "Vectors", week: 1 }] } } };
+    await putEntities([save]);
+    writeValue(courseKeys(course.id).workflow, { ...defaultWorkflow, mode: "manual" });
+    const file = (name: string, more: Partial<SourceData> = {}) => newEntity("source", course.id, course.id, { name, path: name, class: "readable", origin: "folder", fingerprint: "f-" + name,
+      size: 900_000, modifiedAt: 1, state: "new", addedAt: 1, seenAt: 1, ...more } as SourceData);
+    const slides = file("Week 1.pdf"), sheet = file("Formulas.pdf", { state: "processed", processed: { fingerprint: "f-Formulas.pdf", at: 1 } });
+    const book = file("Linear algebra.pdf", { textbook: "f-Linear algebra.pdf" });
+    await putEntities([slides, sheet, book]);
+    expect(pendingFiles(await courseSources(course.id))).toEqual({ count: 1, reasons: ["1 new"] });
+    await nativeSources({ courseId: course.id, op: "supplementary", file: sheet.id });
+
+    const sent = () => posted.at(-1)!.pipeline as { only?: string[]; sources: { id: string; state: string; processed?: string }[] };
+    const run = await startPipeline(save, "process");
+    // Only the slides are read. The book still goes along for the pages, and what was read from the sheet doesn't.
+    expect(sent().only).toEqual([slides.id]);
+    expect(sent().sources.map((s) => s.id).sort()).toEqual([slides.id, sheet.id, book.id].sort());
+    expect(sent().sources.find((s) => s.id === sheet.id)).toMatchObject({ state: "new" });
+    expect(sent().sources.find((s) => s.id === sheet.id)).not.toHaveProperty("processed");
+    await cancelCourseJob(run);
+    await cancelCourseJob(await startPipeline(save, "concepts"));
+    expect(sent().sources.map((s) => s.id)).not.toContain(sheet.id);
+
+    await nativeSources({ courseId: course.id, op: "supplementary", file: sheet.id });
+    await startPipeline(save, "pages", { weeksToRender: [1] });
+    expect(sent().sources.find((s) => s.id === sheet.id)).toMatchObject({ state: "processed", processed: "f-Formulas.pdf" });
+  });
+
   it("reviews a revised lesson, goes back when it's discarded or cancelled, and says what a rewrite takes", async () => {
     const { nativeSources } = await import("@/lib/mac-sources");
     const { id: courseId } = await makeCourse("LinAlg");

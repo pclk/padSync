@@ -173,6 +173,25 @@ images, video and audio. `src/lib/pandoc-blocks.ts` handles converted tables and
 layouts. The Sources chat can include the file list and context from the open
 file, including nearby PDF pages. Check that selection before asking a question.
 
+### Supplementary files
+
+Some files belong with a course but aren't what the lessons are written from. They never wait to be
+processed, never join a run and aren't counted as pending (`src/lib/supplementary.ts`). There are two kinds:
+
+| File | How it becomes one | In the lessons |
+| --- | --- | --- |
+| Textbook | The Mac recognises it | Its sections join every week they match, whenever that week's pages are made |
+| Anything else | You mark it: **…** → **Mark as supplementary** on the Mac, **Supplementary** in the browser | Nothing. It stays with the course to open and read |
+
+A marked file has no say in the topics either. If it was processed before, its material leaves each
+week the next time that week's pages are made. **Use in lessons** undoes the mark and brings back
+what was read from it. The mark is on the file, so every device has it.
+
+A practice sheet, a reading or a set of notes only reaches the lessons when it is processed. Mark one
+only if you don't want it there. Before the first run has recognised a new textbook you can mark it
+too. The Mac still finds that it is a book. A week whose pages exist already gets a new book when
+you regenerate the week.
+
 ### Provenance and removing a source
 
 ![Removing source A leaves B on a mixed page. A page with only A moves to the orphan tray with its ink. The file remains on the Mac.](figures/remove-source.svg)
@@ -1079,8 +1098,9 @@ folder. Nobody files it under a week or types a page range (`bridge/week-book.ts
 
 1. **Finding it.** A PDF of 150 pages or more whose name isn't for one week or lecture is a book if
    it has numbered sections or bookmarks. In a Books, Textbooks, Readings or References folder 80
-   pages are enough. Slides, admin files and answers never are. The Sources list then shows
-   *Textbook · matched to every week it covers*. **Hold** keeps it off the pages. Source-faithful runs
+   pages are enough. Slides, admin files and answers never are. The first run that finds it labels
+   it **Textbook** in Sources. From then on it has nothing to process (see
+   [Supplementary files](#supplementary-files)). **Hold** keeps it off the pages. Source-faithful runs
    treat it as an ordinary file.
 2. **Reading it once.** The Mac takes its sections from the bookmarks and the running heads. A scan
    gets local OCR. No model is called. Page numbers are the printed ones, worked out from the pages

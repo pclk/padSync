@@ -22,11 +22,21 @@ final class MacSourcesModel {
         let sizeBytes: Int64
         let raw: Entity
 
-        var needsProcessing: Bool { ["new", "changed", "failed"].contains(state) }
+        /// A textbook the Mac recognised: on every week it covers, with nothing to process.
+        var textbook: Bool { !fingerprint.isEmpty && raw.data["textbook"]?.string == fingerprint }
+        /// You marked it supplementary: never processed, and kept out of the lessons.
+        var supplementary: Bool { raw.data["supplementary"]?.bool == true }
+        /// What it shows as, and is filtered by (`sourceStatus` in src/lib/supplementary.ts).
+        var status: String { state != "deleted" && (supplementary || textbook) ? "supplementary" : state }
+        var needsProcessing: Bool { ["new", "changed", "failed"].contains(status) }
+        var statusLabel: String {
+            if status == "supplementary" { return textbook ? "Textbook" : "Supplementary" }
+            return noMatches ? "No matches" : state == "deleted" ? "Missing" : state.capitalized
+        }
 
         var fingerprint: String { raw.data["fingerprint"]?.string ?? "" }
         var noMatches: Bool {
-            state == "processed" && sourceClass != "admin" && raw.data["processed"]?["units"]?.int == 0
+            status == "processed" && sourceClass != "admin" && raw.data["processed"]?["units"]?.int == 0
         }
         var readingIssue: String? {
             if noMatches { return "No passages found last time. Reprocess with the current topics." }
@@ -297,7 +307,7 @@ final class MacSourcesModel {
     /// Files waiting for you: how many, and why ("2 new", "1 failed"). The sidebar and the course
     /// banner share it (`pendingFiles` in src/lib/sources.ts).
     nonisolated static func pendingFiles(_ files: [SourceItem]) -> (count: Int, reasons: [String]) {
-        let states = ["new", "changed", "failed"].map { state in (state, files.filter { $0.state == state }.count) }.filter { $0.1 > 0 }
+        let states = ["new", "changed", "failed"].map { state in (state, files.filter { $0.status == state }.count) }.filter { $0.1 > 0 }
         return (states.reduce(0) { $0 + $1.1 }, states.map { "\($0.1) \($0.0)" })
     }
 
@@ -323,7 +333,7 @@ final class MacSourcesModel {
         let all = sourcesByCourse[selectedCourseId] ?? []
         let q = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         return all.filter { item in
-            let stateOK = stateFilter == "all" || item.state == stateFilter
+            let stateOK = stateFilter == "all" || item.status == stateFilter
             let queryOK = q.isEmpty || item.name.lowercased().contains(q) || item.path.lowercased().contains(q)
             return stateOK && queryOK
         }

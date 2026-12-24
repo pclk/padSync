@@ -315,7 +315,7 @@ struct MacSourcesView: View {
                 })).toggleStyle(PadToggleStyle(iconOnly: true))
                     .disabled(eligible.isEmpty || processingFiles).help("Toggle visible pending files")
                 Text("File").frame(maxWidth: .infinity, alignment: .leading)
-                Text("Status").frame(width: 90, alignment: .leading)
+                Text("Status").frame(width: 106, alignment: .leading)
                 Color.clear.frame(width: 32, height: 1)
             }.font(Pad.xs).foregroundStyle(Pad.textMuted).padding(.horizontal, 10).padding(.vertical, 5).background(Pad.surface, in: RoundedRectangle(cornerRadius: 8))
             ScrollView {
@@ -356,10 +356,11 @@ struct MacSourcesView: View {
     private func fileRow(_ item: MacSourcesModel.SourceItem, row: SourceInspectionData.Row?) -> some View {
         let checked = selection.checked(item, row: row)
         let planOnly = materials?.orchestration?.config.mode == "assisted"
-        let label = item.noMatches ? "No matches" : item.state == "changed" ? "Revised" : item.state == "deleted" ? "Missing" : item.state.capitalized
-        let color = item.state == "failed" ? Pad.rose700 : item.state == "processed" && !item.noMatches ? Pad.emerald700 : item.state == "new" ? Pad.brand500 : Pad.amber700
+        let label = item.status == "changed" ? "Revised" : item.statusLabel
+        let color = item.status == "supplementary" ? Pad.slate500 : item.state == "failed" ? Pad.rose700 : item.state == "processed" && !item.noMatches ? Pad.emerald700 : item.state == "new" ? Pad.brand500 : Pad.amber700
         return HStack(spacing: 12) {
             if item.state == "deleted" { Image(systemName: "minus").frame(width: 30) }
+            else if item.status == "supplementary" { Color.clear.frame(width: 30, height: 1) }
             else { fileToggle(item) }
             Button { selectFile(item.id, inspect: false); panel = .preview } label: {
                 HStack(spacing: 12) {
@@ -377,14 +378,23 @@ struct MacSourcesView: View {
             HStack(spacing: 7) {
                 Circle().fill(color).frame(width: 7, height: 7)
                 Text(label).lineLimit(1)
-            }.font(Pad.xs).frame(width: 90, alignment: .leading)
+            }.font(Pad.xs).frame(width: 106, alignment: .leading)
             if startingFile == item.id { ProgressView() }
             MoreMenu {
                 if item.state != "deleted" {
-                    Button(planOnly ? "Plan this file…" : item.state == "processed" ? "Reprocess this file" : "Process this file") {
-                        processFile(item)
-                    }.disabled(startingFile != nil || model.runningJob(courseId: item.courseId) != nil ||
-                        materials == nil || needsScan.contains(item.courseId) || materials?.topics == 0)
+                    // A textbook has nothing to process, unless you chose pages of it to read like any other file.
+                    if item.status != "supplementary" || (item.textbook && row?.choice.pages?.isEmpty == false) {
+                        Button(planOnly ? "Plan this file…" : item.state == "processed" ? "Reprocess this file" : "Process this file") {
+                            processFile(item)
+                        }.disabled(startingFile != nil || model.runningJob(courseId: item.courseId) != nil ||
+                            materials == nil || needsScan.contains(item.courseId) || materials?.topics == 0)
+                    }
+                    if item.supplementary && !item.textbook {
+                        Button("Use in lessons") { toggleSupplementary(item) }.help("Process this file with the course again")
+                    } else if !item.textbook {
+                        Button("Mark as supplementary") { toggleSupplementary(item) }
+                            .help("Keep this file with the course without ever processing it. Nothing in it goes into the lessons.")
+                    }
                     Divider()
                 }
                 Button("Preview") { selectFile(item.id, inspect: false); panel = .preview }
@@ -395,6 +405,15 @@ struct MacSourcesView: View {
                 }
             }
         }.padding(.horizontal, 10).frame(minHeight: 82)
+    }
+
+    private func toggleSupplementary(_ item: MacSourcesModel.SourceItem) {
+        Task {
+            do {
+                _ = try await web.materials(["action": "workspace", "op": "supplementary", "courseId": item.courseId, "file": item.id])
+                model.materialsRevision += 1
+            } catch { message = error.localizedDescription }
+        }
     }
 
     private func processFile(_ item: MacSourcesModel.SourceItem) {
@@ -553,8 +572,8 @@ struct MacSourcesView: View {
     private var processingFiles: Bool { model.runningJob(courseId: model.selectedCourseId)?.kind == "process" }
 
     private var filters: [(value: String, label: String, count: Int)] {
-        let counts = Dictionary(grouping: files, by: \.state).mapValues(\.count)
-        let states = ["new", "changed", "failed", "processed", "deleted"]
+        let counts = Dictionary(grouping: files, by: \.status).mapValues(\.count)
+        let states = ["new", "changed", "failed", "processed", "supplementary", "deleted"]
         return [("all", "All", files.count)] + states.compactMap { state in
             guard let count = counts[state] ?? (model.stateFilter == state ? 0 : nil) else { return nil }
             let label = state == "deleted" ? "Missing" : state.capitalized
@@ -582,7 +601,7 @@ struct MacSourcesView: View {
                     Button("Select pending") { selection = MacSourceSelection() }
                     Button("Clear") { selection = MacSourceSelection(excluded: Set(pending.map(\.id))) }
                 }.buttonStyle(PadRowStyle(link: true)).disabled(model.runningJob(courseId: model.selectedCourseId) != nil)
-                let failed = pending.filter { $0.state == "failed" }
+                let failed = pending.filter { $0.status == "failed" }
                 if !failed.isEmpty && model.runningJob(courseId: model.selectedCourseId) == nil {
                     Button("Select only failed files (\(failed.count))") {
                         selection = MacSourceSelection(excluded: Set(pending.filter { $0.state != "failed" }.map(\.id)))
@@ -738,15 +757,14 @@ private struct SourceRow: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                let (fg, bg): (Color, Color) = switch item.state {
+                let (fg, bg): (Color, Color) = switch item.status {
                 case "processed" where !item.noMatches: (Pad.emerald700, Pad.emerald50)
                 case "new": (Pad.brand700, Pad.brand50)
                 case "changed", "processed": (Pad.amber700, Pad.amber50)
                 case "failed": (Pad.rose700, Pad.rose50)
                 default: (Pad.slate500, Pad.slate100)
                 }
-                let label = item.noMatches ? "No matches" : previous && item.state == "failed" ? "Prior failure" : item.state.capitalized
-                PadChip(text: item.state == "deleted" ? "Missing" : label, capsule: false, color: fg, fill: bg)
+                PadChip(text: previous && item.status == "failed" ? "Prior failure" : item.statusLabel, capsule: false, color: fg, fill: bg)
             }
             .padding(.horizontal, 10).padding(.vertical, 7)
             .background(selected ? Pad.brand50 : hovering ? Pad.slate100 : .clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))

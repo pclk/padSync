@@ -3,6 +3,8 @@ import type { QualitySettings, LearningOptions } from "../../bridge/course-workf
 import { formatPageNumbers, pageNumbers, pageRanges } from "../../bridge/page-ranges";
 import type { WeekAssignment } from "../../bridge/week-assignment";
 import { bookPdf } from "./course-processing";
+import { isTextbook } from "./supplementary";
+export { isTextbook } from "./supplementary";
 import type { CourseConcept, CourseData, SourceEntity } from "./types";
 
 export interface FileChoice {
@@ -131,9 +133,6 @@ export function fileChoice(plan: SourcePlan, s: SourceEntity) {
   return entry;
 }
 
-/** A textbook the Mac recognised. It needs no week or page range: its sections are matched to every week. */
-export const isTextbook = (d: Pick<SourceEntity["data"], "textbook" | "fingerprint">) => !!d.textbook && d.textbook === d.fingerprint;
-
 /** Textbooks to leave off the pages: held ones, and every one when the preset leaves books out. */
 export function skippedBooks(sources: SourceEntity[], plan: SourcePlan, excludeBooks = false) {
   return sources.filter((s) => {
@@ -256,6 +255,7 @@ export function sourceSelection(
       const canAssign =
         !outsideGroup &&
         !textbook &&
+        !d.supplementary &&
         !!weeks.length &&
         !reason &&
         !choice.role &&
@@ -279,12 +279,13 @@ export function sourceSelection(
       // Direct file actions take precedence over the scheduled week filter.
       // Never expand a multi-week page selection or override a file hold.
       const explicit = direct && want?.has(s.id) && !segments;
-      if (choice.role && !(textbook && choice.role === "reference"))
+      if (d.supplementary && !textbook) reason = "Supplementary · kept out of the lessons";
+      else if (choice.role && !(textbook && choice.role === "reference"))
         reason =
           choice.role === "reference" ? "Reference only" : choice.role === "replace" ? "Waiting for replacement" : "On hold";
       else if (want && !want.has(s.id)) reason = "Not selected";
       else if (outsideGroup) reason = "Outside selected lecture group · L" + lectureGroup(d.path);
-      else if (textbook) reason = excludeBooks ? "Books excluded by preset" : "";
+      else if (textbook) reason = excludeBooks ? "Books excluded by preset" : want ? "" : "Textbook · joins each week’s pages without processing";
       else if (!explicit && !scope && !week && match && choice.week == null && !plan.quality?.allowUncertain) reason = "Check uncertain week match";
       else if (!explicit && scope && !week) reason = "Assign a week";
       else if (!explicit && scope && (plan.mode === "only" ? week !== plan.week : week > plan.week)) reason = "Outside selected weeks";

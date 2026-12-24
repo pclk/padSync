@@ -47,6 +47,22 @@ final class SourceWeekTests: XCTestCase {
         XCTAssertEqual(MacSourcesModel.pendingFiles(files(["processed", "deleted"])).count, 0)
     }
 
+    /// A textbook the Mac recognised, and a file marked supplementary, never wait to be processed.
+    func testSupplementaryFilesAreNeverPending() {
+        func file(_ data: [String: JSONValue], state: String = "new") -> MacSourcesModel.SourceItem {
+            let row = Entity(id: "f", kind: .source, notebookId: "course", parentId: "", data: .object(data), hlc: "", deleted: false, dirty: false)
+            return .init(id: row.id, courseId: "course", name: "f.pdf", path: "f.pdf", state: state, sourceClass: "readable", sizeBytes: 1, raw: row)
+        }
+        let book = file(["fingerprint": .string("a"), "textbook": .string("a")])
+        let marked = file(["fingerprint": .string("b"), "supplementary": .bool(true)])
+        XCTAssertEqual([book, marked].map(\.statusLabel), ["Textbook", "Supplementary"])
+        XCTAssertEqual(MacSourcesModel.pendingFiles([book, marked]).count, 0)
+        XCTAssertFalse(MacSourceSelection().includes(book) || MacSourceSelection().includes(marked))
+        // Another edition of the book is a new file until the Mac has looked at it.
+        XCTAssertTrue(file(["fingerprint": .string("a2"), "textbook": .string("a")]).needsProcessing)
+        XCTAssertEqual(file(["supplementary": .bool(true)], state: "deleted").statusLabel, "Missing")
+    }
+
     func testReprocessingSelectionIsExplicitAndVersionBound() {
         func item(_ id: String, _ state: String, _ fingerprint: String, sourceClass: String = "readable") -> MacSourcesModel.SourceItem {
             let row = Entity(id: id, kind: .source, notebookId: "course", parentId: "",

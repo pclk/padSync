@@ -4,6 +4,7 @@ import { db } from "./db";
 import { logEvent, newEntity, putEntities } from "./store";
 import { onShelf } from "./reading";
 import { weeklyPage } from "./weekly-pages";
+import { needsProcessing } from "./supplementary";
 import type { Entity, FolderEntity, ImageEntity, NotebookEntity, SectionEntity, SourceClass, SourceData, SourceEntity, StrokeEntity, TextBoxEntity } from "./types";
 
 // Sources (plan §9, docs/developer/10-courses-and-pipeline.md): the files a course's material comes from. A course is a
@@ -196,8 +197,9 @@ export async function courseSources(courseId: string, includeDeleted = false): P
 
 /** Files waiting for you: how many, and why ("2 new", "1 failed"). The sidebar and the course banner share it. */
 export function pendingFiles(sources: readonly SourceEntity[]): { count: number; reasons: string[] } {
+  const waiting = sources.filter((s) => needsProcessing(s.data));
   const states = (["new", "changed", "failed"] as const)
-    .map((state) => ({ state, n: sources.filter((s) => s.data.state === state).length }))
+    .map((state) => ({ state, n: waiting.filter((s) => s.data.state === state).length }))
     .filter(({ n }) => n);
   return { count: states.reduce((sum, { n }) => sum + n, 0), reasons: states.map(({ state, n }) => `${n} ${state}`) };
 }
@@ -384,6 +386,13 @@ export async function getScanJob(id: string): Promise<ScanJob> {
   const res = await fetch(`/api/jobs/${encodeURIComponent(id)}`);
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return ((await res.json()) as { job: ScanJob }).job;
+}
+
+/** Keeps a file with the course without ever processing it, or lets the lessons use it again. */
+export async function markSupplementary(source: SourceEntity, on: boolean) {
+  const { supplementary: _old, ...data } = source.data;
+  void _old;
+  await putEntities([{ ...source, data: on ? { ...data, supplementary: true } : data }]);
 }
 
 export async function markProcessed(sources: SourceEntity[], processed: boolean) {
