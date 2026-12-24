@@ -99,6 +99,8 @@ struct MaterialsReview: Decodable {
     let presets: [Preset]
     let topics: Int
     let weeks: [Int]
+    /// Weeks whose topics can be worked out, new ones without topics too (src/lib/week-topics.ts).
+    var topicWeeks: [Int]?
     let pending: [String]
     let proposal: Proposal?
     let refresh: Bool
@@ -506,9 +508,14 @@ struct MacMaterialsView: View {
         }
     }
 
+    private let topicsHelp = "The Mac reads how every slide of the week begins and proposes its topics. You review them first."
+    private func topicsTitle(_ week: Int, _ data: MaterialsReview) -> String {
+        "Work out Week \(week) topics" + (data.weeks.contains(week) ? " again" : "")
+    }
+
     @ViewBuilder private func actions(_ data: MaterialsReview) -> some View {
         if data.refresh {
-            Text("Review changes to existing pages, handwriting or cards before continuing.")
+            Text("Review changes to existing pages, handwriting or cards before continuing. After that you can process files or work out a week’s topics.")
             Button("Preview changes", action: advanced).buttonStyle(.pad(.primary))
         } else if let proposal = data.proposal, let week = proposal.week {
             MacWeekProposal(proposal: proposal, week: week, note: $note) { send($0, $1) }
@@ -539,16 +546,18 @@ struct MacMaterialsView: View {
                 Text("\(data.topics) approved topics").font(Pad.smMedium)
                 Spacer()
                 Button(data.topics == 0 ? "Propose concepts" : "Look for new concepts") { send("concepts") }
-                // Processing files never changes the topics, so this stays, out of the way.
-                let weeks = data.weeks.filter { $0 > 0 }
-                if !weeks.isEmpty {
-                    MoreMenu {
-                        ForEach(weeks, id: \.self) { week in
-                            Button("Work out Week \(week) topics again") { send("weekTopics", ["week": week]) }
-                                .help("The Mac reads how every slide of this week begins and proposes its topics again. You review them first.")
-                        }
-                    }.disabled(data.orchestration?.pending != nil)
-                }
+            }
+            // Processing files never changes the topics: this does, for the week you're looking at.
+            let weeks = (data.topicWeeks ?? data.weeks).filter { $0 > 0 }
+            if let week = browsingWeek, weeks.contains(week) {
+                Button(topicsTitle(week, data)) { send("weekTopics", ["week": week]) }
+                    .buttonStyle(.pad(.secondary, small: true)).help(topicsHelp).disabled(data.orchestration?.pending != nil)
+            } else if !weeks.isEmpty {
+                PadMenu("Work out a week’s topics") {
+                    ForEach(weeks, id: \.self) { week in
+                        Button(topicsTitle(week, data)) { send("weekTopics", ["week": week]) }
+                    }
+                }.help(topicsHelp).disabled(data.orchestration?.pending != nil)
             }
             if (!hasFiles || data.inspection?.count == 0) && !data.weeks.isEmpty {
                 Button(data.inspection?.mode == "all" ? "Render all pages again" : "Render selected weeks again") { send("pages") }.disabled(scopeMismatch)

@@ -22,6 +22,7 @@ import { ProgressBar, timeLeft } from "../ProgressBar";
 import { PipelineRun } from "./PipelineRun";
 import { courseStruggles, exportSignal, struggleLine, type Struggle } from "@/lib/struggle";
 import { improveTopic, undoImprove } from "@/lib/lesson-changes";
+import { topicWeeks } from "@/lib/week-topics";
 import { processButtonLabel } from "./layout";
 import { useLiveQuery } from "dexie-react-hooks";
 import { cardStates, liveCards } from "@/lib/cards";
@@ -165,7 +166,7 @@ export function PipelinePanel({ course, sources, onError, picked = [], onPicked 
           </p>
         ) : (
           <ConceptTree concepts={concepts} course={course}>
-            <TopicsAgain course={course} weeks={weeks.filter((n) => n > 0)} disabled={busy || !!proposal || !!refresh || !!pendingPlan} onError={onError} />
+            <TopicsAgain course={course} weeks={topicWeeks(course, sources)} disabled={busy || !!proposal || !!refresh || !!pendingPlan} onError={onError} />
           </ConceptTree>
         )}
         {!!weeks.length && <Assessment key={course.data.course?.assessment ?? ""} course={course} />}

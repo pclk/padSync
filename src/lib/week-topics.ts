@@ -2,7 +2,8 @@ import type { Reorganised } from "../../bridge/topics";
 import { courseKeys, courseProcessing, processFilesNow, read, startPipeline, writeValue } from "./course-jobs";
 import { db } from "./db";
 import { CONCEPT_ID_RE, patchCourse, sortConcepts, type PipelineResult } from "./pipeline";
-import { defaultPlan, isTextbook, sourceSelection, syllabusKey } from "./source-plan";
+import { courseWeeks, defaultPlan, isTextbook, sourceSelection, syllabusKey } from "./source-plan";
+import { fileUse } from "./supplementary";
 import { courseNotebooks, courseSources } from "./sources";
 import { newEntity, putEntities, logEvent } from "./store";
 import { getStudy, studyId } from "./study";
@@ -20,6 +21,14 @@ export async function weekFiles(folder: FolderEntity, week: number) {
   const plan = { ...read(courseKeys(folder.id).sourcePlan, defaultPlan), mode: "only" as const, week };
   const { fileWeeks } = sourceSelection(sources, plan, course);
   return sources.filter((s) => s.data.state !== "deleted" && fileWeeks[s.id] === week && s.data.class !== "admin" && !s.data.supplementary && (plan.teaching === "faithful" || !isTextbook(s.data)));
+}
+
+/** The weeks whose topics can be worked out: those with topics, and new ones that so far only have files. */
+export function topicWeeks(folder: FolderEntity, sources: SourceEntity[]) {
+  const course = folder.data.course!;
+  const { fileWeeks } = sourceSelection(sources, read(courseKeys(folder.id).sourcePlan, defaultPlan), course);
+  const files = sources.filter((s) => s.data.state !== "deleted" && s.data.class !== "admin" && fileUse(s.data) === "lessons").map((s) => fileWeeks[s.id]);
+  return [...new Set([...courseWeeks(course), ...files.filter((n) => n > 0)])].sort((a, b) => a - b);
 }
 
 /** Asks the Mac to work out a week's topics again; `note` revises the proposal waiting for you. */

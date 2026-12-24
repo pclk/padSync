@@ -7,7 +7,7 @@ import { db } from "@/lib/db";
 import { defaultPlan, syllabusKey } from "@/lib/source-plan";
 import { createFolder, newEntity, putEntities } from "@/lib/store";
 import { getStudy, studyId } from "@/lib/study";
-import { approveWeekTopics, saveAssessment, weekFiles } from "@/lib/week-topics";
+import { approveWeekTopics, saveAssessment, topicWeeks, weekFiles } from "@/lib/week-topics";
 import type { CardData, FolderEntity, SourceData, SourceEntity, StudyData } from "@/lib/types";
 
 vi.mock("@/lib/sync", () => ({ requestSync: vi.fn(), requestEditSync: vi.fn(), syncOnce: vi.fn(async () => false) }));
@@ -48,6 +48,19 @@ beforeEach(async () => {
 });
 
 describe("approving a week's topics", () => {
+  it("offers a new week that only has files, and gives it topics of its own", async () => {
+    const all = async () => (await db.entities.where("kind").equals("source").toArray()) as SourceEntity[];
+    expect(topicWeeks(await folder(), await all())).toEqual([1, 2]);
+    await putEntities([file("new", "Chapter 3 Week 3.pdf", { state: "new", processed: undefined }), file("extra", "Week 4 formulas.pdf", { supplementary: true })]);
+    expect(topicWeeks(await folder(), await all())).toEqual([1, 2, 3]);
+    const scope = weekScope(TREE, 3, weekOf, new Set());
+    expect(scope).toEqual([]);
+    await approveWeekTopics(course, { weeks: [], ...applyWeekTopics({ topics: [{ label: "Matrix products", group: "Matrices", from: [] }, { label: "Inverses", group: "Matrices", from: [] }] }, TREE, scope, 3) });
+    const concepts = (await folder()).data.course!.concepts!;
+    expect(concepts.filter((c) => c.id.startsWith("C4"))).toMatchObject([{ id: "C4", label: "Matrices", week: 3 }, { id: "C4.1", label: "Matrix products" }, { id: "C4.2", label: "Inverses" }]);
+    expect(concepts).toHaveLength(TREE.length + 3);
+  });
+
   it("puts them in the tree and moves cards, dialogue records and notes to the topics that took over", async () => {
     await putEntities([
       newEntity<"card", CardData>("card", course, "", { concept: "C2.2", front: "q", back: "a" } as unknown as CardData, "card"),

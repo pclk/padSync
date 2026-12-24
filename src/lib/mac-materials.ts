@@ -11,7 +11,7 @@ import { approveConcepts, type PipelineResult } from "./pipeline";
 import { liveModels, configureProcessing, processingCatalog, processingReview, type ProcessingChange } from "./mac-processing";
 import { courseSources } from "./sources";
 import { courseWarnings } from "./course-warnings";
-import { approveWaitingWeek, proposedTopics, startWeekTopics } from "./week-topics";
+import { approveWaitingWeek, proposedTopics, startWeekTopics, topicWeeks } from "./week-topics";
 import type { FolderEntity } from "./types";
 
 type Request = ({ action: "courseRequests" } | {
@@ -246,7 +246,7 @@ export async function macMaterials(request: Request) {
       orchestration: {config:read(keys.workflow,defaultWorkflow), models,
         defaults:roles.map(id => ({id,...roleDefaults[id],label:taskLabels[id]})), pending:read(keys.readingPlan,null), report},
       inspection:{rows, label, ...learningSettings(plan), requireAll: !!plan.requireAll, ...handwritingSettings(plan), inkRetries:plan.inkRetries, inkBudget:plan.inkBudget, quality:qualityControls(plan), choices:plan.quality ?? {}, groups:estimate.groups, lectureGroup:plan.lectureGroup ?? 0, autoAssign:!!plan.autoAssign, candidates:candidates.length, ready:!!available.length, count:files.length, available:pickerWeeks(course,all,plan), mode:plan.mode, week:plan.week, lectures:plan.lectures},
-      topics: concepts.length, weeks, pending: pending.map(s => s.id),
+      topics: concepts.length, weeks, topicWeeks: topicWeeks(folder, all), pending: pending.map(s => s.id),
       proposal: proposal && { id: saved?.jobId, concepts: proposal.concepts, added: proposal.added,
         ...(proposal.reorganised ? { week: proposal.reorganised.week, missing: proposal.reorganised.missing, weekTopics: proposal.reorganised.topics.map(t => ({ id: t.id, label: t.label, covers: t.covers,
           from: t.from.map(id => concepts.find(c => c.id === id)?.label ?? id) })) } : {}) },

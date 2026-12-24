@@ -225,8 +225,10 @@ approved concepts are kept as they are.
 
 A first proposal can file a whole deck under one topic, or make twenty of a page of syntax.
 Processing files never fixes that, because it files them under the topics you approved. On the Mac,
-open the **…** menu beside the approved topics and choose **Work out Week N topics again**. In a
-browser, open the concept list under **Study pages** and pick the week. Either sends a `concepts`
+pick the week and choose **Work out Week N topics again** under **Pipeline**. With all weeks shown it is
+the menu **Work out a week's topics**. In a browser, open the concept list under **Study pages** and
+pick the week. A new week that only has files is offered too, and gets its first topics this way.
+While a review waits, the Mac shows that instead. Either sends a `concepts`
 job with `reorganise` (`bridge/topics.ts`). The model reads how every slide of the week's files begins and names the
 slides each topic covers. Code asks once more if slides are in no topic, if several topics come
 from the same slide, or if there are far too many. The review shows any slides still left out.
