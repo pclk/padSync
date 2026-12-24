@@ -180,16 +180,20 @@ processed, never join a run and aren't counted as pending (`src/lib/supplementar
 
 | File | How it becomes one | In the lessons |
 | --- | --- | --- |
-| Textbook | The Mac recognises it | Its sections join every week they match, whenever that week's pages are made |
-| Anything else | You mark it: **…** → **Mark as supplementary** on the Mac, **Supplementary** in the browser | Nothing. It stays with the course to open and read |
+| Textbook | The Mac recognises it, or you choose **Mark as textbook** (PDFs) | Its sections join every week they match, whenever that week's pages are made |
+| Anything else | You choose **Mark as supplementary** | Nothing. It stays with the course to open and read |
 
-A marked file has no say in the topics either. If it was processed before, its material leaves each
+Both choices are in the file's **…** menu on the Mac, and in **Used for** beside an open file in the
+browser. Your word counts over the Mac's, and stays when the file is replaced. **Not a textbook** has
+a wrongly recognised file read like the week's others. A PDF you call a textbook needs no minimum
+length. If it has no sections of its own, it is matched eight pages at a time.
+
+A supplementary file has no say in the topics either. If it was processed before, its material leaves each
 week the next time that week's pages are made. **Use in lessons** undoes the mark and brings back
 what was read from it. The mark is on the file, so every device has it.
 
 A practice sheet, a reading or a set of notes only reaches the lessons when it is processed. Mark one
-only if you don't want it there. Before the first run has recognised a new textbook you can mark it
-too. The Mac still finds that it is a book. A week whose pages exist already gets a new book when
+only if you don't want it there. A week whose pages exist already gets a new book when
 you regenerate the week.
 
 ### Provenance and removing a source
@@ -1099,7 +1103,7 @@ folder. Nobody files it under a week or types a page range (`bridge/week-book.ts
 1. **Finding it.** A PDF of 150 pages or more whose name isn't for one week or lecture is a book if
    it has numbered sections or bookmarks. In a Books, Textbooks, Readings or References folder 80
    pages are enough. Slides, admin files and answers never are. The first run that finds it labels
-   it **Textbook** in Sources. From then on it has nothing to process (see
+   it **Textbook** in Sources, and you can mark one yourself. From then on it has nothing to process (see
    [Supplementary files](#supplementary-files)). **Hold** keeps it off the pages. Source-faithful runs
    treat it as an ordinary file.
 2. **Reading it once.** The Mac takes its sections from the bookmarks and the running heads. A scan

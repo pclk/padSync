@@ -95,14 +95,15 @@ export function pipelineRequest(course: FolderEntity, sources: SourceEntity[], s
     // Marked supplementary, a file has no say in the topics, and what was read from it leaves the lessons.
     // The Mac still gets it for the pages, because it may turn out to be a textbook.
     sources: sources.filter((s) => !s.deleted && s.data.state !== "deleted" && !(s.data.supplementary && !isTextbook(s.data) && step !== "process" && step !== "pages" && step !== "plan")).map(({id,data}) => {
-      if (data.supplementary) return { id, path: data.path, name: data.name, fingerprint: data.fingerprint, class: data.class as SourceClass, state: "new" as const, modifiedAt: data.modifiedAt };
+      const book = data.isBook === undefined ? {} : { book: data.isBook };
+      if (data.supplementary) return { ...book, id, path: data.path, name: data.name, fingerprint: data.fingerprint, class: data.class as SourceClass, state: "new" as const, modifiedAt: data.modifiedAt };
       const receipt = ready.get(id);
       const checked = receipt?.fingerprint === data.fingerprint ? receipt : undefined;
       // Topics changed since it was read: a new reading replaces its saved page ranges.
       const reread = !checked && data.processed?.stale && extra.only?.includes(id);
       const previous = checked ?? (reread ? { ...data.processed!, parts: undefined } : data.processed);
       return {
-        id, ...(extra.planning ? {size:data.size} : {}), path: data.path, name: data.name, fingerprint: data.fingerprint, class: data.class as SourceClass,
+        id, ...book, ...(extra.planning ? {size:data.size} : {}), path: data.path, name: data.name, fingerprint: data.fingerprint, class: data.class as SourceClass,
         ...(previous?.parts ? { readParts: previous.parts } : {}),
         state: checked ? "processed" as const : data.state, modifiedAt: data.modifiedAt,
         ...(previous ? { processed: previous.fingerprint } : {}),

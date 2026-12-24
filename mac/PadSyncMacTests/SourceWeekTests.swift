@@ -61,6 +61,32 @@ final class SourceWeekTests: XCTestCase {
         // Another edition of the book is a new file until the Mac has looked at it.
         XCTAssertTrue(file(["fingerprint": .string("a2"), "textbook": .string("a")]).needsProcessing)
         XCTAssertEqual(file(["supplementary": .bool(true)], state: "deleted").statusLabel, "Missing")
+        // Your word counts over the Mac's.
+        XCTAssertTrue(file(["fingerprint": .string("a"), "textbook": .string("a"), "isBook": .bool(false)]).needsProcessing)
+        XCTAssertEqual(file(["isBook": .bool(true)]).statusLabel, "Textbook")
+    }
+
+    /// The review lists a textbook beside the waiting files. It isn't a reread, so it doesn't make the
+    /// review look out of date ("Course files are still syncing").
+    func testReviewWithTextbookIsUpToDate() throws {
+        func file(_ id: String, _ data: [String: JSONValue], state: String) -> MacSourcesModel.SourceItem {
+            let row = Entity(id: id, kind: .source, notebookId: "course", parentId: "", data: .object(data.merging(["fingerprint": .string("f-" + id)]) { a, _ in a }), hlc: "", deleted: false, dirty: false)
+            return .init(id: id, courseId: "course", name: id, path: id, state: state, sourceClass: "readable", sizeBytes: 1, raw: row)
+        }
+        func row(_ id: String) throws -> SourceInspectionData.Row {
+            try JSONDecoder().decode(SourceInspectionData.Row.self, from: Data("""
+            {"id":"\(id)","path":"\(id)","fingerprint":"f-\(id)","reason":"","size":1,"week":0,"inferred":0,"choice":{},"warnings":[],"pdf":true,"duplicate":false}
+            """.utf8))
+        }
+        let files = [file("slides", [:], state: "new"), file("book", ["textbook": .string("f-book")], state: "new"),
+                     file("sheet", ["supplementary": .bool(true)], state: "new"), file("read", [:], state: "processed")]
+        var selection = MacSourceSelection()
+        let rows = try ["slides", "book", "sheet"].map(row)
+        XCTAssertTrue(selection.matches(pending: ["slides"], rows: rows, files: files))
+        XCTAssertFalse(selection.matches(pending: ["slides", "late"], rows: rows, files: files))
+        XCTAssertFalse(selection.matches(pending: ["slides"], rows: try rows + [row("read")], files: files))
+        selection.reprocess = ["read": "f-read"]
+        XCTAssertTrue(selection.matches(pending: ["slides"], rows: try rows + [row("read")], files: files))
     }
 
     func testReprocessingSelectionIsExplicitAndVersionBound() {

@@ -338,6 +338,29 @@ describe("the book's part of a week", () => {
     expect(later.run).not.toHaveBeenCalled();
   });
 
+  it("takes your word for what is a textbook, however short, and for what isn't", async () => {
+    const t = await setup(async () => ({ parts: [], pages: { C1: [1, 2] } }));
+    const file = join(await mkdtemp(join(tmpdir(), "padsync-books-")), "a.pdf");
+    await writeFile(file, Buffer.alloc(1_000));
+    t.tools.outline.mockResolvedValue({ pages: 12, wide: true, toc: [] });
+    t.tools.text.mockResolvedValue(Array.from({ length: 12 }, (_, i) => (i < 8 ? pages[14] : "Nothing about it.")));
+    const find = async (book?: boolean) => {
+      const books = new CourseBooks(t.tools, await mkdtemp(join(tmpdir(), "padsync-books-")), () => {});
+      const notes = { ...sources.find((s) => s.id === "book")!, id: "notes", path: "Tutorial 1 notes.pdf", ...(book === undefined ? {} : { book }) };
+      await books.find([...sources.filter((s) => s.id !== "book"), notes], { fileOf: async () => file, pageCount: async () => 12 });
+      return books;
+    };
+    expect((await find()).ids()).toEqual([]);
+    const books = await find(true);
+    expect(books.ids()).toEqual(["notes"]);
+    // Without sections of its own, it is matched a few pages at a time.
+    expect((await t.get(books))!.used[0].sections).toEqual(["PDF pages 1–8"]);
+    const not = new CourseBooks(t.tools, await mkdtemp(join(tmpdir(), "padsync-books-")), () => {});
+    t.tools.outline.mockResolvedValue(outline);
+    await not.find(sources.map((s) => (s.id === "book" ? { ...s, book: false } : s)), { fileOf: async () => file, pageCount: async () => 200 });
+    expect(not.has("book")).toBe(false);
+  });
+
   it("keeps a book you set aside off the page, and reads books as files when there's nothing else", async () => {
     const t = await setup(async () => picked);
     const held = await t.open(["book"]);

@@ -264,10 +264,8 @@ struct MacMaterialsView: View {
         return review?.inspection?.mode != "only" || review?.inspection?.week != browsingWeek
     }
     private func matches(_ data: MaterialsReview) -> Bool {
-        let waiting = Set(data.pending)
-        guard waiting == Set(pending.map(\.id)), data.topics >= model.currentMaterials.topics.count else { return false }
-        let rereads = data.inspection?.rows.filter { !waiting.contains($0.id) } ?? []
-        return rereads.count == selection.reprocess.count && rereads.allSatisfy { selection.reprocess[$0.id] == $0.fingerprint }
+        data.topics >= model.currentMaterials.topics.count &&
+            selection.matches(pending: data.pending, rows: data.inspection?.rows ?? [], files: model.sourcesByCourse[course] ?? [])
     }
 
     var body: some View {

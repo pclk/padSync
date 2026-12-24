@@ -11,7 +11,7 @@ import { useStoredState } from "@/lib/hooks";
 import {
   COURSE_RE,
   courseSources,
-  markProcessed, markSupplementary,
+  markProcessed, setFileUse,
   orphans,
   removeSource,
   restoreOrphan,
@@ -33,7 +33,7 @@ import { cancelCourseJob, courseKeys, processFilesNow, startScan, useCourseJobs,
 
 import { CourseOffline } from "./CourseOffline";
 import { AUTHORITY_TAG, sourceAuthority } from "@/lib/evidence-check";
-import { isTextbook, sourceStatus, type SourceStatus } from "@/lib/supplementary";
+import { isTextbook, fileUse, sourceStatus, type FileUse, type SourceStatus } from "@/lib/supplementary";
 import { updateData } from "@/lib/store";
 import type { SourceData } from "@/lib/types";
 import { CoursePractice } from "./CoursePractice";
@@ -338,12 +338,16 @@ function CourseSources({ courseId, params }: { courseId: string; params: URLSear
                     {(["lecturer", "course", "textbook", "external"] as const).map((a) => <option key={a} value={a}>{AUTHORITY_TAG[a]}</option>)}
                   </select>
                 </label>
-                {code && file.data.state !== "deleted" && !isTextbook(file.data) && (
-                  <button className="btn btn-ghost btn-sm shrink-0" onClick={() => { void markSupplementary(file, !file.data.supplementary); setPicked((p) => new Set([...p].filter((id) => id !== file.id))); }}
-                    title={file.data.supplementary ? "Process this file with the course again" : "Keep this file with the course without ever processing it. Nothing in it goes into the lessons."}>
-                    <Icon name={file.data.supplementary ? "check" : "book"} />
-                    <span className="@max-lg:sr-only">{file.data.supplementary ? "Use in lessons" : "Supplementary"}</span>
-                  </button>
+                {code && file.data.state !== "deleted" && (
+                  <label className="shrink-0 text-xs text-slate-500" title="Lessons: processed for its week. Textbook: parts of it join every week they match, with nothing to process. Supplementary: only kept with the course.">
+                    <span className="sr-only">Used for</span>
+                    <select className="h-8 rounded-lg border border-slate-200 bg-white px-1 text-xs" value={fileUse(file.data)} aria-label="Used for"
+                      onChange={(e) => { void setFileUse(file, e.target.value as FileUse); setPicked((p) => new Set([...p].filter((id) => id !== file.id))); }}>
+                      <option value="lessons">Lessons</option>
+                      {/\.pdf$/i.test(file.data.path) && <option value="textbook">Textbook</option>}
+                      <option value="supplementary">Supplementary</option>
+                    </select>
+                  </label>
                 )}
                 {code && file.data.state !== "deleted" && sourceStatus(file.data) !== "supplementary" && (
                   <button className="btn btn-secondary btn-sm shrink-0" disabled={starting || !!jobs.length}
@@ -433,7 +437,7 @@ function SourceRow({ source: s, showDir, open, onOpen, picked, onPick }: { sourc
       {open && <span aria-hidden className="absolute inset-y-1.5 left-0 w-[3px] rounded-r-full bg-brand-600" />}
       {/* Padded on touch, so ticking several doesn't open the file beside it instead. */}
       <label className="-m-1 flex shrink-0 p-1 pointer-coarse:-m-2.5 pointer-coarse:p-2.5">
-        <input type="checkbox" className="h-4 w-4" aria-label={`Pick ${s.data.name} to process`} disabled={s.data.state === "deleted" || !!s.data.supplementary} checked={picked} onChange={(e) => onPick(e.target.checked)} />
+        <input type="checkbox" className="h-4 w-4" aria-label={`Pick ${s.data.name} to process`} disabled={s.data.state === "deleted" || sourceStatus(s.data) === "supplementary"} checked={picked} onChange={(e) => onPick(e.target.checked)} />
       </label>
       <button className="min-w-0 flex-1 py-0.5 text-left" onClick={onOpen} aria-current={open ? "true" : undefined} title={s.data.path}>
         <span className={`block truncate ${open ? "font-medium text-brand-800" : s.data.state === "deleted" ? "text-slate-400 line-through" : "text-slate-800"}`}>{s.data.name}</span>

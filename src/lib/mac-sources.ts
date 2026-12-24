@@ -38,7 +38,7 @@ import {
   courseNotebooks,
   courseSources,
   markProcessed,
-  markSupplementary,
+  setFileUse,
   orphans,
   removeSource,
   restoreOrphan,
@@ -69,6 +69,8 @@ interface NativeRequest {
   section?: string;
   note?: string;
   file?: string;
+  /** use: how the course uses the file. */
+  use?: import("./supplementary").FileUse;
   control?: Partial<Controls>;
   policy?: typeof defaultPolicy;
   /** settings: how you're assessed; absent from Mac apps before it. */
@@ -145,11 +147,14 @@ export async function nativeSources(r: NativeRequest) {
       if (said !== undefined && said !== (c.assessment ?? "")) await saveAssessment(id, said);
       return;
     }
-    if (["trace", "remove", "mark", "supplementary", "processFile"].includes(r.op)) {
+    if (["trace", "remove", "mark", "use", "processFile"].includes(r.op)) {
       const file = (await courseSources(id)).find((s) => s.id === r.file);
       if (!file) throw new Error("This file is no longer available.");
       if (r.op === "mark") return await markProcessed([file], file.data.state !== "processed");
-      if (r.op === "supplementary") return await markSupplementary(file, !file.data.supplementary);
+      if (r.op === "use") {
+        if (!r.use || !["lessons", "textbook", "supplementary"].includes(r.use)) throw new Error("Choose how to use this file.");
+        return await setFileUse(file, r.use);
+      }
       if (r.op === "processFile") return await startPipeline(folder, "process", { only: [file.id] });
       const trace = await sourceTrace(file);
       const signature = JSON.stringify([file.hlc, trace]);

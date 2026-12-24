@@ -625,7 +625,7 @@ describe("course jobs", () => {
     const book = file("Linear algebra.pdf", { textbook: "f-Linear algebra.pdf" });
     await putEntities([slides, sheet, book]);
     expect(pendingFiles(await courseSources(course.id))).toEqual({ count: 1, reasons: ["1 new"] });
-    await nativeSources({ courseId: course.id, op: "supplementary", file: sheet.id });
+    await nativeSources({ courseId: course.id, op: "use", use: "supplementary", file: sheet.id });
 
     const sent = () => posted.at(-1)!.pipeline as { only?: string[]; sources: { id: string; state: string; processed?: string }[] };
     const run = await startPipeline(save, "process");
@@ -638,9 +638,18 @@ describe("course jobs", () => {
     await cancelCourseJob(await startPipeline(save, "concepts"));
     expect(sent().sources.map((s) => s.id)).not.toContain(sheet.id);
 
-    await nativeSources({ courseId: course.id, op: "supplementary", file: sheet.id });
-    await startPipeline(save, "pages", { weeksToRender: [1] });
+    await nativeSources({ courseId: course.id, op: "use", use: "lessons", file: sheet.id });
+    await cancelCourseJob(await startPipeline(save, "pages", { weeksToRender: [1] }));
     expect(sent().sources.find((s) => s.id === sheet.id)).toMatchObject({ state: "processed", processed: "f-Formulas.pdf" });
+
+    // Called a textbook, the sheet goes with every week; the book the Mac found, called an ordinary file, is read again.
+    await nativeSources({ courseId: course.id, op: "use", use: "textbook", file: sheet.id });
+    await nativeSources({ courseId: course.id, op: "use", use: "lessons", file: book.id });
+    expect(pendingFiles(await courseSources(course.id)).count).toBe(2);
+    await startPipeline(save, "pages", { weeksToRender: [1] });
+    expect(sent().sources.find((s) => s.id === sheet.id)).toMatchObject({ book: true });
+    expect(sent().sources.find((s) => s.id === book.id)).toMatchObject({ book: false, state: "new" });
+    expect(sent().sources.find((s) => s.id === slides.id)).not.toHaveProperty("book");
   });
 
   it("reviews a revised lesson, goes back when it's discarded or cancelled, and says what a rewrite takes", async () => {

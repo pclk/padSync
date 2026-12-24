@@ -22,8 +22,8 @@ final class MacSourcesModel {
         let sizeBytes: Int64
         let raw: Entity
 
-        /// A textbook the Mac recognised: on every week it covers, with nothing to process.
-        var textbook: Bool { !fingerprint.isEmpty && raw.data["textbook"]?.string == fingerprint }
+        /// A textbook, by the Mac's reckoning unless you said: on every week it covers, with nothing to process.
+        var textbook: Bool { raw.data["isBook"]?.bool ?? (!fingerprint.isEmpty && raw.data["textbook"]?.string == fingerprint) }
         /// You marked it supplementary: never processed, and kept out of the lessons.
         var supplementary: Bool { raw.data["supplementary"]?.bool == true }
         /// What it shows as, and is filtered by (`sourceStatus` in src/lib/supplementary.ts).
@@ -456,6 +456,15 @@ struct MacSourceSelection: Equatable {
     func includes(_ item: Item) -> Bool {
         if item.needsProcessing { return !excluded.contains(item.id) }
         return item.state == "processed" && reprocess[item.id] == item.fingerprint
+    }
+
+    /// Whether a review is about these files: the same ones wait, and the rest it lists are the rereads
+    /// you ticked. Textbooks and supplementary files are listed too, though nothing reads them.
+    func matches(pending: [String], rows: [SourceInspectionData.Row], files: [Item]) -> Bool {
+        let waiting = Set(pending), extra = Set(files.filter { $0.status == "supplementary" }.map(\.id))
+        guard waiting == Set(files.filter(\.needsProcessing).map(\.id)) else { return false }
+        let rereads = rows.filter { !waiting.contains($0.id) && !extra.contains($0.id) }
+        return rereads.count == reprocess.count && rereads.allSatisfy { reprocess[$0.id] == $0.fingerprint }
     }
 
     func reviewRequest(course: String, files: [Item], refreshCatalog: Bool) -> [String: Any] {

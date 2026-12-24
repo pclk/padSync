@@ -85,6 +85,8 @@ export interface PipelineSource {
   /** The content the pipeline last processed, when it has. */
   processed?: string;
   readParts?: string[];
+  /** You said it is a textbook, or that it isn't: over what its length and name suggest. */
+  book?: boolean;
 }
 
 export type PipelineStep = "concepts" | "assign" | "plan" | "process" | "pages";

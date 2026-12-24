@@ -389,11 +389,20 @@ struct MacSourcesView: View {
                         }.disabled(startingFile != nil || model.runningJob(courseId: item.courseId) != nil ||
                             materials == nil || needsScan.contains(item.courseId) || materials?.topics == 0)
                     }
-                    if item.supplementary && !item.textbook {
-                        Button("Use in lessons") { toggleSupplementary(item) }.help("Process this file with the course again")
-                    } else if !item.textbook {
-                        Button("Mark as supplementary") { toggleSupplementary(item) }
-                            .help("Keep this file with the course without ever processing it. Nothing in it goes into the lessons.")
+                    if item.textbook {
+                        Button("Not a textbook") { use(item, as: "lessons") }.help("Process this file like the week's other files")
+                    } else {
+                        if item.supplementary {
+                            Button("Use in lessons") { use(item, as: "lessons") }.help("Process this file with the course again")
+                        }
+                        if item.previewKind == .pdf {
+                            Button("Mark as textbook") { use(item, as: "textbook") }
+                                .help("Parts of it join every week they match, without processing it")
+                        }
+                        if !item.supplementary {
+                            Button("Mark as supplementary") { use(item, as: "supplementary") }
+                                .help("Keep this file with the course without ever processing it. Nothing in it goes into the lessons.")
+                        }
                     }
                     Divider()
                 }
@@ -407,10 +416,11 @@ struct MacSourcesView: View {
         }.padding(.horizontal, 10).frame(minHeight: 82)
     }
 
-    private func toggleSupplementary(_ item: MacSourcesModel.SourceItem) {
+    /// "lessons", "textbook" or "supplementary" (`setFileUse` in src/lib/sources.ts).
+    private func use(_ item: MacSourcesModel.SourceItem, as use: String) {
         Task {
             do {
-                _ = try await web.materials(["action": "workspace", "op": "supplementary", "courseId": item.courseId, "file": item.id])
+                _ = try await web.materials(["action": "workspace", "op": "use", "courseId": item.courseId, "file": item.id, "use": use])
                 model.materialsRevision += 1
             } catch { message = error.localizedDescription }
         }

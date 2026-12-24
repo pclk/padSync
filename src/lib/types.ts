@@ -365,6 +365,8 @@ export interface SourceData {
   authority?: "lecturer" | "course" | "textbook" | "external";
   /** The fingerprint the Mac found to be a textbook (bridge/week-book.ts): on every week it covers, never one week's file. */
   textbook?: string;
+  /** You said it is a textbook, or that it isn't one: this decides over what the Mac found. */
+  isBook?: boolean;
   /** You marked it supplementary: never processed, and nothing in it goes into the lessons (src/lib/supplementary.ts). */
   supplementary?: true;
 }

@@ -4,7 +4,7 @@ import { db } from "./db";
 import { logEvent, newEntity, putEntities } from "./store";
 import { onShelf } from "./reading";
 import { weeklyPage } from "./weekly-pages";
-import { needsProcessing } from "./supplementary";
+import { needsProcessing, withUse, type FileUse } from "./supplementary";
 import type { Entity, FolderEntity, ImageEntity, NotebookEntity, SectionEntity, SourceClass, SourceData, SourceEntity, StrokeEntity, TextBoxEntity } from "./types";
 
 // Sources (plan §9, docs/developer/10-courses-and-pipeline.md): the files a course's material comes from. A course is a
@@ -388,11 +388,10 @@ export async function getScanJob(id: string): Promise<ScanJob> {
   return ((await res.json()) as { job: ScanJob }).job;
 }
 
-/** Keeps a file with the course without ever processing it, or lets the lessons use it again. */
-export async function markSupplementary(source: SourceEntity, on: boolean) {
-  const { supplementary: _old, ...data } = source.data;
-  void _old;
-  await putEntities([{ ...source, data: on ? { ...data, supplementary: true } : data }]);
+/** Says how the course uses a file (src/lib/supplementary.ts). */
+export async function setFileUse(source: SourceEntity, use: FileUse) {
+  if (use === "textbook" && !/\.pdf$/i.test(source.data.path)) throw new Error("Only a PDF can be used as a textbook.");
+  await putEntities([{ ...source, data: withUse(source.data, use) }]);
 }
 
 export async function markProcessed(sources: SourceEntity[], processed: boolean) {

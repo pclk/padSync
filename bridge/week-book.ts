@@ -15,7 +15,7 @@ import type { BookPages, BookPart } from "./pages.ts";
 import { cleanText, runExtract, type AgentTask, type PipelineSource, type StepOutcome } from "./pipeline.ts";
 import {
   BOOK_FOLDER, bookName, bookSections, partBoxes, isBook, matchSections, maybeBook, pickFromBook, printedNumbers, titleMatch,
-  type Book, type BookConcept, type BookPick, type Box, type Outline, type PageLayout, type Rect, type SectionMatch, type Span,
+  type Book, type BookConcept, type BookSection, type BookPick, type Box, type Outline, type PageLayout, type Rect, type SectionMatch, type Span,
 } from "./textbook.ts";
 
 /** Reading a book's file (bridge/extract.py outline, booktext, lines, clips). */
@@ -100,15 +100,15 @@ export class CourseBooks {
    */
   async find(sources: PipelineSource[], o: { fileOf: (s: PipelineSource) => Promise<string>; pageCount: (s: PipelineSource) => Promise<number | undefined>; skip?: string[] }) {
     const live = sources.filter((s) => s.state !== "deleted" && s.class !== "admin");
-    const maybe = live.filter((s) => s.class === "readable" && maybeBook(s.path) && !protectedSource(s.path) && (BOOK_FOLDER.test(s.path) || !pairKey(s.path)));
+    const maybe = live.filter((s) => s.book === undefined ? s.class === "readable" && maybeBook(s.path) && !protectedSource(s.path) && (BOOK_FOLDER.test(s.path) || !pairKey(s.path)) : s.book && /\.pdf$/i.test(s.path));
     for (const s of maybe) {
-      const known = await o.pageCount(s);
+      const known = s.book ? undefined : await o.pageCount(s);
       if (known !== undefined && !isBook(s.path, known)) continue;
       try {
         const file = await o.fileOf(s);
-        if (!BOOK_FOLDER.test(s.path) && known === undefined && (await stat(file)).size < SMALL_FILE) continue;
+        if (!s.book && !BOOK_FOLDER.test(s.path) && known === undefined && (await stat(file)).size < SMALL_FILE) continue;
         const outline = await this.#keep(s, "outline", () => this.#tools.outline(file));
-        if (!isBook(s.path, outline.pages) || (outline.wide && !BOOK_FOLDER.test(s.path))) continue;
+        if (!s.book && (!isBook(s.path, outline.pages) || (outline.wide && !BOOK_FOLDER.test(s.path)))) continue;
         // Its bookmarks say where its sections are; a book without any is read for its running heads.
         if (outline.toc.length < 3 && !(await this.#open({ source: s, file, outline }))) continue;
         this.#found.set(s.id, { source: s, file, outline });
@@ -126,8 +126,10 @@ export class CourseBooks {
     return (f.book ??= (async () => {
       try {
         const pages = await this.#keep(f.source, "text", () => this.#tools.text(f.file));
-        const sections = bookSections(f.outline, pages);
-        if (sections.length < 3) return undefined;
+        let sections = bookSections(f.outline, pages);
+        // One you called a textbook is matched a few pages at a time when it has no sections of its own.
+        if (sections.length < 3 && f.source.book) sections = pageRuns(f.outline.pages);
+        if (sections.length < 3 && !f.source.book) return undefined;
         return { id: f.source.id, name: f.source.name, pages, sections, printed: printedNumbers(pages) };
       } catch (e) {
         if ((e as Error).message === "cancelled") throw e;
@@ -143,7 +145,7 @@ export class CourseBooks {
     let candidates = [...this.#found.values()];
     // A shelf of books: their section titles say which are about this week, without reading them all.
     if (candidates.length > MOST_BOOKS) {
-      candidates = candidates.map((f) => ({ f, score: titleMatch(f.outline, topics) })).filter((x) => x.score > 0)
+      candidates = candidates.map((f) => ({ f, score: titleMatch(f.outline, topics) || (f.source.book ? 0.001 : 0) })).filter((x) => x.score > 0)
         .sort((a, b) => b.score - a.score).slice(0, MOST_BOOKS + 1).map((x) => x.f);
     }
     const out: { found: Found; book: Book; matches: SectionMatch[]; shared: number; score: number }[] = [];
@@ -319,6 +321,12 @@ async function newest(folder: string, saved: KeptWriting) {
     .map(async (f) => ({ file: join(folder, f), at: (await stat(join(folder, f))).mtimeMs })));
   return (await Promise.all(files.sort((a, b) => b.at - a.at).map((f) => saved.read(f.file)))).filter((x) => !!x);
 }
+
+const RUN_PAGES = 8;
+const pageRuns = (pages: number): BookSection[] => Array.from({ length: Math.ceil(pages / RUN_PAGES) }, (_, i) => {
+  const from = i * RUN_PAGES + 1, to = Math.min(pages, from + RUN_PAGES - 1);
+  return { id: `s${i + 1}`, title: `PDF ${from === to ? `page ${from}` : `pages ${from}–${to}`}`, from, to };
+});
 
 const range = (from: number, to: number) => Array.from({ length: Math.max(0, to - from + 1) }, (_, i) => from + i);
 const corners = (r: Rect) => [r.x0, r.y0, r.x1, r.y1].map((v) => v.toFixed(4)).join(":");
