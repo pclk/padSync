@@ -49,38 +49,90 @@ final class Importer {
     @discardableResult
     func run(_ files: [URL], folder: String?, asBook: Bool = false, localOnly: Bool = false,
              afterEach: (URL) -> Void = { _ in }) async -> [String] {
+        await each(files, name: \.lastPathComponent) { url, say in
+            let name = url.lastPathComponent
+            let access = url.startAccessingSecurityScopedResource()
+            defer { if access { url.stopAccessingSecurityScopedResource() } }
+            let id: String
+            if url.pathExtension.lowercased() == "epub" {
+                say("Reading book…")
+                id = try await importEpub(url)
+            } else {
+                // A shared PDF's inbox name carries a time and id before its real name.
+                let fromInbox = AppGroup.inbox.map { url.deletingLastPathComponent().standardizedFileURL == $0.standardizedFileURL } ?? false
+                id = try await importPDF(url, name: fromInbox ? InboxNames.displayName(for: name) : name, folder: folder, asBook: asBook,
+                                         localOnly: localOnly, say: say)
+            }
+            afterEach(url)
+            return id
+        }
+    }
+
+    /// A notebook from each course PDF, in the course's folder. `fetch` gets a file that isn't on
+    /// this device yet.
+    func run(_ files: [CourseSource], folder: String, fetch: @MainActor (CourseSource) async throws -> Void) async -> [String] {
+        await each(files, name: \.name) { file, say in
+            say("Getting the file…")
+            try await fetch(file)
+            guard let url = file.localURL else { throw Failure.message("Scan the course folder on your Mac and sync again.") }
+            guard let shared = file.documentId else {
+                // Too large to be shared as a course file: the notebook has its own copy, as any import.
+                return try await importPDF(url, name: file.name, folder: folder, asBook: false, localOnly: false, say: say)
+            }
+            return try await courseNotebook(file, documentId: shared, url: url, folder: folder, say: say)
+        }
+    }
+
+    private func each<T>(_ items: [T], name: (T) -> String, make: @MainActor (T, @escaping (String) -> Void) async throws -> String) async -> [String] {
         guard !busy else { return [] }
         busy = true
         cancelled = false
         problems = []
         defer { busy = false; status = nil; progress = nil }
         var made: [String] = []
-        for (n, url) in files.enumerated() {
+        for (n, item) in items.enumerated() {
             if cancelled { break }
-            let name = url.lastPathComponent
-            let prefix = files.count > 1 ? "\(name) (\(n + 1) of \(files.count)): " : ""
-            let access = url.startAccessingSecurityScopedResource()
-            defer { if access { url.stopAccessingSecurityScopedResource() } }
+            let prefix = items.count > 1 ? "\(name(item)) (\(n + 1) of \(items.count)): " : ""
             do {
-                let id: String
-                if url.pathExtension.lowercased() == "epub" {
-                    status = prefix + "Reading book…"
-                    id = try await importEpub(url)
-                } else {
-                    // A shared PDF's inbox name carries a time and id before its real name.
-                    let fromInbox = AppGroup.inbox.map { url.deletingLastPathComponent().standardizedFileURL == $0.standardizedFileURL } ?? false
-                    id = try await importPDF(url, name: fromInbox ? InboxNames.displayName(for: name) : name, folder: folder, asBook: asBook,
-                                             localOnly: localOnly) { self.status = prefix + $0 }
-                }
-                made.append(id)
-                afterEach(url)
+                made.append(try await make(item) { self.status = prefix + $0 })
             } catch {
                 if cancelled { break }
-                problems.append("\(name): \(error.localizedDescription)")
+                problems.append("\(name(item)): \(error.localizedDescription)")
             }
         }
         sync.requestSync(reason: "import")
         return made
+    }
+
+    // MARK: Course PDFs
+
+    /// The pages are drawn on the course's shared copy, already here: nothing is uploaded a second
+    /// time, and it works offline. The server keeps that copy while a notebook uses it.
+    private func courseNotebook(_ file: CourseSource, documentId: String, url: URL, folder: String, say: (String) -> Void) async throws -> String {
+        say("Reading PDF pages…")
+        let pages = try await Task.detached(priority: .userInitiated) { try Self.readPages(url) }.value
+        let sections = try Self.pdfSections(documentId: documentId, name: file.name, pages: pages, margin: nil)
+        if cancelled { throw Failure.message("Cancelled.") }
+        say("Saving notebook…")
+        let id = newId()
+        try createNotebook(id: id, title: Self.title(file.name), description: nil, folder: folder, reading: nil, sections: sections)
+        Task { try? await Self.share(file, documentId: documentId, url: url, pages: pages.count) }
+        return id
+    }
+
+    /// The Mac uploads each scanned PDF. One that came straight from the Mac may not be on the server
+    /// yet, and a notebook has to open with the Mac off, so it's sent from here too.
+    private static func share(_ file: CourseSource, documentId: String, url: URL, pages: Int) async throws {
+        guard await Server.signedIn() else { return }
+        let created = try await pdfAPI(["action": "create", "id": documentId, "notebookId": file.courseId, "name": file.name,
+                                        "size": Int(file.size), "pageCount": pages, "sha256": file.fingerprint])
+        guard let urls = created["urls"] as? [String], !urls.isEmpty else { return }
+        try await upload(url, size: Int(file.size), to: urls)
+        _ = try await pdfAPI(["action": "complete", "id": documentId])
+    }
+
+    private static func title(_ name: String) -> String {
+        name.replacingOccurrences(of: #"\.pdf$"#, with: "", options: [.regularExpression, .caseInsensitive])
     }
 
     // MARK: PDF
@@ -160,8 +212,10 @@ final class Importer {
             guard let id = created["id"] as? String, let urls = created["urls"] as? [String] else { throw Failure.message("The server didn't start the upload.") }
             remoteId = id
             documentId = id
-            try await upload(url, size: size, to: urls)
-            if cancelled { throw Failure.message("Cancelled.") }
+            try await Self.upload(url, size: size, to: urls) { sent in
+                self.progress = sent
+                if self.cancelled { throw Failure.message("Cancelled.") }
+            }
             _ = try await Self.pdfAPI(["action": "complete", "id": id])
         }
         say("Saving notebook…")
@@ -171,8 +225,7 @@ final class Importer {
         if FileManager.default.fileExists(atPath: target.path) { try FileManager.default.removeItem(at: target) }
         try FileManager.default.copyItem(at: url, to: target)
         let sections = try Self.pdfSections(documentId: documentId, name: name, pages: pages, margin: margin)
-        let title = name.replacingOccurrences(of: #"\.pdf$"#, with: "", options: [.regularExpression, .caseInsensitive])
-        try createNotebook(id: notebookId, title: title, description: uploaded ? nil : "PDF stored on this device only.", folder: asBook ? nil : folder,
+        try createNotebook(id: notebookId, title: Self.title(name), description: uploaded ? nil : "PDF stored on this device only.", folder: asBook ? nil : folder,
                            reading: asBook ? .object(["format": .string("pdf"), "companion": .bool(true), "reached": .int(0), "shelf": .bool(true)]) : nil,
                            sections: sections)
         committed = true
@@ -188,14 +241,13 @@ final class Importer {
     }
 
     /// Sends the file's 8 MiB parts, in order, to the signed part URLs.
-    private func upload(_ url: URL, size: Int, to urls: [String]) async throws {
+    private static func upload(_ url: URL, size: Int, to urls: [String], sent: (Double) throws -> Void = { _ in }) async throws {
         let handle = try FileHandle(forReadingFrom: url)
         defer { try? handle.close() }
         for (i, part) in urls.enumerated() {
-            if cancelled { return }
             guard let target = URL(string: part) else { throw Failure.message("The server sent a bad upload address.") }
-            try handle.seek(toOffset: UInt64(i * Self.partBytes))
-            let data = try handle.read(upToCount: Self.partBytes) ?? Data()
+            try handle.seek(toOffset: UInt64(i * partBytes))
+            let data = try handle.read(upToCount: partBytes) ?? Data()
             var req = URLRequest(url: target)
             req.httpMethod = "PUT"
             req.httpShouldHandleCookies = false
@@ -204,7 +256,7 @@ final class Importer {
             guard let code = (res as? HTTPURLResponse)?.statusCode, (200..<300).contains(code) else {
                 throw Failure.message("Upload failed. Check your connection and try again.")
             }
-            progress = Double(min(size, (i + 1) * Self.partBytes)) / Double(size)
+            try sent(Double(min(size, (i + 1) * partBytes)) / Double(size))
         }
     }
 

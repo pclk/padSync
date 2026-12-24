@@ -28,9 +28,15 @@ public struct CourseSource: Identifiable, Hashable, Sendable {
     public var isPDF: Bool { path.lowercased().hasSuffix(".pdf") }
     public static let limit: Int64 = 50_000_000
 
-    public var documentId: String? {
-        guard isPDF, (5..<Self.limit).contains(size), fingerprint.utf8.count == 64,
-              fingerprint.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else { return nil }
-        return "source-" + fingerprint
+    private var scanned: Bool {
+        fingerprint.utf8.count == 64 && fingerprint.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
     }
+
+    public var documentId: String? {
+        isPDF && (5..<Self.limit).contains(size) && scanned ? "source-" + fingerprint : nil
+    }
+
+    /// What a device keeps its copy under. Files the server has no copy of (larger PDFs, slides,
+    /// recordings) come straight from the Mac. Either way a replaced original gets a new id.
+    public var storedId: String? { documentId ?? (scanned ? "file-" + fingerprint : nil) }
 }

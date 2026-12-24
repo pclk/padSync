@@ -47,12 +47,19 @@ struct NativeWebSyncTests {
         let doc = try #require(original.documentId)
         let url = PDFFiles.localURL(doc)
         defer { try? FileManager.default.removeItem(at: url) }
-        #expect(course.readiness?.missing.first?.documentId == doc)
-        try await course.fetchPdf(doc)
+        #expect(course.readiness?.missing.isEmpty == true && course.here.isEmpty)
+        await course.keep([original])
+        while course.busy { try await Task.sleep(for: .milliseconds(20)) }
         #expect(QLPreviewController.canPreview(url as NSURL))
         #expect(PDFDocument(url: url)?.string?.contains("Server original \(notebook.suffix(8))") == true)
         await course.inspect()
-        #expect(course.readiness?.pdfsReady == 1)
+        #expect(course.readiness?.filesReady == 1 && course.readiness?.status == .ready)
+
+        // A notebook made from it uses the server's copy, so the other devices can open it.
+        let importer = Importer(database: db, sync: sync)
+        let made = await importer.run([original], folder: course.courseId, fetch: course.fetchFile)
+        let fromSource = try #require(made.first)
+        try await pump(sync) { try db.writer.read { try Entity.fetchOne($0, key: fromSource) }?.dirty == false }
 
         // Draw: a real PencilKit stroke, encoded as the editor does.
         let points = (0..<24).map { i in

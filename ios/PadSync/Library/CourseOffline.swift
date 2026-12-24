@@ -5,13 +5,14 @@ import PadModel
 import SwiftUI
 import WebKit
 
-/// A course for offline study on this device (plan 6.4, port of src/lib/course-offline.ts): its
-/// notebooks, pages, cards, PDF backgrounds and small course originals. Readiness comes from what this
-/// device holds, so a PDF added later, or one the download couldn't get, is named. The record is
-/// kept in this device's meta under the web's key; nothing here syncs. The iPhone’s Jobs tab controls the Mac queue.
+/// What of a course this device keeps (plan 6.4, after src/lib/course-offline.ts): the course files
+/// you chose, one by one, and separately the PDFs its notebooks are drawn on. Readiness comes from
+/// what this device holds, so a chosen file that was replaced, or one a download couldn't get, is
+/// named. The record is in this device's meta under the web's key; nothing here syncs.
 @MainActor @Observable
 final class CourseOffline: Identifiable {
     struct MissingPdf: Sendable, Equatable, Identifiable {
+        /// The PDF's id, or `CourseSource.storedId` for a chosen file.
         var documentId: String
         var name: String
         var notebookId: String
@@ -23,8 +24,12 @@ final class CourseOffline: Identifiable {
     struct Readiness: Sendable, Equatable {
         enum Status: String, Sendable { case notDownloaded = "not_downloaded", downloading, partial, ready }
         var status: Status
+        /// The notebooks' PDFs are kept here too, not only the files you chose.
+        var keepsNotebooks = false
         var notebooksTotal = 0, notebooksReady = 0
         var pdfsTotal = 0, pdfsReady = 0
+        var filesTotal = 0, filesReady = 0
+        /// Wanted here (chosen, or a kept notebook's) and not here.
         var missing: [MissingPdf] = []
         var cardsTotal = 0, cardsReady = 0
         var downloadedAt: Date?
@@ -37,22 +42,46 @@ final class CourseOffline: Identifiable {
         var updatedAt: Date?
     }
 
-    let courseId: String
-    private(set) var sources: [CourseSource] = []
-    private(set) var readiness: Readiness?
-    private(set) var progress: (done: Int, total: Int, current: String?)?
-    private(set) var jobs: [Job] = []
     struct Activity: Identifiable, Sendable {
         let id: String
         let title: String
         let code: String
     }
+
+    struct Notebook: Identifiable, Sendable, Equatable {
+        let id: String
+        let title: String
+    }
+
+    let courseId: String
+    private(set) var sources: [CourseSource] = []
+    /// Course files on this device, and those chosen to be, by `CourseSource.id`.
+    private(set) var here: Set<String> = []
+    private(set) var chosen: Set<String> = []
+    /// Notebooks drawn on a course file, by its `documentId`.
+    private(set) var notebooks: [String: [Notebook]] = [:]
+    /// Why the last try didn't get a file, by `CourseSource.storedId`.
+    private(set) var failures: [String: String] = [:]
+    private(set) var readiness: Readiness?
+    private(set) var progress: (done: Int, total: Int, current: String?)?
+    /// The id being downloaded now.
+    private(set) var fetching: String?
+    private(set) var jobs: [Job] = []
     private(set) var activities: [Activity] = []
+    /// Sources opens ready to tick files.
+    @ObservationIgnored var opensChoosing = false
     @ObservationIgnored private var task: Task<Void, Never>?
-    @ObservationIgnored private let database: AppDatabase
+    /// More was asked for while a download was running.
+    @ObservationIgnored private var again = false
+    /// What this download has already tried, so a failure isn't tried in a loop.
+    @ObservationIgnored private var tried: Set<String> = []
+    @ObservationIgnored let database: AppDatabase
     @ObservationIgnored private let sync: SyncEngine
     @ObservationIgnored var fetchPdf: (String) async throws -> Void
     @ObservationIgnored var hasPdf: (String) -> Bool
+    @ObservationIgnored var fetchFile: @MainActor (CourseSource) async throws -> Void
+    @ObservationIgnored var hasFile: (CourseSource) -> Bool
+    @ObservationIgnored var removeFile: (CourseSource) -> Void
 
     init(courseId: String, database: AppDatabase, sync: SyncEngine) {
         self.courseId = courseId
@@ -60,6 +89,9 @@ final class CourseOffline: Identifiable {
         self.sync = sync
         fetchPdf = { id in try await PDFStore.shared.prefetch(id) }
         hasPdf = { id in PDFFiles.hasLocalFile(id) }
+        fetchFile = { file in try await file.download() }
+        hasFile = { file in file.isHere }
+        removeFile = { file in if let url = file.localURL { try? FileManager.default.removeItem(at: url) } }
     }
 
     nonisolated static func recordKey(_ courseId: String) -> String { "course-offline:\(courseId)" }
@@ -133,14 +165,34 @@ final class CourseOffline: Identifiable {
             .sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
     }
 
+    /// The notebooks drawn on course files, in any folder.
+    nonisolated static func drawnNotebooks(_ db: Database) throws -> [String: [Notebook]] {
+        var out: [String: [Notebook]] = [:]
+        for row in try Row.fetchAll(db, sql: """
+            SELECT DISTINCT json_extract(s.data, '$.pdf.documentId') AS doc, n.id AS id, json_extract(n.data, '$.title') AS title
+            FROM entity s JOIN entity n ON n.id = s.notebookId AND n.kind = 'notebook' AND n.deleted = 0
+            WHERE s.kind = 'section' AND s.deleted = 0 AND doc LIKE 'source-%' ORDER BY title
+            """) {
+            out[row["doc"], default: []].append(Notebook(id: row["id"], title: (row["title"] as String?) ?? "Untitled"))
+        }
+        return out
+    }
+
     /// `inspectCourseReadiness`.
     func inspect() async {
         let courseId = courseId
-        guard let (c, record, files) = try? await database.writer.read({ db in
+        guard let (c, record, files, drawn) = try? await database.writer.read({ db in
             (try Self.contents(db, courseId: courseId), try AppDatabase.meta(db, Self.recordKey(courseId)),
-             try Self.originals(db, courseId: courseId))
+             try Self.originals(db, courseId: courseId), try Self.drawnNotebooks(db))
         }) else { return }
         sources = files
+        notebooks = drawn
+        here = Set(files.filter(hasFile).map(\.id))
+        // A record from before files were chosen one by one: its course was downloaded whole, and
+        // what's here is what it keeps.
+        let keepsNotebooks = record.map { $0["notebooks"]?.bool ?? true } ?? false
+        chosen = Self.ids(record?["files"]) ?? (record == nil ? [] : here)
+        if task == nil { failures = record?["failures"]?.object?.compactMapValues(\.string) ?? [:] }
         let titles = Dictionary(c.notebooks.map { ($0.id, $0.title) }, uniquingKeysWith: { a, _ in a })
         activities = (try? await database.writer.read { db in
             try Row.fetchAll(db, sql: """
@@ -152,64 +204,128 @@ final class CourseOffline: Identifiable {
                     return Activity(id: row["id"], title: book + " · " + ((row["title"] as String?) ?? "Activity"), code: code)
                 }
         }) ?? []
-        var all = c.pdfs.map { MissingPdf(documentId: $0.documentId, name: $0.name, notebookId: $0.notebookId, notebookTitle: titles[$0.notebookId] ?? "Untitled") }
+        let pdfs = c.pdfs.map { MissingPdf(documentId: $0.documentId, name: $0.name, notebookId: $0.notebookId, notebookTitle: titles[$0.notebookId] ?? "Untitled") }
             .sorted { Library.localeCompare($0.notebookTitle, $1.notebookTitle) != 0 ? Library.localeCompare($0.notebookTitle, $1.notebookTitle) < 0 : Library.localeCompare($0.name, $1.name) < 0 }
-        var seen = Set(all.map(\.documentId))
-        for file in files {
-            guard let id = file.documentId, seen.insert(id).inserted else { continue }
-            all.append(MissingPdf(documentId: id, name: file.path, notebookId: courseId, notebookTitle: "Sources"))
+        let absent = pdfs.filter { !hasPdf($0.documentId) }
+        var missing = keepsNotebooks ? absent : []
+        var seen = Set(missing.map(\.documentId))
+        for file in files where chosen.contains(file.id) && !here.contains(file.id) {
+            guard let id = file.storedId, seen.insert(id).inserted else { continue }
+            missing.append(MissingPdf(documentId: id, name: file.path, notebookId: courseId, notebookTitle: "Sources"))
         }
-        let failures = record?["failures"]?.object ?? [:]
-        let missing = all.filter { !hasPdf($0.documentId) }.map { p -> MissingPdf in
-            var p = p
-            p.reason = failures[p.documentId]?.string
-            return p
-        }
-        let status: Readiness.Status = record == nil ? .notDownloaded : record?["state"]?.string == "downloading" && task != nil ? .downloading : missing.isEmpty ? .ready : .partial
-        readiness = Readiness(status: status, notebooksTotal: c.notebooks.count,
+        for i in missing.indices { missing[i].reason = failures[missing[i].documentId] }
+        let status: Readiness.Status = busy ? .downloading : !keepsNotebooks && chosen.isEmpty ? .notDownloaded : missing.isEmpty ? .ready : .partial
+        readiness = Readiness(status: status, keepsNotebooks: keepsNotebooks, notebooksTotal: c.notebooks.count,
                               notebooksReady: c.notebooks.filter { c.withPages.contains($0.id) || !c.anyPages }.count,
-                              pdfsTotal: all.count, pdfsReady: all.count - missing.count, missing: missing,
+                              pdfsTotal: pdfs.count, pdfsReady: pdfs.count - absent.count,
+                              filesTotal: files.count, filesReady: here.count, missing: missing,
                               cardsTotal: c.cards.count, cardsReady: c.cards.filter { c.stateParents.contains($0) }.count,
                               downloadedAt: record?["downloadedAt"]?.double.map { Date(timeIntervalSince1970: $0 / 1000) })
     }
 
-    /// `downloadCourseOffline`: rows first (a sync), then each PDF not here yet, one at a time.
-    /// Cancelling keeps what's done; a failure is named; full storage stops the rest. Retrying
-    /// fetches only what's still missing.
-    func download() {
-        guard task == nil else { return }
-        let key = Self.recordKey(courseId)
-        let now: @Sendable () -> Int64 = { Int64(Date.now.timeIntervalSince1970 * 1000) }
+    // MARK: Choosing
+
+    nonisolated private static func ids(_ value: JSONValue?) -> Set<String>? {
+        value?.array.map { Set($0.compactMap(\.string)) }
+    }
+
+    /// Changes this course's record. `files` starts as the choice in force, also for a record that
+    /// has none of its own yet.
+    private func change(_ edit: @escaping @Sendable (_ files: inout Set<String>, _ notebooks: inout Bool) -> Void) async {
+        let key = Self.recordKey(courseId), chosen = chosen, keeps = readiness?.keepsNotebooks ?? false
+        try? await database.writer.write { db in
+            var record = try AppDatabase.meta(db, key)?.object ?? [:]
+            var files = Self.ids(record["files"]) ?? chosen, notebooks = record["notebooks"]?.bool ?? keeps
+            edit(&files, &notebooks)
+            record["files"] = .array(files.sorted().map { .string($0) })
+            record["notebooks"] = .bool(notebooks)
+            try AppDatabase.setMeta(db, key, .object(record))
+        }
+    }
+
+    /// Keeps these files on this device, and gets the ones that aren't here.
+    func keep(_ files: [CourseSource]) async {
+        if readiness == nil { await inspect() }
+        let ids = Set(files.map(\.id)), stored = files.compactMap(\.storedId)
+        await change { kept, _ in kept.formUnion(ids) }
+        tried.subtract(stored)
+        for id in stored { failures[id] = nil }
+        await inspect()
+        download(retry: false)
+    }
+
+    /// Keeps the PDFs this course's notebooks are drawn on, and their printed layouts.
+    func keepNotebooks() async {
+        if readiness == nil { await inspect() }
+        await change { _, notebooks in notebooks = true }
+        await inspect()
+        download()
+    }
+
+    /// Takes these files off this device. One a notebook is drawn on stays, as its background.
+    func remove(_ files: [CourseSource]) async {
+        let ids = Set(files.map(\.id))
+        await change { kept, _ in kept.subtract(ids) }
+        await inspect()
+        // The same file in two folders is kept once.
+        let needed = Set(sources.filter { chosen.contains($0.id) }.compactMap(\.storedId))
+        for file in files where !isDrawnOn(file) && !needed.contains(file.storedId ?? "") { removeFile(file) }
+        await inspect()
+    }
+
+    /// Everything this course keeps here goes, apart from what its notebooks are drawn on.
+    func removeAll() async {
+        cancel()
+        await remove(sources)
+        await change { _, notebooks in notebooks = false }
+        await inspect()
+    }
+
+    func notebooks(on file: CourseSource) -> [Notebook] { file.documentId.flatMap { notebooks[$0] } ?? [] }
+    func isDrawnOn(_ file: CourseSource) -> Bool { !notebooks(on: file).isEmpty }
+
+    // MARK: Downloading
+
+    /// Gets what's wanted and not here, one at a time. Files chosen meanwhile join in. Cancelling
+    /// keeps what's done; a failure is named; full storage stops the rest. `retry` tries again what
+    /// already failed.
+    func download(retry: Bool = true) {
+        guard task == nil else { again = true; return }
+        if retry { tried = []; failures = [:] }
+        again = false
+        progress = (0, max(1, readiness?.missing.count ?? 1), nil)
+        readiness?.status = .downloading
         task = Task {
-            let previous = try? await database.writer.read { try AppDatabase.meta($0, key) }
-            try? await database.writer.write { try AppDatabase.setMeta($0, key, .object(["state": "downloading", "startedAt": .int(now())])) }
-            readiness?.status = .downloading
-            var failures: [String: JSONValue] = [:]
             sync.requestSync(after: 0, reason: "course download")
             await inspect()
-            let todo = readiness?.missing ?? []
-            progress = (0, todo.count, nil)
             var done = 0
-            for (i, p) in todo.enumerated() {
-                if Task.isCancelled { break }
-                progress = (done, todo.count, p.name)
+            while !Task.isCancelled {
+                let todo = (readiness?.missing ?? []).filter { !tried.contains($0.documentId) }
+                guard let next = todo.first else { break }
+                tried.insert(next.documentId)
+                failures[next.documentId] = nil
+                fetching = next.documentId
+                progress = (done, done + todo.count, (next.name as NSString).lastPathComponent)
                 do {
-                    try await fetchPdf(p.documentId)
+                    if let file = sources.first(where: { $0.storedId == next.documentId }) { try await fetchFile(file) }
+                    else { try await fetchPdf(next.documentId) }
                     done += 1
                 } catch {
                     if Task.isCancelled { break }
                     let full = (error as NSError).code == NSFileWriteOutOfSpaceError || error.localizedDescription.localizedCaseInsensitiveContains("space")
                     if full {
-                        for rest in todo[i...] { failures[rest.documentId] = "This device's storage is full" }
+                        for rest in todo { failures[rest.documentId] = "This device's storage is full"; tried.insert(rest.documentId) }
                         break
                     }
-                    failures[p.documentId] = .string(error.localizedDescription)
+                    failures[next.documentId] = error.localizedDescription
                 }
-                progress = (done, todo.count, nil)
+                await inspect()
             }
+            fetching = nil
             // The printed pages' canonical layouts (plan 4.3), so an offline page draws exactly as
             // the Mac laid it out, not this iPad's fallback layout.
-            if !Task.isCancelled, let ids = try? await database.writer.read({ db in try Self.contents(db, courseId: self.courseId).notebooks.map(\.id) }) {
+            if !Task.isCancelled, readiness?.keepsNotebooks == true,
+               let ids = try? await database.writer.read({ db in try Self.contents(db, courseId: self.courseId).notebooks.map(\.id) }) {
                 let revs = (try? await database.writer.read { db in try Self.printedRevisions(db, notebookIds: ids) }) ?? []
                 let wanted = revs.filter { LayoutArtifacts.cached($0) == nil }
                 if !wanted.isEmpty, let have = await LayoutArtifacts.have(wanted, transport: HTTPTransport()) {
@@ -221,23 +337,26 @@ final class CourseOffline: Identifiable {
                     }
                 }
             }
-            let record: JSONValue = .object(["state": "done", "startedAt": previous?["startedAt"] ?? .int(now()), "downloadedAt": .int(now()), "failures": .object(failures)])
-            try? await database.writer.write { try AppDatabase.setMeta($0, key, record) }
+            let key = Self.recordKey(courseId), failed = failures.mapValues { JSONValue.string($0) }
+            try? await database.writer.write { db in
+                // Removed meanwhile: nothing to note.
+                guard var record = try AppDatabase.meta(db, key)?.object else { return }
+                record["downloadedAt"] = .int(Int64(Date.now.timeIntervalSince1970 * 1000))
+                record["failures"] = .object(failed)
+                try AppDatabase.setMeta(db, key, .object(record))
+            }
             progress = nil
             task = nil
             await inspect()
+            if again { download(retry: false) }
         }
     }
 
-    func cancel() { task?.cancel() }
-    var busy: Bool { task != nil }
-
-    /// `forgetCourseOffline`: no longer counted as downloaded (its PDFs stay until evicted).
-    func forget() async {
-        let key = Self.recordKey(courseId)
-        try? await database.writer.write { try $0.execute(sql: "DELETE FROM meta WHERE key = ?", arguments: [key]) }
-        await inspect()
+    func cancel() {
+        again = false
+        task?.cancel()
     }
+    var busy: Bool { task != nil }
 
     /// The course's recent jobs on the Mac (read-only, plan 6.4): what's queued or running.
     func loadJobs() async {
@@ -253,8 +372,8 @@ final class CourseOffline: Identifiable {
     }
 }
 
-/// On a course folder: offline readiness, Download for offline with progress, what's missing and
-/// why, and recent Mac jobs for the course.
+/// On a course folder: what's on this device, choosing files to download, what's missing and why,
+/// and recent Mac jobs for the course.
 struct CourseBar: View {
     @Environment(AppModel.self) private var model
     let courseId: String
@@ -270,29 +389,39 @@ struct CourseBar: View {
                     Image(systemName: icon(r.status)).foregroundStyle(r.status == .ready ? .green : .secondary).font(.title3)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(title(r)).font(.headline)
-                        Text("\(r.notebooksReady)/\(r.notebooksTotal) notebooks · \(r.pdfsReady)/\(r.pdfsTotal) PDFs · \(r.cardsTotal) cards")
+                        Text(["\(r.filesReady)/\(r.filesTotal) files", "\(r.notebooksReady)/\(r.notebooksTotal) notebooks",
+                              r.pdfsTotal > 0 ? "\(r.pdfsReady)/\(r.pdfsTotal) notebook PDFs" : nil, "\(r.cardsTotal) cards"].compactMap(\.self).joined(separator: " · "))
                             .font(.footnote).foregroundStyle(.secondary).monospacedDigit()
                     }
                     Spacer()
                     if let p = course.progress {
                         ProgressView(value: Double(p.done), total: Double(max(1, p.total))).frame(width: 120)
                         Button("Cancel") { course.cancel() }
-                    } else if r.status == .notDownloaded {
-                        Button("Download for offline", systemImage: "arrow.down.circle") { course.download() }.buttonStyle(.borderedProminent)
                     } else if !r.missing.isEmpty {
                         Button("Get missing", systemImage: "arrow.clockwise") { course.download() }.buttonStyle(.bordered)
+                    } else if !r.keepsNotebooks, r.notebooksTotal > 0 {
+                        Button("Download notebooks", systemImage: "book.closed") { Task { await course.keepNotebooks() } }.buttonStyle(.bordered)
                     }
                     Menu {
                         if !r.missing.isEmpty { Button("What's missing", systemImage: "list.bullet") { showMissing = true } }
-                        if r.status != .notDownloaded { Button("Don't keep offline", systemImage: "xmark.circle") { Task { await course.forget() } } }
+                        if r.status != .notDownloaded || r.filesReady > 0 {
+                            Button("Remove downloaded files", systemImage: "trash", role: .destructive) { Task { await course.removeAll() } }
+                        }
                         Text(model.isPhone ? "Start and manage course work in Jobs." : "Manage course jobs on your Mac or iPhone.")
                     } label: { Image(systemName: "ellipsis.circle").font(.title3) }
                     .accessibilityLabel("Course options")
                 }
                 if let current = course.progress?.current { Text("Downloading \(current)…").font(.caption).foregroundStyle(.secondary) }
-                Button("Sources (\(course.sources.count))", systemImage: "doc.on.doc") { model.sourceCourse = course }
-                    .buttonStyle(.bordered)
-                    .accessibilityIdentifier("course-sources")
+                HStack(spacing: 10) {
+                    Button("Sources (\(course.sources.count))", systemImage: "doc.on.doc") { open(course, choosing: false) }
+                        .buttonStyle(.bordered)
+                        .accessibilityIdentifier("course-sources")
+                    if !course.sources.isEmpty {
+                        Button("Choose downloads", systemImage: "arrow.down.circle") { open(course, choosing: true) }
+                            .buttonStyle(.borderedProminent)
+                            .accessibilityIdentifier("course-choose")
+                    }
+                }
                 if !course.activities.isEmpty {
                     Menu {
                         ForEach(course.activities) { item in
@@ -333,12 +462,12 @@ struct CourseBar: View {
                         Text("\(p.notebookTitle)\(p.reason.map { " · \($0)" } ?? "")").font(.footnote).foregroundStyle(.secondary)
                     }
                 }
-                .navigationTitle("Not on this iPad")
+                .navigationTitle("Not on this \(UIDevice.current.model)")
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showMissing = false } } }
             }
         }
         .task(id: courseId) {
-            let c = CourseOffline(courseId: courseId, database: model.database, sync: model.sync)
+            let c = model.course(courseId)
             course = c
             await c.inspect()
             while !Task.isCancelled {
@@ -347,6 +476,11 @@ struct CourseBar: View {
             }
         }
         .task(id: model.sync.lastSyncedAt) { await course?.inspect() }
+    }
+
+    private func open(_ course: CourseOffline, choosing: Bool) {
+        course.opensChoosing = choosing
+        model.sourceCourse = course
     }
 
     private func icon(_ s: CourseOffline.Readiness.Status) -> String {
@@ -360,10 +494,11 @@ struct CourseBar: View {
 
     private func title(_ r: CourseOffline.Readiness) -> String {
         switch r.status {
-        case .ready: "Available offline"
-        case .partial: "\(r.missing.count) PDF\(r.missing.count == 1 ? "" : "s") not on this iPad"
+        case .ready: r.keepsNotebooks ? "Available offline" : "Your chosen files are on this \(UIDevice.current.model)"
+        case .partial: "\(r.missing.count) file\(r.missing.count == 1 ? "" : "s") not on this \(UIDevice.current.model)"
         case .downloading: "Downloading…"
-        case .notDownloaded: "Not downloaded for offline"
+        // Files are also saved by opening them.
+        case .notDownloaded: r.filesReady > 0 ? "\(r.filesReady) file\(r.filesReady == 1 ? "" : "s") on this \(UIDevice.current.model)" : "Nothing downloaded"
         }
     }
 }

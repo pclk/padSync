@@ -279,6 +279,8 @@ count Unicode code points. See [Chat, sub-agents and voice](#md-chat-sub-agents-
   Each must be smaller than 50,000,000 bytes. Two courses can share the same
   file. Cleanup considers copies older than 30 days and checks every course
   for a matching live source, including courses still in Recently deleted.
+  Notebooks made on the iPad can be drawn on this copy, so it also stays while
+  one uses it, even after the course file is gone (`drawnOn` in `api/files.ts`).
 - **Download.** `/api/pdfs/:id/file` supports ranges for five minutes per URL.
   Verify the original before caching.
 - **Cleanup.** Reclaim abandoned uploads after a day. Allow 30 days for completed

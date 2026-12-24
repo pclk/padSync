@@ -212,6 +212,33 @@ it("keeps one version of a scanned course PDF while any course still uses its fi
   expect(await t.op("files", "unreachable", { limit: 20 })).toMatchObject([{ id }]);
 });
 
+it("keeps a course PDF a notebook is drawn on after the course file is gone", async () => {
+  const { t, r2 } = setup();
+  const store = new SyncStore(t.room.sql, t.room.transaction);
+  const id = `source-${meta.sha256}`, bytes = pdfBytes(1000);
+  const { urls } = await (await post(t, { ...meta, action: "create", id, name: "Week 1.pdf", size: bytes.length })).json<{ urls: string[] }>();
+  await t.fetch(urls[0], { method: "PUT", body: bytes });
+  expect((await post(t, { action: "complete", id })).status).toBe(200);
+  await Promise.all(t.pending);
+  const now = Date.now(), days = (n: number) => now + n * 86_400_000;
+  // No course names the file any more; a notebook made from it does.
+  const notebook = (deleted: 0 | 1, hlc: string) => store.sync({ since: 0, events: [], changes: [
+    { id: "nb", kind: "notebook", notebookId: "nb", parentId: "", data: { title: "Week 1" }, hlc, deleted },
+    { id: "p1", kind: "section", notebookId: "nb", parentId: "", data: { order: 1, pdf: { documentId: id, page: 1 } }, hlc: `${now}-0001-ipad`, deleted: 0 },
+  ] });
+  notebook(0, `${now}-0001-ipad`);
+  const call = <T,>(op: string, args?: unknown) => t.op<T>("files", op, args);
+  const sweep = (day: number) => { t.setNow(days(day)); return sweepPdfs(r2 as unknown as R2Bucket, call); };
+  expect(await sweep(31)).toBe(0);
+  // Still used, so the pages aren't searched again until 30 days on.
+  expect(await t.op("files", "unreachable", { limit: 20 })).toEqual([]);
+  // Deleted, but Recently deleted can still bring it back; then it can't.
+  notebook(1, `${days(50)}-0001-ipad`);
+  expect(await sweep(62)).toBe(0);
+  expect(await sweep(93)).toBe(1);
+  expect(r2.objects.size).toBe(0);
+});
+
 it("doesn't restart a kept PDF's upload while a sweep is deleting it", async () => {
   const { t, r2 } = setup();
   const id = "local-swept";

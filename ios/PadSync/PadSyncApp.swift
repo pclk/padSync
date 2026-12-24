@@ -233,6 +233,8 @@ final class AppModel {
         }
         setNotebook(nil)
         sourceCourse = nil
+        for course in courses.values { course.cancel() }
+        courses = [:]
         shellRequest = nil
         routeNotice = nil
         voiceRequested = false
@@ -423,6 +425,10 @@ final class AppModel {
     enum ShellRequest: Equatable { case cards, capture, today, library }
     var shellRequest: ShellRequest?
     var sourceCourse: CourseOffline?
+    /// Opened once Sources has closed.
+    @ObservationIgnored private var openAfterSources: String?
+    /// One per course, so a download goes on while you're in a notebook and shows when you're back.
+    @ObservationIgnored private var courses: [String: CourseOffline] = [:]
     /// A shortcut asked capture to start recording a voice note (CaptureScreen takes it once).
     var voiceRequested = false
     /// Why a link can't open here (a Mac-only page): shown once, then cleared.
@@ -461,7 +467,7 @@ final class AppModel {
         case "/sources" where query["tool"] == nil:
             guard let id = query["course"], !id.isEmpty else { routeNotice = "Choose a course in Library to open Sources."; return }
             setNotebook(nil)
-            sourceCourse = CourseOffline(courseId: id, database: database, sync: sync)
+            sourceCourse = course(id)
         case "/cards":
             if let deck = query["notebook"] { cards.deck = deck }
             setNotebook(nil)
@@ -487,6 +493,35 @@ final class AppModel {
             let made = await importer.run(urls, folder: folder, asBook: asBook)
             if made.count == 1 { open(notebook: made[0]) }
         }
+    }
+
+    func course(_ id: String) -> CourseOffline {
+        if let course = courses[id], course.database === database { return course }
+        let course = CourseOffline(courseId: id, database: database, sync: sync)
+        courses[id] = course
+        return course
+    }
+
+    /// Makes a notebook in the course from each of its PDFs, and opens it when there's just one.
+    func makeNotebooks(from files: [CourseSource], in course: CourseOffline) async -> [String] {
+        let made = await importer.run(files, folder: course.courseId, fetch: course.fetchFile)
+        await course.inspect()
+        // Not over another notebook you've opened since.
+        if made.count == 1, sourceCourse != nil || openNotebook == nil { openFromSources(made[0]) }
+        return made
+    }
+
+    /// Opens a notebook from the Sources screen, which has to close first.
+    func openFromSources(_ id: String) {
+        guard sourceCourse != nil else { return open(notebook: id) }
+        openAfterSources = id
+        sourceCourse = nil
+    }
+
+    func sourcesClosed() {
+        guard let id = openAfterSources else { return }
+        openAfterSources = nil
+        open(notebook: id)
     }
 
     /// Notebooks whose handwriting contains `term` (HandwritingIndex), for library search.
@@ -727,7 +762,7 @@ struct RootView: View {
                     .id(route.id)
             }
             .preferredColorScheme(theme.scheme)
-            .fullScreenCover(item: $model.sourceCourse) { course in
+            .fullScreenCover(item: $model.sourceCourse, onDismiss: { model.sourcesClosed() }) { course in
                 CourseSourcesView(course: course)
             }
             .onOpenURL { url in

@@ -114,6 +114,8 @@ Keep the page available for Pencil input, PDF annotation, problem solving and
 reading with margin notes. Use compact tool menus and gestures so the student's
 hand can move across the page. Publish the current position for following.
 A lasso selection can go to the Mac's active chat with a preset or voice prompt.
+Let the student choose which course files to download, and turn a PDF into a
+notebook to write on, with the Mac off.
 
 ### iPhone
 

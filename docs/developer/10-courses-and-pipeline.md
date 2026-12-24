@@ -164,7 +164,8 @@ PDF smaller than 50,000,000 bytes from the default course directory. A rename
 keeps the same server copy. A replacement gets a new one after the next scan.
 This works before processing and does not create a notebook.
 
-On iPad, choose **Library → course → Sources** to read originals.
+On iPad, choose **Library → course → Sources** to read originals, download the
+ones you pick and make notebooks from PDFs.
 The iPad and browser use the shared PDF when available. Other files and
 PDFs awaiting upload use the bridge's file server with a lecture ticket.
 The browser can display PDFs, Markdown with maths and course links,

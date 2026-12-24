@@ -213,17 +213,30 @@ difference between hiding an attempt and deleting its strokes.
 ## Courses on the iPad
 
 Open a course in **Library** and tap **Sources**. Search by file or folder,
-or choose **PDFs**. Quick Look opens the whole document. The first time
-you open a shared PDF, the app saves it for offline use. **Requires Mac**
-marks files that need the bridge, including recordings and larger PDFs.
-See `ios/PadSync/Library/CourseSourcesView.swift`.
+or show only **PDFs** or what's **Downloaded**. Quick Look opens the whole document.
+Opening a document also saves it here. **Requires Mac** marks files that
+come from the bridge, including recordings and larger PDFs. See
+`ios/PadSync/Library/CourseSourcesView.swift`.
 
-**Download for offline** includes each scanned PDF under 50 MB, even if the
-whole course exceeds 50 MB. Identical files download once.
-`ios/PadSync/Library/CourseOffline.swift` inspects local rows, PDF files and
-layout revisions. Download syncs first and fetches missing files. Cancelling
-keeps completed downloads. Inspect the named missing items before retrying.
-Forgetting a course's offline status leaves stored PDFs available for eviction.
+**Choose what to download.** Tap the arrow beside a file. For several, tap
+**Choose downloads** on the course, or **Select** in Sources, then tick files or a
+whole folder. Nothing else comes with them. A downloaded recording or large PDF
+opens without the Mac. **Remove download** frees the space.
+**Download notebooks** is separate. It gets the PDFs the course's notebooks are
+drawn on and their page layouts.
+
+`ios/PadSync/Library/CourseOffline.swift` keeps the choice in this device's meta
+and compares it with the files it holds. A chosen file that fails, or that the
+Mac has since replaced, is listed as missing. Cancelling keeps completed
+downloads. Identical files download once. A course downloaded before files
+could be chosen keeps the files it already has.
+
+**Make a notebook from a course PDF.** On iPad, choose **New notebook** in the file's
+**…** menu, in the open document, or after ticking several PDFs (one notebook each).
+It gets one page per PDF page, in the course's folder. `Importer.swift` draws the
+pages on the downloaded copy, under the same `source-` id, so this works offline
+and uploads nothing twice. A PDF of 50 MB or more is uploaded as the notebook's
+own copy, which needs a connection. A file stays downloaded while a notebook is drawn on it.
 
 **Preview study pages** reads changes from the job's [[workspace]]. During an
 active run you can request a week next, add instructions, and approve or hold

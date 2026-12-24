@@ -123,6 +123,16 @@ async function discard(ctx: ApiContext, bucket: R2Bucket, row: StoredPdf) {
   await ctx.room("files", "forget", { ids: [row.id] });
 }
 
+/** Which of these PDFs a notebook's pages are drawn on, counting notebooks Recently deleted can restore. */
+function drawnOn(room: RoomContext, ids: string[]) {
+  if (!ids.length) return new Set<string>();
+  return new Set(room.sql.exec<{ id: string }>(
+    `select distinct json_extract(s.data, '$.pdf.documentId') as id from entities s
+       join entities n on n.id = s.notebook_id and n.kind = 'notebook'
+     where s.kind = 'section' and json_extract(s.data, '$.pdf.documentId') in (${ids.map(() => "?").join(", ")})
+       and (n.deleted = 0 or cast(substr(n.hlc, 1, 13) as integer) >= ?)`, ...ids, room.now() - 30 * DAY).toArray().map(r => r.id));
+}
+
 const importRow = z.object({
   id: z.string().regex(/^[a-zA-Z0-9_-]{1,100}$/), notebookId: z.string(), key: z.string().min(1), name: z.string(),
   size: z.number().int(), pageCount: z.number().int(), sha256: z.string(), createdAt: z.string(),
@@ -196,7 +206,8 @@ export const files: Area = {
      * starts with when it was deleted (ms). A room with no notebooks at all is new or not yet
      * imported, not proof that every notebook is gone, so then only abandoned uploads count.
      * A source copy belongs to all live courses with that fingerprint. Compute the set once
-     * per sweep, and keep the originals of courses still in Recently deleted.
+     * per sweep, and keep the originals of courses still in Recently deleted. A notebook can be
+     * drawn on one too: `claimUnreachable` looks for that before it takes any.
      */
     unreachable(room: RoomContext, a: { limit: number }) {
       const now = room.now();
@@ -209,7 +220,7 @@ export const files: Area = {
                and cast(substr(e.hlc, 1, 13) as integer) < ?))
            or (p.ready in (${PDF_PENDING}, ${PDF_READY}) and p.id not glob 'source-*' and p.created_at < ? and not exists (select 1 from entities e where e.id = p.notebook_id)
                and exists (select 1 from entities e where e.kind = 'notebook'))
-           or (p.ready = ${PDF_READY} and p.id glob 'source-*' and p.created_at < ?
+           or (p.ready = ${PDF_READY} and p.id glob 'source-*' and p.created_at < ? and p.state_at < ?
                and p.sha256 not in (
                  select coalesce(json_extract(s.data, '$.fingerprint'), '') from entities s
                  join entities f on f.id = s.notebook_id and f.kind = 'folder'
@@ -218,13 +229,18 @@ export const files: Area = {
                    and (f.deleted = 0 or cast(substr(f.hlc, 1, 13) as integer) >= ?)
                ))
          order by p.created_at limit ?`, now - STUCK, now - DAY, now - DAY, now - 30 * DAY, now - 30 * DAY,
-        now - 30 * DAY, now - 30 * DAY, a.limit).toArray().map(toPdf);
+        now - 30 * DAY, now - 30 * DAY, now - 30 * DAY, a.limit).toArray().map(toPdf);
     },
     /** `unreachable`, each marked deleting in the same transaction, so nothing completes them meanwhile.
      *  Stuck deletes (a sweep or abort that stopped half way) are picked up again. */
     claimUnreachable(room: RoomContext, a: { limit: number }) {
       return room.transaction(() => {
-        const rows = files.ops!.unreachable(room, a) as StoredPdf[];
+        const found = files.ops!.unreachable(room, a) as StoredPdf[];
+        // A course PDF outlives its course file while a notebook is drawn on it. Finding that out reads
+        // every page, so one that is still used isn't looked at again for 30 days.
+        const used = drawnOn(room, found.filter(r => r.ready && r.id.startsWith("source-")).map(r => r.id));
+        for (const id of used) room.sql.exec("update notebook_pdfs set state_at = ? where id = ?", room.now(), id);
+        const rows = found.filter(r => !used.has(r.id));
         for (const r of rows) room.sql.exec("update notebook_pdfs set ready = ?, state_at = ? where id = ?", PDF_DELETING, room.now(), r.id);
         // `ready` stays as it was (a finished PDF has no upload to abort); the state is now deleting.
         return rows.map((r) => ({ ...r, state: "deleting" as const }));

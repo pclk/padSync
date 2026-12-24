@@ -82,12 +82,37 @@ final class ShellUITests: XCTestCase {
         folder.tap()
         let sources = app.buttons["course-sources"]
         XCTAssertTrue(sources.waitForExistence(timeout: 10))
+        func shot(_ name: String) {
+            Thread.sleep(forTimeInterval: 0.6)
+            let picture = XCTAttachment(screenshot: app.screenshot())
+            picture.name = name
+            picture.lifetime = .keepAlways
+            add(picture)
+        }
+        shot("course")
         sources.tap()
-        let slide = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Slides.pdf' AND label CONTAINS 'Available offline'")).firstMatch
+        let slide = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Slides.pdf' AND label CONTAINS 'Downloaded'")).firstMatch
         XCTAssertTrue(slide.waitForExistence(timeout: 10))
         slide.tap()
         XCTAssertTrue(app.navigationBars["Slides.pdf"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.descendants(matching: .any)["source-preview"].waitForExistence(timeout: 10))
+        app.navigationBars["Slides.pdf"].buttons.firstMatch.tap()
+
+        // Choose files: this one is here already, so it can be removed or written on.
+        let select = app.buttons["sources-select"]
+        XCTAssertTrue(select.waitForExistence(timeout: 10))
+        shot("sources")
+        select.tap()
+        let tick = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Slides.pdf'")).firstMatch
+        XCTAssertTrue(tick.waitForExistence(timeout: 5))
+        tick.tap()
+        shot("choose-files")
+        XCTAssertTrue(tick.isSelected)
+        XCTAssertFalse(app.buttons["sources-download"].isEnabled)
+        app.buttons["New notebook"].firstMatch.tap()
+        // Sources closes and the notebook opens to write on.
+        XCTAssertTrue(app.buttons["notebook.contents"].waitForExistence(timeout: 15))
+        shot("notebook")
     }
 
     @MainActor
