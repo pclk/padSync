@@ -612,6 +612,48 @@ describe("course jobs", () => {
     expect(inFlight()).toEqual([]);
   });
 
+  it("reviews a revised lesson, goes back when it's discarded or cancelled, and says what a rewrite takes", async () => {
+    const { nativeSources } = await import("@/lib/mac-sources");
+    const { id: courseId } = await makeCourse("LinAlg");
+    const save = async (course: object) => {
+      const row = (await db.entities.get(courseId)) as FolderEntity;
+      await putEntities([{ ...row, data: { ...row.data, course: { ...row.data.course!, ...course } } }]);
+    };
+    await save({ concepts: [{ id: "C1", label: "Vectors", week: 1 }, { id: "C1.10", label: "Projections", parent: "C1" }] });
+    const pages = (text: string) => [{ doc: "linalg/w01/reference", week: 1, kind: "reference" as const, title: "LinAlg · Week 1 Lesson", solutions: {},
+      html: `<section data-concept="C1.10"><h2>Projections</h2><p>${text}</p></section>` }];
+    const counts = (input: number, output: number) => ({ input, output, calls: 1 });
+    const result = (text: string, more: Partial<PipelineResult> = {}): PipelineResult => ({ ...proposal([]), step: "pages", proposal: undefined, pages: pages(text), ...more });
+    const usage = { ...counts(200_000, 80_000), reported: 3, phases: { write: counts(57_000, 48_000), check: counts(70_000, 10_000), outline: counts(100_000, 32_000) } };
+
+    const first = await startPipeline((await db.entities.get(courseId)) as FolderEntity, "pages", { weeksToRender: [1], commentary: true });
+    finish(first, result("First.", { tokenUsage: usage }));
+    await pollCourseJobs();
+    expect(await courseNotebooks(courseId)).toHaveLength(1);
+    const status = async () => await nativeSources({ courseId, op: "status" }) as { lessons: unknown[]; queue: { id: string }[] };
+    expect((await status()).lessons).toEqual([{ id: "1", week: 1, topics: [{ id: "C1", label: "Vectors" }, { id: "C1.10", label: "Projections" }],
+      usage: "Expect about 185k tokens, which is what Week 1 used last time.", textbook: "Choosing the textbook parts again adds about 132k tokens." }]);
+
+    // Nothing of yours is on the page, and it still waits for you.
+    const revised = await nativeSources({ courseId, op: "revise", week: 1, section: "C1.10", note: " Simpler " }) as string;
+    expect(posted.at(-1)!.pipeline).toMatchObject({ weeksToRender: [1], commentary: true, revise: { instruction: "Simpler", concepts: ["C1.10"] } });
+    finish(revised, result("Simpler.", { change: "revise", tokenUsage: { ...usage, phases: { write: counts(10, 10) } } }));
+    await pollCourseJobs();
+    expect((await status()).queue.map((q) => q.id)).toEqual([revised]);
+    await nativeSources({ courseId, op: "discard", jobId: revised });
+    expect((await status()).queue).toEqual([]);
+
+    const rewritten = await nativeSources({ courseId, op: "scratch", week: 1, textbook: true }) as string;
+    expect(posted.at(-1)!.pipeline).toMatchObject({ rewrite: { textbook: true }, discarded: [revised] });
+    await cancelCourseJob(rewritten);
+    await nativeSources({ courseId, op: "render", week: 1 });
+    expect(posted.at(-1)!.pipeline).toMatchObject({ discarded: [revised, rewritten] });
+    expect(posted.at(-1)!.pipeline).not.toHaveProperty("revise");
+    // A revision's few tokens don't pass for what a lesson takes.
+    expect(stored(courseKeys(courseId).lessonUsage)).toEqual({ 1: { lesson: 185_000, textbook: 132_000 } });
+    await expect(nativeSources({ courseId, op: "revise", week: 1, note: " " })).rejects.toThrow("Say what to change");
+  });
+
   it("applies a processed result once, however many polls see it finish", async () => {
     const a = await makeCourse("CS2040S");
     writeValue(courseKeys(a.id).workflow,{...defaultWorkflow, mode:"manual"});

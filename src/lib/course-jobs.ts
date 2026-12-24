@@ -5,7 +5,7 @@ import { courseWarnings } from "./course-warnings";
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { defaultPlan, handwritingSettings, isTextbook, learningSettings, inLectureGroup, selectedTopics, skippedBooks, sourceSelection, syllabusKey } from "./source-plan";
 import { DEFAULT_PROCESSING, processingFor, type Processing } from "./course-processing";
-import { describeEstimate, estimateRun } from "./pipeline-estimate";
+import { describeEstimate, estimateRun, lessonUsage, type LessonUsage } from "./pipeline-estimate";
 import { effectiveModels, modelChoiceFor, refreshPipelineModels, savePipelineModels, singleModel, taskSettings, validateModels,
   type CourseModelOption, type CourseSelection, type ModelEdit } from "./course-models";
 import { taskModel } from "./task-models";
@@ -13,7 +13,7 @@ import { db, deviceKind, getMeta } from "./db";
 import { progressLines, runFraction, type PipelineProgress } from "./pipeline-progress";
 export { runFraction } from "./pipeline-progress";
 import { readWorkspace, type Controls } from "./pipeline-workspace";
-import { planPage, writePagePlan, applyResult, applySummary, parseResult, pipelineJobBody, requestPipeline, weeksWithInk, type ApplySummary, type ReadingReceipt, type PipelineResult, type PipelineStep } from "./pipeline";
+import { planPage, writePagePlan, applyResult, applySummary, parseResult, patchCourse, pipelineJobBody, requestPipeline, weeksWithInk, type ApplySummary, type ReadingReceipt, type PipelineResult, type PipelineStep } from "./pipeline";
 import { courseNotebooks, courseSources, downloadSummary, parseScanJob, requestScan, scanJobBody, saveScan, summary } from "./sources";
 import { cardStates, liveCards } from "./cards";
 import { courseStudy } from "./study";
@@ -79,6 +79,8 @@ export interface CourseJob {
   weekScope?: number[];
   receipts?: ReadingReceipt[];
   processing?: Processing;
+  /** Revising a week's lesson, or writing it again from nothing (src/lib/lesson-changes.ts). */
+  change?: PipelineResult["change"];
 }
 
 /** At most this many jobs follow each other on their own before waiting for you. */
@@ -136,6 +138,12 @@ export const LABELS: Record<CourseJobKind, { running: string; done: string; fail
   pages: { running: "Updating page layout", done: "Page layout updated", failed: "Could not update the page layout" },
 };
 
+const CHANGES: Record<NonNullable<CourseJob["change"]>, (typeof LABELS)[CourseJobKind]> = {
+  revise: { running: "Revising the lesson", done: "Lesson revised", failed: "Could not revise the lesson" },
+  rewrite: { running: "Rewriting the lesson", done: "Lesson rewritten", failed: "Could not rewrite the lesson" },
+};
+export const jobLabels = (job: Pick<CourseJob, "kind" | "change">) => (job.change ? CHANGES[job.change] : LABELS[job.kind]);
+
 // ── Stored values: per-course results the panels show ────────────────────────────────────────
 
 /** Keys a course's results live under; the same keys the panels used before this module. */
@@ -159,6 +167,8 @@ export const courseKeys = (courseId: string) => ({
   notes: `padsync.course.notes.${courseId}`,
   /** The course's latest pipeline runs, newest first, so their AI steps can be looked at again (src/lib/run-steps.ts). */
   runs: `padsync.pipeline.runs.${courseId}`,
+  /** Tokens each week's lesson took to write (src/lib/pipeline-estimate.ts), for the cost of writing it again. */
+  lessonUsage: `padsync.pipeline.lessonUsage.${courseId}`,
 });
 
 export type PendingReview = { jobId: string; result: PipelineResult };
@@ -204,6 +214,15 @@ export async function removeReview(courseId: string, jobId: string) {
   });
 }
 
+/** A revised or rewritten lesson you don't want. The Mac saved it before you saw it, so it is told to go on from the one before. */
+export async function dropChange(courseId: string, jobId: string) {
+  await patchCourse(courseId, (c) => ({
+    ...c, discarded: [...(c.discarded ?? []).filter((id) => id !== jobId), jobId].slice(-30),
+    // The topic it was for goes back on the list of pages to improve.
+    ...(c.writingNotes ? { writingNotes: Object.fromEntries(Object.entries(c.writingNotes).filter(([, n]) => n.job !== jobId)) } : {}),
+  }));
+}
+
 export function useReviewQueue(courseId: string) {
   // Dexie live queries are read-only, so run the one-time import outside them.
   useEffect(() => { void migrateReview(courseId); }, [courseId]);
@@ -222,6 +241,7 @@ export interface RunRecord {
   summary?: string;
   model?: Processing["model"];
   tokenUsage?: PipelineResult["tokenUsage"];
+  change?: CourseJob["change"];
 }
 
 export const MAX_RUNS = 6;
@@ -558,6 +578,7 @@ export async function startPipeline(folder: FolderEntity, step: PipelineStep, ex
   if (step === "concepts") writeValue(courseKeys(folder.id).proposal, null);
   const job: CourseJob = { id, courseId: folder.id, code: folder.data.course?.code ?? folder.data.name, kind: step, processing, workflow, review, weekScope:extra.weekScope, receipts:extra.receipts, at: Date.now(), ...(count !== undefined ? { count } : {}), ...(opts.chain ? { chain: opts.chain } : {}) };
   if (opts.fromPhone) job.fromPhone = true;
+  if (extra.revise || extra.rewrite) job.change = extra.revise ? "revise" : "rewrite";
   if (opts.request) {
     const body = pipelineJobBody(folder, sources, step, extra, {}, processing.model);
     if (opts.direct && step === "process") body.question = "Process selected files for " + job.code;
@@ -571,7 +592,7 @@ function add(job: CourseJob) {
   writeValue(courseKeys(job.courseId).notes, null);
   if (job.kind !== "scan") {
     const key = courseKeys(job.courseId).runs;
-    writeValue<RunRecord[]>(key, [{ jobId: job.id, kind: job.kind, at: job.at, model: job.processing?.model }, ...read<RunRecord[]>(key, []).filter((r) => r.jobId !== job.id)].slice(0, MAX_RUNS));
+    writeValue<RunRecord[]>(key, [{ jobId: job.id, kind: job.kind, at: job.at, model: job.processing?.model, ...(job.change ? { change: job.change } : {}) }, ...read<RunRecord[]>(key, []).filter((r) => r.jobId !== job.id)].slice(0, MAX_RUNS));
   }
   setJobs([...jobs().filter((j) => j.id !== job.id), job]);
   setProgress(job.id, { status: "queued" });
@@ -580,6 +601,8 @@ function add(job: CourseJob) {
 
 export async function cancelCourseJob(id: string) {
   cursors.delete(id);
+  const job = jobs().find((j) => j.id === id);
+  if (job?.change) await dropChange(job.courseId, id);
   setJobs(jobs().filter((j) => j.id !== id));
   progress.delete(id);
   await fetch(`/api/jobs/${encodeURIComponent(id)}/cancel`, { method: "POST" }).catch(() => {});
@@ -666,13 +689,14 @@ export function pipelineCompletionNotice(
 
 async function finish(job: CourseJob, done: ServerJob) {
   const keys = courseKeys(job.courseId);
-  const label = LABELS[job.kind];
+  const label = jobLabels(job);
   const result = job.kind !== "scan" && done.status === "done" ? parseResult(done) : null;
   if (job.kind !== "scan") {
     const summary = done.status === "done" ? done.output.split("\n")[0] : done.status === "cancelled" ? "Cancelled" : `Failed: ${done.error ?? "the Mac couldn't finish it"}`;
     writeValue<RunRecord[]>(keys.runs, read<RunRecord[]>(keys.runs, []).map((r) => (r.jobId === job.id ? { ...r, summary: summary.slice(0, 300), tokenUsage: result?.tokenUsage } : r)));
   }
   if (done.status !== "done") {
+    if (job.change) await dropChange(job.courseId, job.id);
     if (done.status === "cancelled") return;
     const error = done.error ?? "The Mac couldn't finish it.";
     writeValue(keys.notes, `${label.failed}: ${error}`);
@@ -776,9 +800,18 @@ async function finish(job: CourseJob, done: ServerJob) {
     return;
   }
   const reviews = done.control?.reviews ?? {};
+  const written = result.change === "revise" ? undefined : lessonUsage(result.tokenUsage, new Set(result.pages.map((p) => p.week)).size);
+  if (written) {
+    const known = read<Record<number, LessonUsage>>(keys.lessonUsage, {});
+    // A run that found part of a week already written says less than what the whole of it takes.
+    const most = (week: number): LessonUsage => result.change || !known[week] ? { ...written, textbook: written.textbook || (known[week]?.textbook ?? 0) }
+      : { lesson: Math.max(written.lesson, known[week].lesson), textbook: Math.max(written.textbook, known[week].textbook) };
+    writeValue(keys.lessonUsage, { ...known, ...Object.fromEntries(result.pages.map((p) => [p.week, most(p.week)])) });
+  }
+  if (result.change && result.pages.some((p) => reviews[p.doc] === "reject")) return await dropChange(job.courseId, job.id);
   result.pages = result.pages.filter(page => reviews[page.doc] !== "reject");
   const manual = read(keys.manual, false);
-  const waiting = result.pages.some(p => reviews[p.doc] === "hold" || (manual && reviews[p.doc] !== "approve"));
+  const waiting = result.pages.some(p => reviews[p.doc] === "hold" || ((manual || !!result.change) && reviews[p.doc] !== "approve"));
   // A result changing what's already there (pages with ink, pages leaving, cards resting on them)
   // waits for the preview; one only adding things applies at once.
   const plan = await planCourseRefresh(job.courseId, job.id, result);
@@ -826,7 +859,7 @@ async function publishNew(job: CourseJob, since: number, delta: Awaited<ReturnTy
   const snapshots = since && delta.control?.reviews ? (await readWorkspace(job.id)).snapshots : delta.snapshots;
   for (const s of snapshots) {
     const choice = control?.reviews?.[s.page.doc];
-    if (choice === "reject" || choice === "hold" || (manual && choice !== "approve")) continue;
+    if (choice === "reject" || choice === "hold" || ((manual || job.change) && choice !== "approve")) continue;
     if (s.page.onlySection || s.state !== "ready" || !freshJobs().some(j => j.id === job.id)) continue;
     const plan = await planPage(job.courseId, s.page, undefined, job.id);
     if (!plan?.create) continue;
@@ -858,7 +891,7 @@ export async function pollCourseJobs() {
           if (s) await finish(job, s);
         } catch (e) {
           writeValue(courseKeys(job.courseId).notes, (e as Error).message);
-          showNotice({ tone: "error", message: `${job.code}: ${LABELS[job.kind].failed.toLowerCase()}`, href: sourcesHref(job.courseId), action: "See why" });
+          showNotice({ tone: "error", message: `${job.code}: ${jobLabels(job).failed.toLowerCase()}`, href: sourcesHref(job.courseId), action: "See why" });
         }
         setJobs(freshJobs().filter((j) => j.id !== job.id));
         cursors.delete(job.id);

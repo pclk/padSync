@@ -778,6 +778,7 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
     const cal = cfg.calendar;
     const uvBin = (cfg.speech && cfg.speech.uvBin) || undefined;
     const result = await runPipeline(req, {
+      jobId: job.id,
       controls,
       resumedJobCreatedAt: restored && job.createdAt ? Date.parse(job.createdAt) : undefined,
       fileFailures: (list, accepting) => {

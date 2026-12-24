@@ -37,5 +37,8 @@ describe("struggle", () => {
     const folder = { id: "f", data: { name: "CS1231S", course: { ...course, writingNotes: { "C5.1": { note: "hard: overlap", at: 1 } } } } } as unknown as FolderEntity;
     expect(pipelineRequest(folder, [], "pages").notes).toEqual({ "C5.1": "hard: overlap" });
     expect(pipelineRequest({ ...folder, data: { ...folder.data, course } } as FolderEntity, [], "pages")).not.toHaveProperty("notes");
+    // One a revision has already answered is in the saved lesson, and isn't sent to have it written again.
+    const revised = { ...course, writingNotes: { "C5.1": { note: "hard: overlap", at: 1, job: "j" } } };
+    expect(pipelineRequest({ ...folder, data: { ...folder.data, course: revised } } as FolderEntity, [], "pages")).not.toHaveProperty("notes");
   });
 });

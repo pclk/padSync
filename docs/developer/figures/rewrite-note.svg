@@ -1,10 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1440" height="680" viewBox="0 0 720 340" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" stroke-linecap="round" stroke-linejoin="round">
-<title>Why does a targeted rewrite persist?</title>
-<desc>Rewrite saves a concept note on the course. Later jobs use it with the original sources until Undo rewrite removes the note.</desc>
+<title>How does a section get easier to follow?</title>
+<desc>Revise sends what was hard with the saved section. Only the blocks that need it change, and Undo revision goes back to the section before.</desc>
 <defs><pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="8" cy="8" r="0.85" fill="#d4dfea"/></pattern></defs>
 <rect x="0" y="0" width="720" height="340" rx="0" fill="#f3f6fb" stroke="none"/>
 <rect x="0" y="0" width="720" height="340" rx="0" fill="url(#dots)" stroke="none"/>
-<text x="25" y="38" text-anchor="start" font-size="23" font-weight="700" fill="#192d4c">Why does a targeted rewrite persist?</text>
+<text x="25" y="38" text-anchor="start" font-size="23" font-weight="700" fill="#192d4c">How does a section get easier to follow?</text>
 <text x="694" y="37" text-anchor="end" font-size="14" font-weight="700" fill="#285bb4" font-family="Menlo, Consolas, monospace">struggle.ts</text>
 <path d="M26 56H694" stroke="#cbd9e9" stroke-width="1" fill="none"/>
 <rect x="24" y="84" width="200" height="170" rx="9" fill="#ffffff" stroke="#cbd9e9"/>
@@ -17,16 +17,16 @@
 <rect x="260" y="84" width="200" height="170" rx="9" fill="#ffffff" stroke="#cbd9e9"/>
 <circle cx="360" cy="119" r="17" fill="#6247af"/>
 <text x="360" y="125" text-anchor="middle" font-size="17" font-weight="600" fill="#ffffff">2</text>
-<text x="360" y="167" text-anchor="middle" font-size="18" font-weight="700" fill="#6247af">Course note</text>
-<text x="360" y="201" text-anchor="middle" font-size="16" font-weight="500" fill="#192d4c">Save the difficulty</text>
-<text x="360" y="223" text-anchor="middle" font-size="16" font-weight="500" fill="#192d4c">for this concept</text>
+<text x="360" y="167" text-anchor="middle" font-size="18" font-weight="700" fill="#6247af">Revision</text>
+<text x="360" y="201" text-anchor="middle" font-size="16" font-weight="500" fill="#192d4c">Send what was hard</text>
+<text x="360" y="223" text-anchor="middle" font-size="16" font-weight="500" fill="#192d4c">and the saved section</text>
 <path d="M465 169 H489 m-7 -6 l7 6 -7 6" stroke="#6247af" stroke-width="2.4" fill="none"/>
 <rect x="496" y="84" width="200" height="170" rx="9" fill="#ffffff" stroke="#cbd9e9"/>
 <circle cx="596" cy="119" r="17" fill="#087568"/>
 <text x="596" y="125" text-anchor="middle" font-size="17" font-weight="600" fill="#ffffff">3</text>
-<text x="596" y="167" text-anchor="middle" font-size="18" font-weight="700" fill="#087568">Render week</text>
-<text x="596" y="201" text-anchor="middle" font-size="16" font-weight="500" fill="#192d4c">Rewrite the section</text>
-<text x="596" y="223" text-anchor="middle" font-size="16" font-weight="500" fill="#192d4c">and check its sources</text>
+<text x="596" y="167" text-anchor="middle" font-size="18" font-weight="700" fill="#087568">Review</text>
+<text x="596" y="201" text-anchor="middle" font-size="16" font-weight="500" fill="#192d4c">Only the new blocks</text>
+<text x="596" y="223" text-anchor="middle" font-size="16" font-weight="500" fill="#192d4c">change, once checked</text>
 <rect x="24" y="286" width="672" height="38" rx="8" fill="#192d4c" stroke="none"/>
-<text x="360" y="311" text-anchor="middle" font-size="16" font-weight="550" fill="#ffffff">Undo rewrite removes the note from future writing jobs.</text>
+<text x="360" y="311" text-anchor="middle" font-size="16" font-weight="550" fill="#ffffff">Undo revision goes back to the section before it.</text>
 </svg>

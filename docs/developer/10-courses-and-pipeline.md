@@ -561,6 +561,45 @@ The bridge selects passages again from the saved text and checks them against
 the approved topics. Other files keep their readings. **Render again** only
 rebuilds pages from existing evidence.
 
+### Revise, or rewrite from scratch
+
+A week's saved lesson can change in two ways. Both keep the readings of the files, and both
+wait in **Review changes** even when nothing of yours is on the page.
+
+**Revise** (`bridge/revise.ts`) changes only what you ask for, in the whole week or in one topic's
+section. The writer gets the saved lesson with its blocks numbered, your words and the slides. For
+one topic it gets only the slides filed under it and those its section cites. It sends back only
+the blocks that change, and only those are checked. Code puts them in their places:
+
+- Everything it didn't send stays word for word. The textbook's parts stay too.
+- A block is replaced by all of what was written for it, or not at all. If the new words cite
+  nothing or fail the check, the old block stays.
+- Nothing is taken out while another new part of the section failed.
+- When nothing changed, the job fails and says why, for example that the slides don't cover it.
+
+Revise needs a finished saved lesson for the same slides. Without one the job stops before it asks
+the model anything.
+
+**Rewrite from scratch** has every section of the week written and checked again, with nothing
+reused from the saved writing. Earlier revisions aren't carried over. A lecture whose rewrite fails
+keeps the lesson it had. The textbook's parts stay unless you tick **Choose the textbook parts
+again too**. The sheet shows the usage to expect first. That is what the same week took last time
+on this device, or another week when this one has no record (`rewriteForecast` in
+`src/lib/pipeline-estimate.ts`).
+
+| Where | What to use |
+| --- | --- |
+| Mac app, a week in **Pipeline** | **Revise lesson…** and **Rewrite from scratch…** under its pages |
+| Mac app, an open page | **Actions**: **Revise section…**, **Revise Week…**, **Rewrite Week… from scratch…** |
+| Browser | **Controls**: **Revise the lesson** and **Rewrite from scratch…** |
+| Course chat | `/revise 5 what to change` |
+
+The bridge saves a changed lesson before you see it. So the saved file also keeps the lesson it
+replaced, under the job's id (`bridge/kept.ts`), for the last few changes. If you discard the review,
+or cancel the job, its id goes on the course (`discarded`) with every later job, and the bridge
+goes on from the lesson before it. A job that the bridge does again after a restart starts from
+that lesson too.
+
 In Balanced and Learning-first, a dated file can supply evidence for approved
 topics that have no week. The bridge saves the file week with the evidence
 for later page rebuilds. The approved syllabus stays unchanged. In lecture
@@ -929,6 +968,8 @@ the solution beyond the quoted excerpt, its location and the source file identit
 
 Each lecture caches its checked sections together. A change to its images,
 layout, topic index, feedback, assessment or reviewer invalidates that entry.
+To change a saved lecture without writing all of it again, see
+[Revise, or rewrite from scratch](#revise-or-rewrite-from-scratch).
 A later week can reuse the first checked recall question for a topic without
 loading earlier slide images. A failed review leaves the affected writing
 eligible for another attempt.
@@ -1191,9 +1232,10 @@ as the notebook, scaled to fit. Drafts can change or disappear during checking.
 
 ### Custom pages and independent revisions
 
-In **Browse published notebooks**, select **Controls → Rewrite section** even
-after run history expires. Each job uses cached evidence, including for surveys
-and reviews. Jobs run serially per course and in parallel across courses.
+For a page you made yourself, select **Controls → Rewrite section** in **Browse
+published notebooks**, even after run history expires. On a Lesson or Overview the button is
+**Revise section**, which [revises the saved lesson](#revise-or-rewrite-from-scratch). Each job uses
+cached evidence, including for surveys and reviews. Jobs run serially per course and in parallel across courses.
 The submitting profile stores checked results by job ID in IndexedDB until
 **Review changes**. Applying a revision changes only its target and preserves
 the section ID, order, solution and ink.
@@ -1447,18 +1489,18 @@ Two more checks need a person's judgement first:
 
 ## Pages to improve
 
-![Rewrite saves a concept note on the course. Later jobs use it with the original sources until Undo rewrite removes the note.](figures/rewrite-note.svg)
+![Revise sends what was hard with the saved section. Only the blocks that need it change, and Undo revision goes back to the section before.](figures/rewrite-note.svg)
 
 **Study pages → Pages to improve** (`src/lib/struggle.ts`) counts each
 dialogue gap once, adds one for each open gap and one for each misconception.
 With at least three cards, add `10 × max(0, 0.6 − mean recall)`. Round the
 score to one decimal place.
 
-**Rewrite** saves the gap wording as a course note in the concept's evidence.
-Rendering the week rewrites and source-checks only that section. **How this
-section was made** records the change. Later jobs include the note until
-**Undo rewrite**. **Export for evaluation** supplies only scores, concept ids
-and numbers for `pipeline-eval compare --weights`.
+**Revise** sends the gap wording as a [revision](#revise-or-rewrite-from-scratch) of that topic's
+section. The course keeps the note with the job's id, so later jobs don't send it again. **Undo
+revision** goes back to the section before it, unless a later change was made on top. A note saved
+before revisions existed is still sent with every page job until you undo it. **Export for
+evaluation** supplies only scores, concept ids and numbers for `pipeline-eval compare --weights`.
 
 ## Diagnosing a missing page
 

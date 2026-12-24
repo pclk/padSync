@@ -14,6 +14,7 @@ import {
   startPipeline,
   writeValue,
   removeReview,
+  dropChange,
   type RunRecord,
 } from "./course-jobs";
 import { applyCourseRefresh, planCourseRefresh, planSignature } from "./course-refresh";
@@ -54,7 +55,8 @@ import { cardStates, liveCards } from "./cards";
 import { saveAssessment } from "./week-topics";
 import { courseWarnings } from "./course-warnings";
 import { studyTitle } from "./weekly-pages";
-import { courseStruggles, exportSignal, noteFor, setWritingNote, struggleLine } from "./struggle";
+import { courseStruggles, exportSignal, struggleLine } from "./struggle";
+import { improveTopic, lessonChoices, reviseLesson, rewriteLesson, undoImprove } from "./lesson-changes";
 import type { FolderEntity, HtmlSide } from "./types";
 
 interface NativeRequest {
@@ -73,6 +75,8 @@ interface NativeRequest {
   manual?: boolean;
   time?: string;
   week?: number;
+  /** scratch: choose the textbook's parts again too. */
+  textbook?: boolean;
   signature?: string;
   /** What the app has on screen (`selected.showing`), so an unchanged page isn't sent again. */
   showing?: string;
@@ -170,11 +174,7 @@ export async function nativeSources(r: NativeRequest) {
       if (r.op === "improve") {
         const s = struggles.find((s) => s.concept === r.section);
         if (!s || s.week == null) throw new Error("This topic has changed.");
-        await setWritingNote(id, s.concept, r.note === "undo" ? null : noteFor(s));
-        return await startPipeline((await db.entities.get(id)) as FolderEntity, "pages", {
-          weeksToRender: [s.week],
-          commentary: true,
-        });
+        return await (r.note === "undo" ? undoImprove : improveTopic)(folder, s);
       }
       return {
         topics: c.concepts,
@@ -215,9 +215,12 @@ export async function nativeSources(r: NativeRequest) {
         if (signature !== r.signature) throw new Error("The notebook changed. Preview the impact again.");
         await recordApplied(id, await applyCourseRefresh(plan, entry.result), entry.result);
       }
+      if (r.op === "discard" && entry.result.change) await dropChange(id, entry.jobId);
       await removeReview(id, entry.jobId);
       return;
     }
+    if (r.op === "revise") return await reviseLesson(folder, r.week!, r.note ?? "", r.section || undefined);
+    if (r.op === "scratch") return await rewriteLesson(folder, r.week!, !!r.textbook);
     if (r.op === "render" || r.op === "create") {
       if (!Number.isInteger(r.week)) throw new Error("Choose a week.");
       return await startPipeline(folder, "pages", {
@@ -319,6 +322,12 @@ export async function nativeSources(r: NativeRequest) {
     if (r.op === "rewrite") {
       const part = sections.find((x) => x.id === r.section);
       if (!match || !book || !part?.id || (!r.book && s?.state !== "ready")) throw new Error("Select a published section.");
+      // A page you made yourself is written from its brief. A lesson has saved writing to revise.
+      if (match[2] === "reference" || match[2] === "overview") {
+        const asked = r.note?.trim() || "Check and improve this section.";
+        return await reviseLesson(folder, Number(match[1]), match[2] === "overview" ? `On the Overview page: ${asked}` : asked,
+          c.concepts?.some((x) => x.id === part.id) ? part.id : undefined);
+      }
       return await startPipeline(folder, "pages", {
         weeksToRender: [Number(match[1])],
         commentary: true,
@@ -369,6 +378,7 @@ export async function nativeSources(r: NativeRequest) {
       manual: read(k.manual, false),
       assessment: c.assessment ?? "",
       queue: queue.map((q) => ({ id: q.jobId, title: q.result.pages[0] ? studyTitle(q.result.pages[0]) : "Course material" })),
+      lessons: lessonChoices(folder, books.map((b) => b.data.doc)).map((l) => ({ id: String(l.week), ...l })),
       books: books.map((b) => ({ id: b.id, title: studyTitle(b.data) })),
       pages: snapshots.map((v) => ({
         id: v.page.doc,

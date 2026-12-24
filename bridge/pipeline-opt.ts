@@ -169,9 +169,10 @@ export function buildDirectJsonPrompt(
 export function validExtraction(value: unknown, phase?: RunPhase, images?: string[]) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   if (phase === "plan") return ("files" in value && Array.isArray(value.files)) || ("weeks" in value && Array.isArray(value.weeks));
-  if (phase === "write") return ("requests" in value && Array.isArray(value.requests)) ||
-    Object.entries(value).some(([id,section])=>Array.isArray(section?.body) && (/^C\d+(?:\.\d+)*$/.test(id) ||
-      /^R[1-9]\d*$/.test(id)));
+  // A revision can be a sentence taken out, or a note saying the sources don't have what was asked.
+  if (phase === "write") return ("requests" in value && Array.isArray(value.requests)) || ("note" in value && typeof value.note === "string") ||
+    Object.entries(value).some(([id,section])=>(/^C\d+(?:\.\d+)*$/.test(id) || /^R[1-9]\d*$/.test(id)) && !!section && typeof section === "object" &&
+      (["body","recall","remove","removeRecall"].some(k=>Array.isArray(section[k])) || ["preview","prequestion","watch","title"].some(k=>!!section[k])));
   if (phase === "summary") return ["summary","why","oneIdea"].some(k=>Object.hasOwn(value,k));
   if (phase === "check") return "reject" in value && Array.isArray(value.reject);
   if (phase === "coverage") return "gaps" in value && Array.isArray(value.gaps);

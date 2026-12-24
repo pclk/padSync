@@ -141,6 +141,9 @@ describe("lean single-turn Claude pipeline mode", () => {
     expect(canDirectJson("codex", false, { "inventory.json": "{}" }, [], "plan")).toBe(true);
     expect(canDirectJson("codex", false, { "coverage.json": "{}" }, [], "coverage")).toBe(true);
     expect(validExtraction({ files: [] }, "plan")).toBe(true);
+    // A revision may only take something out, or say why it can't be done.
+    for (const reply of [{ R1: { remove: [2] } }, { "C2.1": { preview: { text: "First." } } }, { note: "Not in the slides." }]) expect(validExtraction(reply, "write")).toBe(true);
+    for (const reply of [{}, { R1: {} }, { R1: null }, { page: { body: [] } }]) expect(validExtraction(reply, "write")).toBe(false);
     expect(validExtraction({ weeks: [] }, "plan")).toBe(true);
     expect(validExtraction({ gaps: [] }, "coverage")).toBe(true);
     expect(validExtraction({ gaps: [] }, "plan")).toBe(false);

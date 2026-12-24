@@ -376,6 +376,13 @@ export async function pickFromBook(o: {
   outcome?: StepOutcome;
   /** Past the run's writing time: only what is already kept. */
   cacheOnly?: boolean;
+  /**
+   * What earlier runs picked, whatever they were asked. A revised lesson words what it lacks
+   * differently, and the parts already chosen for these sections still fit it. `again`: choose
+   * afresh, and use them only if that fails.
+   */
+  earlier?: () => Promise<unknown[]>;
+  again?: boolean;
 }): Promise<BookPicks & { waiting: boolean }> {
   const shown = (page: number) => (o.lines.get(page) ?? []).flatMap((l, i) => (PIECES.test(l.t) ? [`${i}: ${l.t.slice(0, 160)}`] : [])).join("\n");
   const parts = o.matches.map(({ section: s, shared }) => ({
@@ -399,23 +406,35 @@ export async function pickFromBook(o: {
     const about = o.concepts.map((c) => ({ id: c.id, label: c.label, missing: c.missing ?? [] }));
     const key = hash([BOOK_VERSION, about, call.map((p) => p.json)]);
     const given = { concepts: new Set(o.concepts.map((c) => c.id)), sections: call.map((p) => p.section), lines: o.lines };
-    let got = await o.load(key);
+    // The kept answer to these sections for these concepts is the one most of whose lines are here.
+    const fitting = async () => (await o.earlier?.() ?? []).filter((x) => ((x as { book?: string }).book ?? o.book.id) === o.book.id).map((x) => {
+      const { picks, pages } = checkPicks(x, given);
+      return { x, n: picks.length + pages.length };
+    }).reduce<{ x?: unknown; n: number }>((best, x) => (x.n > best.n ? x : best), { n: 0 }).x;
+    let got = o.again ? undefined : await o.load(key);
+    if (!got && !o.again && (got = await fitting())) await o.save(key, got);
     if (!got) {
       if (o.cacheOnly) { out.waiting = true; continue; }
       const names = call.map((p) => (/^\d/.test(p.section.id) ? `§${p.section.id}` : p.section.title)).join(", ");
       const label = `${o.label}: pick from ${bookName(o.book.name).slice(0, 40)}, ${names}`;
       o.progress?.(`${o.label}: textbook ${names}${calls.length > 1 ? ` (${i + 1}/${calls.length})` : ""}`);
-      got = await o.agent({
-        label, phase: "outline", outFile: "book.json",
-        files: { "book-sections.json": JSON.stringify({ concepts: o.concepts, sections: call.map((p) => p.json) }) },
-        prompt: (dir) => bookPrompt(`${dir}/book-sections.json`),
-      });
-      const checked = checkPicks(got, given);
-      if (!checked.picks.length && !checked.pages.length && (got as { parts?: unknown[] } | null)?.parts?.length) throw new Error("none of its lines matched the book");
-      await o.save(key, got);
-      o.outcome?.(label, checked.picks.length
-        ? checked.picks.map((p) => `- **${p.concept}** ${p.kind}: ${p.title} (${p.from.map((s) => `PDF p. ${s.page}`).join(", ")})`).join("\n")
-        : "Nothing in these sections adds to the week's concepts.");
+      try {
+        got = await o.agent({
+          label, phase: "outline", outFile: "book.json",
+          files: { "book-sections.json": JSON.stringify({ concepts: o.concepts, sections: call.map((p) => p.json) }) },
+          prompt: (dir) => bookPrompt(`${dir}/book-sections.json`),
+        });
+        const checked = checkPicks(got, given);
+        if (!checked.picks.length && !checked.pages.length && (got as { parts?: unknown[] } | null)?.parts?.length) throw new Error("none of its lines matched the book");
+        await o.save(key, { ...(got as object | null), book: o.book.id });
+        o.outcome?.(label, checked.picks.length
+          ? checked.picks.map((p) => `- **${p.concept}** ${p.kind}: ${p.title} (${p.from.map((s) => `PDF p. ${s.page}`).join(", ")})`).join("\n")
+          : "Nothing in these sections adds to the week's concepts.");
+      } catch (e) {
+        got = o.again && (e as Error).message !== "cancelled" ? (await o.load(key)) ?? (await fitting()) : undefined;
+        if (!got) throw e;
+        o.outcome?.(label, `**Not used** (${(e as Error).message}). The parts chosen before stay.`);
+      }
     }
     const checked = checkPicks(got, given);
     // Sections meet on a page, so a later call may offer lines an earlier one took.

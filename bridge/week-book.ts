@@ -5,8 +5,9 @@
 // Erasable TypeScript only (see lib.ts).
 
 import { createHash } from "node:crypto";
-import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { keptWriting, type KeptWriting } from "./kept.ts";
 import { protectedSource } from "./source-library.ts";
 import { pairKey } from "./pairs.ts";
 import { clipPages, FOLDED_PICTURE, MIME, type PictureKind, type SentPicture } from "./pictures.ts";
@@ -165,6 +166,9 @@ export class CourseBooks {
     agent: AgentTask;
     /** Only what an earlier run picked. */
     cacheOnly?: boolean;
+    /** A revised or rewritten lesson keeps the parts chosen for it before ("keep") or gets them chosen afresh ("again"). */
+    parts?: "keep" | "again";
+    kept?: KeptWriting;
     /** The src that stands for a picture on the page (RunPictures.add). */
     add: (data: Uint8Array, mime: SentPicture["mime"]) => string;
     progress?: (s: string) => void;
@@ -172,6 +176,8 @@ export class CourseBooks {
   }): Promise<WeekBook | undefined> {
     const chosen = await this.match(o.texts, o.concepts.map((c) => c.label));
     if (!chosen.length) return undefined;
+    const saved = o.kept ?? keptWriting();
+    const folder = join(this.#work, "books", "picks");
     const out: WeekBook = { parts: new Map(), pages: new Map(), rest: [], used: [], waiting: false };
     let room = MOST_PAGES;
     for (const { found, book, matches: all } of chosen) {
@@ -195,11 +201,10 @@ export class CourseBooks {
       try {
         const got = await pickFromBook({
           book, matches, concepts: o.concepts, lines, agent: o.agent, label: o.label, progress: o.progress, outcome: o.outcome, cacheOnly: o.cacheOnly,
-          load: (key) => readJson(join(this.#work, "books", "picks", `${key}.json`)),
-          save: async (key, value) => {
-            await mkdir(join(this.#work, "books", "picks"), { recursive: true });
-            await writeFile(join(this.#work, "books", "picks", `${key}.json`), JSON.stringify(value));
-          },
+          load: (key) => saved.read(join(folder, `${key}.json`)),
+          save: (key, value) => saved.write(join(folder, `${key}.json`), value as object),
+          again: o.parts === "again",
+          ...(o.parts ? { earlier: () => newest(folder, saved) } : {}),
         });
         picks = got.picks;
         for (const p of got.pages) filed.set(p.page, p.concept);
@@ -306,6 +311,13 @@ export class CourseBooks {
     }
     return specs.flatMap((x) => (have.has(x) ? [[x, have.get(x)!] as [string, Uint8Array]] : []));
   }
+}
+
+/** What earlier runs picked, the latest first. */
+async function newest(folder: string, saved: KeptWriting) {
+  const files = await Promise.all((await readdir(folder).catch(() => [])).filter((f) => f.endsWith(".json"))
+    .map(async (f) => ({ file: join(folder, f), at: (await stat(join(folder, f))).mtimeMs })));
+  return (await Promise.all(files.sort((a, b) => b.at - a.at).map((f) => saved.read(f.file)))).filter((x) => !!x);
 }
 
 const range = (from: number, to: number) => Array.from({ length: Math.max(0, to - from + 1) }, (_, i) => from + i);

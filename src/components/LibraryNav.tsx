@@ -4,7 +4,7 @@ import { useSyncExternalStore, type DragEvent, type ReactNode } from "react";
 import { isGuest } from "@/lib/guest";
 import { archivedFolders, folderOf, sortFolders } from "@/lib/library";
 import { courseSources, pendingFiles } from "@/lib/sources";
-import { LABELS as JOB_LABELS, useCourseJobs } from "@/lib/course-jobs";
+import { jobLabels, useCourseJobs } from "@/lib/course-jobs";
 import type { FolderEntity, NotebookEntity, SourceEntity } from "@/lib/types";
 import { Icon, Logo } from "./Icons";
 import { CountBadge } from "./Quiet";
@@ -188,7 +188,7 @@ export function CourseBanner({ course, inside }: { course: FolderEntity; inside:
   const pending = pendingFiles(list ?? []).reasons;
   const job = jobs[0];
   const status = job
-    ? `${JOB_LABELS[job.kind].running}${jobs.length > 1 ? ` +${jobs.length - 1}` : ""}${job.status === "away" ? " · waiting for the Mac" : "…"}`
+    ? `${jobLabels(job).running}${jobs.length > 1 ? ` +${jobs.length - 1}` : ""}${job.status === "away" ? " · waiting for the Mac" : "…"}`
     : list === undefined ? "…"
     : !list.length ? `No files yet. Put them in ~/padSync/Courses/${code}/ on the Mac, then Scan folder.`
     : [plural(list.length, "file"), ...(pending.length ? pending : ["all processed"])].join(" · ");

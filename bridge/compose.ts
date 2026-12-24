@@ -5,9 +5,8 @@
 // independently reviews every new claim. The result is cached by
 // its inputs, so a week renders again without the model. Erasable TypeScript only (see lib.ts).
 
-import { createHash, randomUUID } from "node:crypto";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { createHash } from "node:crypto";
+import { basename, join } from "node:path";
 import type { TeachingMode } from "./course-workflow.ts";
 import type { InkRun } from "./handwriting.ts";
 import { retrieve, toolGuide, type Inspect, type ReadPage } from "./source-library.ts";
@@ -20,6 +19,8 @@ import { fenceParts, proseOnly } from "./code-fences.ts";
 import { cutParts, headings } from "./parts.ts";
 import { lectureEntries, withLectures, type Lecture, type Reading } from "./lecture-decks.ts";
 import { better, draftFor, mergeSecondLook, secondLookPrompt, sectionFaults } from "./second-look.ts";
+import { keptWriting, readCache, writeCache, type KeptWriting } from "./kept.ts";
+import { applyEdits, readEdits, revisePrompt, sectionDraft, type Revision, type SectionEdits } from "./revise.ts";
 import type { AgentTask, Concept, StepOutcome } from "./pipeline.ts";
 
 /** Bumped when the prompt or the shape changes, so cached writing is made again. */
@@ -615,21 +616,6 @@ export function applyVerdict(composed: Composed[], week: WeekComposed, reject: S
 
 const hash = (v: unknown) => createHash("sha256").update(JSON.stringify(v)).digest("hex").slice(0, 32);
 
-async function readCache<T>(file: string): Promise<T | null> {
-  try {
-    return JSON.parse(await readFile(file, "utf8")) as T;
-  } catch {
-    return null;
-  }
-}
-
-async function writeCache(file: string, v: unknown) {
-  await mkdir(dirname(file), { recursive: true });
-  const tmp = file + "." + randomUUID() + ".tmp";
-  await writeFile(tmp, JSON.stringify(v));
-  await rename(tmp, file);
-}
-
 /** One concept's writing at a glance: what it was made from and what was taken out (bridge/report.ts). */
 export interface ConceptWriting {
   concept: string;
@@ -666,6 +652,8 @@ export interface WeekWriting {
   /** Every concept of the week, written or not. */
   concepts: ConceptWriting[];
   week: WeekComposed;
+  /** Something was written or revised, and passed its checks. */
+  changed?: true;
   /** Units the model wasn't shown, per concept (folded under "More from your sources"). */
   rest: Map<string, PageUnit[]>;
   /** Near-duplicates: unit id → the copies folded into it; their ids are left off the page. */
@@ -824,6 +812,163 @@ async function checkDerivations(claims:ReturnType<typeof claimsOf>,reject:Map<st
     reject.set(item.key,"A derived equation failed the local symbolic check.");
 }
 
+/** The page originals of these sections, in the lecture's order, whatever topics the pages were filed under. */
+const originalsOf = (tasks: { ev: Evidence }[]) => [...new Map(tasks.flatMap(t=>[...t.ev.ids.values()])
+  .filter(u=>u.visual).sort(byPriority).map(u=>[imageName(u),u] as const)).entries()];
+
+type Pages = { inspect?: Inspect; pageTitle?: (unit: PageUnit) => Promise<string | undefined> };
+
+/** A call as the model sees it: the evidence of each concept, and the page originals it shares (a lecture's own, with the ids they're cited by). */
+async function packPages(o: Pages, tasks: { ev: Evidence }[], slides?: (readonly [string, PageUnit])[]) {
+  const pages: Record<string, Uint8Array> = {};
+  const manifest: { image:string; source:string; from:string; material:PageUnit["visual"] }[] = [];
+  for (const [id,u] of slides ?? originalsOf(tasks)) {
+    const bytes = await o.inspect?.(u);
+    if (!bytes?.length) throw new Error("Original unavailable: "+citeOf(u));
+    pages[imageName(u)] = bytes;
+    manifest.push({image:imageName(u),source:citeOf(u),from:sourceKind(u),material:u.visual,
+      ...(slides ? {id,pageIndex:manifest.length+1,page:u.page,caption:await o.pageTitle?.(u)} : {})});
+  }
+  const input = tasks.map(({ev})=>{
+    if (slides || !manifest.length) return ev.json;
+    const data = ev.json as {sources:{id:string;image?:string;mainly_about?:string}[]};
+    return {...data,sources:data.sources.map(s=>s.image ?
+      {id:s.id, mainly_about:s.mainly_about, pageIndex:1+manifest.findIndex(m=>m.image===s.image)} : s)};
+  });
+  return { pages, manifest, input };
+}
+
+type Check = { agent: AgentTask; cacheDir: string; teaching?: TeachingMode; reviewer?: string; inspect?: Inspect; label: string; warnings: string[]; progress: (s: string) => void };
+
+/** The independent check of these claims, into `verdicts`; returns the keys it couldn't look at (rejected too). */
+async function reviewAll(o: Check, label: string, review: Claim[], byId: Map<string,PageUnit>, verdicts: Map<string,string>) {
+  const unread: string[] = [];
+  const visuals = new Map([...byId.values()].filter(u=>u.visual).map(u=>[imageName(u),u]));
+  // A missing or unsupported image should not take down text-only checks.
+  const image = (c: Claim) => c.cites.some(s => s.image);
+  const groups = o.teaching ? [review.filter(c => !image(c)), review.filter(image)] : [review];
+  for (const batch of groups) {
+    if (!batch.length) continue;
+    try {
+      const checked = await verifyClaims({...o,visuals}, label, batch);
+      for (const [key,why] of checked) verdicts.set(key,why);
+    } catch (e) {
+      if (!o.teaching) throw e;
+      for (const c of batch) {
+        verdicts.set(c.key,"Independent review unavailable.");
+        unread.push(c.key);
+      }
+      o.warnings.push(o.label+": omitted flagged claims because review failed ("+(e as Error).message+")");
+    }
+  }
+  return unread;
+}
+
+// ── Revising what is saved ──────────────────────────────────────────────────────────────────
+
+type ReviseTarget = { saved: Composed; name: string; ev: Evidence };
+interface ReviseCall {
+  name: string;
+  /** Whose evidence goes with it. */
+  tasks: { ev: Evidence }[];
+  targets: ReviseTarget[];
+  /** A lecture's slides, with the ids they're cited by. */
+  pages?: (readonly [string, PageUnit])[];
+  layout?: Lecture["layout"];
+  /** Sections of the same lecture that stay as they are. */
+  others: string[];
+  done: (old: Composed, next: Composed) => void;
+}
+
+const unitsIn = (c: Composed) => [
+  ...c.body.flatMap(b => b.t === "show" || b.t === "example" ? [b.id] : b.t === "compare" ? [...b.ids, ...b.cite] : b.cite),
+  ...[c.preview, c.prequestion, c.watch, ...c.recall].flatMap(s => s?.cite ?? []),
+];
+
+/** A section's evidence for one call: the page originals it already rests on, then as many others as fit. */
+function reviseEvidence(ev: Evidence, saved: Composed): Evidence {
+  const images = originalsOf([{ev}]);
+  if (images.length <= MAX_IMAGES) return ev;
+  const used = new Set(unitsIn(saved));
+  const sent = new Set([...images.filter(([,u]) => used.has(u.id)), ...images.filter(([,u]) => !used.has(u.id))].slice(0, MAX_IMAGES).map(([name]) => name));
+  const ids = new Map([...ev.ids].filter(([,u]) => !u.visual || sent.has(imageName(u))));
+  const data = ev.json as { sources: {id:string}[] };
+  return { ids, rest: [], json: {...data, sources: data.sources.filter(s => ids.has(s.id))} };
+}
+
+/**
+ * Changes saved sections as the student asked. The writer sends back only the blocks that change, and
+ * only those are checked. Throws when nothing changed, so the run says why instead of offering the
+ * same pages again.
+ */
+async function reviseSections(o: Check & Pages & { ink?: InkRun; assessment?: string; writers?: number; outcome?: StepOutcome }, asked: string, calls: ReviseCall[], byId: Map<string,PageUnit>) {
+  const notes: string[] = [];
+  const found: { call: ReviseCall; target: ReviseTarget; edits: SectionEdits; fields: Composed; key: string }[] = [];
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(MAX_WRITERS, o.writers ?? WRITERS, calls.length)) }, async () => {
+    while (next < calls.length) {
+      const call = calls[next++];
+      const label = `${o.label}: revise ${call.name}`;
+      o.progress(label);
+      const { pages, manifest, input } = await packPages(o, call.tasks, call.pages);
+      const sections = Object.fromEntries(call.targets.map(t => [t.name, sectionDraft(t.saved, new Map([...t.ev.ids].map(([id,u]) => [u.id,id])))]));
+      const raw = (await o.agent({
+        label, phase: "write", outFile: "composed.json",
+        files: { "concepts.json": JSON.stringify(input), "draft.json": JSON.stringify({ asked, sections, ...(call.others.length ? { others: call.others } : {}) }),
+          ...(manifest.length ? { "pages.json": JSON.stringify(manifest), ...pages } : {}) },
+        ...(manifest.length ? { images: Object.keys(pages) } : {}),
+        prompt: dir => composePrompt(join(dir, "concepts.json"), o.teaching, false, true, !!manifest.length,
+          revisePrompt(join(dir, "concepts.json"), join(dir, "draft.json"), call.targets[0].name), !!o.assessment, call.layout),
+      })) as Record<string, unknown> | null;
+      const note = text(raw?.note, 400)?.replace(/\s+/g, " ");
+      if (note && !notes.includes(note)) notes.push(note);
+      // It can only cite what it was shown.
+      const shown = call.pages && new Set(call.pages.map(([id]) => id));
+      for (const target of call.targets) {
+        const edits = readEdits(raw?.[target.name], target.saved);
+        if (!edits) continue;
+        const ev: Evidence = shown ? { ...target.ev, ids: new Map([...target.ev.ids].filter(([id]) => shown.has(id))) } : target.ev;
+        const check = (entry: unknown) => checkComposed(entry, target.name, ev, [], o.teaching);
+        for (const p of edits.body) p.made = check({ body: [p.raw] }).body[0];
+        for (const p of edits.recall) p.made = check({ recall: [p.raw] }).recall[0];
+        found.push({ call, target, edits, fields: check(edits.fields), key: "V" + found.length });
+      }
+    }
+  }));
+  // Only what is new goes to the check.
+  const isMade = (p: { made?: unknown }) => !!p.made;
+  const fresh = found.map(({ edits, fields, key }): Composed => ({ ...fields, concept: key, problems: [],
+    body: edits.body.filter(isMade).map(p => p.made!), recall: edits.recall.filter(isMade).map(p => p.made!) }));
+  const claims = claimsOf(fresh, {}, byId, new Map());
+  const verdicts = new Map<string,string>();
+  if (o.ink) await checkDerivations(claims, verdicts, o.ink);
+  const review = reviewClaims(claims.filter(c => !verdicts.has(c.key)), o.teaching);
+  if (review.length) {
+    const label = `${o.label}: check ${review.length} revised claim${review.length === 1 ? "" : "s"} ${checkScope(review)}`;
+    o.progress(label);
+    await reviewAll(o, label, review, byId, verdicts);
+    o.outcome?.(label, verdicts.size ? `**Rejected** ${verdicts.size} of ${claims.length}; the earlier text stays in their place.` : `**Passed** all ${review.length}.`);
+  }
+  const words = new Map(claims.map(c => [c.key, c.text]));
+  const changed = new Map<ReviseCall, string[]>();
+  for (const { call, target: { saved, name, ev }, edits, fields, key } of found) {
+    for (const what of ["body", "recall"] as const) for (const [i, p] of edits[what].filter(isMade).entries()) if (verdicts.has(`${key}/${what}/${i}`)) p.made = undefined;
+    const good = Object.fromEntries((["preview", "prequestion", "watch"] as const).flatMap(k => fields[k] && !verdicts.has(`${key}/${k}`) ? [[k, fields[k]]] : []));
+    const problems = [...ev.ids].flatMap(([id,u]) => id.startsWith("p") ? [u.id] : []);
+    const made = applyEdits(saved, edits, good, problems);
+    if (JSON.stringify(made) === JSON.stringify(saved)) continue;
+    const rejected = [...verdicts].flatMap(([k, why]) => k.startsWith(key + "/") ? [{ text: (words.get(k) ?? "").slice(0, 500), why }] : []);
+    call.done(saved, rejected.length ? { ...made, report: { ...(saved.report ?? { uncited: [] }), rejected: [...saved.report?.rejected ?? [], ...rejected] } } : made);
+    const title = "title" in made ? String(made.title) : name;
+    changed.set(call, [...(changed.get(call) ?? []), `- **${title}** ${[...edits.body, ...edits.recall].filter(isMade).length} new, ${saved.body.filter(b => !made.body.includes(b)).length} replaced or taken out`]);
+  }
+  const lost = found.reduce((n, { edits }) => n + [...edits.body, ...edits.recall].filter(p => !p.made).length, 0);
+  if (!changed.size) throw new Error(`nothing was changed. ${lost ? "What was written didn't pass its checks" : notes[0] ?? "The writer found nothing to change"}`);
+  for (const note of notes) o.warnings.push(`${o.label}: ${note}`);
+  if (lost) o.warnings.push(`${o.label}: ${lost} revised part${lost === 1 ? "" : "s"} didn't pass the checks, so the earlier text stays there`);
+  for (const [call, lines] of changed) o.outcome?.(`${o.label}: revise ${call.name}`, ["Changed, with everything else word for word as it was:", ...lines].join("\n"));
+}
+
 /** A week's writing calls run this many at a time by default (bridge.json sources.writers), at most MAX_WRITERS. */
 export const WRITERS = 2;
 export const MAX_WRITERS = 4;
@@ -869,7 +1014,14 @@ export async function writeWeek(o: {
   notes?: Record<string, string>;
   /** How the student is assessed, in their words: part of the evidence too, once they say. */
   assessment?: string;
+  /** Change only what this asks for in the saved lesson. Fails, changing nothing, when there is none. */
+  revise?: Revision;
+  /** Write every section again; the saved lesson stands in only where that fails. */
+  rewrite?: boolean;
+  /** The saved writing without discarded changes (bridge/kept.ts). */
+  kept?: KeptWriting;
 }): Promise<WeekWriting> {
+  const kept = o.kept ?? keptWriting();
   const previousReviewer=o.reviewer;
   const fresh: { c: Concept; key: string; composed: Composed }[] = [];
   // Reuse an exact pre-upgrade draft as input to the new checks, never as
@@ -894,7 +1046,24 @@ export async function writeWeek(o: {
   type DeckJob = {
     deck: Lecture; batch: Batch; path: string; cached: boolean;
     readings: Reading[]; outlines: Record<string,string>; notes: Record<string,string[]>;
+    /** The file its lesson was read from or saved to. */
+    from: string;
+    /** What a rewrite replaces, for when it fails. */
+    before?: Pick<DeckJob,"readings"|"outlines"|"notes">;
   };
+  // A revision starts from the lesson as last saved, even under a name today's settings don't give it.
+  const latest = (what: unknown) => join(o.cacheDir,"compose","latest",hash(what)+".json");
+  type Latest = {evidence:string; file?:string; unwritten?:true};
+  const lastSaved = async <T extends object>(what: unknown, evidence: string) => {
+    const l = await readCache<Latest>(latest(what));
+    return l?.evidence===evidence ? {...l, value: l.file ? await kept.read<T>(join(o.cacheDir,"compose",l.file)) : null} : undefined;
+  };
+  const deckOf = (deck: Lecture) => ["lecture",deck.pages[0].sourceId,deck.pages.map(u=>u.page)];
+  const deckEvidence = (deck: Lecture) => hash(deck.pages.map(u=>[u.id,hash(u.image)]));
+  const nameOf = (deck: Lecture) => deck.pages[0].sourceName + (deck.part ? " ("+deck.part+")" : "");
+  /** Sections by concept: where they are saved, and what they were made from. */
+  const saves = new Map<string,{file:string; evidence:string}>();
+  const unsaved: string[] = [];
   const lectures: DeckJob[] = [];
   const lectureIds = new Set<string>();
   for (const deck of o.teaching ? o.lectures ?? [] : []) {
@@ -913,7 +1082,12 @@ export async function writeWeek(o: {
     const stamp = hash([COMPOSE_VERSION, o.reviewer, deck.layout, batch.map(t=>t.ev.json),
       deck.pages.map(u=>[u.sourceId,u.sourceName,u.id,u.page,hash(u.image)])]);
     const path = join(o.cacheDir,"compose","lecture-"+stamp+".json");
-    const saved = await readCache<Pick<DeckJob,"readings"|"outlines"|"notes">>(path);
+    let saved = await kept.read<NonNullable<DeckJob["before"]>>(path), from = basename(path);
+    if (!saved && (o.revise || o.rewrite)) {
+      const last = await lastSaved<NonNullable<DeckJob["before"]>>(deckOf(deck),deckEvidence(deck));
+      if (last?.value) { saved = last.value; from = last.file!; }
+    }
+    if (!saved && o.revise) { unsaved.push(nameOf(deck)); continue; }
     if (!saved && o.reviewOnly) {
       // A solution-only refresh can still have checked, pre-lecture sections.
       // Leave those slides in the original evidence lookup.
@@ -922,7 +1096,8 @@ export async function writeWeek(o: {
     }
     if (!saved && o.cacheOnly) missing.push(...deck.topics.map(c=>c.id));
     if (saved) for (const c of deck.topics) cachedIds.add(c.id);
-    lectures.push({deck,batch,path,cached:!!saved,readings:saved?.readings??[],outlines:saved?.outlines??{},notes:saved?.notes??{}});
+    lectures.push({deck,batch,path,cached:!!saved && !o.rewrite,readings:saved?.readings??[],outlines:saved?.outlines??{},notes:saved?.notes??{},from,
+      ...(o.rewrite && saved ? {before:saved} : {})});
   }
   const assembled = (regular: Map<string,Composed>) => withLectures(regular,lectures.flatMap(l=>l.readings));
   for (const c of o.concepts) {
@@ -946,15 +1121,29 @@ export async function writeWeek(o: {
     rest.set(c.id, ev.rest);
     for (const u of [...ev.ids.values(), ...ev.rest]) if (u.alsoIn?.length) alsoIn.set(u.id, u.alsoIn);
     const {key, slot, stamps} = sectionKeys(ev, o.reviewer);
+    saves.set(c.id, {file:key+".json", evidence:hash(stamps)});
     // A section joined from parts before every part's preview was kept describes only its last pages.
     // It is written once more, except in a run that may only read the cache.
     const parts = partsOf(ev);
     // So is one whose parts weren't in the lecture's order.
     const whole = (c?: Composed | null) => !!o.cacheOnly || !!o.reviewOnly || !!c && (!parts || !!c.parts) && !outOfOrder(c, id => byId.get(id));
-    const cached = await readCache<Composed>(join(o.cacheDir, "compose", `${key}.json`)) ??
-      (o.reviewOnly && o.teaching ? await readCache<Composed>(join(o.cacheDir, "compose",
+    let cached = await kept.read<Composed>(join(o.cacheDir, "compose", `${key}.json`)) ??
+      (o.reviewOnly && o.teaching ? await kept.read<Composed>(join(o.cacheDir, "compose",
         sectionKeys(ev,JSON.stringify(["teaching-v5",o.teaching,previousReviewer])).key + ".json")) : null);
-    if (cached && whole(cached)) {
+    const last = !cached && (o.revise || o.rewrite) ? await lastSaved<Composed>(["section",c.id],hash(stamps)) : undefined;
+    if (last?.value) {
+      cached = last.value;
+      saves.set(c.id, {file:last.file!, evidence:hash(stamps)});
+    }
+    if (o.revise) {
+      if (cached) {
+        composed.set(c.id, cached);
+        cachedIds.add(c.id);
+      } else if (last?.unwritten) why.set(c.id, "not written last time either");
+      else unsaved.push(c.label);
+      continue;
+    }
+    if (cached && !o.rewrite && whole(cached)) {
       composed.set(c.id, cached);
       cachedIds.add(c.id);
       continue;
@@ -965,7 +1154,7 @@ export async function writeWeek(o: {
       composed.set(c.id, cached);
       cachedIds.add(c.id);
     }
-    if (legacy) {
+    if (legacy && !o.rewrite) {
       const oldKey = sectionKeys(ev, legacy).key;
       const draft = await readCache<Composed>(join(o.cacheDir, "compose", `${oldKey}.json`));
       if (draft?.concept === c.id && whole(draft)) {
@@ -974,7 +1163,7 @@ export async function writeWeek(o: {
       }
     }
     if (o.cacheOnly && !o.reviewOnly) {
-      const old = await readCache<{ version: number; composed: Composed }>(anyFile(o.cacheDir, [o.reviewer, ev.json, stamps]));
+      const old = await kept.read<{ version: number; composed: Composed }>(anyFile(o.cacheDir, [o.reviewer, ev.json, stamps]));
       if (old?.composed) {
         composed.set(c.id, old.composed);
         cachedIds.add(c.id);
@@ -982,9 +1171,9 @@ export async function writeWeek(o: {
       } else missing.push(c.id);
       continue;
     }
-    const prior = (await readCache<SavedSection>(join(o.cacheDir, "sections", slot + ".json"))) ??
-      (o.reviewOnly && o.teaching ? await readCache<SavedSection>(join(o.cacheDir,"sections",sectionKeys(ev,previousReviewer).slot+".json")) : null);
-    const patch = prior && prior.key !== key && prior.section?.concept === c.id && prior.stamps && whole(prior.section)
+    const prior = (await kept.read<SavedSection>(join(o.cacheDir, "sections", slot + ".json"))) ??
+      (o.reviewOnly && o.teaching ? await kept.read<SavedSection>(join(o.cacheDir,"sections",sectionKeys(ev,previousReviewer).slot+".json")) : null);
+    const patch = !o.rewrite && prior && prior.key !== key && prior.section?.concept === c.id && prior.stamps && whole(prior.section)
       ? updateSection(ev, prior, stamps) : undefined;
     if (o.reviewOnly) {
       if (patch) {
@@ -1001,15 +1190,47 @@ export async function writeWeek(o: {
       await writeCache(join(o.cacheDir, "sections", slot + ".json"), {key, stamps, section: patch.keep});
     } else todo.push({ c, ev: patch?.delta ?? ev, key, keep: patch?.keep });
   }
+  if (unsaved.length) throw new Error(`there is no finished lesson saved for ${unsaved.slice(0, 3).join(", ")}${unsaved.length > 3 ? ` and ${unsaved.length - 3} more` : ""}. Regenerate the week, or rewrite it from scratch, then revise it`);
+  const changedSections = new Set<string>();
+  const changedLectures = new Set<DeckJob>();
+  if (o.revise) {
+    const {concepts: only} = o.revise;
+    const calls: ReviseCall[] = lectures.flatMap(job => {
+      const all = job.readings.map((saved,i) => ({saved, name:saved.flexible ? "R"+(i+1) : saved.topics[0], ev:job.batch[0].ev}));
+      const targets = only ? all.filter(t => t.saved.topics.some(id => only.includes(id))) : all;
+      if (!targets.length) return [];
+      const topics = new Set(targets.flatMap(t => t.saved.topics));
+      // One topic needs its own slides, and those its section already rests on.
+      const used = new Set(targets.flatMap(t => unitsIn(t.saved)));
+      const pages = job.deck.pages.flatMap((u,i) => !only || used.has(u.id) || u.concepts.some(id => topics.has(id)) ? [["s"+(i+1),u] as const] : []);
+      return [{name:nameOf(job.deck), tasks:job.batch.filter(t => topics.has(t.c.id)), targets, pages, layout:job.deck.layout,
+        others:all.filter(t => !targets.includes(t)).map(t => t.saved.title),
+        done: (t: Composed, next: Composed) => {
+          job.readings = job.readings.map(r => r===t ? next as Reading : r);
+          for (const id of (next as Reading).topics) cachedIds.delete(id);
+          changedLectures.add(job);
+        }}];
+    });
+    const sections = o.concepts.flatMap(c => {
+      const saved = composed.get(c.id), ev = evs.get(c.id);
+      return saved && ev && (!only || only.includes(c.id)) ? [{saved, name:c.id, c, ev:reviseEvidence(ev,saved), key:""}] : [];
+    });
+    const groups: (typeof sections)[] = [];
+    for (const t of sections) {
+      const g = groups.at(-1);
+      if (g && g.length < 4 && originalsOf([...g,t]).length <= MAX_IMAGES) g.push(t); else groups.push([t]);
+    }
+    calls.push(...groups.map((targets): ReviseCall => ({name:targets.map(t => t.name).join(", "), tasks:targets, targets, others:[],
+      done: (t, next) => { composed.set(t.concept, next); cachedIds.delete(t.concept); changedSections.add(t.concept); }})));
+    if (!calls.length) throw new Error("this topic has no written section to revise");
+    await reviseSections(o, o.revise.instruction, calls, byId);
+  }
   // The model's writing, a few concepts per call.
   const dropped: string[] = [];
   const groups: (typeof todo)[] = [];
-  // In the lecture's order, whatever topics the pages were filed under.
-  const originals = (batch: typeof todo) => [...new Map(batch.flatMap(t=>[...t.ev.ids.values()])
-    .filter(u=>u.visual).sort(byPriority).map(u=>[imageName(u),u])).entries()];
   const textSize = (t: typeof todo[number]) => JSON.stringify(t.ev.json,
     (_,value)=>value?.image ? undefined : value).length;
-  const fits = (batch: typeof todo) => originals(batch).length <= MAX_IMAGES;
+  const fits = (batch: typeof todo) => originalsOf(batch).length <= MAX_IMAGES;
   for (const t of todo) {
     const last = groups.at(-1);
     // Topics that fit in a call stay whole: one cut across two calls is taught from half its pages.
@@ -1023,7 +1244,7 @@ export async function writeWeek(o: {
   // Parts are stretches of the lecture, so a definition comes before what uses it,
   // and a topic is only in the parts that have pages of its own.
   const batches = (await Promise.all(groups.map(async group => {
-    const images = originals(group);
+    const images = originalsOf(group);
     if (images.length <= MAX_IMAGES) return [group];
     const titles = await Promise.all(images.map(async ([,u]) => o.pageTitle?.(u)));
     // Even parts: a last one with a single page would teach that page again from the start.
@@ -1095,31 +1316,12 @@ export async function writeWeek(o: {
     });
     const fresh = slots[i].fresh;
     const dropped = slots[i].dropped;
-    const ids = job ? job.deck.pages[0].sourceName + (job.deck.part ? " ("+job.deck.part+")" : "") : batch.map((t) => t.c.id).join(", ");
+    const ids = job ? nameOf(job.deck) : batch.map((t) => t.c.id).join(", ");
     o.progress(`${o.label}: writing ${ids}${batches.length > 1 ? ` (${i + 1}/${batches.length})` : ""}`);
     const label = `${o.label}: write ${ids}`;
     try {
-      // The batch as the model sees it: the evidence of each concept, and the page originals it shares.
-      const pack = async (tasks: typeof batch) => {
-        const pages: Record<string, Uint8Array> = {};
-        const manifest: { image:string; source:string; from:string; material:PageUnit["visual"] }[] = [];
-        const originalsHere = job ? job.deck.pages.map(u=>[imageName(u),u] as const) : originals(tasks);
-        for (const [name,u] of originalsHere) {
-          const bytes = await o.inspect?.(u);
-          if (!bytes?.length) throw new Error("Original unavailable: "+citeOf(u));
-          pages[name] = bytes;
-          manifest.push({image:name,source:citeOf(u),from:sourceKind(u),material:u.visual,
-            ...(job ? {id:"s"+(manifest.length+1),pageIndex:manifest.length+1,page:u.page,caption:await o.pageTitle?.(u)} : {})});
-        }
-        const input = tasks.map(({ev})=>{
-          if (job || !manifest.length) return ev.json;
-          const data = ev.json as {sources:{id:string;image?:string;mainly_about?:string}[]};
-          return {...data,sources:data.sources.map(s=>s.image ?
-            {id:s.id, mainly_about:s.mainly_about, pageIndex:1+manifest.findIndex(m=>m.image===s.image)} : s)};
-        });
-        return { pages, manifest, input };
-      };
-      const { pages, manifest, input } = await pack(batch);
+      const slides = job?.deck.pages.map((u,k) => ["s"+(k+1),u] as const);
+      const { pages, manifest, input } = await packPages(o, batch, slides);
       const draft = async (details?: Awaited<ReturnType<typeof retrieve>>) => (await o.agent({
         label: details ? label+" with requested evidence" : label,
         phase: "write",
@@ -1164,7 +1366,7 @@ export async function writeWeek(o: {
         const again = `${o.label}: write what ${thin.map(x => x.t.c.id).join(", ")} still ${thin.length === 1 ? "lacks" : "lack"}`;
         o.progress(again);
         try {
-          const given = job ? {pages,manifest,input} : await pack(thin.map(x => x.t));
+          const given = job ? {pages,manifest,input} : await packPages(o, thin.map(x => x.t));
           const fix = (await o.agent({
             label: again, phase: "write", outFile: "composed.json",
             files: { "concepts.json": JSON.stringify(given.input), "draft.json": JSON.stringify(Object.fromEntries(thin.map(x => [x.t.c.id, draftFor(x.entry, x.was.faults)]))),
@@ -1246,7 +1448,7 @@ export async function writeWeek(o: {
       if (job) { job.readings = []; unfinished.add(job); }
       for (const t of batch) incomplete.add(t.c.id);
       for (const t of batch) why.set(t.c.id, `the writing failed (${(e as Error).message})`);
-      o.warnings.push(`${ids}: not written (${(e as Error).message}); ${batch.every(t => earlier.has(t.c.id)) ? "the earlier writing is kept" : "the sources are shown as they are"}`);
+      o.warnings.push(`${ids}: not written (${(e as Error).message}); ${(job ? job.before : batch.every(t => earlier.has(t.c.id))) ? "the earlier writing is kept" : "the sources are shown as they are"}`);
     } finally {
       for (const t of batch) provisional.delete(t.c.id);
     }
@@ -1256,6 +1458,14 @@ export async function writeWeek(o: {
   await Promise.all(Array.from({ length: writers }, async () => {
     while (next < batches.length) { await writeBatch(next++); await preview(); }
   }));
+  // A lecture whose rewrite fell short keeps the lesson it had.
+  const restore = () => {
+    for (const job of deckBatch.values()) if (unfinished.has(job) && job.before) {
+      Object.assign(job, job.before);
+      for (const t of job.batch) cachedIds.add(t.c.id);
+    }
+  };
+  restore();
   for (const s of slots) {
     for (const item of s.fresh) {
       const prior = fresh.find(f=>f.c.id===item.c.id);
@@ -1331,7 +1541,7 @@ export async function writeWeek(o: {
   week ??= {};
 
   // The check, over everything written afresh.
-  const pending = [...deckBatch.values()];
+  const pending = [...deckBatch.values()].filter(job=>!(unfinished.has(job) && job.before));
   const toCheck = [...fresh.map(f=>f.composed), ...pending.flatMap(l=>l.readings)];
   if (toCheck.length || weekFresh) await preview(week);
   if (toCheck.length || weekFresh) {
@@ -1345,24 +1555,7 @@ export async function writeWeek(o: {
       const label = `${o.label}: check ${review.length} written claim${review.length === 1 ? "" : "s"} ${checks}`;
       try {
         if (review.length) {
-          const visuals = new Map([...byId.values()].filter(u=>u.visual).map(u=>[imageName(u),u]));
-          // A missing or unsupported image should not take down text-only checks.
-          const image = (c: Claim) => c.cites.some(s => s.image);
-          const groups = o.teaching ? [review.filter(c => !image(c)), review.filter(image)] : [review];
-          for (const batch of groups) {
-            if (!batch.length) continue;
-            try {
-              const checked = await verifyClaims({...o,visuals}, label, batch);
-              for (const [key,why] of checked) verdicts.set(key,why);
-            } catch (e) {
-              if (!o.teaching) throw e;
-              for (const c of batch) {
-                verdicts.set(c.key,"Independent review unavailable.");
-                incomplete.add(c.key.split("/")[0]);
-              }
-              o.warnings.push(o.label+": omitted flagged claims because review failed ("+(e as Error).message+")");
-            }
-          }
+          for (const key of await reviewAll(o, label, review, byId, verdicts)) incomplete.add(key.split("/")[0]);
         }
         // Weekly summaries cite stable topics, while review keys address individual headings.
         const unsupported = new Set(pending.flatMap(job=>job.readings.flatMap(r=>
@@ -1398,18 +1591,37 @@ export async function writeWeek(o: {
       }
     }
   }
+  const saveSection = async (id: string, section: Composed) => {
+    const ev = evs.get(id)!;
+    const { key, stamps, slot } = sectionKeys(ev, o.reviewer);
+    const was = saves.get(id)!;
+    await kept.write(join(o.cacheDir, "sections", slot + ".json"), { key, stamps, section });
+    await kept.write(join(o.cacheDir, "compose", `${key}.json`), section, join(o.cacheDir, "compose", was.file));
+    was.file = key + ".json";
+    await kept.write(anyFile(o.cacheDir, [o.reviewer, ev.json, stamps]), { version: COMPOSE_VERSION, composed: section });
+  };
   for (const f of fresh) {
     if (incomplete.has(f.c.id) && earlier.has(f.c.id)) continue;
     composed.set(f.c.id, f.composed);
     cachedIds.delete(f.c.id);
     if (incomplete.has(f.c.id)) continue;
-    const { key, stamps, slot } = sectionKeys(evs.get(f.c.id)!, o.reviewer);
-    await writeCache(join(o.cacheDir, "sections", slot + ".json"), { key, stamps, section: f.composed });
-    await writeCache(join(o.cacheDir, "compose", `${f.key}.json`), f.composed);
-    await writeCache(anyFile(o.cacheDir, [o.reviewer, evs.get(f.c.id)!.json, stamps]), { version: COMPOSE_VERSION, composed: f.composed });
+    await saveSection(f.c.id, f.composed);
   }
   for (const job of pending) if (job.readings.some(r=>incomplete.has(r.concept))) unfinished.add(job);
-  for (const job of pending) if (!unfinished.has(job)) await writeCache(job.path,{readings:job.readings,outlines:job.outlines,notes:job.notes});
+  restore();
+  const finished = pending.filter(job => !unfinished.has(job));
+  for (const job of [...finished, ...changedLectures]) {
+    await kept.write(job.path,{readings:job.readings,outlines:job.outlines,notes:job.notes},join(o.cacheDir,"compose",job.from));
+    job.from = basename(job.path);
+  }
+  for (const id of changedSections) await saveSection(id, composed.get(id)!);
+  // What the pages show now is what a later revision starts from.
+  if (!o.cacheOnly && !o.reviewOnly) {
+    for (const job of lectures) if (!unfinished.has(job) || job.before)
+      await writeCache(latest(deckOf(job.deck)), {evidence:deckEvidence(job.deck), file:job.from});
+    for (const [id,{file,evidence}] of saves) if (composed.has(id) ? !incomplete.has(id) : !o.revise)
+      await writeCache(latest(["section",id]), composed.has(id) ? {evidence,file} : {evidence,unwritten:true});
+  }
   if (weekFresh && !incomplete.size) {
     await writeCache(join(o.cacheDir, "compose", `week-${weekKey}.json`), week);
     await writeCache(anyFile(o.cacheDir, ["week", o.reviewer, weekInput]), { version: COMPOSE_VERSION, composed: week });
@@ -1417,7 +1629,7 @@ export async function writeWeek(o: {
   const printed = assembled(composed);
   // Later weeks load only a refresh question. Index it by the original topic evidence,
   // since a later job need not have loaded the lecture's images or its other topics.
-  if (pending.length || lectures.length && batches.length) {
+  if (pending.length || changedLectures.size || lectures.length && batches.length) {
     const readings = lectures.flatMap(l=>unfinished.has(l) ? [] : l.readings);
     const topics = new Set(readings.flatMap(r=>r.topics).filter(id=>!incomplete.has(id)));
     for (const c of o.concepts) if (topics.has(c.id)) {
@@ -1433,7 +1645,8 @@ export async function writeWeek(o: {
     const lacks = [...new Set([...(printed.get(r.concept)?.report?.lacks??[]),...slots.flatMap(s=>s.lacking.get(r.concept)??[]),...lectures.flatMap(l=>l.notes[r.concept]??[])])];
     if (lacks?.length) r.lacks = lacks;
   }
-  return { composed: printed, concepts: rows, week, rest, alsoIn, ...(missing.length ? { missing } : {}), ...(staleIds.length ? { stale: staleIds } : {}) };
+  const changed = finished.length || changedLectures.size || changedSections.size || fresh.some(f=>!incomplete.has(f.c.id));
+  return { composed: printed, concepts: rows, week, rest, alsoIn, ...(changed ? { changed: true } : {}), ...(missing.length ? { missing } : {}), ...(staleIds.length ? { stale: staleIds } : {}) };
 }
 
 /**

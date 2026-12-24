@@ -33,6 +33,10 @@ it("only offers explicit, supported pipeline actions and checks the course week"
   });
   expect(requests).toEqual([[5, "build a quiz"]]);
   expect(suggestedCommand("/create 5 build a quiz")).toBe("/create 5 build a quiz");
+  expect(suggestedCommand("/revise 6 shorter proofs")).toBe("/revise 6 shorter proofs");
+  await pipelineCommand("/revise 6 shorter proofs", { ...options, revise: async (n, change) => requests.push([n, change]) });
+  expect(requests[1]).toEqual([6, "shorter proofs"]);
+  await expect(pipelineCommand("/revise 7 shorter", { ...options, revise: async () => {} })).rejects.toThrow("/revise WEEK CHANGES");
   await pipelineCommand("/skip 6", options);
   expect(changes).toEqual([{ skip: [5, 6] }]);
   await expect(pipelineCommand("/next 7", options)).rejects.toThrow("course week");

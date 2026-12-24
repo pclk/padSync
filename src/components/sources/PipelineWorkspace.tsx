@@ -39,6 +39,7 @@ import {
   type Controls,
   type Snapshot,
 } from "@/lib/pipeline-workspace";
+import { lessonChoices, reviseLesson, rewriteLesson, type LessonChoice } from "@/lib/lesson-changes";
 import { sourcePdfId, sourcesBundle } from "@/lib/source-files";
 import { CourseTool } from "../CourseTool";
 import { inMacApp } from "@/lib/mac-app";
@@ -161,6 +162,36 @@ export function PipelineWorkspace(props: Props) {
         output={run?.output}
       />
     </section>
+  );
+}
+
+/** Change a week's lesson: only what you ask for, or all of it again. */
+function LessonChange({ course, lesson, run }: { course: FolderEntity; lesson: LessonChoice; run: (fn: () => Promise<unknown>) => Promise<void> }) {
+  const [topic, choose] = useState("");
+  const [note, write] = useState("");
+  const [textbook, setTextbook] = useState(false);
+  return (
+    <div data-lesson-change>
+      <h3>Revise the lesson · Week {lesson.week}</h3>
+      <p>Only what you ask about changes. You review it before it is applied.</p>
+      <select aria-label="Part of the lesson" value={topic} onChange={(e) => choose(e.target.value)}>
+        <option value="">Whole week</option>
+        {lesson.topics.map((t) => <option key={t.id} value={t.id}>{t.id} · {t.label}</option>)}
+      </select>
+      <textarea aria-label="What to change" value={note} maxLength={4000} onChange={(e) => write(e.target.value)}
+        placeholder="Explain the projections more simply, and add a worked example…" />
+      <button disabled={!note.trim()} onClick={() => void run(async () => { await reviseLesson(course, lesson.week, note, topic || undefined); write(""); })}>Revise</button>
+      <details>
+        <summary>Rewrite from scratch…</summary>
+        <p>Every section of Week {lesson.week} is written again, and earlier revisions are lost. {lesson.usage}</p>
+        <label className="flex items-center gap-2">
+          <input type="checkbox" checked={textbook} onChange={(e) => setTextbook(e.target.checked)} />
+          Choose the textbook parts again too
+        </label>
+        {textbook && lesson.textbook && <p>{lesson.textbook}</p>}
+        <button onClick={() => void run(() => rewriteLesson(course, lesson.week, textbook))}>Rewrite Week {lesson.week}</button>
+      </details>
+    </div>
   );
 }
 
@@ -457,6 +488,13 @@ function Run({ course, sources, run, live, queued, output, ...board }: Props & {
     if (section) {
       if (!page || !book || current.state !== "ready")
         throw new Error("Open a checked, published page before rewriting a section.");
+      if (page.kind === "reference" || page.kind === "overview") {
+        const asked = instruction.trim() || "Check and improve this section.";
+        await reviseLesson(course, week, page.kind === "overview" ? `On the Overview page: ${asked}` : asked,
+          course.data.course?.concepts?.some((c) => c.id === section) ? section : undefined);
+        instruct("");
+        return;
+      }
       const original = [
         ...new DOMParser().parseFromString(page.html, "text/html").querySelectorAll("section[data-concept]"),
       ].find((s) => s.getAttribute("data-concept") === section);
@@ -488,6 +526,7 @@ function Run({ course, sources, run, live, queued, output, ...board }: Props & {
         result: pageRevision(code, id!, current, replacement),
       });
     });
+  const lesson = lessonChoices(course, (books ?? []).map((b) => b.data.doc)).find((l) => l.week === week);
   const warnings = Object.values(snapshots).filter((s) => s.warnings.length);
   const ready = Object.values(snapshots).filter((s) => s.state === "ready").length;
   const [info, report] = useState("");
@@ -504,6 +543,7 @@ function Run({ course, sources, run, live, queued, output, ...board }: Props & {
           commentary: true,
           studio: { kind: `custom-${crypto.randomUUID()}`, instruction },
         }),
+      revise: (n, instruction) => reviseLesson(course, n, instruction),
       rewrite: concept ? (arg) => repair([week], arg) : undefined,
     });
     if (!handled) return false;
@@ -1096,6 +1136,7 @@ function Run({ course, sources, run, live, queued, output, ...board }: Props & {
                         Retry all flagged weeks
                       </button>
                     )}
+                    {lesson && <LessonChange key={week} course={course} lesson={lesson} run={action} />}
                     <h3>Create a page · Week {week}</h3>
                     <textarea
                       aria-label="Custom page brief"
@@ -1146,7 +1187,7 @@ function Run({ course, sources, run, live, queued, output, ...board }: Props & {
                       disabled={concept ? !book || current?.state !== "ready" : !note.trim() || !live}
                       onClick={() => void action(() => (concept ? repair([week]) : update({ instructions: note })))}
                     >
-                      {concept ? "Rewrite section" : "Direct upcoming weeks"}
+                      {!concept ? "Direct upcoming weeks" : page?.kind.startsWith("custom-") ? "Rewrite section" : "Revise section"}
                     </button>
                     {control.instructions && <p>{control.instructions}</p>}
                   </>
@@ -1168,7 +1209,7 @@ function Run({ course, sources, run, live, queued, output, ...board }: Props & {
                   chip: <small>{info || file?.data.name || code}</small>,
                   command,
                   intro: {
-                    text: "Discuss this run or use /pause, /resume, /next 5, /skip 5, /direct instructions, /repair 5 /create 5 description or /rewrite instructions.",
+                    text: "Discuss this run or use /pause, /resume, /next 5, /skip 5, /direct instructions, /repair 5, /revise 5 what to change, /create 5 description or /rewrite instructions.",
                     suggestions: ["Explain the current run", "What needs repair?"],
                   },
                   prepare: async () => {

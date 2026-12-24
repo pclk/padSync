@@ -1210,6 +1210,36 @@ describe("runPipeline", () => {
     expect(r.pages.map((p) => p.html.includes("<section"))).toEqual([false, false]);
   });
 
+  it("revises a week's saved lesson, or leaves it alone and says why", async () => {
+    const pages = (over: Partial<PipelineRequest>) => request({ step: "pages", weeksToRender: [5], sources: sources("processed").map((s) => ({ ...s, processed: s.fingerprint })), ...over });
+    const asked: string[] = [];
+    const deps = { root, extract, progress: () => {}, jobId: "job-1", agent: async (task: Parameters<typeof agent>[0]) => {
+      if (!task.files["draft.json"]) return agent(task);
+      asked.push(String(task.files["draft.json"]));
+      const { sections } = JSON.parse(asked.at(-1)!) as { sections: Record<string, { body: { n: number; t: string; cite?: string[] }[] }> };
+      const say = sections["C5.1"].body.find((b) => b.t === "say")!;
+      return { "C5.1": { body: [{ at: say.n, instead: true, t: "say", text: "Three properties make an equivalence relation.", cite: say.cite }] } };
+    } };
+    const revise = { instruction: "Shorter", concepts: ["C5.1"] };
+    await runPipeline(request(), deps);
+    const before = (await runPipeline(pages({}), deps)).pages[0].html;
+    const got = await runPipeline(pages({ revise }), deps);
+    expect(got.change).toBe("revise");
+    expect(Object.keys(JSON.parse(asked[0]).sections)).toEqual(["C5.1"]);
+    expect(got.pages[0].html).toContain("Three properties make an equivalence relation.");
+    const section = (html: string, id: string) => html.slice(html.indexOf(`data-concept="${id}"`)).split("</section>")[0];
+    expect(section(got.pages[0].html, "C5.2")).toBe(section(before, "C5.2"));
+    // The review was discarded: the next page job goes on from the lesson before it.
+    const after = await runPipeline(pages({ discarded: ["job-1"] }), deps);
+    expect(after.change).toBeUndefined();
+    expect(after.pages[0].html).toBe(before);
+
+    await rm(join(root, "CS1231S", ".padsync", "compose"), { recursive: true });
+    await expect(runPipeline(pages({ revise }), deps)).rejects.toThrow(/^Week 5 stays as it was: there is no finished lesson saved for/);
+    for (const bad of [{ revise, weeksToRender: [5, 6] }, { revise, rewrite: {} }, { revise: { instruction: " " } }, { revise: { instruction: "x", concepts: ["C99"] } }])
+      await expect(runPipeline(pages(bad), deps)).rejects.toThrow();
+  });
+
   it("needs an approved tree to process", async () => {
     await expect(runPipeline(request({ concepts: [] }), { root, agent, extract, progress: () => {} })).rejects.toThrow("Approve");
   });

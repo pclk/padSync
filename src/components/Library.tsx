@@ -28,7 +28,7 @@ import { useMarquee, type MarqueeMode } from "./useMarquee";
 import { FidelityPreviewDialog } from "./FidelityPreviewDialog";
 import type { ConversionReport } from "@/lib/fidelity";
 import { downloadFile } from "@/lib/download";
-import { LABELS as JOB_LABELS, useCourseJobs } from "@/lib/course-jobs";
+import { jobLabels, useCourseJobs } from "@/lib/course-jobs";
 import { ARCHIVE, BOOKS, CourseBanner, FOLDER_KEY, LibrarySidebar, sourcesHref } from "./LibraryNav";
 import { ArchiveList } from "./ArchiveList";
 import { Bookshelf } from "./Bookshelf";
@@ -811,9 +811,9 @@ export default function Library() {
     const course = isFolder ? item.data.course?.code : undefined;
     const working = isFolder ? courseJobs.filter((j) => j.courseId === item.id) : [];
     const activity = !!working.length && (
-      <span className="flex min-w-0 items-center gap-1 text-brand-700" title={working.map((j) => JOB_LABELS[j.kind].running).join(", ")}>
+      <span className="flex min-w-0 items-center gap-1 text-brand-700" title={working.map((j) => jobLabels(j).running).join(", ")}>
         <Icon name="refresh" className="shrink-0 animate-spin motion-reduce:animate-none" />
-        <span className="truncate">{JOB_LABELS[working[0].kind].running}{working.length > 1 ? ` +${working.length - 1}` : ""}…</span>
+        <span className="truncate">{jobLabels(working[0]).running}{working.length > 1 ? ` +${working.length - 1}` : ""}…</span>
         {working[0].fraction && <span className="shrink-0 tabular-nums text-brand-600" data-run-fraction>{working[0].fraction.done}/{working[0].fraction.total}{working[0].fraction.stage === "weeks" ? " weeks" : ""}</span>}
       </span>
     );

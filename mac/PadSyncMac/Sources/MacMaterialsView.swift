@@ -170,7 +170,7 @@ extension WebController {
     static func startsRun(_ request: [String: Any]) -> Bool {
         let action = request["action"] as? String ?? ""
         if action == "workspace" {
-            return ["processFile", "render", "create", "rewrite", "improve"].contains(request["op"] as? String ?? "")
+            return ["processFile", "render", "create", "rewrite", "revise", "scratch", "improve"].contains(request["op"] as? String ?? "")
         }
         if action == "approve" { return request["rewrite"] as? Bool == true }
         return ["processFiles", "process", "pages", "renderInk", "concepts", "assign", "approveReading", "command", "weekTopics"].contains(action)

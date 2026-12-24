@@ -20,8 +20,8 @@ import {
 import { useReviewQueue, cancelCourseJob, courseKeys, etaMs, startPipeline, useCourseJobs, useCourseValue, type RunFraction, type RunRecord } from "@/lib/course-jobs";
 import { ProgressBar, timeLeft } from "../ProgressBar";
 import { PipelineRun } from "./PipelineRun";
-import { courseStruggles, exportSignal, noteFor, setWritingNote, struggleLine, type Struggle } from "@/lib/struggle";
-import { db } from "@/lib/db";
+import { courseStruggles, exportSignal, struggleLine, type Struggle } from "@/lib/struggle";
+import { improveTopic, undoImprove } from "@/lib/lesson-changes";
 import { processButtonLabel } from "./layout";
 import { useLiveQuery } from "dexie-react-hooks";
 import { cardStates, liveCards } from "@/lib/cards";
@@ -202,7 +202,7 @@ export function PipelinePanel({ course, sources, onError, picked = [], onPicked 
 
 /**
  * The concepts whose sections aren't working (course generation plan 4.1): what students' dialogues and
- * cards say after reading them. Rewrite sends what was hard with the next page job; Undo takes it
+ * cards say after reading them. Revise changes the section for what was hard; Undo takes it
  * back. Export gives an evaluation the same numbers, concept ids and scores only (4.2).
  */
 function PagesToImprove({ course, busy, onError }: { course: FolderEntity; busy: boolean; onError(e: string): void }) {
@@ -212,12 +212,10 @@ function PagesToImprove({ course, busy, onError }: { course: FolderEntity; busy:
     return courseStruggles(course, await courseStudy(course.id), cards, await cardStates());
   }, [course]);
   if (!list?.length) return null;
-  const run = async (s: Struggle, note: string | null) => {
+  const run = async (change: typeof improveTopic | typeof undoImprove, s: Struggle) => {
     onError("");
     try {
-      await setWritingNote(course.id, s.concept, note);
-      const fresh = (await db.entities.get(course.id)) as FolderEntity;
-      if (s.week !== undefined) await startPipeline(fresh, "pages", { weeksToRender: [s.week], commentary: true });
+      await change(course, s);
     } catch (e) {
       onError((e as Error).message);
     }
@@ -230,12 +228,12 @@ function PagesToImprove({ course, busy, onError }: { course: FolderEntity; busy:
           <li key={s.concept} className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-sm" data-struggle={s.concept}>
             <span className="min-w-0 flex-1">
               <span className="block text-slate-800"><span className="font-mono text-xs text-slate-500">{s.concept}</span> {s.label}{s.week !== undefined ? <span className="text-xs text-slate-500"> · week {s.week}</span> : null}</span>
-              <span className="block text-xs text-slate-500">{struggleLine(s)}{s.rewritten ? ` · rewritten ${new Date(s.rewritten).toLocaleDateString()}` : ""}</span>
+              <span className="block text-xs text-slate-500">{struggleLine(s)}{s.rewritten ? ` · revised ${new Date(s.rewritten).toLocaleDateString()}` : ""}</span>
             </span>
             {s.rewritten ? (
-              <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => void run(s, null)} title="Go back to the section as it was written before">Undo rewrite</button>
+              <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => void run(undoImprove, s)} title="Go back to the section as it was before">Undo revision</button>
             ) : (
-              <button className="btn btn-secondary btn-sm" disabled={busy || s.week === undefined || !s.hard.length} onClick={() => void run(s, noteFor(s))} title={s.hard.length ? `Write it again from the sources, for: ${s.hard.join("; ")}` : "Nothing recorded to write it for"}>Rewrite</button>
+              <button className="btn btn-secondary btn-sm" disabled={busy || s.week === undefined || !s.hard.length} onClick={() => void run(improveTopic, s)} title={s.hard.length ? `Revise it from the sources, for: ${s.hard.join("; ")}` : "Nothing recorded to write it for"}>Revise</button>
             )}
           </li>
         ))}

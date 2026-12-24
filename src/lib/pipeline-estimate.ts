@@ -177,6 +177,31 @@ function estimateReasoning(settings: Processing, runs: RunRecord[], work: Partia
   return samples >= 3 ? Math.round(total) : undefined;
 }
 
+/** Tokens one week took: writing its lesson with the checks, and choosing the textbook's parts. */
+export interface LessonUsage { lesson: number; textbook: number }
+
+/** What a run that wrote `weeks` lessons used for each; nothing when it wrote none (their pages came from the cache). */
+export function lessonUsage(usage: RunRecord["tokenUsage"], weeks: number): LessonUsage | undefined {
+  const of = (...phases: RunPhase[]) => phases.reduce((n, p) => n + (usage?.phases?.[p]?.input ?? 0) + (usage?.phases?.[p]?.output ?? 0), 0);
+  if (!weeks || !of("write")) return undefined;
+  return { lesson: Math.round(of("write", "summary", "check") / weeks), textbook: Math.round(of("outline") / weeks) };
+}
+
+/** What writing a week again from nothing should use, going by what it, another week or the last run took on this device. */
+export function rewriteForecast(week: number, known: Record<number, LessonUsage>, runs: RunRecord[]): { lesson: string; textbook: string } {
+  const about = (n: number) => `about ${Math.max(1, Math.round(n / 1000)).toLocaleString("en-US")}k tokens`;
+  const others = Object.entries(known);
+  const last = runs.filter((r) => r.change !== "revise").flatMap((r) => lessonUsage(r.tokenUsage, 1) ?? [])[0];
+  const [from, used] = known[week] ? [`Week ${week} used`, known[week]] as const
+    : others.length ? [`Week ${others.at(-1)![0]} used`, others.at(-1)![1]] as const
+    : last ? ["the last run that wrote a lesson used", last] as const : [];
+  if (!used) return { lesson: "Its usage isn't known yet: no run on this device has written a lesson for this course.", textbook: "" };
+  return {
+    lesson: `Expect ${about(used.lesson)}, which is what ${from} last time.`,
+    textbook: used.textbook ? `Choosing the textbook parts again adds ${about(used.textbook)}.` : "",
+  };
+}
+
 /** "About 12 AI calls, ~9 min" or "About 12–40 AI calls, 9–25 min". */
 export function describeEstimate(e: RunEstimate): string {
   const range = ([a, b]: [number, number]) => (a === b ? `${a}` : `${a}–${b}`);

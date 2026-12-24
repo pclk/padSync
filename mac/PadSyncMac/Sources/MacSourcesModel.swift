@@ -57,6 +57,8 @@ final class MacSourcesModel {
     struct ActiveJob: Equatable, Sendable {
         let id: String
         let kind: String
+        /// "revise" or "rewrite" when it changes a saved lesson.
+        var change: String?
         var status: String
         var progressDone: Int?
         var progressTotal: Int?
@@ -74,7 +76,7 @@ final class MacSourcesModel {
             case "assign": "Assigning source weeks"
             case "plan": "Planning source reading"
             case "process": "Processing files"
-            case "pages": "Updating page layout"
+            case "pages": change == "revise" ? "Revising the lesson" : change == "rewrite" ? "Rewriting the lesson" : "Updating page layout"
             default: "Working"
             }
         }
@@ -351,7 +353,7 @@ final class MacSourcesModel {
         jobs = rows.compactMap { row in
             guard let id = row["id"] as? String, let course = row["courseId"] as? String,
                   let kind = row["kind"] as? String, let status = row["status"] as? String else { return nil }
-            return ActiveJob(id: id, kind: kind, status: status,
+            return ActiveJob(id: id, kind: kind, change: row["change"] as? String, status: status,
                              progressDone: row["done"] as? Int, progressTotal: row["total"] as? Int,
                              progressStage: row["stage"] as? String, routing: row["routing"] as? String,
                              activity: row["activity"].map(JSONValue.init(any:)) ?? .null, courseId: course)
@@ -397,7 +399,7 @@ final class MacSourcesModel {
             let line = [job.runningLabel, job.progressStage, job.routing].compactMap { $0 }.joined(separator: " · ")
             files.append(.object([
                 "path": .string("source/pipeline.txt"), "mime": .string("text/plain"),
-                "text": .string("Current activity: " + line + ". The user can run /pause, /resume, /next WEEK, /skip WEEK, /direct INSTRUCTIONS or /repair WEEK. Suggest commands when relevant. Do not claim to have executed them."),
+                "text": .string("Current activity: " + line + ". The user can run /pause, /resume, /next WEEK, /skip WEEK, /direct INSTRUCTIONS, /revise WEEK CHANGES or /repair WEEK. Suggest commands when relevant. Do not claim to have executed them."),
             ]))
         }
         if let src = selectedSource, let text = previewedTextContext, !text.isEmpty {

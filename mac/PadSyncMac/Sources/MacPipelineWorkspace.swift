@@ -48,6 +48,10 @@ struct MacPipelineWorkspace: View {
     @State private var confirm = ""
     @State private var deleting: (id: String, page: MacWeekPage)?
     @State private var note = ""
+    /// The lesson a Revise or Rewrite sheet is about, and the one topic to revise ("" for all of it).
+    @State private var lessonWeek = 0
+    @State private var topic = ""
+    @State private var textbook = false
     @State private var week = 1
     @State private var instructions = ""
     @State private var adaptive = false
@@ -79,6 +83,7 @@ struct MacPipelineWorkspace: View {
 
     private enum Detail: String, Identifiable {
         case file = "Source details", inputs = "Model inputs", activity = "Study activity"
+        case revise = "Revise lesson", scratch = "Rewrite from scratch"
         case rewrite = "Rewrite section", edit = "Edit section", create = "Create a page", direct = "Direct this run"
         var id: String { rawValue }
     }
@@ -335,7 +340,7 @@ struct MacPipelineWorkspace: View {
                 if op == "revision" {
                     review = response.string ?? ""
                     model.workspaceTab = "Review"
-                } else if ["create", "rewrite", "render", "processFile", "improve"].contains(op) {
+                } else if ["create", "rewrite", "revise", "scratch", "render", "processFile", "improve"].contains(op) {
                     run = ""; book = ""; doc = ""; model.workspaceTab = "Activity"
                     receipt = "Submitted for processing."
                 } else if op == "settings" {
@@ -348,6 +353,17 @@ struct MacPipelineWorkspace: View {
                 if tab == "Topics" { await reloadTab() }
             } catch { issue = error.localizedDescription }
         }
+    }
+
+    private func lesson(_ n: Int) -> JSONValue? { data.rows("lessons").first { $0.num("week") == n } }
+    private var custom: Bool { current.str("doc").contains("/custom-") }
+    private func change(_ sheet: Detail, week n: Int) {
+        lessonWeek = n
+        topic = ""
+        note = ""
+        textbook = false
+        issue = ""
+        self.sheet = sheet
     }
 
     private func patch(_ change: [String: Any]) { perform("control", ["control": change]) }
@@ -519,6 +535,7 @@ struct MacPipelineWorkspace: View {
                     Button(skip.contains(week) ? "Unskip" : "Skip writing") { patch(["skip": skip.contains(week) ? skip.filter { $0 != week } : skip + [week]]) }
                 }
                 Button("Regenerate week") { perform("render", ["week": week]) }
+                    .help("Make the week's pages again from its saved lesson, writing only what is missing")
             }.disabled(busy || !initialized)
         }
     }
@@ -732,7 +749,11 @@ struct MacPipelineWorkspace: View {
                             Button("Edit text…") { pin(); note = part.str("text"); sheet = .edit }
                         }
                         if !current.str("book").isEmpty && current.str("state") != "draft" {
-                            Button("Rewrite section…") { pin(); note = ""; sheet = .rewrite }
+                            Button(custom ? "Rewrite section…" : "Revise section…") { pin(); note = ""; sheet = .rewrite }
+                        }
+                        if !custom, lesson(current.num("week")) != nil {
+                            Button("Revise Week \(current.num("week"))…") { change(.revise, week: current.num("week")) }
+                            Button("Rewrite Week \(current.num("week")) from scratch…") { change(.scratch, week: current.num("week")) }
                         }
                         Button("Repair week \(current.num("week"))") { perform("render", ["week": current.num("week")]) }
                     }.fixedSize()
@@ -958,7 +979,10 @@ struct MacPipelineWorkspace: View {
                             Text(s.str("label") + " · " + s.str("line"))
                             Spacer()
                             Button("Improve") { perform("improve", ["section": s.str("concept")]) }
-                            Button("Remove guidance") { perform("improve", ["section": s.str("concept"), "note": "undo"]) }
+                            if s.num("rewritten") > 0 {
+                                Button("Undo") { perform("improve", ["section": s.str("concept"), "note": "undo"]) }
+                                    .help("Go back to the section as it was before it was improved")
+                            }
                         }
                     }
                 }
@@ -984,7 +1008,7 @@ struct MacPipelineWorkspace: View {
     private func detailView(_ item: Detail) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text(item.rawValue).font(.headline)
+                Text(item == .rewrite && !custom ? "Revise section" : [.revise, .scratch].contains(item) ? "\(item.rawValue) · Week \(lessonWeek)" : item.rawValue).font(.headline)
                 Spacer()
                 Button("Close") { sheet = nil }.keyboardShortcut(.cancelAction)
             }
@@ -996,6 +1020,7 @@ struct MacPipelineWorkspace: View {
             case .activity:
                 MacStudyPreview(markup: detail.str("tool"), activity: true).frame(minWidth: 650, minHeight: 465)
             case .file: fileDetails
+            case .revise, .scratch: lessonChange(item)
             default: editor(item)
             }
         }.padding(18).frame(minWidth: 510, idealWidth: 680, minHeight: 335, idealHeight: 480)
@@ -1029,6 +1054,34 @@ struct MacPipelineWorkspace: View {
                     message: "\(detail.str("summary")) The disk file stays in place.",
                     action: "Remove", cancel: "Cancel", destructive: true) {
             perform("remove", ["file": detail.str("file"), "signature": detail.str("signature")])
+        }
+    }
+
+    /// Change a week's saved lesson: only what is asked for, or all of it again.
+    private func lessonChange(_ item: Detail) -> some View {
+        let saved = lesson(lessonWeek) ?? .null
+        return VStack(alignment: .leading, spacing: 12) {
+            if item == .revise {
+                Text("Only what you ask about changes. The rest of the lesson and its textbook parts stay. You review the changes before they are applied.")
+                    .foregroundStyle(.secondary)
+                PadSelect(selection: $topic, options: [("", "All of Week \(lessonWeek)")] + saved.rows("topics").map {
+                    ($0.rowID, $0.rowID + " · " + $0.str("label"))
+                }, title: "Part of the lesson", expands: true)
+                Text("What to change").font(Pad.smMedium)
+                PadTextArea(placeholder: "Explain the projections more simply, and add a worked example…", text: $note)
+                Button("Revise") { perform("revise", ["week": lessonWeek, "section": topic, "note": note]) }
+                    .buttonStyle(.pad(.primary))
+                    .disabled(busy || note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            } else {
+                Text("Every section is written again from the slides, and earlier revisions aren't carried over. You review the new lesson before it replaces this one.")
+                    .foregroundStyle(.secondary)
+                Text(saved.str("usage")).font(Pad.smMedium)
+                Toggle("Choose the textbook parts again too", isOn: $textbook)
+                if textbook, !saved.str("textbook").isEmpty { Text(saved.str("textbook")).font(Pad.smMedium) }
+                Spacer()
+                Button("Rewrite Week \(lessonWeek)") { perform("scratch", ["week": lessonWeek, "textbook": textbook]) }
+                    .buttonStyle(.pad(.primary)).disabled(busy)
+            }
         }
     }
 
@@ -1106,6 +1159,12 @@ private extension MacPipelineWorkspace {
                             }
                             if let selectedWeek {
                                 pageLinks(selectedWeek.id)
+                                if lesson(selectedWeek.id) != nil {
+                                    PadActions {
+                                        Button("Revise lesson…") { change(.revise, week: selectedWeek.id) }
+                                        Button("Rewrite from scratch…") { change(.scratch, week: selectedWeek.id) }
+                                    }.buttonStyle(.pad(.secondary, small: true)).disabled(busy)
+                                }
                                 Divider()
                             }
                             HStack {

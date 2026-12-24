@@ -123,7 +123,9 @@ export interface CourseData {
    * What students who read a concept's section still found hard, for the Mac to write it again with
    * (course generation plan 4.1, src/lib/struggle.ts). Sent with every page job, so the rewrite stays.
    */
-  writingNotes?: Record<string, { note: string; at: number }>;
+  writingNotes?: Record<string, { note: string; at: number; /** The job that revised the section for it: done, so not sent again. */ job?: string }>;
+  /** Jobs whose revised or rewritten lesson you discarded or cancelled (the latest few): the Mac goes on from the lesson before it. */
+  discarded?: string[];
   /** Suggested concept links you turned down ("C5.1>C2.3"), so they aren't suggested again. */
   linksDismissed?: string[];
   /** What the course's files spend on each concept (bridge/pipeline.ts conceptStats): its importance. */

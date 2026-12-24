@@ -1,7 +1,7 @@
 // Pages to improve (course generation plan 4.1, 4.2): the concepts whose Reference sections aren't working,
 // judged by what happened after students read them: gaps and misconceptions their Recite dialogues
-// recorded, and cards they don't recall. Rewriting one sends the Mac a note of what was hard; it
-// writes the section again from the sources (still checked), and only that section changes. The
+// recorded, and cards they don't recall. Rewriting one revises its section for what was hard
+// (src/lib/lesson-changes.ts): only the blocks that need it change, checked against the sources. The
 // same numbers, concept ids and counts only, can be exported to weigh an evaluation.
 
 import { courseNotebooks } from "./sources";
@@ -30,7 +30,8 @@ export const STRUGGLE_MIN = 3;
 const MIN_CARDS = 3;
 const RECALL_OK = 0.6;
 
-const weekOf = (course: CourseData, id: string) => {
+/** The week a topic is taught in: its own, or its nearest parent's. */
+export const topicWeek = (course: CourseData, id: string) => {
   const by = new Map((course.concepts ?? []).map((c) => [c.id, c]));
   for (let c = by.get(id); c; c = c.parent ? by.get(c.parent) : undefined) if (c.week !== undefined) return c.week;
   return undefined;
@@ -50,7 +51,7 @@ export function struggles(course: CourseData, study: StudyEntity[], recall: Map<
     const r = recall.get(c.id);
     const lowRecall = r && r.cards >= MIN_CARDS ? Math.max(0, RECALL_OK - r.mastery) * 10 : 0;
     const score = Math.round((gaps.length + open.length + mis + lowRecall) * 10) / 10;
-    const week = weekOf(course, c.id);
+    const week = topicWeek(course, c.id);
     if (renderedWeeks && (week === undefined || !renderedWeeks.has(week))) continue;
     out.push({
       concept: c.id, label: c.label, ...(week !== undefined ? { week } : {}), score,
@@ -77,12 +78,12 @@ export function noteFor(s: Struggle): string {
   return `Students who read this section still found these hard: ${s.hard.map((h) => `“${h}”`).join("; ")}. Make these points clear from the sources.`.slice(0, 1200);
 }
 
-/** Sets (or, with null, takes away) a concept's rewrite note; the next page job writes with it. */
-export async function setWritingNote(courseId: string, concept: string, note: string | null, now = Date.now()) {
+/** Sets (or, with null, takes away) a concept's rewrite note. `job`: the revision that writes with it; without one the next page job does. */
+export async function setWritingNote(courseId: string, concept: string, note: string | null, job?: string, now = Date.now()) {
   await patchCourse(courseId, (c) => {
     const { [concept]: _old, ...rest } = c.writingNotes ?? {};
     void _old;
-    return { ...c, writingNotes: note ? { ...rest, [concept]: { note, at: now } } : rest };
+    return { ...c, writingNotes: note ? { ...rest, [concept]: { note, at: now, ...(job ? { job } : {}) } } : rest };
   });
 }
 

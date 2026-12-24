@@ -48,7 +48,7 @@ Run these with `scripts/pipeline-eval.ts`
 - Write [reference concept trees](../tests/fixtures/trees/README.md) for two or three courses and run
   `tree-eval`.
 - Time a course from **Process** to its first usable page.
-- Read a *For you* block, and a section rewritten from *Pages to improve*, on a course you study.
+- Read a *For you* block, and a section revised from *Pages to improve*, on a course you study.
 
 ## Not built
 

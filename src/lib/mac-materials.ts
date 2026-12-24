@@ -2,6 +2,7 @@ import { automaticModels, modelSetting, modelSummary, pipelineModels, refreshPip
 import { defaultWorkflow, roleDefaults, roles, type Workflow, type Use } from "../../bridge/course-workflow";
 import { checkCourseRequests, courseModels, editCourseModels, preserveCourseModels, approveReadingPlan, pendingReviews, activeCourseJobs, cancelCourseJob, courseKeys, processFilesNow, read, startPipeline, startScan, type ReadingReport, type RunRecord, writeValue } from "./course-jobs";
 import { changeControls, pipelineCommand, readWorkspace } from "./pipeline-workspace";
+import { reviseLesson } from "./lesson-changes";
 import { handwritingSettings, learningSettings, inLectureGroup, qualityControls, courseWeeks, defaultPlan, editPlan, estimateFiles, pickerWeeks, scopeWeeks, selectedTopics, sourceSelection, type PlanEdit } from "./source-plan";
 import { DEFAULT_PROCESSING, processingFor, PRESETS, type Preset } from "./course-processing";
 import { db } from "./db";
@@ -97,6 +98,7 @@ export async function macMaterials(request: Request) {
         },
         create: (n,instruction) => startPipeline(folder,"pages",{weeksToRender:[n], commentary:true, studio:{kind:`custom-${crypto.randomUUID()}`,instruction}}),
         repair: week => startPipeline(folder,"pages",{weeksToRender:[week],commentary:true}),
+        revise: (week, instruction) => reviseLesson(folder, week, instruction),
       });
       if (!handled) throw new Error("Unknown pipeline command.");
       return;

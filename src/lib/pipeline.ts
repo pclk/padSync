@@ -37,6 +37,8 @@ export interface PipelineResult {
   sourcePlan?: SourceProposal;
   coverage?: Coverage;
   assignments?: import("../../bridge/week-assignment").WeekAssignment[];
+  /** A lesson you asked to change (bridge/revise.ts): always reviewed before it is applied. */
+  change?: "revise" | "rewrite";
   proposal?: { concepts: CourseConcept[]; weeks: CourseWeek[]; added: string[]; reorganised?: import("../../bridge/topics").Reorganised };
   processed: { id: string; fingerprint: string; parts?: string[]; units: number; dropped: number; events: number }[];
   /** The course's textbooks among its files (bridge/week-book.ts). */
@@ -73,12 +75,14 @@ export interface PipelineJob {
 /** The pipeline.json a job carries: the course's tree and every live source. */
 export type ReadingReceipt = Pick<PipelineResult["processed"][number], "id" | "fingerprint" | "parts">;
 
-export function pipelineRequest(course: FolderEntity, sources: SourceEntity[], step: PipelineStep, extra: import("../../bridge/ink-steps").InkOptions & import("../../bridge/course-workflow").LearningOptions & { applyHandwriting?: boolean; handwriting?: import("../../bridge/handwriting").VerificationMode; inkDecisions?: import("../../bridge/handwriting").InkDecision[]; roles?: RoleSettings; escalate?: boolean; segment?: boolean; planning?: Planning; receipts?:ReadingReceipt[]; skipBooks?: string[]; routing?: PipelineResult["routing"]; studio?:import("../../bridge/studio").StudioRequest; policy?: {adaptive: boolean; instructions: string; writers: number; separateReview?: boolean; maxCalls?: number; maxTokens?: number; mechanicalModel?: string}; fallbacks?: import("./chat-ui").ModelChoice[]; only?: string[]; reusePending?: boolean; weekScope?: number[]; sourceWeeks?: Record<string, number>; pageRanges?: Record<string, string>; reorganise?: { week: number; sources: string[] }; weeksToRender?: number[]; note?: string; previous?: CourseConcept[]; commentary?: boolean; smallParts?: boolean; fullBooks?: boolean; quality?: import("../../bridge/course-workflow").QualitySettings; holdScans?: boolean; maxMathsPages?: number; priority?: { id: string; level: "high" | "medium" | "low" }[]; study?: Record<string, StudyOpen>; urgency?: number[]; plainFirst?: boolean; inkWeeks?: number[] } = {}) {
+export function pipelineRequest(course: FolderEntity, sources: SourceEntity[], step: PipelineStep, extra: import("../../bridge/ink-steps").InkOptions & import("../../bridge/course-workflow").LearningOptions & { applyHandwriting?: boolean; handwriting?: import("../../bridge/handwriting").VerificationMode; inkDecisions?: import("../../bridge/handwriting").InkDecision[]; roles?: RoleSettings; escalate?: boolean; segment?: boolean; planning?: Planning; receipts?:ReadingReceipt[]; skipBooks?: string[]; routing?: PipelineResult["routing"]; studio?:import("../../bridge/studio").StudioRequest; revise?: import("../../bridge/revise").Revision; rewrite?: { textbook?: boolean }; policy?: {adaptive: boolean; instructions: string; writers: number; separateReview?: boolean; maxCalls?: number; maxTokens?: number; mechanicalModel?: string}; fallbacks?: import("./chat-ui").ModelChoice[]; only?: string[]; reusePending?: boolean; weekScope?: number[]; sourceWeeks?: Record<string, number>; pageRanges?: Record<string, string>; reorganise?: { week: number; sources: string[] }; weeksToRender?: number[]; note?: string; previous?: CourseConcept[]; commentary?: boolean; smallParts?: boolean; fullBooks?: boolean; quality?: import("../../bridge/course-workflow").QualitySettings; holdScans?: boolean; maxMathsPages?: number; priority?: { id: string; level: "high" | "medium" | "low" }[]; study?: Record<string, StudyOpen>; urgency?: number[]; plainFirst?: boolean; inkWeeks?: number[] } = {}) {
   const c = course.data.course!;
   // A plain-page follow-up can be queued before the first result passes review.
   // Supply its checked evidence without marking any source processed in the database.
   const {receipts, ...options} = extra;
   const ready = new Map(receipts?.map(item=>[item.id,item]));
+  // A note a revision already answered is in the lesson: sent again, it would have the whole of it written again.
+  const notes = Object.entries(c.writingNotes ?? {}).filter(([, v]) => !v.job);
   const version = extra.roles || extra.planning || extra.segment || step === "plan" ? 3 as const : step === "assign" || extra.weekScope || extra.pageRanges || receipts?.some(r=>r.parts) ||
     sources.some(s=>s.data.processed?.parts) ? 2 as const : 1 as const;
   return {
@@ -101,7 +105,8 @@ export function pipelineRequest(course: FolderEntity, sources: SourceEntity[], s
       };
     }),
     // What students still found hard in a section, for the Mac to write it again with (plan 4.1).
-    ...(step !== "assign" && c.writingNotes && Object.keys(c.writingNotes).length ? { notes: Object.fromEntries(Object.entries(c.writingNotes).map(([k, v]) => [k, v.note])) } : {}),
+    ...(step !== "assign" && notes.length ? { notes: Object.fromEntries(notes.map(([k, v]) => [k, v.note])) } : {}),
+    ...(c.discarded?.length ? { discarded: c.discarded } : {}),
     ...(c.retired && Object.keys(c.retired).length ? { retired: c.retired } : {}),
     ...(c.assessment ? { assessment: c.assessment } : {}),
     ...options,
@@ -127,7 +132,7 @@ export function pipelineJobBody(course: FolderEntity, sources: SourceEntity[], s
   const lead = extra.roles ? roleModel(first, extra.roles[first]) : model;
   return {
     kind: "pipeline", notebookId: course.id, agent: lead.agent, options: { ...lead.options, ...options, pipelineStep: step },
-    question: `${QUESTIONS[step]} for ${body.course}${body.weekScope ? " · Week " + body.weekScope.join(", ") : ""}`,
+    question: extra.revise || extra.rewrite ? `${extra.revise ? "Revise" : "Rewrite"} the Week ${extra.weeksToRender?.[0]} lesson for ${body.course}` : `${QUESTIONS[step]} for ${body.course}${body.weekScope ? " · Week " + body.weekScope.join(", ") : ""}`,
     files: [{ path: "pipeline.json", mime: "application/json", text: JSON.stringify(body) }],
   };
 }

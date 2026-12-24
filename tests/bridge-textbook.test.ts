@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import type { PipelineSource } from "../bridge/pipeline";
 import { bookName, bookSections, boxesFor, checkPicks, figuresOf, isBook, matchSections, maybeBook, partBoxes, printedNumbers, type Line, type Outline, type Rect } from "../bridge/textbook";
+import { keptWriting } from "../bridge/kept";
 import { CourseBooks, type BookTools } from "../bridge/week-book";
 
 // A course's textbook beside its weekly files (bridge/textbook.ts, bridge/week-book.ts): found and
@@ -307,6 +308,23 @@ describe("the book's part of a week", () => {
     expect(t.run).toHaveBeenCalledTimes(1);
     for (const f of [t.tools.outline, t.tools.text, t.tools.lines, t.tools.clips]) expect(f).not.toHaveBeenCalled();
     expect(again.parts.get("C1")).toHaveLength(2);
+  });
+
+  it("keeps its parts for a revised lesson, and chooses them again for a rewrite only when told to", async () => {
+    const t = await setup(async () => picked);
+    await t.get(await t.open());
+    // The lesson now says what it lacks in other words.
+    const revised = { concepts: [{ id: "C1", label: "Inequalities", missing: ["No worked example"] }, { id: "C2", label: "Matrices" }] };
+    expect((await t.get(await t.open(), { ...revised, parts: "keep" }))!.parts.get("C1")).toHaveLength(2);
+    expect((await t.get(await t.open(), revised))!.parts.get("C1")).toHaveLength(2);
+    expect(t.run).toHaveBeenCalledTimes(1);
+    const one = { parts: picked.parts.slice(0, 1), pages: picked.pages };
+    t.run.mockResolvedValueOnce(one);
+    expect((await t.get(await t.open(), { ...revised, parts: "again", kept: keptWriting(["job"], "job") }))!.parts.get("C1")).toHaveLength(1);
+    expect((await t.get(await t.open(), { ...revised, kept: keptWriting(["job"]) }))!.parts.get("C1")).toHaveLength(2);
+    t.run.mockRejectedValueOnce(new Error("no model"));
+    expect((await t.get(await t.open(), { ...revised, parts: "again" }))!.parts.get("C1")).toHaveLength(1);
+    expect(t.run).toHaveBeenCalledTimes(3);
   });
 
   it("still has the book's pages when picking fails or has to wait", async () => {

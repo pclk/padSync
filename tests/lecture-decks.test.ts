@@ -7,6 +7,7 @@ import { lectureDecks, lectureEntries, readingOrder, type Reading } from "../bri
 import { overviewPage, referencePage, type PageUnit } from "../bridge/pages";
 import type { AgentTask } from "../bridge/pipeline";
 import { validExtraction } from "../bridge/pipeline-opt";
+import { keptWriting } from "../bridge/kept";
 
 const concepts = [
   { id:"C1", label:"Vectors" }, { id:"C1.1", parent:"C1", label:"Arrows" },
@@ -154,4 +155,94 @@ it("keeps nonconsecutive repeat topics on the right pad and splits oversized lec
   expect(decks).toHaveLength(2);
   expect(decks.every(d=>d.pages.length<=48)).toBe(true);
   expect(decks.flatMap(d=>d.pages)).toEqual(long);
+});
+
+/** A week already written, then changed: `reply` answers the revision's or the rewrite's writing calls. */
+async function written(reply:(task:Parameters<AgentTask>[0])=>unknown) {
+  let first=true;
+  const agent=vi.fn(async (task:Parameters<AgentTask>[0])=>{
+    if (task.phase==="summary") return {summary:{text:"This week.",cite:["C1"]}};
+    if (task.phase==="check") return {accept:JSON.parse(String(task.files["claims.json"])).claims.map((c:{key:string})=>c.key),reject:[]};
+    if (!first) return reply(task);
+    return task.images?.length===25 ? algebra : technical;
+  });
+  const o={...await options(agent),teaching:"learning" as const};
+  const before=await writeWeek(o);
+  first=false;
+  agent.mockClear();
+  const calls=(phase:string)=>agent.mock.calls.map(([t])=>t).filter(t=>t.phase===phase);
+  const texts=(w:Awaited<ReturnType<typeof writeWeek>>,id:string)=>w.composed.get(id)!.body.flatMap(b=>"text" in b ? [b.text] : []);
+  return {o,before,agent,calls,texts};
+}
+const change=(id:string,...undone:string[])=>keptWriting([...undone,id],id);
+
+it("revises one topic: its slides only, its new blocks only, and nothing else moves",async()=>{
+  const t=await written(()=>({R1:{body:[{at:0,instead:true,...say("Move the whole arrow.","s25")},{at:1,t:"say",text:"No source."}],remove:[]},R2:{body:[say("Not asked for.")]}}));
+  const o={...t.o,warnings:[]};
+  const next=await writeWeek({...o,revise:{instruction:"Say it more simply",concepts:["C1.1"]},kept:change("job-1")});
+  const [ask,...more]=t.calls("write");
+  expect(more).toEqual([]);
+  // The section rests on slides 1–3 and 25; slide 1 is the one filed under C1.1.
+  expect(JSON.parse(String(ask.files["pages.json"])).map((p:{id:string})=>p.id)).toEqual(expect.arrayContaining(["s1","s2","s3","s25"]));
+  const draft=JSON.parse(String(ask.files["draft.json"]));
+  expect(draft).toMatchObject({asked:"Say it more simply",others:["Addition","Length"],sections:{R1:{body:[{n:0,t:"say",text:"Translate an arrow.",cite:["s25"]},{n:1,question:"What are the lengths?"}]}}});
+  expect(ask.prompt("/tmp")).toContain("Everything you don't send stays word for word");
+  expect(t.calls("check")).toEqual([]);
+  // The block without a source is left out, and what it stood beside is not touched.
+  expect(t.texts(next,"C1.1")).toEqual(["Move the whole arrow.","Both vectors have length one."]);
+  expect(t.texts(next,"C1")).toEqual(t.texts(t.before,"C1"));
+  expect(next.composed.get("C2.1")).toEqual(t.before.composed.get("C2.1"));
+  expect(o.warnings).toContainEqual(expect.stringContaining("1 revised part didn't pass the checks"));
+  // Rendering the week again keeps the revision and asks nothing.
+  t.agent.mockClear();
+  expect(t.texts(await writeWeek({...t.o,warnings:[]}),"C1.1")[0]).toBe("Move the whole arrow.");
+  // Discarded, the lesson from before it is back.
+  expect(t.texts(await writeWeek({...t.o,warnings:[],kept:keptWriting(["job-1"])}),"C1.1")[0]).toBe("Translate an arrow.");
+  expect(t.agent).not.toHaveBeenCalled();
+});
+
+it("keeps the old block when its replacement fails the check, and says so when nothing changed",async()=>{
+  const wrong={...practice,uncertain:true,text:"Both have length two."};
+  const t=await written(()=>({R1:{body:[{at:1,instead:true,...wrong}],remove:[0]}}));
+  t.agent.mockImplementationOnce(async()=>({R1:{body:[{at:1,instead:true,...wrong}],remove:[0]}}))
+    .mockImplementationOnce(async task=>({accept:[],reject:JSON.parse(String(task.files["claims.json"])).claims.map((c:{key:string})=>({key:c.key,why:"wrong"}))}));
+  await expect(writeWeek({...t.o,warnings:[],revise:{instruction:"Another example",concepts:["C1.1"]},kept:change("job-2")})).rejects.toThrow("nothing was changed. What was written didn't pass its checks");
+  const [check]=t.calls("check");
+  expect(JSON.parse(String(check.files["claims.json"])).claims).toHaveLength(1);
+  t.agent.mockImplementation(async()=>({note:"The slides have no projections."}));
+  await expect(writeWeek({...t.o,warnings:[],revise:{instruction:"Add projections"},kept:change("job-3")})).rejects.toThrow("The slides have no projections.");
+  t.agent.mockClear();
+  expect(t.texts(await writeWeek({...t.o,warnings:[]}),"C1.1")).toEqual(t.texts(t.before,"C1.1"));
+  expect(t.agent).not.toHaveBeenCalled();
+});
+
+it("won't revise a week whose lesson isn't saved, but finds one saved under other settings",async()=>{
+  const agent=vi.fn(async()=>({}));
+  await expect(writeWeek({...await options(agent),revise:{instruction:"Shorter"}})).rejects.toThrow("no finished lesson saved for Chapter1_Week_1.pdf");
+  expect(agent).not.toHaveBeenCalled();
+  const t=await written(()=>({"C2.1":{body:[{at:0,...say("Name it first.","s16")}]}}));
+  const next=await writeWeek({...t.o,warnings:[],assessment:"One exam on paper",revise:{instruction:"Start with names",concepts:["C2.1"]},kept:change("job-4")});
+  expect(t.texts(next,"C2.1")).toEqual(["Name it first.","Assign a variable."]);
+  expect(t.calls("write")).toHaveLength(1);
+});
+
+it("rewrites every section from nothing, and keeps the saved lesson of a lecture that fails",async()=>{
+  let fail=true;
+  const t=await written(task=>{
+    if (task.images?.length===16) { if (fail) throw new Error("no usage left"); return technical; }
+    return {...algebra,R1:{...algebra.R1,body:[say("A fresh start.","s25")]}};
+  });
+  const o={...t.o,warnings:[] as string[],rewrite:true};
+  const next=await writeWeek({...o,kept:change("job-5")});
+  expect(t.calls("write").map(c=>c.images?.length)).toEqual([25,16]);
+  expect(t.calls("write").every(c=>!c.files["draft.json"])).toBe(true);
+  expect(next.changed).toBe(true);
+  expect(t.texts(next,"C1.1")).toEqual(["A fresh start."]);
+  expect(next.composed.get("C2.1")).toEqual(t.before.composed.get("C2.1"));
+  expect(o.warnings).toContainEqual(expect.stringMatching(/MATLAB_Week_1.*the earlier writing is kept/));
+  // The same job after a restart begins from the lesson it first replaced, so discarding it still works.
+  fail=false;
+  await writeWeek({...o,kept:change("job-5")});
+  expect(t.texts(await writeWeek({...t.o,warnings:[],kept:keptWriting(["job-5"])}),"C1.1")[0]).toBe("Translate an arrow.");
+  expect(t.texts(await writeWeek({...t.o,warnings:[]}),"C1.1")).toEqual(["A fresh start."]);
 });

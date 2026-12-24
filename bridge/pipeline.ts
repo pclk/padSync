@@ -90,6 +90,8 @@ export interface PipelineSource {
 export type PipelineStep = "concepts" | "assign" | "plan" | "process" | "pages";
 
 import { studioPage, type StudioRequest } from "./studio.ts";
+import { keptWriting } from "./kept.ts";
+import type { Revision } from "./revise.ts";
 export interface PipelineRequest {
   studio?: StudioRequest;
   version: 1 | 2 | 3;
@@ -160,6 +162,12 @@ export interface PipelineRequest {
   notes?: Record<string, string>;
   /** The app puts pages' pictures back itself (src/lib/run-pictures.ts), so they can travel apart from result.json. */
   pictures?: boolean;
+  /** pages, one week: change only what this asks for in the saved lesson (bridge/revise.ts). */
+  revise?: Revision;
+  /** pages, one week: write the saved lesson again from nothing. `textbook`: choose the textbook's parts again too. */
+  rewrite?: { textbook?: boolean };
+  /** Jobs whose revision or rewrite was discarded or cancelled: the lesson from before them counts (bridge/kept.ts). */
+  discarded?: string[];
   /** Textbooks not to show on the weeks' pages: held files, or left out by the preset (bridge/week-book.ts). */
   skipBooks?: string[];
 }
@@ -213,6 +221,8 @@ export interface PipelineResult {
   coverage?: Coverage;
   version: 1;
   step: PipelineStep;
+  /** The pages are a lesson you asked to change: always reviewed before they are applied. */
+  change?: "revise" | "rewrite";
   course: string;
   /** concepts: the proposed tree (approved ids kept as they were) and the ids it adds. */
   proposal?: { concepts: Concept[]; weeks: Week[]; added: string[]; reorganised?: Reorganised };
@@ -1054,6 +1064,8 @@ type PipelineControl = { retryFailed?: boolean; priority: number | null; skip: n
 
 
 export interface PipelineDeps {
+  /** The job's id in padSync: what a revision is saved under, so discarding its result takes it back. */
+  jobId?: string;
   ink?: InkRun;
   tokensUsed?: ()=>number;
   /** Original queue time, supplied only after restoring this job's local checkpoints. */
@@ -1116,7 +1128,20 @@ function parseRequest(raw: unknown): PipelineRequest {
     throw new Error("The per-PDF maths limit must be a non-negative whole number.");
   const concepts = (Array.isArray(r.concepts) ? r.concepts : []).filter((c) => c && CONCEPT_ID_RE.test(c.id) && typeof c.label === "string");
   const sources = (Array.isArray(r.sources) ? r.sources : []).filter((s) => s && typeof s.id === "string" && typeof s.path === "string" && FP_RE.test(s.fingerprint ?? ""));
-  return { ...r, course: r.course, step: r.step, concepts, weeks: Array.isArray(r.weeks) ? r.weeks : [], sources } as PipelineRequest;
+  const change: Pick<PipelineRequest, "revise" | "rewrite" | "discarded"> = { revise: undefined, rewrite: undefined,
+    discarded: (Array.isArray(r.discarded) ? r.discarded : []).filter((x) => typeof x === "string") };
+  if (r.revise || r.rewrite) {
+    if (r.step !== "pages" || r.weeksToRender?.length !== 1 || r.commentary === false || r.studio || (r.revise && r.rewrite)) throw new Error("Revise or rewrite one week's lesson at a time.");
+    if (r.rewrite) change.rewrite = { textbook: r.rewrite.textbook === true };
+    else {
+      const instruction = str(r.revise!.instruction, 4000);
+      if (!instruction) throw new Error("Say what to change in the lesson.");
+      const only = Array.isArray(r.revise!.concepts) ? r.revise!.concepts.filter((id) => concepts.some((c) => c.id === id)) : [];
+      if (r.revise!.concepts?.length && !only.length) throw new Error("This topic is no longer in the course.");
+      change.revise = { instruction, ...(only.length ? { concepts: only } : {}) };
+    }
+  }
+  return { ...r, ...change, course: r.course, step: r.step, concepts, weeks: Array.isArray(r.weeks) ? r.weeks : [], sources } as PipelineRequest;
 }
 
 const docId = (course: string, week: number, kind: string) => `${course.toLowerCase().replace(/[^a-z0-9]+/g, "-")}/w${String(week).padStart(2, "0")}/${kind}`;
@@ -2380,6 +2405,11 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     return out;
   };
   const primary = (id: string) => (byConcept.get(id) ?? []).filter((u) => u.concepts[0] === id);
+  const change = req.revise ? "revise" : req.rewrite ? "rewrite" : undefined;
+  if (change) result.change = change;
+  const changeId = change && (deps.jobId ?? crypto.randomUUID());
+  // A job done again after the bridge restarted starts from the lesson it started from the first time.
+  const kept = keptWriting([...req.discarded ?? [], ...(changeId ? [changeId] : [])], changeId);
   /** Writing for concepts of other weeks, read from the cache only (for the refresh questions). */
   const earlierWriting = new Map<string, Awaited<ReturnType<typeof cachedComposed>>>();
   let size = reviewBytes;
@@ -2462,6 +2492,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     const concepts = sortConcepts(req.concepts.filter((c) => conceptWeek(c.id, byId) === week &&
       (primary(c.id).length || (teaching && writable(c.id).some(u => (u.visual && u.image) ||
         (u.kind === "passage" && nearby.get(c.id)?.length))))));
+    if (!concepts.length && change) throw new Error(`Week ${week} has no lesson to ${change}.`);
     if (!concepts.length) {
       // Nothing left in the week: an empty page, so its old sections go to the orphan tray.
       for (const kind of ["reference", "overview"] as const) {
@@ -2498,10 +2529,12 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
           u.visual === "page" && admitted(u) && weekOf(u.concepts[0]) === week &&
           (!u.sourceWeek || u.sourceWeek === week) && (!req.sourceWeeks?.[u.sourceId] || req.sourceWeeks[u.sourceId] === week)
         ), titleOf) : [];
-        writing = await writeWeek({ lectures, teaching, inspect, readPage, pageTitle: titleOf, ink: deps.ink, concepts, tree: byId, nearby, units: (id) => writable(id), agent: deps.agent, cacheDir: work, reviewer: deps.reviewer ?? JSON.stringify(req.roles?.reviewer), progress: deps.progress, warnings: result.warnings, label, outcome: deps.outcome, cacheOnly, reviewOnly, preview, notes, assessment, ...(writers ? { writers } : {}) });
+        writing = await writeWeek({ lectures, teaching, inspect, readPage, pageTitle: titleOf, ink: deps.ink, concepts, tree: byId, nearby, units: (id) => writable(id), agent: deps.agent, cacheDir: work, reviewer: deps.reviewer ?? JSON.stringify(req.roles?.reviewer), progress: deps.progress, warnings: result.warnings, label, outcome: deps.outcome, cacheOnly, reviewOnly, preview, notes, assessment, kept, revise: req.revise, rewrite: !!req.rewrite, ...(writers ? { writers } : {}) });
         missing.push(...(writing.missing ?? []));
+        if (change && !writing.changed) throw new Error(result.warnings.slice(warningsFrom).at(-1) ?? "nothing new was written");
       } catch (e) {
         aborted();
+        if (change) throw new Error(`Week ${week} stays as it was: ${(e as Error).message}`);
         result.warnings.push(`${label}: showing the sources as they are (${(e as Error).message})`);
       }
     }
@@ -2589,6 +2622,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
         const reports = new Map(weekReport.concepts.map((r) => [r.concept, r]));
         book = await books.week({
           week, label, agent: deps.agent, cacheOnly: !writeNow || cacheOnly, progress: deps.progress, outcome: deps.outcome,
+          kept, ...(change ? { parts: req.rewrite?.textbook ? "again" as const : "keep" as const } : {}),
           texts: await weekTexts(week), add: (data, mime) => pictures.add(data, mime),
           concepts: concepts.map((c) => ({ id: c.id, label: c.label, missing: [...(reports.get(c.id)?.missing ?? []), ...(reports.get(c.id)?.lacks ?? [])], taught: taught(writing?.composed.get(c.id), primary(c.id)) })),
         });

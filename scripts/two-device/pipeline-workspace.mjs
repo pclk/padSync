@@ -325,12 +325,15 @@ export async function run(roomArg) {
     await mac.page.getByRole("button", { name: "Inspector & chat" }).click();
     await mac.page.getByRole("button", { name: "Controls", exact: true }).click();
     await mac.page.getByRole("combobox", { name: "Section", exact: true }).selectOption("C1");
-    await mac.page.getByRole("button", { name: "Rewrite section", exact: true }).click();
+    // The week has a Lesson, so it can be changed as a whole too.
+    await mac.page.getByRole("combobox", { name: "Part of the lesson" }).selectOption("C1");
+    await mac.page.getByText("Rewrite from scratch…").waitFor();
+    await mac.page.getByRole("button", { name: "Revise section", exact: true }).click();
     assert.ok(
       await until(
         async () =>
           (await api("/api/jobs?notebookId=" + id)).jobs.some(
-            (j) => j.id !== job.id && j.kind === "pipeline" && j.status === "queued",
+            (j) => j.id !== job.id && j.kind === "pipeline" && j.status === "queued" && j.question.startsWith("Revise the Week 1 lesson"),
           ),
         10000,
       ),
@@ -340,7 +343,7 @@ export async function run(roomArg) {
     for (const queuedJob of (await api("/api/jobs?notebookId=" + id)).jobs.filter((j) => j.status === "queued"))
       await api("/api/jobs/" + queuedJob.id + "/cancel", {});
     console.log(
-      "✓ Draft preview, checked notebook and working sandboxed activity on iPad, independent rewrite queued during the run",
+      "✓ Draft preview, checked notebook and working sandboxed activity on iPad, independent revision queued during the run",
     );
 
     // Old bridges marked a file processed even when nothing matched its topics.
