@@ -5,7 +5,8 @@ import { strokeBox, unionBox } from "@/ink/geometry";
 import { paintStrokes } from "@/ink/render";
 import { studyBlockMarkdown } from "./blocks";
 import { db } from "./db";
-import { liveChildren } from "./store";
+import { PageInk, pageInkOf } from "./page-ink";
+import { everOnPage, liveChildren, pageChildren } from "./store";
 import { shownStrokes } from "./layers";
 import { PAGE_WIDTH, type ImageEntity, type SectionEntity, type StrokeEntity, type TextBoxEntity } from "./types";
 
@@ -35,9 +36,11 @@ export function textBoxBottom(sectionEl: HTMLElement): number {
 export async function sectionCanvas(section: SectionEntity, sectionEl: HTMLElement, scale = 2, omit: RenderOmit = {}): Promise<HTMLCanvasElement> {
   const { toCanvas } = await import("html-to-image");
   // As shown on this device: hidden handwriting layers left out, compared ones faint (FT-037).
-  const shown = await shownStrokes(section);
+  // On a page with lines open in it, everything where it shows there (page-ink.ts).
+  const ink = pageInkOf(sectionEl) ?? new PageInk(section.id, null);
+  const shown = await shownStrokes(section, ink);
   const strokes = [...shown.faint, ...shown.solid];
-  const texts = omit.notes ? [] : await liveChildren<TextBoxEntity>(section.id, "textbox");
+  const texts = omit.notes ? [] : ink.all(await pageChildren<TextBoxEntity>(section.id, "textbox"));
   const content = sectionEl.querySelector<HTMLElement>(".section-content");
   let contentBottom = 0;
   if (content) {
@@ -51,7 +54,7 @@ export async function sectionCanvas(section: SectionEntity, sectionEl: HTMLEleme
   const noteBottom = omit.notes ? 0 : textBoxBottom(sectionEl);
   const textBottom = Math.max(noteBottom, texts.reduce((m, t) => Math.max(m, t.data.y + 60), 0));
   // Pasted pictures are drawn from the page's own <img>s, like text boxes.
-  const imageBottom = (await liveChildren<ImageEntity>(section.id, "image")).reduce((m, t) => Math.max(m, t.data.y + t.data.h), 0);
+  const imageBottom = ink.all(await pageChildren<ImageEntity>(section.id, "image")).reduce((m, t) => Math.max(m, t.data.y + t.data.h), 0);
   const needed = Math.max(section.data.pdf?.height ?? 0, contentBottom, inkBottom, textBottom, imageBottom) + 48;
   // Blank space below what's on the page is cropped; a note running past the section's end isn't.
   const height = Math.ceil(Math.max(Math.min(sectionEl.offsetHeight, needed), noteBottom ? noteBottom + 48 : 0));
@@ -174,7 +177,7 @@ export async function sectionSource(section: SectionEntity, includeSolution = fa
       if (text) lines.push(text);
     }
   }
-  const texts = (await liveChildren<TextBoxEntity>(section.id, "textbox")).sort((a, b) => a.data.y - b.data.y);
+  const texts = (await pageChildren<TextBoxEntity>(section.id, "textbox")).sort((a, b) => a.data.y - b.data.y);
   if (texts.length) lines.push("### My typed notes", ...texts.map((t) => t.data.text));
   if (includeSolution && d.solution) lines.push("### Reference solution (hidden from student)", d.solution);
   return lines.join("\n\n");
@@ -190,7 +193,7 @@ export interface SectionStats {
 }
 
 export async function sectionStats(sectionId: string): Promise<SectionStats> {
-  const all = (await db.entities.where("[parentId+kind]").equals([sectionId, "stroke"]).toArray()) as StrokeEntity[];
+  const all = await everOnPage<StrokeEntity>(sectionId, "stroke");
   const live = all.filter((s) => !s.deleted);
   let inkMs = 0, first = Infinity, last = 0;
   for (const s of all) {

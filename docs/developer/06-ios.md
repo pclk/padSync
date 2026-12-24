@@ -11,7 +11,7 @@ The app owns its [[SQLite|sqlite]] database and offline queues through [[GRDB|gr
 Safari can clear the web [[PWA|pwa]]'s storage independently.
 
 Printed pages use shared [[layout artifacts|artifact]] or native layouts.
-[[WebKit|wkwebview]] handles legacy data import, isolated course previews and activities, and rich chat replies.
+[[WebKit|wkwebview]] lays out lessons no other device has laid out yet. It also handles legacy data import, isolated course previews and activities, and rich chat replies.
 
 ## How the app is put together
 
@@ -38,11 +38,11 @@ through **one route**, `AppModel.route`: `padsync://notebook/<id>?section=…&of
 | `PadSync/Jobs/` | The signed-in job list, new course requests, progress, recovery and cancellation. |
 | `PadSync/Capture/` | The iPhone's camera and voice capture to a notebook page. |
 | `PadSync/Chat/` | Prompts' outbox and client, the reply viewer, citations. |
-| `PadSync/Render/` | Printed pages: `PrintedContent` (which layout a page draws), `ArtifactView` (an artifact as tiles), `NativePageLayout` (this device's own layout of a page with no artifact yet), `PageActionsView` (its tap regions); and `RichText`, the flow renderer: Markdown with maths for card faces, replies and solutions. |
+| `PadSync/Render/` | Printed pages: `PrintedContent` (which layout a page draws), `ArtifactView` (an artifact as tiles), `PageMaker` (lays out an HTML page no device has laid out yet) on `PageRenderer` (the part it shares with the Mac's `ArtifactMaker`), `NativePageLayout` (this device's own layout of any other page with no artifact yet), `PageActionsView` (its tap regions); and `RichText`, the flow renderer: Markdown with maths for card faces, replies and solutions. |
 | `PadSync/Settings/` | Account, sync, appearance, writing, gestures, lasso, prompts, cards, reminders. |
 | `PadSync/Store/` | Recovery from legacy WebKit storage. |
 | `PadSync/Sync/` | `HTTPTransport`: PadData's requests with the app's session, and the engine and socket built on it. |
-| `PadSync/Renderer/` | Not built into the iOS app: the web page renderer (from `ios/renderer/`) the **Mac app** bundles to make artifacts (`mac/project.yml`). |
+| `PadSync/Renderer/` | The built web page renderer (from `ios/renderer/`). The iOS app and the Mac app both bundle it to make artifacts. |
 
 ## Shared logic: ports and golden fixtures
 
@@ -123,7 +123,8 @@ in-place removal API. A private method that preserved the id crashed a test.
 
 ![The printed PDF, page actions and PencilKit drawing share coordinates. A tap can reveal a solution without moving the handwriting.](figures/page-layers.svg)
 
-PadModel's `LayoutRevision` hashes content, renderer version and page width.
+PadModel's `LayoutRevision` hashes content and page width, not the renderer's version, so an update never
+reflows a page you've written on.
 Devices reuse one printed layout per revision to keep ink aligned with
 Markdown, [[KaTeX|katex]] maths, code, study blocks and HTML pages.
 
@@ -137,23 +138,48 @@ Markdown, [[KaTeX|katex]] maths, code, study blocks and HTML pages.
   over a small full-page preview to bound memory and avoid blanks while
   scrolling. `PageActionsView` maps tap regions to controls that pass Pencil
   input through.
-- **Missing artifact.** `Render/NativePageLayout.swift` uses the flow renderer
-  and SwiftMath. First ink fixes that revision’s layout and submits it to the Worker. If another
-  device submitted first, use its layout.
+- **Missing HTML page.** `Render/PageMaker.swift` lays the page out on the iPad or iPhone with the Mac's
+  renderer, so a new lesson needs no Mac and no network. Its text shows meanwhile. It makes one page at a
+  time in a hidden web view, the page on screen first, and drops the web view after 30 idle seconds.
+  The result goes to the Worker, or waits until the device is online. If another device submitted first,
+  use its layout.
+- **Any other missing page.** `Render/NativePageLayout.swift` uses the flow renderer
+  and SwiftMath. First ink fixes that revision’s layout and submits it in the same way.
 - **Offline.** Store artifacts in Application Support, outside Caches.
-  Offline course downloads include them.
+  Offline course downloads include them and their fold sheets.
 - **Performance.** On iPad Pro, artifacts added no measurable scrolling or
   zooming overhead. Earlier snapshot bitmaps cost 8× the hitch time and 3×
   the memory (docs/native-app-plan-baselines.md).
 
-Reveals never move a page, on the Mac or the iPad: answers, reasons, definitions and HTML fold-outs
-open in a card over the page, so ink written beside them stays attached (plan step 4.0).
+A study block's Show chip (answers, reasons, definitions) opens a card over the page and never moves it.
 
-The artifact shows a page with its drop-downs closed. Tapping one opens `PageFoldCard`
-(`PageActionsView.swift`) with what the page's own HTML has behind it: pictures, maths and any
-drop-downs inside. PadModel's `PageFold` finds it by its place among the page's summaries, as
-`src/lib/page-folds.ts` does on the web. The Pencil writes and the page scrolls while the card is
-open. Tap the summary again to close it.
+### Drop-downs open in the page
+
+Tap a drop-down's line and what it holds opens under it in the page: a slide or an answer at the
+column's width, with the pad beside it free, and a book's pages two across over the whole page.
+Tap the line again to close it. A closed line runs on in dots to the column's edge, so it shows that
+something is behind it. If you have written on what it holds, the dots go on into the pad in ink with a
+pencil at the end. Inside a book's pages, a bar at the top names them, jumps between them and closes them.
+
+An artifact shows its page with every line closed and never changes. So a page with drop-downs has a
+second one, its **[[fold sheet|fold-sheet]]**: the same page with every line open, made beside
+the first and kept under a revision derived from it. `PageOpening` (`src/lib/page-opening.ts`,
+PadData's `PageOpening.swift`, held together by `Golden/opening.json`) cuts the page at each open line and
+puts that part of the sheet in between. `OpenedPage` draws the result into one PDF, so tiles, search
+and actions work on it as on any artifact.
+
+- **What's open** is a `fold` row for each line, so it's open on every device.
+- **Ink keeps two places.** *Stored*, it's where it is on the closed page, or, when it's written on what a
+  line opened, under that line's `fold` row with `y` from the top of what it opened. *Shown*, it's where
+  that is with these lines open. Opening a line rewrites no ink: `shown(_:)` and `stored(_:)` convert as
+  rows are read and saved, and every editor works in shown places.
+- **A note that runs past a line** stays in one piece beside it. The row's `keep` lists the strokes, and
+  `lead` leaves room above a book's pages.
+- **A line without its sheet** still opens. The iPad makes the sheet itself, a moment after you stop at the
+  page or when you tap the line. A browser tab can't make one, so it lays the lines out from the page's own HTML.
+  Offline course downloads include the sheets that exist.
+- **Page history** includes what's written on what a line opened, and names the line. The preview
+  shows that line open, and restoring the writing opens it in the page.
 
 Card faces and solutions use the native **flow renderer** in `Render/RichText.swift`, with
 SwiftMath and padSync's colour macros. Rich chat answers use the same offline reader as the Mac.

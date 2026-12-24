@@ -11,7 +11,8 @@ const { children, sectionsOf, captures, taken } = vi.hoisted(() => ({
   taken: [] as { id: string; mounted: number; html: boolean; text: string; minHeight: string }[],
 }));
 vi.mock("@/lib/store", () => ({
-  liveChildren: async (sectionId: string, kind: string) => children.get(`${sectionId}/${kind}`) ?? [],
+  pageChildren: async (sectionId: string, kind: string) => children.get(`${sectionId}/${kind}`) ?? [],
+  pageFoldRows: async () => [],
   liveSections: async (notebookId: string) => sectionsOf.get(notebookId) ?? [],
 }));
 

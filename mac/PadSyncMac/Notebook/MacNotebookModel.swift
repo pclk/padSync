@@ -33,6 +33,17 @@ final class MacNotebookModel {
         let settledKey: String
         var lastActivity: Int64 = 0
         var artifactHeight: Double?
+        /// Its drop-downs, opened in the page (PadData.PageOpening): everything above is as it shows with
+        /// them so. Nil until the page and its fold sheet are both here, all closed.
+        var opening: PageOpening?
+        /// What's written on closed ones, which isn't among the page's ink.
+        var foldedIDs: Set<String> = []
+        /// The document it's drawn from in `artifactDocuments`: the page's own, or as it shows opened.
+        var artifactKey: String?
+        /// Every drop-down's line, for the canvas to mark and a click to find.
+        var lines: [PageOpening.Line] = []
+        /// The closed ones with something written behind them.
+        var hiding: Set<Int> = []
     }
 
     let notebookId: String
@@ -44,8 +55,6 @@ final class MacNotebookModel {
     private(set) var sectionsRevision: Int = 0
     private(set) var pdfDocuments: [String: CGPDFDocument] = [:]
     private(set) var artifactDocuments: [String: CGPDFDocument] = [:]
-    /// Where each printed page's drop-downs are, by its layout revision (NotebookFold).
-    @ObservationIgnored private(set) var artifactFolds: [String: [ArtifactGeometry.Fold]] = [:]
     private(set) var documentsRevision: Int = 0
     private(set) var loaded = false
     private(set) var statusMessage: String?
@@ -94,6 +103,11 @@ final class MacNotebookModel {
     @ObservationIgnored private var observation: Task<Void, Never>?
     private var loadingPDFs = Set<String>()
     private var loadingArtifacts = Set<String>()
+    @ObservationIgnored private var loadingSheets = Set<String>()
+    /// Pages whose fold sheet couldn't be had: asked for again when a line is pressed.
+    @ObservationIgnored private var withoutSheet = Set<String>()
+    /// Openings that couldn't be drawn, by `artifactKey`.
+    @ObservationIgnored private var undrawn = Set<String>()
 
     init(notebookId: String, store: MacStore, artifactMaker: ArtifactMaker) {
         self.notebookId = notebookId
@@ -107,6 +121,8 @@ final class MacNotebookModel {
             return try await self.buildChatContext(scope: scope)
         }
         chat.onToggleDialogue = { [weak self] on in self?.setDialogue(on) }
+        editor.shown = { [weak self] row in self?.shown(row) }
+        editor.stored = { [weak self] row in self?.stored(row) ?? row }
         observeNotebook()
     }
 
@@ -154,7 +170,7 @@ final class MacNotebookModel {
                            coalesce(sum(deleted), 0) AS d
                     FROM entity
                     WHERE (id = ? AND kind = 'notebook')
-                       OR (notebookId = ? AND kind IN ('section', 'stroke', 'textbox', 'image'))
+                       OR (notebookId = ? AND kind IN ('section', 'stroke', 'textbox', 'image', 'fold'))
                     """,
                     arguments: [nbId, nbId]
                 )
@@ -169,18 +185,23 @@ final class MacNotebookModel {
                         try Self.readNotebook(raw, notebookId: nbId)
                     }
                     guard let self else { break }
+                    // A page someone just opened a line of is drawn before it changes, not blank meanwhile.
+                    await self.drawOpened(bundles, changed: true)
                     self.title = nbTitle
                     let oldIndex = self.activeSectionId.flatMap { self.sectionIndex[$0] }
+                    let turned = Set(bundles.filter { page in self.sectionIndex[page.id].map { self.sections[$0].artifactKey != page.artifactKey } ?? false }.map(\.id))
                     self.sectionIndex = Dictionary(uniqueKeysWithValues: bundles.enumerated().map { ($1.id, $0) })
                     self.sections = bundles
                     if let selected = self.editor.selection {
                         if let index = self.sectionIndex[selected.row.parentId] {
-                            self.editor.reconcile(bundles[index].objects.first { $0.row.id == selected.row.id })
+                            let fresh = bundles[index].objects.first { $0.row.id == selected.row.id }
+                            if turned.contains(selected.row.parentId) { self.editor.select(fresh) }
+                            else { self.editor.reconcile(fresh) }
                         } else { self.editor.select(nil) }
                     }
                     self.store.retireSavedInk(in: nbId) { section, stroke in
                         guard let index = self.sectionIndex[section] else { return false }
-                        return bundles[index].strokeIDs.contains(stroke)
+                        return bundles[index].strokeIDs.contains(stroke) || bundles[index].foldedIDs.contains(stroke)
                     }
                     self.sectionsRevision &+= 1
                     self.loaded = true
@@ -227,6 +248,12 @@ final class MacNotebookModel {
             arguments: [notebookId]
         )
 
+        let rawFolds = try Entity.fetchAll(
+            db,
+            sql: "SELECT * FROM entity WHERE notebookId = ? AND kind = 'fold' AND deleted = 0",
+            arguments: [notebookId]
+        )
+        let foldsBySection = Dictionary(grouping: rawFolds, by: \.parentId)
         let strokesBySection = Dictionary(grouping: rawStrokes, by: \.parentId)
         let textsBySection = Dictionary(grouping: rawTexts, by: \.parentId)
         let imagesBySection = Dictionary(grouping: rawImages, by: \.parentId)
@@ -235,7 +262,10 @@ final class MacNotebookModel {
         bundles.reserveCapacity(rawSections.count)
 
         for (index, sec) in rawSections.enumerated() {
-            bundles.append(makeBundle(sec, index: index, strokes: strokesBySection[sec.id] ?? [], texts: textsBySection[sec.id] ?? [], images: imagesBySection[sec.id] ?? []))
+            // What's written on an opening is under its `fold` row.
+            let folds = foldsBySection[sec.id] ?? []
+            func on(_ rows: [String: [Entity]]) -> [Entity] { ([sec.id] + folds.map(\.id)).flatMap { rows[$0] ?? [] } }
+            bundles.append(makeBundle(sec, index: index, strokes: on(strokesBySection), texts: on(textsBySection), images: on(imagesBySection), folds: folds))
         }
         return (nbTitle, bundles)
     }
@@ -257,7 +287,8 @@ final class MacNotebookModel {
         spec: QuartzRenderer.StrokeSpec
     ) -> QuartzRenderer.CompiledStroke? {
         if !hlc.isEmpty {
-            let key = "\(id)|\(hlc)" as NSString
+            // Where it shows is part of it: a line opened above it moves it.
+            let key = "\(id)|\(hlc)|\(spec.pts.count > 1 ? spec.pts[1] : 0)" as NSString
             if let hit = compiledStrokeCache.object(forKey: key) {
                 return hit.compiled
             }
@@ -269,8 +300,23 @@ final class MacNotebookModel {
     }
 
     /// One page's drawing data from its section row and its strokes, text boxes and images.
-    nonisolated static func makeBundle(_ sec: Entity, index: Int, strokes strokeRows: [Entity], texts textRows: [Entity], images imageRows: [Entity]) -> SectionBundle {
+    nonisolated static func makeBundle(_ sec: Entity, index: Int, strokes keptStrokes: [Entity], texts keptTexts: [Entity], images keptImages: [Entity], folds: [Entity] = []) -> SectionBundle {
         let d = sec.data
+        let hasPrinted = LayoutRevision.hasPrintedContent(d)
+        let rev = hasPrinted ? LayoutRevision.revision(d, index: index) : nil
+        let page = rev.flatMap { LayoutArtifacts.cached($0) }
+        // A page rewritten without the lines that were opened still has what was written on them.
+        let sheet = page.flatMap { FoldSheet.needed($0.geometry) ? LayoutArtifacts.cached(FoldSheet.revision(of: $0.revision)) : folds.isEmpty ? nil : $0 }
+        let opening = page.flatMap { page in sheet.map { PageOpening(closed: page.geometry, sheet: $0.geometry, rows: folds.compactMap(FoldRow.init)) } }
+        // Everything below is where it shows with the page's lines open as they are.
+        func shown(_ rows: [Entity]) -> [Entity] {
+            opening.map { o in rows.compactMap { o.shown($0, section: sec.id) } } ?? rows.filter { $0.parentId == sec.id }
+        }
+        let strokeRows = shown(keptStrokes), textRows = shown(keptTexts), imageRows = shown(keptImages)
+        let lines = opening?.lines() ?? page.map { PageOpening.closedLines($0.geometry) } ?? []
+        let kept = keptStrokes + keptTexts + keptImages, written = Set(kept.map(\.parentId)).subtracting([sec.id]), seen = Set((strokeRows + textRows + imageRows).map(\.id))
+        let geometry = opening?.isOpen == true ? opening?.geometry() : page?.geometry
+        let key = rev.map { rev in opening.map { OpenedPage.key(rev, $0) } ?? rev }
         let title = d["title"]?.string ?? "Page \(index + 1)"
         let template = d["template"]?.string ?? "dots"
         var pdfRef: QuartzRenderer.PdfPageRef?
@@ -314,16 +360,13 @@ final class MacNotebookModel {
         let texts = objects.compactMap(\.text)
 
         let maxChildHLC = (secStrokes.map(\.hlc) + textRows.map(\.hlc) + imageRows.map(\.hlc)).max() ?? ""
-        let settledKey = "\(sec.hlc)|\(secStrokes.count)|\(textRows.count)|\(imageRows.count)|\(maxChildHLC)"
+        let settledKey = "\(sec.hlc)|\(secStrokes.count)|\(textRows.count)|\(imageRows.count)|\(maxChildHLC)|\(opening?.isOpen == true ? key ?? "" : "")"
 
         let inkBottom = Self.maxStrokeY(strokes)
         let textBottom = objects.filter { $0.row.kind == .textbox }
             .map { max($0.frame.minY + 120, $0.frame.maxY) }.max() ?? 0
         let imageBottom = images.map { $0.y + $0.h }.max() ?? 0
         let minH = d["minHeight"]?.double ?? 0
-        let hasPrinted = LayoutRevision.hasPrintedContent(d)
-        let rev = hasPrinted ? LayoutRevision.revision(d, index: index) : nil
-        let geometry = rev.flatMap { LayoutArtifacts.cached($0)?.geometry }
         // Match iPad SectionView growth so signed offsets agree across page boundaries.
         let height = ceil(max(minH, pdfRef?.height ?? 0, (geometry?.contentHeight ?? 0) + 80, inkBottom + 360, textBottom + 200, imageBottom + 200))
 
@@ -346,7 +389,12 @@ final class MacNotebookModel {
             layoutRevision: rev,
             settledKey: settledKey,
             lastActivity: HLC.wall(max(sec.hlc, maxChildHLC)) ?? 0,
-            artifactHeight: geometry?.snapshotHeight
+            artifactHeight: geometry?.snapshotHeight,
+            opening: opening,
+            foldedIDs: Set(kept.lazy.map(\.id).filter { !seen.contains($0) }),
+            artifactKey: key,
+            lines: lines,
+            hiding: opening.map { o in Set(lines.map(\.n).filter { o.hides($0, written: written) }) } ?? []
         )
     }
 
@@ -384,32 +432,122 @@ final class MacNotebookModel {
             }
         }
 
-        // 2. Canonical LayoutArtifacts for printed Markdown/HTML sections
+        // 2. Canonical LayoutArtifacts for printed Markdown/HTML sections, and what their lines open
         for sec in bundles where sec.hasPrintedContent {
-            guard let rev = sec.layoutRevision,
-                  artifactDocuments[rev] == nil,
-                  !loadingArtifacts.contains(rev) else { continue }
+            guard let rev = sec.layoutRevision, let key = sec.artifactKey, !loadingArtifacts.contains(rev), !loadingSheets.contains(rev),
+                  artifactDocuments[rev] == nil || (artifactDocuments[key] == nil && !undrawn.contains(key))
+                    || (sec.opening == nil && !sec.lines.isEmpty && !withoutSheet.contains(rev)) else { continue }
             loadingArtifacts.insert(rev)
             Task { [weak self] in
                 guard let self else { return }
-                defer { self.loadingArtifacts.remove(rev) }
-                guard let art = await self.store.produceArtifactIfMissing(for: sec.entity, index: sec.index, using: self.artifactMaker) else { return }
-                let box = await Task.detached(priority: .userInitiated) {
-                    CGPDFDocument(art.pdf as CFURL).map(SendablePDFDoc.init)
-                }.value
-                if let box {
-                    // First open can precede the layout artifact. Adopt its real height once ready.
-                    if let i = self.sections.firstIndex(where: { $0.layoutRevision == rev }) {
-                        self.sections[i].artifactHeight = art.geometry.snapshotHeight
-                        let h = ceil(art.geometry.contentHeight + 80)
-                        if self.sections[i].height < h { self.sections[i].height = h }
-                    }
-                    self.artifactFolds[rev] = art.geometry.folds
+                if self.artifactDocuments[rev] == nil,
+                   let art = await self.store.produceArtifactIfMissing(for: sec.entity, index: sec.index, using: self.artifactMaker),
+                   let box = await Self.document(art.pdf) {
                     self.artifactDocuments[rev] = box.document
                     self.documentsRevision &+= 1
+                    await self.refresh(sec.id)
                 }
+                // The page shows meanwhile: only its drop-downs wait for this.
+                self.loadingArtifacts.remove(rev)
+                guard let page = LayoutArtifacts.cached(rev), FoldSheet.needed(page.geometry) else { return }
+                let sheet = FoldSheet.revision(of: rev)
+                if LayoutArtifacts.cached(sheet) == nil {
+                    self.loadingSheets.insert(rev)
+                    defer { self.loadingSheets.remove(rev) }
+                    if await self.store.produceSheetIfMissing(for: sec.entity, index: sec.index, using: self.artifactMaker) == nil {
+                        self.withoutSheet.insert(rev)
+                        return
+                    }
+                }
+                await self.refresh(sec.id)
             }
         }
+    }
+
+    private nonisolated static func document(_ url: URL) async -> SendablePDFDoc? {
+        await Task.detached(priority: .userInitiated) { CGPDFDocument(url as CFURL).map(SendablePDFDoc.init) }.value
+    }
+
+    /// Draws each page whose lines are open, before it's shown (`changed`: only one that was showing
+    /// another way until now).
+    private func drawOpened(_ bundles: [SectionBundle], changed: Bool = false) async {
+        for page in bundles {
+            guard let opening = page.opening, opening.isOpen, let key = page.artifactKey, let rev = page.layoutRevision, artifactDocuments[key] == nil,
+                  !changed || artifactDocuments[rev] != nil else { continue }
+            let made = await Task.detached(priority: .userInitiated) { () -> SendablePDFDoc? in
+                guard let own = LayoutArtifacts.cached(rev), let sheet = LayoutArtifacts.cached(FoldSheet.revision(of: rev)) else { return nil }
+                return OpenedPage.artifact(own, sheet: sheet, opening: opening).flatMap { CGPDFDocument($0.pdf as CFURL) }.map(SendablePDFDoc.init)
+            }.value
+            guard let made else { undrawn.insert(key); continue }
+            // One drawing of a page at a time, besides its own.
+            for old in artifactDocuments.keys where old.hasPrefix(rev + "+") { artifactDocuments[old] = nil }
+            artifactDocuments[key] = made.document
+            documentsRevision &+= 1
+        }
+    }
+
+    /// Reads one page again: its layout or its fold sheet arrived after the notebook was read.
+    private func refresh(_ id: String) async {
+        let nb = notebookId
+        guard let index = sectionIndex[id],
+              let fresh = try? await store.database.writer.read({ db -> SectionBundle? in
+                  guard let sec = try Entity.fetchOne(db, key: id), !sec.deleted, sec.notebookId == nb else { return nil }
+                  let folds = try Entity.fetchAll(db, sql: "SELECT * FROM entity WHERE parentId = ? AND kind = 'fold' AND deleted = 0", arguments: [id])
+                  let parents = [id] + folds.map(\.id)
+                  let rows = try Entity.filter(parents.contains(Column("parentId"))).filter(sql: "deleted = 0 AND kind IN ('stroke', 'textbox', 'image')").fetchAll(db)
+                  return Self.makeBundle(sec, index: index, strokes: rows.filter { $0.kind == .stroke }, texts: rows.filter { $0.kind == .textbox },
+                                         images: rows.filter { $0.kind == .image }, folds: folds)
+              }) else { return }
+        await drawOpened([fresh])
+        guard let i = sectionIndex[id], sections[i].entity.hlc == fresh.entity.hlc else { return }
+        // First open can precede the layout artifact. Adopt its real height once ready.
+        sections[i] = fresh
+        sectionsRevision &+= 1
+    }
+
+    // MARK: - Drop-downs, opened in the page
+
+    /// The line of a drop-down under a point of a page, in the page's units, with a little slack.
+    func line(on section: String, at p: CGPoint) -> PageOpening.Line? {
+        sectionIndex[section].flatMap { sections[$0].lines.last { CGRect(x: $0.x, y: $0.y, width: $0.w, height: $0.h).insetBy(dx: -4, dy: -4).contains(p) } }
+    }
+
+    /// Opens a page's drop-down in the page, or closes it, on every device.
+    func toggle(_ n: Int, on section: String) {
+        guard let index = sectionIndex[section] else { return }
+        let page = sections[index]
+        guard let opening = page.opening else {
+            if let rev = page.layoutRevision { withoutSheet.remove(rev) }
+            statusMessage = "Getting what this line holds…"
+            Task {
+                warmAssets(for: [page])
+                for _ in 0..<60 where sectionIndex[section].map({ sections[$0].opening == nil }) ?? false { try? await Task.sleep(for: .milliseconds(100)) }
+                let ready = sectionIndex[section].map { sections[$0].opening != nil } ?? false
+                statusMessage = ready ? nil : "Couldn’t open this line. Try again when you’re online."
+                if ready { toggle(n, on: section) }
+            }
+            return
+        }
+        let rows = zip(page.strokeIDs, page.strokes).map { id, s in
+            let xs = stride(from: 0, to: s.pts.count - 1, by: s.stride).map { s.pts[$0] }, ys = stride(from: 1, to: s.pts.count, by: s.stride).map { s.pts[$0] }
+            return PageOpening.InkBox(id: id, x0: xs.min() ?? 0, y0: ys.min() ?? 0, x1: xs.max() ?? 0, y1: ys.max() ?? 0, start: s.pts[1])
+        } + page.objects.map { PageOpening.InkBox(id: $0.row.id, x0: $0.frame.minX, y0: $0.frame.minY, x1: $0.frame.maxX, y1: $0.frame.maxY, start: $0.frame.minY) }
+        guard let row = opening.toggled(n, section: section, ink: rows, column: FoldSheet.column(of: page.entity.data)) else { return }
+        do {
+            try store.database.save([Entity(id: row.id, kind: .fold, notebookId: notebookId, parentId: section, data: row.data, hlc: "", deleted: false, dirty: true)])
+            store.sync.requestEditSync(reason: "drop-down")
+        } catch { statusMessage = error.localizedDescription }
+    }
+
+    /// A row as it shows on its page, and the other way, as it's kept (PadData.PageOpening).
+    func shown(_ row: Entity) -> Entity? {
+        guard let page = sections.first(where: { $0.id == row.parentId || row.parentId.hasPrefix("fold-\($0.id)-") }) else { return row }
+        guard let opening = page.opening else { return row.parentId == page.id ? row : nil }
+        return opening.shown(row, section: page.id)
+    }
+
+    func stored(_ row: Entity) -> Entity {
+        sectionIndex[row.parentId].flatMap { sections[$0].opening?.stored(row, section: row.parentId) } ?? row
     }
 
     /// Live strokes arriving over WebSocket for a specific section right now.
@@ -433,13 +571,6 @@ final class MacNotebookModel {
         return v
     }
 
-    /// The drop-down under a point of a page, in the page's units, with a little slack.
-    func fold(on section: String, at p: CGPoint) -> (page: Entity, fold: ArtifactGeometry.Fold)? {
-        guard let page = sections.first(where: { $0.id == section }), let rev = page.layoutRevision,
-              let hit = artifactFolds[rev]?.first(where: { CGRect(x: $0.x, y: $0.y, width: $0.w, height: $0.h).insetBy(dx: -4, dy: -4).contains(p) }) else { return nil }
-        return (page.entity, hit)
-    }
-
     /// The iPad's screen in this notebook, for the chat to send. It stays the iPad's while this Mac has
     /// scrolled away; nil when the iPad is elsewhere, and the chat sends this Mac's screen instead.
     var iPadScreen: LiveViewFrame? {
@@ -457,7 +588,10 @@ final class MacNotebookModel {
         }
         if let rev = page.layoutRevision {
             if loadingArtifacts.contains(rev) { return .loading }
-            return artifactDocuments[rev]?.page(at: 1) == nil ? .failed : .ready
+            guard artifactDocuments[rev]?.page(at: 1) != nil else { return .failed }
+            // With its lines open it's drawn right after its own layout is here.
+            let key = page.artifactKey ?? rev
+            return artifactDocuments[key] != nil ? .ready : undrawn.contains(key) ? .failed : .loading
         }
         return .ready
     }
@@ -466,7 +600,10 @@ final class MacNotebookModel {
     func retryPages() {
         for page in pendingPages where pageState(page) == .failed {
             if let ref = page.pdfRef { pdfDocuments[ref.documentId] = nil }
-            if let rev = page.layoutRevision { artifactDocuments[rev] = nil }
+            if let rev = page.layoutRevision {
+                artifactDocuments[rev] = nil
+                undrawn = undrawn.filter { !$0.hasPrefix(rev) }
+            }
         }
         statusMessage = nil
         warmAssets(for: sections)
@@ -509,7 +646,7 @@ final class MacNotebookModel {
         return await Task.detached(priority: .userInitiated) { [arts, opened] in
             let specs: [QuartzRenderer.PageSpec] = snapshotSections.flatMap { sec in
                 var effectivePDF = sec.pdfRef
-                if effectivePDF == nil, let rev = sec.layoutRevision, arts[rev] != nil {
+                if effectivePDF == nil, let rev = sec.artifactKey, arts[rev] != nil {
                     effectivePDF = QuartzRenderer.PdfPageRef(documentId: "art:\(rev)", page: 1, pdfWidth: sec.width, height: sec.artifactHeight ?? sec.height)
                 }
                 let page = QuartzRenderer.PageSpec(
@@ -558,7 +695,7 @@ final class MacNotebookModel {
         let arts = artifactDocuments.mapValues(SendablePDFDoc.init)
         let png = await Task.detached(priority: .userInitiated) { () -> Data? in
             var effectivePDF = target.pdfRef
-            if effectivePDF == nil, let rev = target.layoutRevision, arts[rev] != nil {
+            if effectivePDF == nil, let rev = target.artifactKey, arts[rev] != nil {
                 effectivePDF = QuartzRenderer.PdfPageRef(documentId: "art:\(rev)", page: 1, pdfWidth: target.width, height: target.artifactHeight ?? target.height)
             }
             let spec = QuartzRenderer.PageSpec(

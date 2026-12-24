@@ -223,13 +223,25 @@ approved, **a concept's id never changes**: pages, ink, flashcards and study rec
 it, and a regenerated page finds its old page again by it. **Look for new concepts** later only adds;
 approved concepts are kept as they are.
 
+On the Mac, **Look for new concepts** samples the whole course even when you
+have selected files for processing. The confirmation shows how many files are
+eligible. Selecting a new subtopic selects its parents too. Clearing a new
+parent clears its children. Approval saves your choices without writing pages.
+
+For both course and week proposals, the Mac looks for a matching run in the
+recent history. It compares the week or course, file versions, approved topics,
+calendar, assessment and model settings. It estimates input plus output from a
+complete usage report. It skips retries with feedback, model fallbacks and
+ambiguous cache counts. Without a match it explains why usage varies. The
+proposal shows the actual total when the run reported all its calls.
+
 ### One week's topics again
 
 A first proposal can file a whole deck under one topic, or make twenty of a page of syntax.
 Processing files never fixes that, because it files them under the topics you approved. On the Mac,
 pick the week in **Sources** and choose **Work out Week N topics again**.
-For a week with a published lesson, expand **Files and processing** first. With all weeks shown it is
-the menu **Work out a week's topics**. In a browser, open the concept list under **Study pages** and
+For a week with a published lesson, expand **Topics and concepts** first. With all weeks shown,
+choose **Work out a week’s topics…** and pick the week in the confirmation. In a browser, open the concept list under **Study pages** and
 pick the week. A new week that only has files is offered too, and gets its first topics this way.
 While a review waits, the Mac shows that instead. Either sends a `concepts`
 job with `reorganise` (`bridge/topics.ts`). The model reads how every slide of the week's files begins and names the
@@ -243,6 +255,9 @@ changes until you choose **Approve only** or **Approve and rewrite Week N**. The
 week matches to the new topics. `course.retired` keeps the old ids, so passages read before still
 have a place. A page mainly about another week's topic isn't moved into this week. The week's files are marked to be read again. To read a week again without changing
 its topics, select its files and choose **Reprocess**.
+**Approve only** uses no AI tokens. **Approve and rewrite Week N** asks for
+confirmation before saving the topics and starting file processing. The topics
+stay approved even if that run stops.
 
 ## Step 2: processing the files
 
@@ -1009,7 +1024,7 @@ the solution beyond the quoted excerpt, its location and the source file identit
 Each lecture caches its checked sections together. A change to its images,
 layout, topic index, feedback, assessment or reviewer invalidates that entry.
 To change a saved lecture without writing all of it again, see
-[Revise, or rewrite from scratch](#revise-or-rewrite-from-scratch).
+“Revise, or rewrite from scratch”.
 A later week can reuse the first checked recall question for a topic without
 loading earlier slide images. A failed review leaves the affected writing
 eligible for another attempt.
@@ -1120,7 +1135,7 @@ folder. Nobody files it under a week or types a page range (`bridge/week-book.ts
    it has numbered sections or bookmarks. In a Books, Textbooks, Readings or References folder 80
    pages are enough. Slides, admin files and answers never are. The first run that finds it labels
    it **Textbook** in Sources, and you can mark one yourself. From then on it has nothing to process (see
-   [Supplementary files](#supplementary-files)). **Hold** keeps it off the pages. Source-faithful runs
+   “Supplementary files”). **Hold** keeps it off the pages. Source-faithful runs
    treat it as an ordinary file.
 2. **Reading it once.** The Mac takes its sections from the bookmarks and the running heads. A scan
    gets local OCR. No model is called. Page numbers are the printed ones, worked out from the pages
@@ -1187,6 +1202,13 @@ Closing all gaps removes the block on the next render but preserves the record.
 The submitting client reconciles final results with notebooks published from
 checked snapshots. Holds and manual review can leave new pages pending.
 Calculate impact before modifying existing work.
+
+On the Mac, **Preview changes** opens **Review**. Choose a proposed page to
+read it and expand **Section details** for the individual changes. The panel
+calls out sections leaving the page and files that failed. **Apply proposal**
+applies the whole proposal, including pages you are not viewing. If the impact
+has changed, refresh the preview before applying. Previewing, applying and
+discarding use the saved result and cost no AI tokens.
 
 - **Pages.** Create one notebook per page in the course folder. Match
   `padsync-doc` to `notebook.doc`, then match sections by `data-concept`.
@@ -1288,7 +1310,7 @@ as the notebook, scaled to fit. Drafts can change or disappear during checking.
 
 For a page you made yourself, select **Controls → Rewrite section** in **Browse
 published notebooks**, even after run history expires. On a Lesson or Overview the button is
-**Revise section**, which [revises the saved lesson](#revise-or-rewrite-from-scratch). Each job uses
+**Revise section**, which revises the saved lesson (“Revise, or rewrite from scratch”). Each job uses
 cached evidence, including for surveys and reviews. Jobs run serially per course and in parallel across courses.
 The submitting profile stores checked results by job ID in IndexedDB until
 **Review changes**. Applying a revision changes only its target and preserves
@@ -1461,11 +1483,11 @@ Rules for what a page may contain:
 - **No scripts.** The page is rendered inline, not in a frame, so the lasso's *Copy image*, exports
   and the iPad renderer capture it like any other content. Scripts, frames, forms, event handlers and
   `javascript:` links are removed by [[DOMPurify|dompurify]] on import and again on every render. Fold-out
-  `<details>` and links to a problem's sheet do respond to taps on the web. A fold opens **over** the
-  page, in a card by its summary (`FoldCard.tsx`), instead of pushing the rest down, so handwriting
-  near it never moves. The card scrolls, and stays open while you write beside it. One that starts
-  open keeps its room when closed. The study blocks' Show chips (answers,
-  reasons, definitions, recall) work the same way (`src/lib/page-taps.ts`, `StudyBlocks.tsx`).
+  `<details>` and links to a problem's sheet do respond to taps. A fold-out opens **in** the page under its
+  line, and the page and its handwriting move down to make room (`src/lib/page-opening.ts`;
+  `src/components/page-lines.ts` in the browser). One that starts open is part of the page. The study
+  blocks' Show chips (answers, reasons, definitions, recall) open a card over the page instead
+  (`StudyBlocks.tsx`).
 - **CSS is scoped** to the page column with [[CSS scoping|scope-css]] (`@scope (.html-page)`), so a page can't
   restyle padSync. `html`, `body` and `:root` selectors mean the page column; `@import` is dropped;
   `url()` takes only `data:` and `https:`. padSync's own defaults have zero specificity, so the
@@ -1576,7 +1598,7 @@ dialogue gap once, adds one for each open gap and one for each misconception.
 With at least three cards, add `10 × max(0, 0.6 − mean recall)`. Round the
 score to one decimal place.
 
-**Revise** sends the gap wording as a [revision](#revise-or-rewrite-from-scratch) of that topic's
+**Revise** sends the gap wording as a revision (“Revise, or rewrite from scratch”) of that topic's
 section. The course keeps the note with the job's id, so later jobs don't send it again. **Undo
 revision** goes back to the section before it, unless a later change was made on top. A note saved
 before revisions existed is still sent with every page job until you undo it. **Export for

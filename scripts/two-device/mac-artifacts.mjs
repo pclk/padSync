@@ -2,12 +2,13 @@
 // native iPad draws them: a padSync HTML page imported in the Mac's browser; the real Mac app
 // (a Debug build from mac/, signed in to the same local Worker) lays it out with WebKit and uploads
 // its vector PDF and geometry; the native iPad opening the notebook draws the Mac's artifact, not
-// its own layout, and writes on it. What's behind the page's drop-downs opens in place on both.
+// its own layout, and writes on it. The page's drop-downs open in the page on both, out of the fold sheet
+// the Mac makes beside it, and what's written on one stays with it.
 // Run with `npm run build` and `npm run build:ios-renderer` done:  node scripts/two-device/mac-artifacts.mjs
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { checker, freePort, harness, until } from "./native-harness.mjs";
+import { checker, freePort, harness, until, wait } from "./native-harness.mjs";
 
 const { check, done } = checker();
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../..");
@@ -61,7 +62,7 @@ try {
   const synced = await until(() => inApp(`return await new Promise((ok) => { const r = indexedDB.open("padsync"); r.onsuccess = () => { const q = r.result.transaction("entities").objectStore("entities").index("[notebookId+kind]").getAll([${JSON.stringify(notebook)}, "section"]); q.onsuccess = () => ok(q.result.length > 0); q.onerror = () => ok(false); }; r.onerror = () => ok(false); })`).catch(() => false), 40_000);
   check(!!synced, "the app has the notebook's sections");
   const pass = await inApp(`return await window.padsyncProduceArtifacts({ notebookIds: [${JSON.stringify(notebook)}] })`);
-  check(pass?.made >= 1 && pass.failed === 0, "the app made the page's artifact and sent it", JSON.stringify(pass));
+  check(pass?.made === 2 && pass.failed === 0, "the app made the page's artifact and its fold sheet and sent them", JSON.stringify(pass));
   const rev = pass?.revisions?.[0];
   const geometry = rev ? await (await api(`/api/artifacts/${rev}`)).json() : null;
   check(geometry?.producer?.startsWith("webkit-mac:"), "the Worker has the Mac's layout", geometry?.producer);
@@ -69,6 +70,9 @@ try {
   check(geometry?.text?.length > 3, "and the page's text by line", String(geometry?.text?.length));
   const folds = geometry?.actions?.filter((a) => a.kind === "fold") ?? [];
   check(folds.length === 3 && folds[1].w === 0 && folds[2].w > 0, "a drop-down inside a closed one has no place on the page", JSON.stringify(folds.map((a) => [a.data?.text, a.w])));
+  const sheet = pass?.revisions?.[1] ? await (await api(`/api/artifacts/${pass.revisions[1]}`)).json() : null;
+  const held = sheet?.actions?.filter((a) => a.kind === "fold").map((a) => a.data?.fold) ?? [];
+  check(held.length === 3 && held.every((f) => f?.h > 20) && held[1].up === 0 && held[2].h > 400, "the sheet has every line open, the proof inside its answer", JSON.stringify(held));
   const again = await inApp(`return await window.padsyncProduceArtifacts({ notebookIds: [${JSON.stringify(notebook)}] })`);
   check(again.made === 0, "a second pass makes nothing again", JSON.stringify(again));
 
@@ -81,33 +85,46 @@ try {
   check(printed?.revision === rev, "the iPad names the same layout revision as the Mac", `${printed?.revision} vs ${rev}`);
   check(printed?.artifact?.producer?.startsWith("webkit-mac:") && !printed.ownLayout, "the iPad draws the Mac's artifact", JSON.stringify(printed?.artifact));
   const tap = (a) => (a ? h.ipad.action("tapPage", { sectionId, x: a.x + a.w / 2, y: a.y + a.h / 2 }) : null);
+  const near = (a, b, by = 1.5) => Math.abs(a - b) <= by;
   const tapped = await tap(folds[0]);
-  check(tapped?.performed && tapped.shown === "Why it converges" && tapped.pictures === 0, "a finger on the fold opens it on the iPad", JSON.stringify(tapped));
-  const slide = await tap(folds[2]);
-  check(slide?.performed && slide.shown === "Slide · p. 4" && slide.pictures === 1, "and the slide behind the next one, inside its source's block, as a picture", JSON.stringify(slide));
-  await h.ipad.action("dismissPresented");
+  check(tapped?.performed && tapped.open && tapped.title === "Why it converges" && near(tapped.height, held[0].h - held[1].h), "a finger on the line opens it in the page on the iPad", JSON.stringify(tapped));
+  const now = await h.ipad.action("printed", { sectionId });
+  const slide = now.lines?.find((l) => l.title.startsWith("Slide"));
+  check(now.lines?.length === 3 && near(slide.y, folds[2].y + tapped.height), "the page goes on below it, with the line inside it in place", JSON.stringify(now.lines));
+  const opened = await tap(slide);
+  check(opened?.open && near(opened.height, held[2].h), "and the slide behind the next one opens under it", JSON.stringify(opened));
+  if (process.env.SHOTS) { await wait(1500); execFileSync("xcrun", ["simctl", "io", h.udid, "screenshot", path.join(process.env.SHOTS, "lines-ipad.png")], { stdio: "ignore" }); }
 
-  // The Mac's browser opens the same drop-down: over its own layout, then over the artifact it draws
-  // once there's ink on the page.
-  await page.goto(`${h.macBase}/notebook?id=${notebook}`, { waitUntil: "load" });
-  const card = () => until(() => page.evaluate(() => { const c = document.querySelector("[data-fold-card]"), img = c?.querySelector("img"); return img?.naturalWidth ? { title: c.getAttribute("aria-label"), alt: img.alt } : null; }), 5_000);
-  const summary = page.locator(`[data-section-id="${sectionId}"] .section-content summary`, { hasText: "Slide" });
-  await summary.waitFor({ timeout: 30_000 });
-  await summary.evaluate((e) => e.scrollIntoView({ block: "center" }));
-  const box = await summary.boundingBox();
-  await page.mouse.click(box.x + 20, box.y + box.height / 2);
-  const live = await card();
-  check(live?.value?.alt === "Slide 4", "the browser opens it with its picture", JSON.stringify(live?.value ?? null));
-  await page.keyboard.press("Escape");
-  check((await page.locator("[data-fold-card]").count()) === 0, "Escape closes it");
-  await h.ipad.action("drawStroke", { sectionId, points: Array.from({ length: 16 }, (_, i) => [900 + i * 10, 400 + Math.sin(i) * 8]) });
+  // The Mac's browser shows the same lines open, in its own layout.
   await h.ipad.action("syncNow");
-  const chips = page.locator(`[data-section-id="${sectionId}"] [data-artifact-action="fold"]`);
-  const drawn = await until(async () => (await chips.count()) === 2, 30_000);
-  check(!!drawn, "with ink on it, the browser draws the Mac's artifact and its two drop-downs", String(await chips.count()));
-  await chips.nth(1).click();
-  const opened = await card();
-  check(opened?.value?.alt === "Slide 4", "and opens the same one over that", JSON.stringify(opened?.value ?? null));
+  await page.goto(`${h.macBase}/notebook?id=${notebook}`, { waitUntil: "load" });
+  const at = `[data-section-id="${sectionId}"]`;
+  const lines = () => page.evaluate((q) => [...document.querySelectorAll(`${q} details`)].map((d) => d.open), at);
+  const same = await until(async () => { const l = await lines(); return l[0] && !l[1] && l[2]; }, 30_000);
+  check(!!same, "the lines opened on the iPad are open in the Mac's browser", JSON.stringify(await lines()));
+  const summary = page.locator(`${at} .section-content summary`, { hasText: "Slide" });
+  const press = async (target) => { await target.evaluate((e) => e.scrollIntoView({ block: "center" })); const b = await target.boundingBox(); await page.mouse.click(b.x + 20, b.y + b.height / 2); };
+  await press(summary);
+  check(!!(await until(async () => !(await lines())[2], 5_000)), "a click there closes one");
+  check((await page.locator(`${at} [data-fold-marks] [data-line]`).count()) === 3, "and its line runs on in dots");
+  await h.ipad.action("syncNow");
+  check(!!(await until(async () => { const l = (await h.ipad.action("printed", { sectionId })).lines; return l && !l.find((x) => x.title.startsWith("Slide")).open; }, 15_000)), "on the iPad too");
+
+  // Ink on what a line opened: it's kept with the line, and the browser then draws the Mac's artifact.
+  await h.ipad.action("drawStroke", { sectionId, points: Array.from({ length: 16 }, (_, i) => [900 + i * 10, tapped.top + 40 + Math.sin(i) * 4]) });
+  await h.ipad.action("syncNow");
+  const chips = page.locator(`${at} [data-artifact-action="fold"]`);
+  const drawn = await until(async () => (await chips.count()) === 3 && (await page.locator(`${at} [data-slice="sheet"] img`).count()) > 0, 30_000);
+  check(!!drawn, "with ink on it, the browser draws the Mac's artifact with the line open in it", String(await chips.count()));
+  const kept = (await h.ipad.rows(notebook)).filter((r) => r.kind === "stroke" && !r.deleted).map((r) => r.parentId);
+  check(kept.length === 1 && kept[0].startsWith(`fold-${sectionId}-`), "the ink is kept with the line", JSON.stringify(kept));
+  await chips.nth(0).click();
+  const folded = await until(async () => (await page.locator(`${at} [data-written]`).count()) === 1 && (await page.locator(`${at} [data-slice="sheet"]`).count()) === 0, 10_000);
+  check(!!folded, "closed, the line shows there's writing behind it");
+  await h.ipad.action("syncNow");
+  const back = await until(async () => { const l = (await h.ipad.action("printed", { sectionId })).lines?.[0]; return l && !l.open && l.hides ? l : null; }, 15_000);
+  check(!!back, "and so does the iPad's");
+  if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, "lines-mac.png") });
 } catch (e) {
   check(false, "the scenario ran", e.stack ?? String(e));
 } finally {

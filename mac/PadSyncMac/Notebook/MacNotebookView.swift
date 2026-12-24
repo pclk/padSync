@@ -6,8 +6,9 @@ import WebKit
 /// - Right (collapsible): SwiftUI chat with an offline reader for rich replies.
 ///   The panel never creates a second notebook editor.
 ///
-/// Nothing sits over the page or in its corners: the bar waits past the top edge (`TopEdgeBar`),
-/// Contents opens from it (or ⇧⌘F), and passing notes show at the foot of the page.
+/// The bar stays above both. Nothing sits over the page or in its corners: Contents opens from the
+/// bar (or ⇧⌘F), and passing notes show at the foot of the page. Inside a book's opened pages a second
+/// bar has their numbers and Close (NotebookBookBar).
 struct MacNotebookView: View {
     @Bindable var model: MacNotebookModel
     let store: MacStore
@@ -23,6 +24,7 @@ struct MacNotebookView: View {
     @State private var scrolling = false
     @State private var outlineFilter = ""
     @State private var showContents = false
+    @State private var reading: NotebookColumnView.Reading?
     @State private var width: CGFloat = 1000
     @AppStorage("padsync.notebook.chatWidth") private var chatWidth = 400.0
     @FocusState private var finding: Bool
@@ -47,9 +49,9 @@ struct MacNotebookView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            toolbar
             if model.lecture != nil || model.contextOptions.restoredBox != nil {
-                // Below the window's own controls.
-                MacSessionBar(model: model).padding(.top, 28).background(Pad.surface)
+                MacSessionBar(model: model)
             }
             // Measure the space offered by the window, independent of the split's
             // previous minimum size when switching from three panes to two.
@@ -58,7 +60,6 @@ struct MacNotebookView: View {
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         }
-        .overlay(alignment: .top) { TopEdgeBar(pinned: pagePicker || showContents) { toolbar } }
         .task { await store.observeSavedView() }
         .onChange(of: model.findPages) {
             showContents = true
@@ -116,6 +117,14 @@ struct MacNotebookView: View {
                     paneWidth = w
                     if model.fitsWidth { model.zoom = fitZoom(w) }
                 }
+                .overlay(alignment: .top) {
+                    if let reading {
+                        NotebookBookBar(reading: reading) { y in
+                            // Its page under this bar, not behind it.
+                            visit(reading.section, offset: y - NotebookBookBar.height / model.zoom + 14, stepping: true)
+                        } close: { model.toggle(reading.line.n, on: reading.section) }
+                    }
+                }
                 .overlay(alignment: .bottom) {
                     VStack(spacing: 8) {
                         if let msg = model.statusMessage { Text(msg).multilineTextAlignment(.center).notebookChip() }
@@ -125,8 +134,6 @@ struct MacNotebookView: View {
                     }
                     .padding(.horizontal, 16)
                 }
-                // Each pane hosts its own views, so it keeps clear of the title bar unless told not to.
-                .ignoresSafeArea(.container, edges: .top)
             if model.showChatPanel {
                 MacChatView(model: model.chat, notebook: model, onReview: onOpenReview,
                             ipadPages: ipadPages, contextPages: pageRange(model.contextSections(model.chat.contextScope)))
@@ -156,7 +163,6 @@ struct MacNotebookView: View {
                     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { w in
                         if NSEvent.pressedMouseButtons == 1 && width > 1100 && w >= 340 { chatWidth = w }
                     }
-                    .ignoresSafeArea(.container, edges: .top)
             }
         }
     }
@@ -441,7 +447,7 @@ struct MacNotebookView: View {
                         model.column = column
                         model.editor.column = column
                         column.editor = model.editor
-                        column.foldAt = { [weak model] in model?.fold(on: $0, at: $1) }
+                        column.toggleLine = { [weak model] in model?.toggle($0, on: $1) }
                     },
                     onVisibleSectionChanged: { secId in
                         if model.remoteFollowTarget == nil && scrollTarget == nil { model.activeSectionId = secId }
@@ -452,6 +458,7 @@ struct MacNotebookView: View {
                             model.zoom = nextZoom
                         }
                     },
+                    onReading: { next in Task { reading = next } },
                     onUserScroll: { active in
                         scrolling = active
                         if active { scrollTarget = nil; pauseFollow() }

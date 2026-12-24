@@ -1,6 +1,7 @@
 import { nanoid } from "nanoid";
 import { overlap, words, type ChangedPassage } from "../../bridge/evidence";
 import { db } from "./db";
+import { pageOf } from "./page-opening";
 import { courseNotebooks } from "./sources";
 import { putEntities } from "./store";
 import type { EvidenceReviewFlag } from "./evidence-types";
@@ -92,7 +93,7 @@ export async function courseNotes(courseId: string): Promise<Note[]> {
   for (const nb of await courseNotebooks(courseId)) {
     const sections = new Map(((await db.entities.where("[notebookId+kind]").equals([nb.id, "section"]).toArray()) as SectionEntity[]).filter((s) => !s.deleted).map((s) => [s.id, s]));
     for (const t of (await db.entities.where("[notebookId+kind]").equals([nb.id, "textbox"]).toArray()) as TextBoxEntity[]) {
-      const s = sections.get(t.parentId);
+      const s = sections.get(pageOf(t.parentId));
       if (t.deleted || !s || !t.data.text.trim()) continue;
       notes.push({ kind: "textbox", id: t.id, text: t.data.text, sectionId: s.id, concepts: s.data.html?.concept ? [s.data.html.concept] : [], sourceIds: (s.data.sources ?? []).map((x) => x.attachmentId) });
     }

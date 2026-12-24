@@ -6,7 +6,7 @@ import { macMaterials } from "@/lib/mac-materials";
 import { db } from "@/lib/db";
 import { courseWarnings } from "@/lib/course-warnings";
 import { finishedPages } from "@/lib/pipeline-workspace";
-import { cancelCourseJob, clearNotices, courseKeys, currentNotices, pipelineCompletionNotice, pollCourseJobs, startPipeline, startScan, writeValue } from "@/lib/course-jobs";
+import { cancelCourseJob, clearNotices, courseKeys, currentNotices, pipelineCompletionNotice, pollCourseJobs, queueReview, startPipeline, startScan, writeValue } from "@/lib/course-jobs";
 import { processButtonLabel } from "@/components/sources/layout";
 import type { PipelineResult } from "@/lib/pipeline";
 import { courseNotebooks, courseSources } from "@/lib/sources";
@@ -123,6 +123,51 @@ describe("course jobs", () => {
     expect(await status()).toMatchObject({ time: "12:45", manual: true, policy: { adaptive: true, maxCalls: 20 } });
   });
 
+
+  it("pairs each preview with its impact even if an earlier page has no publishable sections", async () => {
+    const { nativeSources } = await import("@/lib/mac-sources");
+    const { id: courseId } = await makeCourse("LinAlg");
+    const jobId = "mixed-preview";
+    const pages: PipelineResult["pages"] = [
+      { doc: "LinAlg/w1/overview", title: "Empty", kind: "overview", week: 1, html: "", solutions: {} },
+      { doc: "LinAlg/w1/reference", title: "Vectors", kind: "reference", week: 1,
+        html: '<section data-concept="C1"><p>Dot product</p></section>', solutions: {} },
+    ];
+    await queueReview(courseId, { jobId, result: { ...proposal([]), proposal: undefined, step: "pages", pages } });
+    expect(await nativeSources({ courseId, op: "reviewPlan", jobId })).toMatchObject({
+      pages: [{ title: "Vectors", sections: [{ action: "add" }] }],
+      preview: [{ title: "Vectors", markup: expect.stringContaining("Dot product") }],
+    });
+    expect(await courseNotebooks(courseId)).toHaveLength(0);
+    expect(posted).toHaveLength(0);
+  });
+
+  it("keeps week proposal usage separate from course proposals, file processing and feedback", async () => {
+    const { id: courseId } = await makeCourse("LinAlg");
+    const slide = newEntity<"source", SourceData>("source", courseId, "", {
+      name: "slides.pdf", path: "Week 3/slides.pdf", class: "readable", origin: "folder", fingerprint: "v1",
+      size: 100, modifiedAt: 1, state: "new", addedAt: 1, seenAt: 1,
+    }, "slides");
+    await putEntities([slide]);
+    const review = () => macMaterials({ courseId, action: "review", picked: [] });
+    const jobId = await macMaterials({ courseId, action: "weekTopics", week: 3 }) as string;
+    const usage = { input: 1100, output: 340, cached: 200, reasoning: 100, calls: 2, reported: 2, phases: {} };
+    finish(jobId, { ...proposal([]), tokenUsage: usage });
+    await pollCourseJobs();
+    expect(await review()).toMatchObject({
+      courseProposal: { eligible: 1, previous: undefined },
+      weekProposals: [{ week: 3, eligible: 1, previous: { input: 1100, output: 340 } }],
+      proposal: { id: jobId, usage: { input: 1100, output: 340 } },
+    });
+    await macMaterials({ courseId, action: "dismiss", jobId });
+    const again = await startPipeline((await db.entities.get(courseId)) as FolderEntity, "concepts",
+      { reorganise: { week: 3, sources: ["slides"] }, note: "Be brief", previous: [] });
+    finish(again, { ...proposal([]), tokenUsage: { ...usage, input: 3000 } });
+    await pollCourseJobs();
+    expect(await review()).toMatchObject({ weekProposals: [{ previous: { input: 1100 } }], proposal: { usage: { input: 3000 } } });
+    await putEntities([{ ...slide, data: { ...slide.data, fingerprint: "v2" } }]);
+    expect(await review()).toMatchObject({ weekProposals: [{ week: 3, previous: undefined }] });
+  });
 
   it("reviews a Mac proposal and updates only the files shown in the native sheet", async () => {
     const { id: courseId } = await makeCourse("CS3230");

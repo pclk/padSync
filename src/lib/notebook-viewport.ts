@@ -7,7 +7,7 @@ export const MIN_ZOOM = 0.25;
 export const MAX_ZOOM = 3;
 export const clampZoom = (z: number) => Number.isFinite(z) ? Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z)) : 1;
 
-/** The iPad controls float. Desktop has a bar above the canvas and chat (see `quiet`). */
+/** The iPad controls float. Desktop reserves a row above the canvas and chat. */
 export const DESKTOP_BAR_H = 52;
 export const TOOLBAR_H = 0;
 /** The iPad's floating tool rail: 12 px from the edge + 44 px buttons + padding and border, and a little air. */
@@ -16,9 +16,9 @@ export const RAIL_INSET = 76;
 export const SIDEBAR_W = { expanded: 184, collapsed: 52 } as const;
 
 /**
- * With a mouse or trackpad and no touch, the bar and the collapsed tools wait past the window's
- * edges until the pointer rests there (globals.css .edge-top, .edge-left), so only the page and the
- * chat show. Touch and pen can't rest on an edge, so there they stay docked.
+ * With a mouse or trackpad and no touch, the collapsed tools wait past the window's left edge until
+ * the pointer rests there (globals.css .edge-left), so only the bar, the page and the chat show.
+ * Touch and pen can't rest on an edge, so there they stay docked.
  */
 export const quietControls = () => typeof window !== "undefined" && matchMedia("(pointer: fine)").matches && !matchMedia("(any-pointer: coarse)").matches;
 /** How much of the window the tool sidebar takes: collapsed and out of sight, none. */
@@ -34,7 +34,7 @@ export interface OverlayState {
   kind: DeviceKind;
   /** Mac sidebar expanded (ignored on the iPad, whose rail never changes size). */
   sidebarOpen: boolean;
-  /** The bar and the collapsed tools are out of sight (`quietControls`). */
+  /** The collapsed tools are out of sight (`quietControls`). */
   quiet?: boolean;
   /** Width of the side panel (chat/notes) on the right, 0 when closed. */
   panelWidth: number;
@@ -49,7 +49,7 @@ export interface OverlayState {
 /** The parts of the window covered by fixed controls: header, tool rail or sidebar, side panel. */
 export function overlayInsets(o: OverlayState): Insets {
   const panel = Math.max(0, o.panelWidth);
-  if (toolbarVariant(o.kind) === "sidebar") return { top: o.quiet ? 0 : DESKTOP_BAR_H, right: panel, bottom: 0, left: sidebarWidth(o.sidebarOpen, o.quiet) };
+  if (toolbarVariant(o.kind) === "sidebar") return { top: DESKTOP_BAR_H, right: panel, bottom: 0, left: sidebarWidth(o.sidebarOpen, o.quiet) };
   if (o.railFloating) return { top: TOOLBAR_H, right: panel, bottom: 0, left: 0 };
   const dock = o.railDock ?? "left";
   const inset = o.railInset ?? RAIL_INSET;

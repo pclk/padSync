@@ -230,8 +230,12 @@ device's work. See `mac/PadSyncMacTests/NotebookEditingTests.swift`.
   In **Sources**, choose a week to open its published **Overview** or **Lesson**.
   Right-click either page to move just that notebook and its annotations to
   **Recently Deleted** after confirmation. A week with a lesson shows three actions,
-  each with its scope and expected AI usage. Open **Files and processing** for
-  file updates and model settings. Run previews remain in **AI activity**.
+  each with its scope and expected AI usage. **Topics and concepts** lets you
+  plan one week or find additions across the course. Those choices are already
+  visible for a week without a lesson. Open **Files and processing** for file
+  updates and model settings. **Preview changes** opens the pending proposal
+  for this week, or names the next one waiting if this week has none.
+  Run previews remain in **AI activity**.
   When signed in, the app also uploads scanned course PDFs under 50 MB each.
   It checks the file against the scan first. This runs on launch, on reconnect
   and after a scan, independently of notebook import options.
@@ -241,8 +245,7 @@ device's work. See `mac/PadSyncMacTests/NotebookEditingTests.swift`.
   also sends PDFs imported before this was the default. A single PDF can become a problem sheet
   with paired solutions. Notebook entries, extracted text, HTML and EPUB content still sync
   when signed in. EPUBs go to Books.
-- **Read** with only the page and the chat in the window. Rest the pointer on the top edge for the
-  notebook's bar and the window's own buttons (`TopEdgeBar.swift`). With VoiceOver the bar stays. ⌘J
+- **Read** with the page and the chat under the notebook's bar, which stays in view. ⌘J
   shows or hides the chat. ⇧⌘F filters Contents by title or page number, over the page. Page previews
   use the canvas cache. **Fit Width** keeps
   the page edges visible as you resize the window or toggle Chat. Manual zoom turns it off.
@@ -258,11 +261,12 @@ device's work. See `mac/PadSyncMacTests/NotebookEditingTests.swift`.
   (`MacNotebookModel.iPadScreen`). Scroll here to pause following, then use Resume to rejoin it.
 - **Review AI results** in the chat. Inspect proposed card and page changes before applying
   them. If another device edited an item, reload the review before trying again.
-- **Open a drop-down** on a printed page by clicking it. `NotebookFold.swift` shows what's behind it,
-  pictures included, in a popover, and the page keeps its layout.
+- **Open a drop-down** by clicking its line. What it holds opens in the page, here and on the iPad
+  ([The iOS app](#md-the-ios-app), “Drop-downs open in the page”). While you're inside a book's
+  pages, `NotebookBookBar.swift` shows under the top bar: their numbers to jump between, and Close.
 - **Export as PDF** with ⌘E. After each page that has drop-downs comes a page with all of them
-  opened. A missing PDF or failed page stops export so you can
-  retry without saving an incomplete document. `MacPDFPageCache.swift` serialises
+  opened. A missing PDF or failed page stops export so you can retry without saving an
+  incomplete document. `MacPDFPageCache.swift` serialises
   drawing for each PDF document.
 - **Account** offers sync recovery and **Manage devices**. Signing out another device stops
   sync there and leaves its local notebooks in place.
@@ -356,7 +360,8 @@ preferences that belong to the optional writing editor.
   by page type. `renderPdfPage` and `renderSectionPng` return images. Browser
   tabs can use the PDF.js worker and bitmap cache in `src/lib/pdf.ts`.
 - **Printed layouts.** `mac/PadSyncMac/Web/ArtifactMaker.swift` runs the bundled
-  renderer at canonical width in two dedicated offscreen web views. Native
+  renderer at canonical width in two dedicated offscreen web views, through the `PageRenderer.swift` it
+  shares with the iPad. Native
   callers use the vector PDF bytes and geometry directly. Web callers receive
   base64 via `padsyncMacArtifact`. WebKit splits a page over 14,400 units into
   several, so taller ones are printed in strips and joined into one. See [The iOS app](#md-the-ios-app).

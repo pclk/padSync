@@ -47,7 +47,7 @@ public enum LayoutRevision {
         let sources: JSONValue = header
             ? .array((data["sources"]?.array ?? []).map { s in .object(["name": s["name"] ?? .null, "pages": s["pages"] ?? .null]) })
             : .null
-        return .object([
+        var inputs: [String: JSONValue] = [
             "v": .int(Int64(version)),
             "width": .int(Int64(pageWidth)),
             "pdf": .bool(truthy(data["pdf"])),
@@ -63,7 +63,9 @@ public enum LayoutRevision {
             "margin": pick("margin"),
             "html": pick("html"),
             "book": .bool(truthy(data["chapter"])),
-        ])
+        ]
+        if MatrixRows.hasFraction(data["html"]?["body"]) || MatrixRows.hasFraction(data["blocks"]) { inputs["rows"] = .int(2) }
+        return .object(inputs)
     }
 
     /// SHA-256 of the canonical inputs, hex, first 32 characters.

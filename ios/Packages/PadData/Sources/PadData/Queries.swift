@@ -21,11 +21,13 @@ extension AppDatabase {
     public static func notebookSummary(_ db: Database, id: String) throws -> NotebookSummary {
         let notebook = try Entity.filter(key: id).fetchOne(db)
         let sections = try liveSections(db, notebookId: id)
+        // Writing on what a page's line opened (its `fold` row's) is on the page.
         let rows = try Row.fetchAll(db, sql: """
-            SELECT parentId, count(*) AS n FROM entity
-            WHERE notebookId = ? AND kind = 'stroke' AND deleted = 0 GROUP BY parentId
+            SELECT coalesce(f.parentId, e.parentId) AS page, count(*) AS n FROM entity e
+            LEFT JOIN entity f ON f.id = e.parentId AND f.kind = 'fold'
+            WHERE e.notebookId = ? AND e.kind = 'stroke' AND e.deleted = 0 GROUP BY page
             """, arguments: [id])
-        let counts = Dictionary(uniqueKeysWithValues: rows.map { ($0["parentId"] as String, $0["n"] as Int) })
+        let counts = Dictionary(uniqueKeysWithValues: rows.map { ($0["page"] as String, $0["n"] as Int) })
         return NotebookSummary(notebook: notebook?.deleted == false ? notebook : nil, sections: sections, strokeCounts: counts,
                                deleted: notebook?.deleted == true)
     }

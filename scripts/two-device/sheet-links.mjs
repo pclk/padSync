@@ -1,8 +1,9 @@
 // "Work on it on its sheet" on the native iPad (plan 7.5, FT-036): a course with a Reference page
 // (a padSync HTML page with a problem) and a problem sheet that has the same problem, written to the
-// room as the Mac's pipeline and importer would. The Mac's bundled HTML renderer records the problem
-// in the page's artifact. The iPad writes on it, finds the sheet's page by the wording and
-// shows the link in the problem's corner, where the web pins it, so nothing on the page moves.
+// room as the Mac's pipeline and importer would. With no Mac app there, the iPad lays the Reference out
+// with the bundled HTML renderer, which records the problem in the page's artifact. The iPad writes on
+// it, finds the sheet's page by the wording and shows the link in the problem's corner, where the web
+// pins it, so nothing on the page moves.
 // Run with `npm run build` done:  node scripts/two-device/sheet-links.mjs
 import { pathToFileURL } from "node:url";
 import { checker, harness, until } from "./native-harness.mjs";
@@ -30,28 +31,19 @@ export async function run(h, { check } = checker()) {
     check(!!synced, `the iPad received ${id}`);
   }
   await h.ipad.action("openNotebook", { id: "ref-nb" });
-  // NativePageLayout's HTML fallback draws plain text. Supply the real PDF and
-  // problem geometry before the first stroke adopts this revision's artifact.
+  // No other device has laid this page out: the iPad does, and offers it to the others.
   const printed = () => h.ipad.action("printed", { sectionId: "ref-s1" });
-  const { revision } = await printed();
-  const page = h.mac.page;
-  await page.goto(new URL("../../ios/PadSync/Renderer/index.html", import.meta.url).href);
-  await page.emulateMedia({ media: "screen" });
-  const geometry = await page.evaluate(async section => {
-    const { snapshotHeight } = await window.padsyncRender(section, 0);
-    return window.padsyncGeometry("chromium:sheet-links", snapshotHeight);
-  }, rows.find(r => r.id === "ref-s1"));
-  const pdf = await page.pdf({ width: geometry.width, height: geometry.snapshotHeight, printBackground: true });
-  const upload = await fetch(`${h.macBase}/api/artifacts/${revision}`, {
-    method: "PUT", headers: { cookie: `padsync_session=${h.session}`, "content-type": "application/json" },
-    body: JSON.stringify({ geometry, pdf: pdf.toString("base64") }),
-  });
-  check(upload.status === 201, "the Worker received the HTML layout", String(upload.status));
+  await until(async () => (await printed()).artifact?.producer?.startsWith("webkit-ios:"), 40_000);
   const stroke = await h.ipad.action("drawStroke", { sectionId: "ref-s1", points: Array.from({ length: 16 }, (_, i) => [900 + i * 10, 600 + Math.sin(i) * 8]) });
   check(stroke.saved, "the iPad wrote on the Reference");
   await until(async () => (await printed()).sheetLinks?.length, 40_000);
   const p = await printed();
-  check(p.artifact?.producer === geometry.producer, "the iPad adopted the HTML layout", JSON.stringify(p.artifact));
+  check(p.artifact?.producer?.startsWith("webkit-ios:"), "the iPad laid the HTML page out itself", JSON.stringify(p.artifact));
+  const kept = await until(async () => {
+    const r = await fetch(`${h.macBase}/api/artifacts/${p.revision}`, { headers: { cookie: `padsync_session=${h.session}` } });
+    return r.ok ? r.json() : null;
+  }, 30_000);
+  check(kept?.value.producer === p.artifact?.producer, "the Worker has the iPad's layout", JSON.stringify(kept?.value.producer));
   check(p?.problems?.length === 1, "the page's artifact records its problem", JSON.stringify(p?.problems));
   check(p?.sheetLinks?.length === 1, "the iPad shows \"Work on it on its sheet\" for it", JSON.stringify(p?.sheetLinks));
   const [px, py, pw] = p?.problems?.[0] ?? [];

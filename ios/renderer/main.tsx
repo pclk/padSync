@@ -1,11 +1,11 @@
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
-import { FoldBody } from "@/components/FoldCard";
 import { Blocks, HtmlColumn, MarginColumn, SectionHeader } from "@/components/SectionContent";
-import { foldAt, openedFolds } from "@/lib/page-folds";
+import { openedFolds } from "@/lib/page-folds";
 import { PAGE_WIDTH, type SectionEntity } from "@/lib/types";
 import type { SlotQuestion } from "@/lib/your-questions";
 import { measureGeometry } from "@/lib/artifact-geometry";
+import { openSheet, sheetGeometry } from "@/lib/fold-sheet";
 
 // The iPad app's block renderer: an offscreen WKWebView loads this page from the app bundle,
 // calls `padsyncRender` with a section and snapshots the result behind the PencilKit canvas.
@@ -47,8 +47,10 @@ async function settle() {
  *  height to snapshot, which also covers the annotation column's prompts. `questions` (concept →
  *  the questions you asked, src/lib/your-questions.ts) fills the page's "Your questions" slots; the
  *  app passes none yet, and the slot's hint, at the same height, stays. */
+let renders = 0;
 async function padsyncRender(section: SectionEntity, index: number, questions?: Record<string, SlotQuestion[]>) {
-  flushSync(() => root.render(<Section section={section} index={index} questions={questions ? new Map(Object.entries(questions)) : undefined} />));
+  // A page of its own each time: padsyncSheet opens the drop-downs of the one it leaves.
+  flushSync(() => root.render(<Section key={++renders} section={section} index={index} questions={questions ? new Map(Object.entries(questions)) : undefined} />));
   await settle();
   const content = document.getElementById("content")!;
   const margin = document.querySelector<HTMLElement>("[data-margin]");
@@ -62,18 +64,23 @@ function padsyncGeometry(producer: string, snapshotHeight: number) {
   return measureGeometry({ producer, section: content.closest("section")!, content, blocksRoot: content, snapshotHeight });
 }
 
-/** Shows what the page's `n`th drop-down holds (the Mac app's card over a page, NotebookFold.swift)
- *  and returns its title and height, or null when the page has no such drop-down. */
-async function padsyncFold(section: SectionEntity, n: number) {
-  const fold = section.data.html ? foldAt(section.data.html.body, n) : null;
-  if (!fold) return null;
-  flushSync(() => root.render(<div id="content"><FoldBody fold={fold} css={section.data.html!.css} /></div>));
-  await settle();
+/** After padsyncRender: the same page with every drop-down open, the fold sheet its lines open out of
+ *  (src/lib/page-opening.ts), and its height. Null when the page has no drop-down. */
+async function padsyncSheet() {
   const content = document.getElementById("content")!;
-  return { title: new DOMParser().parseFromString(fold.title, "text/html").body.textContent ?? "", height: Math.ceil(content.getBoundingClientRect().height) };
+  if (!content.querySelector("details")) return null;
+  openSheet(content);
+  await settle();
+  return { height: content.offsetHeight };
+}
+
+/** After padsyncSheet: the sheet's geometry, with what each line opens. */
+function padsyncSheetGeometry(producer: string) {
+  const content = document.getElementById("content")!;
+  return sheetGeometry(measureGeometry({ producer, section: content.closest("section")!, content, blocksRoot: content, snapshotHeight: content.offsetHeight }), content);
 }
 
 /** The body of the page after this one in an exported PDF: what its drop-downs hold, open. */
 const padsyncOpened = (section: SectionEntity) => (section.data.html ? openedFolds(section.data.html.body) : null);
 
-Object.assign(window, { padsyncRender, padsyncGeometry, padsyncFold, padsyncOpened });
+Object.assign(window, { padsyncRender, padsyncGeometry, padsyncSheet, padsyncSheetGeometry, padsyncOpened });

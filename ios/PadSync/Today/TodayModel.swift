@@ -158,7 +158,7 @@ final class TodayModel {
         var found: [(nb: String, id: String, generated: Bool, marked: Bool, order: Double)] = []
         for e in try Entity.fetchAll(db, sql: "SELECT * FROM entity WHERE kind = 'section' AND deleted = 0 AND json_extract(data, '$.kind') = 'problem' AND notebookId IN (\(marks))", arguments: StatementArguments(notebooks)) {
             guard ConceptContext.conceptOf(e.data) == concept else { continue }
-            let inked = try Bool.fetchOne(db, sql: "SELECT EXISTS(SELECT 1 FROM entity WHERE kind = 'stroke' AND deleted = 0 AND parentId = ?)", arguments: [e.id]) ?? false
+            let inked = try Bool.fetchOne(db, sql: "SELECT EXISTS(SELECT 1 FROM entity WHERE kind = 'stroke' AND deleted = 0 AND \(FoldRow.onPage))", arguments: StatementArguments(FoldRow.onPage(e.id))) ?? false
             if inked { continue }
             let generated = e.data["transferMeta"].map { $0 != .null } == true || e.data["followUp"].map { $0 != .null } == true
             found.append((e.notebookId, e.id, generated, e.data["marks"]?.jsNumber != nil, e.data["order"]?.jsNumber ?? 0))

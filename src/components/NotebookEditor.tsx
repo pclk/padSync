@@ -154,7 +154,7 @@ function Editor({ notebookId, navigate, undoMove }: {
   const [follow, setFollow] = useStoredState("padsync.follow", !isIpad);
   // The Mac's tool sidebar; the iPad keeps its floating rail.
   const variant = toolbarVariant(kind);
-  // With a mouse the bar and tools stay out of sight, so a docked sidebar lasts only this visit.
+  // With a mouse the tools stay out of sight, so a docked sidebar lasts only this visit.
   const [quiet] = useState(() => !isIpad && quietControls());
   const [storedSidebar, setStoredSidebar] = useStoredState("padsync.toolSidebar", isIpad);
   const [quietSidebar, setQuietSidebar] = useState(false);
@@ -226,7 +226,8 @@ function Editor({ notebookId, navigate, undoMove }: {
         onDragging: setDragging,
         onSaveError: (waiting) => setUnsavedInk(waiting),
         onTextCreate: async (sectionId, x, y) => {
-          const tid = await addTextBox(notebookId, sectionId, x, y);
+          const at = controller.sectionById(sectionId)?.ink?.().opening?.locate(y);
+          const tid = await addTextBox(notebookId, at?.owner || sectionId, x, at?.y ?? y);
           emitLocalText(notebookId);
           setEditingText(tid);
           void logEvent(notebookId, sectionId, "text_create", { id: tid });
@@ -1534,7 +1535,7 @@ function Editor({ notebookId, navigate, undoMove }: {
         </div>
       )}
       {!isIpad && <NotebookNavigation
-        nav={nav} zoom={zoom} onZoom={resetZoom} quiet={quiet}
+        nav={nav} zoom={zoom} onZoom={resetZoom}
         panelOpen={showPanel} onTogglePanel={togglePanel}
         follow={<FollowHeader follow={follow} setFollow={setFollow} ipad={ipadNow} notebookId={notebookId}
           otherNotebook={otherNotebook?.id === otherId ? otherNotebook : null} sections={sections} packMap={packMap} />}
@@ -1616,6 +1617,7 @@ function Editor({ notebookId, navigate, undoMove }: {
             setEditingTextId={setEditingText}
             registerEl={registerEl}
             textMode={tool.kind === "text"}
+            topInset={controlsBottom}
           />
           </SectionSlot>
         ))}

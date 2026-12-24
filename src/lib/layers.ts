@@ -1,6 +1,7 @@
 import { nanoid } from "nanoid";
 import { db, getMeta, setMeta } from "./db";
-import { liveChildren, putEntities, updateData } from "./store";
+import type { PageInk } from "./page-ink";
+import { liveChildren, pageChildren, putEntities, updateData } from "./store";
 import type { InkLayer, NotebookData, StrokeData, StrokeEntity } from "./types";
 
 // Handwriting layers (FT-037): attempts and corrections kept apart on the same pages. Which layers a
@@ -114,10 +115,11 @@ export function onLayer(d: StrokeData, layerId: string): StrokeData {
 
 /**
  * A section's ink as this device shows it, for export and copying: hidden layers left out, layers
- * overlaid for comparison apart (`faint`, drawn at `opacity` under the rest).
+ * overlaid for comparison apart (`faint`, drawn at `opacity` under the rest). `ink`: which of its lines
+ * are open where it's drawn; without it, the closed page's.
  */
-export async function shownStrokes(section: { id: string; notebookId: string }): Promise<{ solid: StrokeEntity[]; faint: StrokeEntity[]; opacity: number }> {
-  const strokes = await liveChildren<StrokeEntity>(section.id, "stroke");
+export async function shownStrokes(section: { id: string; notebookId: string }, ink?: PageInk): Promise<{ solid: StrokeEntity[]; faint: StrokeEntity[]; opacity: number }> {
+  const strokes = ink ? ink.all(await pageChildren<StrokeEntity>(section.id, "stroke")) : await liveChildren<StrokeEntity>(section.id, "stroke");
   let layers: InkLayer[], stored: Partial<LayerView> | undefined;
   try {
     layers = notebookLayers((await db.entities.get(section.notebookId))?.data as NotebookData | undefined);

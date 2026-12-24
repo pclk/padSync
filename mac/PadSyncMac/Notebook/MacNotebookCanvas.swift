@@ -44,6 +44,8 @@ struct MacNotebookCanvas: NSViewRepresentable {
     var onColumn: (NotebookColumnView) -> Void = { _ in }
     let onVisibleSectionChanged: (String) -> Void
     var onZoomChanged: (CGFloat) -> Void = { _ in }
+    /// The open book's pages at the top of the window, as they come and go.
+    var onReading: (NotebookColumnView.Reading?) -> Void = { _ in }
     /// The person scrolled the Mac themselves (a trackpad or wheel scroll, not a jump): following
     /// pauses (P-22).
     var onUserScroll: (Bool) -> Void = { _ in }
@@ -77,8 +79,6 @@ struct MacNotebookCanvas: NSViewRepresentable {
     func makeNSView(context: Context) -> NSScrollView {
         let scroll = NSScrollView()
         scroll.contentView = NotebookClipView()
-        // The page runs to the top of the window: no room is kept for the title bar over it.
-        scroll.automaticallyAdjustsContentInsets = false
         scroll.hasVerticalScroller = true
         scroll.hasHorizontalScroller = true
         scroll.allowsMagnification = true
@@ -126,7 +126,7 @@ struct MacNotebookCanvas: NSViewRepresentable {
             context.coordinator.hasInitializedColumn = true
             context.coordinator.lastSectionsRevision = sectionsRevision
             context.coordinator.lastDocumentsRevision = documentsRevision
-            column.update(
+            let moved = column.update(
                 sections: sections,
                 pdfDocuments: pdfDocuments,
                 artifactDocuments: artifactDocuments,
@@ -135,9 +135,15 @@ struct MacNotebookCanvas: NSViewRepresentable {
                 magnification: scroll.magnification,
                 backingScale: backingScale
             )
+            // The line you're reading stays where it is when one above it opens or closes.
+            if abs(moved) > 0.5, !following || scrollTarget?.stamp == nil {
+                context.coordinator.move(scroll, y: scroll.contentView.bounds.minY + moved)
+            }
         } else {
             column.updateLiveStrokes(liveStrokesBySection)
         }
+        context.coordinator.onReading = onReading
+        context.coordinator.report(column.reading())
 
         // Only push external zoom changes (toolbar +/- buttons) into NSScrollView; never overwrite
         // active trackpad pinch magnification or snap zoom back mid-scroll.
@@ -246,6 +252,13 @@ struct MacNotebookCanvas: NSViewRepresentable {
         var onVisibleSectionChanged: (String) -> Void
         var onZoomChanged: (CGFloat) -> Void
         var onUserScroll: (Bool) -> Void = { _ in }
+        var onReading: (NotebookColumnView.Reading?) -> Void = { _ in }
+        private var reading: NotebookColumnView.Reading?
+        func report(_ next: NotebookColumnView.Reading?) {
+            guard next != reading else { return }
+            reading = next
+            onReading(next)
+        }
         nonisolated(unsafe) private var observers: [NSObjectProtocol] = []
         weak var column: NotebookColumnView?
         var lastTargetY: CGFloat?
@@ -291,6 +304,7 @@ struct MacNotebookCanvas: NSViewRepresentable {
                         isLiveScrolling: self.isLiveScrolling || self.link != nil,
                         isLiveMagnifying: self.isLiveMagnifying
                     )
+                    self.report(column.reading())
                     guard self.link == nil else { return }
                     self.scheduleSectionReport(for: scrollView)
                     if !self.isLiveScrolling && !self.isLiveMagnifying {
@@ -441,20 +455,42 @@ final class NotebookColumnView: NSView, NSMenuItemValidation {
         sectionsById[target.page]?.objects.last { $0.frame.contains(target.point) }
     }
 
-    /// A page's drop-down under a click (MacNotebookModel.fold).
-    var foldAt: ((String, CGPoint) -> (page: Entity, fold: ArtifactGeometry.Fold)?)?
+    /// Opens or closes a page's drop-down (MacNotebookModel.toggle).
+    var toggleLine: ((Int, String) -> Void)?
 
-    /// Opens the drop-down at a click, unless something placed on the page is over it.
-    private func openFold(at p: CGPoint) -> Bool {
+    /// A page's drop-down whose line is at a point, unless something placed on the page is over it.
+    private func line(at p: CGPoint) -> (page: String, line: PageOpening.Line)? {
         guard editor?.crop == nil, let target = target(at: p), object(at: target) == nil,
-              let (page, fold) = foldAt?(target.page, target.point), let view = mountedPageViews[target.page] else { return false }
-        NotebookFold.toggle(page: page, fold: fold, from: view, at: NSRect(x: fold.x, y: fold.y, width: fold.w, height: fold.h))
-        return true
+              let line = sectionsById[target.page]?.lines.last(where: {
+                  CGRect(x: $0.x, y: $0.y, width: $0.w, height: $0.h).insetBy(dx: -4, dy: -4).contains(target.point)
+              }) else { return nil }
+        return (target.page, line)
+    }
+
+    /// The open book's pages at the top of the window, whose bar shows there (NotebookBookBar).
+    struct Reading: Equatable {
+        let section: String
+        let line: PageOpening.Line
+        /// The pages in view, by their place among the opening's.
+        let now: Set<Int>
+    }
+
+    func reading() -> Reading? {
+        let top = visibleRect.minY, reach = top + 52
+        guard let id = sectionId(at: reach), let frame = sectionFrames[id],
+              let line = sectionsById[id]?.lines.last(where: { $0.wide && $0.open && frame.minY + $0.top <= top && frame.minY + $0.top + $0.height > reach }) else { return nil }
+        // Two across: the row whose half is past the top.
+        let rows = Set(line.pages.map(\.y)).sorted(), y = visibleRect.midY - frame.minY - line.top
+        let at = rows.last { $0 <= y } ?? rows.first
+        return Reading(section: id, line: line, now: Set(line.pages.indices.filter { line.pages[$0].y == at }))
     }
 
     override func mouseDown(with event: NSEvent) {
         if event.modifierFlags.contains(.control) { rightMouseDown(with: event); return }
-        if event.clickCount == 1, openFold(at: convert(event.locationInWindow, from: nil)) { return }
+        if let (page, line) = line(at: convert(event.locationInWindow, from: nil)) {
+            if event.clickCount == 1 { toggleLine?(line.n, page) }
+            return
+        }
         editor?.mouseDown(convert(event.locationInWindow, from: nil), double: event.clickCount == 2)
     }
 
@@ -602,7 +638,7 @@ final class NotebookColumnView: NSView, NSMenuItemValidation {
         for (idx, sec) in sections.enumerated() {
             if orderedIds[idx] != sec.id { return true }
             if let existing = sectionsById[sec.id] {
-                if existing.settledKey != sec.settledKey || existing.height != sec.height || existing.pdfRef != sec.pdfRef {
+                if existing.settledKey != sec.settledKey || existing.height != sec.height || existing.pdfRef != sec.pdfRef || existing.lines != sec.lines {
                     return true
                 }
             } else {
@@ -612,6 +648,8 @@ final class NotebookColumnView: NSView, NSMenuItemValidation {
         return false
     }
 
+    /// Returns how far what's at the top of the window moved, where a page's lines opened or closed.
+    @discardableResult
     func update(
         sections: [MacNotebookModel.SectionBundle],
         pdfDocuments: [String: CGPDFDocument],
@@ -620,7 +658,8 @@ final class NotebookColumnView: NSView, NSMenuItemValidation {
         visibleRect: NSRect,
         magnification: CGFloat = 1.0,
         backingScale: CGFloat = 2.0
-    ) {
+    ) -> CGFloat {
+        let reading = readingPlace(visibleRect.minY, turnedIn: sections)
         self.pdfDocs = wrapDocuments(pdfDocuments, reusing: self.pdfDocs)
         self.artifactDocs = wrapDocuments(artifactDocuments, reusing: self.artifactDocs)
         self.liveStrokesBySection = liveStrokesBySection
@@ -672,6 +711,27 @@ final class NotebookColumnView: NSView, NSMenuItemValidation {
             isFastScrolling: false,
             isLiveMagnifying: false
         )
+        return reading.map { place(of: $0) - visibleRect.minY } ?? 0
+    }
+
+    private struct Place { let section: String, owner: String, y: Double }
+
+    /// What's kept at the top of the window, when a page's lines up to there are about to change.
+    private func readingPlace(_ top: CGFloat, turnedIn next: [MacNotebookModel.SectionBundle]) -> Place? {
+        guard top > verticalPadding, let id = sectionId(at: top), let frame = sectionFrames[id], let here = orderedIds.firstIndex(of: id), here < next.count,
+              next.prefix(here + 1).contains(where: { page in sectionsById[page.id].map { $0.artifactKey != page.artifactKey } ?? false }) else { return nil }
+        let y = Double(top - frame.minY)
+        let at = y > 0 ? sectionsById[id]?.opening?.locate(y) : nil
+        return Place(section: id, owner: at?.owner ?? "", y: at?.y ?? y)
+    }
+
+    private func place(of place: Place) -> CGFloat {
+        guard let frame = sectionFrames[place.section] else { return visibleRect.minY }
+        guard place.y > 0, let opening = sectionsById[place.section]?.opening else { return frame.minY + place.y }
+        if let y = opening.place(place.owner, place.y) { return frame.minY + y }
+        // It was on what just closed: the line it's behind comes to the top.
+        let line = sectionsById[place.section]?.lines.last { FoldRow.id(section: place.section, key: $0.key) == place.owner }
+        return frame.minY + (line.map { $0.y - 70 } ?? 0)
     }
 
     /// O(K) update path when only 60 Hz iPad live strokes change — skips layout and PDF layers completely.
@@ -946,7 +1006,7 @@ final class NotebookColumnView: NSView, NSMenuItemValidation {
                 targetSize: CGSize(width: ref.pdfWidth, height: ref.height)
             )
         }
-        if let rev = sec.layoutRevision, let doc = artifactDocs[rev] {
+        if let rev = sec.artifactKey, let doc = artifactDocs[rev] {
             return PDFPageSource(
                 docKey: "art:\(rev)",
                 document: doc,
@@ -1080,6 +1140,8 @@ final class SectionCanvasView: NSView {
     private let pageView: CachedPDFPageView
     private let settledInkView: SectionSettledInkView
     private let liveInkView = SectionLiveInkView()
+    /// The page's drop-downs, marked over its drawing and under the ink.
+    private let lines = PageLinesLayer()
 
     private let ipadMarker = PageMarker(.ipad)
     private var contextMark: PageMarker?
@@ -1112,6 +1174,10 @@ final class SectionCanvasView: NSView {
             child.autoresizingMask = [.width, .height]
             contentContainer.addSubview(child)
         }
+        let marks = LinesView(frame: contentContainer.bounds)
+        marks.wantsLayer = true
+        marks.layer?.addSublayer(lines)
+        contentContainer.addSubview(marks, positioned: .above, relativeTo: pageView)
         addSubview(ipadMarker)
     }
 
@@ -1167,6 +1233,7 @@ final class SectionCanvasView: NSView {
             isFastScrolling: isFastScrolling,
             isLiveMagnifying: isLiveMagnifying
         )
+        lines.show(section.lines, hiding: section.hiding, column: FoldSheet.column(of: section.entity.data), scale: max(2, targetScale))
         settledInkView.configure(
             sectionId: section.id,
             settledKey: section.settledKey,
@@ -1230,6 +1297,12 @@ final class PageMarker: NSView {
             layer?.cornerRadius = min(6, 5 / zoom)
         }
     }
+}
+
+@MainActor
+private final class LinesView: NSView {
+    override var isFlipped: Bool { true }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
 /// Rounded inner container so PDF & ink clip to `cornerRadius = 6` while the outer card holds `shadowPath`.

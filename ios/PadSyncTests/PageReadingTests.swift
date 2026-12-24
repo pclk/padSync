@@ -34,8 +34,8 @@ struct PageReadingTests {
             "Written by AI from notes.pdf, p. 3: A series converges when S n settles.",
             "Definition. Quote from notes.pdf, p. 3: Quote one.",
             "Problem, Q1 · 4 marks: Show it. From tut.pdf, p. 1",
-            "Solution, folded. From answers.pdf, p. 2",
-            "More from your sources (1), folded",
+            "Solution. From answers.pdf, p. 2",
+            "More from your sources (1)",
         ].map { $0 })
         #expect(pieces[0].header)
         #expect(pieces[0].rect == CGRect(x: 10, y: 20, width: 300, height: 30))

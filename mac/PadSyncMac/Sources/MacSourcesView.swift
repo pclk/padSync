@@ -73,6 +73,7 @@ struct MacSourcesView: View {
                     MacPipelineWorkspace(app: app, model: model, web: web, active: active, openNotebook: openNotebook,
                                          original: AnyView(preview), selectedWeek: selectedTeachingWeek,
                                          sourceFiles: AnyView(sourceTable), updatePlan: AnyView(updatePanel),
+                                         hasTopicProposal: materials?.proposal != nil,
                                          showFile: { id in selectFile(id, inspect: false); panel = .preview }) { id, page, time in
                         if model.selectedSourceId != id { model.selectedSourceId = id }
                         if citationPage != page { model.previewedTextContext = nil }
@@ -186,7 +187,7 @@ struct MacSourcesView: View {
     private var updatePanel: some View {
         MacMaterialsView(model: model, web: web, active: active, showEstimate: $showEstimate,
                          selection: $selection, needsScan: needsScan.contains(model.selectedCourseId),
-                         showFiles: { showFileTools = true }, advanced: { model.workspaceTab = "Review" },
+                         showFiles: { showFileTools = true },
                          review: $materials, browsingWeek: selectedWeek)
     }
 

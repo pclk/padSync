@@ -28,9 +28,23 @@ struct MacCourseNotes: Decodable, View {
 }
 
 struct MaterialsReview: Decodable {
+    struct ProposalTokens: Decodable {
+        let input, output: Int
+        var total: String { (input + output).formatted() }
+        var breakdown: String { "\(input.formatted()) input · \(output.formatted()) output" }
+    }
+    struct TopicEstimate: Decodable {
+        let week: Int?
+        let eligible: Int
+        let previous: ProposalTokens?
+    }
+    let courseProposal: TopicEstimate?
+    let weekProposals: [TopicEstimate]?
     struct Proposal: Decodable {
+        let usage: ProposalTokens?
         struct Concept: Decodable, Identifiable {
             let id, label: String
+            let parent: String?
             let week: Int?
         }
         let id: String
@@ -41,7 +55,7 @@ struct MaterialsReview: Decodable {
             let covers: String?
             let from: [String]
         }
-        /// One week's topics worked out again (MacWeekProposal), and slides none of them covers.
+        /// One week's topics worked out again (MacTopicReview), and slides none of them covers.
         let week: Int?
         let weekTopics: [WeekTopic]?
         let missing: [String]?
@@ -221,13 +235,10 @@ struct MacMaterialsView: View {
     @Binding var selection: MacSourceSelection
     let needsScan: Bool
     let showFiles: () -> Void
-    let advanced: () -> Void
     @Binding var review: MaterialsReview?
     let browsingWeek: Int?
     @State private var refreshing = false
     @State private var refreshCatalog = true
-    @State private var keep = Set<String>()
-    @State private var note = ""
     @State private var error: String?
     @State private var submitting = false
     @State private var revision = 0
@@ -271,6 +282,7 @@ struct MacMaterialsView: View {
     }
 
     @State private var showProcessing = false
+    @State private var showTopics = false
 
     private var hasLesson: Bool {
         guard let browsingWeek else { return false }
@@ -279,15 +291,37 @@ struct MacMaterialsView: View {
 
     var body: some View {
         // Keep the loader mounted while the controls are folded. It supplies the week picker too.
-        VStack(alignment: .leading, spacing: 0) {
-            if hasLesson && job == nil && error == nil && !needsScan && review?.proposal == nil {
+        VStack(alignment: .leading, spacing: 12) {
+            if let data = review, job == nil, !data.refresh {
+                if let proposal = data.proposal {
+                    if let summary = data.warningSummary { summary }
+                    else if let notes = data.notes { PadInlineError(message: notes) }
+                    // Keep the user's choices while a file selection refreshes the estimate.
+                    MacTopicReview(proposal: proposal, send: send)
+                        .id(proposal.id).disabled(busy || error != nil || !matches(data))
+                } else if !needsScan && matches(data) {
+                    if hasLesson {
+                        DisclosureGroup("Topics and concepts", isExpanded: $showTopics) {
+                            MacTopicActions(data: data, week: browsingWeek, send: send).disabled(busy || error != nil)
+                        }
+                    } else {
+                        MacTopicActions(data: data, week: browsingWeek, send: send).disabled(busy || error != nil)
+                        Divider()
+                    }
+                }
+            }
+            if (hasLesson || review?.proposal != nil || review?.refresh == true) && job == nil &&
+                error == nil && !needsScan && review?.orchestration?.pending == nil {
                 DisclosureGroup("Files and processing", isExpanded: $showProcessing) { processingControls }
             } else {
                 processingControls
             }
         }
-        .onChange(of: browsingWeek, initial: true) { _, _ in showProcessing = !selection.reprocess.isEmpty || !selection.requested.isEmpty }
-        .task(id: "\(active)-\(model.materialsRevision)-\(revision)-\(job?.id ?? "")") {
+        .onChange(of: browsingWeek, initial: true) { _, _ in
+            showTopics = false
+            showProcessing = !selection.reprocess.isEmpty || !selection.requested.isEmpty
+        }
+        .task(id: "\(active)-\(model.materialsRevision)-\(revision)-\(job?.id ?? "")-\(model.reviewCounts[course] ?? 0)") {
             guard active else { return }
             await load()
         }
@@ -487,10 +521,16 @@ struct MacMaterialsView: View {
     }
 
     @ViewBuilder private func controls(_ data: MaterialsReview) -> some View {
-        if let summary = data.warningSummary { summary }
-        else if let notes = data.notes { PadInlineError(message: notes) }
+        if data.proposal == nil {
+            if let summary = data.warningSummary { summary }
+            else if let notes = data.notes { PadInlineError(message: notes) }
+        }
         estimate(data)
-        actions(data)
+        if !data.refresh && data.proposal == nil && !hasLesson && (!hasFiles || data.inspection?.count == 0) && !data.weeks.isEmpty {
+            Button(data.inspection?.mode == "all" ? "Render all pages again" : "Render selected weeks again") { send("pages") }.disabled(scopeMismatch)
+        }
+        if let last = data.last { Text(last).font(Pad.xs) }
+        if let scan = data.scan { Text(scan).font(Pad.xs).foregroundStyle(Pad.textMuted) }
     }
 
     private func estimate(_ data: MaterialsReview) -> some View {
@@ -527,65 +567,6 @@ struct MacMaterialsView: View {
         }
     }
 
-    private let topicsHelp = "The Mac reads how every slide of the week begins and proposes its topics. You review them first."
-    private func topicsTitle(_ week: Int, _ data: MaterialsReview) -> String {
-        "Work out Week \(week) topics" + (data.weeks.contains(week) ? " again" : "")
-    }
-
-    @ViewBuilder private func actions(_ data: MaterialsReview) -> some View {
-        if data.refresh {
-            Text("Review changes to existing pages, handwriting or cards before continuing. After that you can process files or work out a week’s topics.")
-            Button("Preview changes", action: advanced).buttonStyle(.pad(.primary))
-        } else if let proposal = data.proposal, let week = proposal.week {
-            MacWeekProposal(proposal: proposal, week: week, note: $note) { send($0, $1) }
-        } else if let proposal = data.proposal {
-            Text("\(proposal.added.count) new concepts").font(Pad.smMedium)
-            LazyVStack(alignment: .leading, spacing: 10) {
-                ForEach(proposal.concepts) { concept in
-                    let label = "\(concept.id)   \(concept.label)" + (concept.week.map { " · Week \($0)" } ?? "")
-                    if proposal.added.contains(concept.id) {
-                        Toggle(label, isOn: Binding(get: { keep.contains(concept.id) }, set: { on in
-                            if on { keep.insert(concept.id) } else { keep.remove(concept.id) }
-                        }))
-                    } else { Text(label).foregroundStyle(Pad.textMuted) }
-                }
-            }.padding(16).frame(maxWidth: .infinity, alignment: .leading).padCard()
-            PadField(placeholder: "What should change?", text: $note)
-            VStack(alignment: .leading, spacing: 8) {
-                Button("Ask again") { send("concepts", ["note": note, "jobId": proposal.id]) }
-                    .disabled(note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                HStack {
-                    Button("Dismiss") { send("dismiss", ["jobId": proposal.id]) }
-                    Button("Approve \(keep.count)") { send("approve", ["jobId": proposal.id, "keep": Array(keep)]) }
-                        .buttonStyle(.pad(.primary, small: true))
-                }
-            }
-        } else {
-            HStack {
-                Text("\(data.topics) approved topics").font(Pad.smMedium)
-                Spacer()
-                Button(data.topics == 0 ? "Propose concepts" : "Look for new concepts") { send("concepts") }
-            }
-            // Processing files never changes the topics: this does, for the week you're looking at.
-            let weeks = (data.topicWeeks ?? data.weeks).filter { $0 > 0 }
-            if let week = browsingWeek, weeks.contains(week) {
-                Button(topicsTitle(week, data)) { send("weekTopics", ["week": week]) }
-                    .buttonStyle(.pad(.secondary, small: true)).help(topicsHelp).disabled(data.orchestration?.pending != nil)
-            } else if !weeks.isEmpty {
-                PadMenu("Work out a week’s topics") {
-                    ForEach(weeks, id: \.self) { week in
-                        Button(topicsTitle(week, data)) { send("weekTopics", ["week": week]) }
-                    }
-                }.help(topicsHelp).disabled(data.orchestration?.pending != nil)
-            }
-            if !hasLesson && (!hasFiles || data.inspection?.count == 0) && !data.weeks.isEmpty {
-                Button(data.inspection?.mode == "all" ? "Render all pages again" : "Render selected weeks again") { send("pages") }.disabled(scopeMismatch)
-            }
-        }
-        if let last = data.last { Text(last).font(Pad.xs) }
-        if let scan = data.scan { Text(scan).font(Pad.xs).foregroundStyle(Pad.textMuted) }
-    }
-
     private func load() async {
         error = nil
         refreshing = true
@@ -602,10 +583,6 @@ struct MacMaterialsView: View {
                 refreshCatalog = false
                 request["refreshCatalog"] = false
                 if matches(data) {
-                    if data.proposal?.id != review?.proposal?.id {
-                        keep = Set(data.proposal?.added ?? [])
-                        note = ""
-                    }
                     review = data
                     return
                 }

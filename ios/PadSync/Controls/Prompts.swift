@@ -399,10 +399,13 @@ struct PromptSender {
     /// `gatherSections`: each section's data, typed notes top to bottom, and last activity.
     private func gather() async throws -> [JSONValue] {
         let ids = sections.map(\.id)
-        let children = try await database.writer.read { db in
-            try Entity.filter(sql: "kind IN ('stroke', 'textbox')").filter(ids.contains(Column("parentId"))).fetchAll(db)
+        // What's on a page, and on what its lines opened (a `fold` row's).
+        let (children, folds) = try await database.writer.read { db in
+            let folds = try Entity.filter(sql: "kind = 'fold'").filter(ids.contains(Column("parentId"))).fetchAll(db)
+            return (try Entity.filter(sql: "kind IN ('stroke', 'textbox')").filter((ids + folds.map(\.id)).contains(Column("parentId"))).fetchAll(db), folds)
         }
-        let byParent = Dictionary(grouping: children, by: \.parentId)
+        let page = Dictionary(folds.map { ($0.id, $0.parentId) }, uniquingKeysWith: { a, _ in a })
+        let byParent = Dictionary(grouping: children) { page[$0.parentId] ?? $0.parentId }
         return sections.map { s in
             let kids = byParent[s.id] ?? []
             let latest = kids.map(\.hlc).max() ?? ""

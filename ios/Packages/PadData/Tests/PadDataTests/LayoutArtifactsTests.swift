@@ -12,10 +12,13 @@ struct LayoutArtifactsTests {
     final class FakeWorker: SyncTransport, @unchecked Sendable {
         var artifacts: [String: (geometry: Data, pdf: Data)] = [:]
         var requests: [String] = []
+        /// Claimed by a device still sending its own.
+        var claimed: Set<String> = []
         func send(_ method: String, _ path: String, body: Data?) async throws -> (Data, Int) {
             requests.append("\(method) \(path)")
             let parts = path.split(separator: "/").map(String.init)
             if method == "PUT", parts.count == 3, let body, let json = try? JSONValue.parse(body) {
+                if claimed.contains(parts[2]) { return (Data(#"{"status":"busy","producer":"webkit-ios:2"}"#.utf8), 409) }
                 if let existing = artifacts[parts[2]], let g = try? JSONValue.parse(existing.geometry) {
                     return (JSONValue.object(["producer": g["producer"]!]).serialized(), 409)
                 }
@@ -94,5 +97,18 @@ extension LayoutArtifactsTests {
         #expect(!LayoutArtifacts.isPending(mine) && !LayoutArtifacts.isPending(theirs))
         #expect(LayoutArtifacts.cached(theirs)?.geometry.producer == "webkit-mac:9")
         #expect(worker.artifacts[mine] != nil)
+    }
+
+    /// Another device is sending its own and may not finish: ours is kept, and offered again.
+    @Test func oneBeingSentByAnotherDeviceIsOfferedAgain() async throws {
+        let worker = FakeWorker(), r = rev()
+        try LayoutArtifacts.storePending(r, pdf: pdf, geometry: geometry("webkit-ios:1"))
+        worker.claimed = [r]
+        #expect(await !LayoutArtifacts.sendPending(transport: worker).contains(r))
+        #expect(LayoutArtifacts.isPending(r))
+        #expect(LayoutArtifacts.cached(r)?.geometry.producer == "webkit-ios:1")
+        worker.claimed = []
+        _ = await LayoutArtifacts.sendPending(transport: worker)
+        #expect(!LayoutArtifacts.isPending(r) && worker.artifacts[r] != nil)
     }
 }

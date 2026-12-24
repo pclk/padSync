@@ -320,7 +320,12 @@ final class NoteView: PaddedLabel {
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
+    /// No text takes away the one showing.
     func show(_ text: String, seconds: TimeInterval = 0.9) {
+        guard !text.isEmpty else {
+            hide?.cancel()
+            return UIView.animate(withDuration: 0.2) { self.alpha = 0 }
+        }
         self.text = text
         let s = sizeThatFits(CGSize(width: 600, height: 40))
         bounds.size = CGSize(width: s.width, height: 32)

@@ -25,6 +25,7 @@ struct MacPipelineWorkspace: View {
     let selectedWeek: MacTeachingWeek?
     let sourceFiles: AnyView
     let updatePlan: AnyView
+    let hasTopicProposal: Bool
     let showFile: (String) -> Void
     let cite: (String, Int?, Double?) -> Void
 
@@ -69,6 +70,9 @@ struct MacPipelineWorkspace: View {
     @State private var review = ""
     @State private var plan = JSONValue.null
     @State private var loadedProposal = ""
+    @State private var previewRevision = 0
+    @State private var previewFailed = false
+    @State private var discardID = ""
     @State private var insights = JSONValue.null
     @State private var previewIndex = 0
     @State private var filter = ""
@@ -217,7 +221,7 @@ struct MacPipelineWorkspace: View {
                 try? await Task.sleep(for: .seconds(live ? 2 : 6))
             }
         }
-        .task(id: [tab, review, String(active)]) {
+        .task(id: [tab, review, String(active), String(previewRevision)]) {
             guard active else { return }
             await reloadTab()
         }
@@ -250,7 +254,7 @@ struct MacPipelineWorkspace: View {
             }
         .padDialog(confirm, isPresented: Binding(get: { !confirm.isEmpty }, set: { if !$0 { confirm = "" } }),
                    action: confirm == "Cancel this run?" ? "Cancel run" : "Discard", cancel: "Keep", destructive: true) {
-            if confirm == "Discard this proposed update?" { perform("discard", ["jobId": review]) }
+            if confirm == "Discard this proposed update?" { perform("discard", ["jobId": discardID]) }
             else if confirm == "Cancel this run?" { perform("cancel") }
         }
     }
@@ -321,6 +325,7 @@ struct MacPipelineWorkspace: View {
             if tab == "Review" {
                 plan = .null
                 previewIndex = 0
+                previewFailed = false
                 loadedProposal = ""
                 let id = review
                 if !id.isEmpty {
@@ -330,7 +335,12 @@ struct MacPipelineWorkspace: View {
                     loadedProposal = id
                 }
             } else if tab == "Topics" { insights = try await request("insights") }
-        } catch { if !Task.isCancelled { issue = error.localizedDescription } }
+        } catch {
+            if !Task.isCancelled {
+                if tab == "Review" { previewFailed = true }
+                issue = error.localizedDescription
+            }
+        }
     }
 
     private func perform(_ op: String, _ args: [String: Any] = [:], show: Detail? = nil) {
@@ -351,7 +361,7 @@ struct MacPipelineWorkspace: View {
                 guard id == course else { return }
                 if let show { detail = response; sheet = show; return }
                 sheet = nil
-                if ["settings", "apply", "remove", "revision", "reject"].contains(op) { model.materialsRevision += 1 }
+                if ["settings", "apply", "discard", "remove", "revision", "reject"].contains(op) { model.materialsRevision += 1 }
                 if op == "revision" {
                     review = response.string ?? ""
                     model.workspaceTab = "Review"
@@ -363,10 +373,14 @@ struct MacPipelineWorkspace: View {
                     receipt = "Course settings saved."
                 }
                 else if op == "apply" { receipt = "Changes applied." }
+                else if op == "discard" { receipt = "Proposal discarded. Your pages are unchanged." }
                 else if op == "remove" { model.followOriginal = true; receipt = "Removed from this course. The original file is still on disk." }
                 await refresh()
                 if tab == "Topics" { await reloadTab() }
-            } catch { issue = error.localizedDescription }
+            } catch {
+                if op == "apply" { loadedProposal = ""; previewFailed = true }
+                issue = error.localizedDescription
+            }
         }
     }
 
@@ -850,7 +864,7 @@ struct MacPipelineWorkspace: View {
         let pages = plan.rows("preview")
         return VStack(spacing: 0) {
             HStack {
-                Label("Proposed", systemImage: "book.closed").font(Pad.baseMedium)
+                if !singlePane { Label("Draft", systemImage: "book.closed").font(Pad.baseMedium) }
                 if !pages.isEmpty {
                     PadSelect(selection: $previewIndex,
                         options: pages.enumerated().map { ($0.offset, "\($0.offset + 1) · \($0.element.str("title"))") }, expands: true)
@@ -859,7 +873,10 @@ struct MacPipelineWorkspace: View {
                 if singlePane { Button("Review changes") { compactDetail = false } }
             }.padding(.horizontal, 20).frame(height: 58)
             Divider()
-            if pages.indices.contains(previewIndex) {
+            if loadedProposal != review {
+                if previewFailed { Text("Refresh the preview to try again.").padding() }
+                else { ProgressView().padding() }
+            } else if pages.indices.contains(previewIndex) {
                 preview(pages[previewIndex].str("markup"))
             } else {
                 placeholder("Changes only", "Check the affected records before applying this update.")
@@ -868,60 +885,100 @@ struct MacPipelineWorkspace: View {
     }
 
     private var impactPanel: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        let queue = data.rows("queue")
+        let ready = loadedProposal == review && !plan.str("signature").isEmpty
+        let pages = plan.rows("pages")
+        return VStack(alignment: .leading, spacing: 0) {
             HStack {
                 Text("Review changes").font(Pad.font(17, .semibold))
                 Spacer()
-                if singlePane {
-                    Button("Preview") { compactDetail = true }
-                } else { PadChip(text: plural(plan.rows("pages").count, "page")) }
+                Button { issue = ""; previewRevision += 1 } label: {
+                    Image(systemName: "arrow.clockwise")
+                }.buttonStyle(.padIcon).help("Refresh preview").disabled(busy || (!ready && !previewFailed))
             }.padding(.horizontal, 18).frame(height: 58)
             Divider()
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    PadSelect(selection: $review, options: data.rows("queue").map { ($0.rowID, $0.str("title")) }, title: "Proposal", expands: true).disabled(busy)
-                    if !plan.rows("scanWarnings").isEmpty || !plan.rows("warnings").isEmpty { MacCourseNotes(plan) }
-                    ForEach(Array(plan.rows("pages").enumerated()), id: \.offset) { i, page in
-                        let chosen = previewIndex == i
-                        VStack(alignment: .leading, spacing: 12) {
-                            Button {
-                                previewIndex = i
-                                if singlePane { compactDetail = true }
-                            } label: {
-                                HStack {
-                                    Text("\(i + 1)").foregroundStyle(.white).frame(width: 24, height: 24)
-                                        .background(chosen ? Pad.brand600 : Pad.slate500, in: Circle())
-                                    Text(page.str("title")).font(Pad.baseMedium).multilineTextAlignment(.leading)
-                                    Spacer()
-                                    Image(systemName: "chevron.right")
-                                }.contentShape(Rectangle())
-                            }.buttonStyle(.plain)
-                            ForEach(Array(page.rows("sections").enumerated()), id: \.offset) { _, section in
-                                Text("\(section.str("action").capitalized) · \(section.str("title")) · \(section.num("ink")) ink strokes")
-                                    .font(Pad.sm).foregroundStyle(Pad.textBody).textSelection(.enabled)
-                            }
-                        }.padding(14).background(chosen ? Pad.current : Pad.slate50, in: RoundedRectangle(cornerRadius: 10))
+                VStack(alignment: .leading, spacing: 14) {
+                    if queue.count > 1 {
+                        PadSelect(selection: $review, options: queue.map { ($0.rowID, $0.str("title")) },
+                                  title: "Proposal", expands: true).disabled(busy)
                     }
-                    ForEach(["annotations", "cards", "sources", "evidence"], id: \.self) { name in
-                        let rows = plan.rows(name)
-                        if !rows.isEmpty {
-                            DisclosureGroup("\(name.capitalized) (\(rows.count))") {
-                                ForEach(Array(rows.enumerated()), id: \.offset) { _, r in
-                                    Text(impact(r, name)).font(Pad.xs).textSelection(.enabled)
-                                        .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 6)
-                                }
+                    if ready {
+                        if !plan.rows("scanWarnings").isEmpty || !plan.rows("warnings").isEmpty { MacCourseNotes(plan) }
+                        ForEach(MacReviewImpact.attention(plan), id: \.self) { warning in
+                            Label(warning, systemImage: "exclamationmark.triangle")
+                                .font(Pad.sm).foregroundStyle(Pad.amber700)
+                        }
+                        if !pages.isEmpty {
+                            Text("Proposed pages · \(pages.count)").font(Pad.smMedium)
+                            ForEach(Array(pages.enumerated()), id: \.offset) { i, page in
+                                reviewPage(page, index: i)
                             }
                         }
+                        reviewRecords
+                    } else if previewFailed {
+                        Button("Refresh preview") { issue = ""; previewRevision += 1 }
+                    } else {
+                        HStack { ProgressView(); Text("Checking what will change…") }.font(Pad.sm)
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading).padding(16)
-            }
+            }.id(review)
             Divider()
-            VStack(spacing: 12) {
+            VStack(spacing: 10) {
+                Text("Applies the entire proposal · 0 AI tokens")
+                    .font(Pad.xs).foregroundStyle(Pad.textMuted).multilineTextAlignment(.center)
                 Button { perform("apply", ["jobId": review, "signature": plan.str("signature")]) } label: {
                     Label("Apply proposal", systemImage: "checkmark.circle").frame(maxWidth: .infinity)
-                }.buttonStyle(.padPrimary).disabled(loadedProposal != review || plan.str("signature").isEmpty)
-                Button("Discard proposal…") { confirm = "Discard this proposed update?" }.buttonStyle(PadRowStyle(link: true))
-            }.padding(18).disabled(busy)
+                }.buttonStyle(.padPrimary).disabled(!ready)
+                Button("Discard proposal…") {
+                    discardID = review
+                    confirm = "Discard this proposed update?"
+                }.buttonStyle(PadRowStyle(link: true))
+            }.padding(16).disabled(busy)
+        }
+    }
+
+    private func reviewPage(_ page: JSONValue, index: Int) -> some View {
+        let chosen = !singlePane && previewIndex == index
+        return VStack(alignment: .leading, spacing: 8) {
+            Button {
+                previewIndex = index
+                if singlePane { compactDetail = true }
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: chosen ? "book.fill" : "book").foregroundStyle(Pad.brand700)
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(page.str("title")).font(Pad.smMedium)
+                        Text(MacReviewImpact.summary(page)).font(Pad.xs).foregroundStyle(Pad.textBody)
+                    }.multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
+                    Image(systemName: "chevron.right").font(Pad.xs).foregroundStyle(Pad.textMuted)
+                }.contentShape(Rectangle())
+            }.buttonStyle(.plain).help("Preview this page")
+            DisclosureGroup("Section details") {
+                ForEach(Array(page.rows("sections").enumerated()), id: \.offset) { _, section in
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(section.str("title")).font(Pad.sm)
+                        let ink = section.num("ink")
+                        Text(MacReviewImpact.label(section) + (ink > 0 ? " · " + plural(ink, "ink stroke") : ""))
+                            .font(Pad.xs).foregroundStyle(Pad.textMuted)
+                    }.textSelection(.enabled).padding(.vertical, 3)
+                }
+            }
+        }.padding(12).background(chosen ? Pad.current : Pad.slate50, in: RoundedRectangle(cornerRadius: 10))
+    }
+
+    @ViewBuilder private var reviewRecords: some View {
+        let labels = ["annotations": "Handwriting", "cards": "Affected cards", "sources": "Source files", "evidence": "Notes to review"]
+        ForEach(["annotations", "cards", "sources", "evidence"], id: \.self) { name in
+            let rows = plan.rows(name)
+            if !rows.isEmpty {
+                DisclosureGroup("\(labels[name] ?? name) (\(rows.count))") {
+                    ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                        Text(impact(row, name)).font(Pad.sm).textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 6)
+                    }
+                }
+            }
         }
     }
 
@@ -1243,18 +1300,27 @@ private extension MacPipelineWorkspace {
                 .font(Pad.sm).foregroundStyle(Pad.textMuted)
             if let n = selectedWeek?.id {
                 HStack(spacing: 10) { pageLinks(n) }
-                if let pending = data.rows("queue").first(where: { $0.rows("weeks").contains(.int(Int64(n))) }) {
-                    Button {
-                        review = pending.rowID
-                        model.workspaceTab = "Review"
-                    } label: {
-                        Label("Review Week \(n) changes", systemImage: "checklist").frame(maxWidth: .infinity)
-                    }.buttonStyle(.padPrimary)
-                }
-                if lesson(n) != nil { weekActions(n) }
+            }
+            if let pending = MacReviewImpact.pending(data.rows("queue"), week: selectedWeek?.id) {
+                let scope = MacReviewImpact.scope(pending)
+                let otherWeek = selectedWeek.map { !pending.rows("weeks").contains(.int(Int64($0.id))) } ?? false
+                MacWeekAction(title: "Preview changes", icon: "doc.text.magnifyingglass",
+                              summary: otherWeek
+                                ? "\(scope) · Review this proposal before planning topics or processing more files."
+                                : "\(scope) · Check the proposed update and its impact on handwriting and cards before applying it.",
+                              price: MacWeekPrice(label: "0 AI tokens", detail: "Preview, apply and discard use the saved proposal. Opening it changes nothing.")) {
+                    review = pending.rowID
+                    model.workspaceTab = "Review"
+                }.padding(.horizontal, 12).background(Pad.brand50, in: RoundedRectangle(cornerRadius: 12))
+                    .disabled(busy)
+            }
+            if let n = selectedWeek?.id, lesson(n) != nil {
+                if hasTopicProposal || data.rows("queue").contains(where: { $0.rows("weeks").contains(.int(Int64(n))) }) {
+                    DisclosureGroup("Lesson actions") { weekActions(n) }
+                } else { weekActions(n) }
                 Divider()
             }
-            if selectedWeek.flatMap({ lesson($0.id) }) == nil {
+            if selectedWeek.flatMap({ lesson($0.id) }) == nil && !hasTopicProposal && data.rows("queue").isEmpty {
                 HStack {
                     Text("Review before publishing").font(Pad.smMedium)
                     Spacer()

@@ -12,7 +12,6 @@ const store = vi.hoisted(() => ({
   newEntity: vi.fn(),
   logEvent: vi.fn(async () => {}),
   setDeleted: vi.fn(async () => {}),
-  moveStrokes: vi.fn(async () => {}),
 }));
 vi.mock("@/ink/render", () => ({ strokePath: vi.fn(() => ({})), seedPath: vi.fn(), paintStroke: vi.fn(), cachedPath: vi.fn() }));
 vi.mock("@/lib/store", () => store);

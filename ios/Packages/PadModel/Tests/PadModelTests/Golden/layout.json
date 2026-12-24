@@ -316,6 +316,77 @@
       }
     },
     {
+      "name": "matrix-fractions",
+      "input": {
+        "data": {
+          "order": 0,
+          "template": "lines",
+          "createdAt": 1,
+          "minHeight": 900,
+          "blocks": [],
+          "html": {
+            "body": "<p>\\[\\begin{bmatrix} 1 & \\tfrac72 \\\\ 0 & 1 \\end{bmatrix}\\]</p>",
+            "width": 0.55
+          }
+        },
+        "index": 0
+      },
+      "output": {
+        "canonical": "{\"blocks\":[],\"book\":false,\"html\":{\"body\":\"<p>\\\\[\\\\begin{bmatrix} 1 & \\\\tfrac72 \\\\\\\\ 0 & 1 \\\\end{bmatrix}\\\\]</p>\",\"width\":0.55},\"index\":null,\"kind\":null,\"margin\":null,\"marks\":null,\"objectives\":null,\"pdf\":false,\"rows\":2,\"sources\":null,\"tags\":null,\"timeLimitMinutes\":null,\"title\":null,\"v\":1,\"width\":1376}",
+        "revision": "d6557ea3526a475bf91fda7713e9779c",
+        "printed": true
+      }
+    },
+    {
+      "name": "matrix-fraction-outside",
+      "input": {
+        "data": {
+          "order": 0,
+          "template": "lines",
+          "createdAt": 1,
+          "minHeight": 900,
+          "blocks": [],
+          "html": {
+            "body": "<p>\\(\\begin{pmatrix} 1 \\\\ 2 \\end{pmatrix} = \\frac12\\), \\begin{cases} \\frac12 \\end{cases}</p>",
+            "width": 0.55
+          }
+        },
+        "index": 0
+      },
+      "output": {
+        "canonical": "{\"blocks\":[],\"book\":false,\"html\":{\"body\":\"<p>\\\\(\\\\begin{pmatrix} 1 \\\\\\\\ 2 \\\\end{pmatrix} = \\\\frac12\\\\), \\\\begin{cases} \\\\frac12 \\\\end{cases}</p>\",\"width\":0.55},\"index\":null,\"kind\":null,\"margin\":null,\"marks\":null,\"objectives\":null,\"pdf\":false,\"sources\":null,\"tags\":null,\"timeLimitMinutes\":null,\"title\":null,\"v\":1,\"width\":1376}",
+        "revision": "2c8951b5bb072f291b107e7b4e8bf139",
+        "printed": true
+      }
+    },
+    {
+      "name": "matrix-fractions-in-blocks",
+      "input": {
+        "data": {
+          "order": 0,
+          "template": "lines",
+          "createdAt": 1,
+          "minHeight": 900,
+          "blocks": [
+            {
+              "type": "steps",
+              "steps": [
+                {
+                  "text": "$$\\left(\\begin{array}{cc|c} 1 & \\dfrac{1}{2} & 0 \\end{array}\\right)$$"
+                }
+              ]
+            }
+          ]
+        },
+        "index": 0
+      },
+      "output": {
+        "canonical": "{\"blocks\":[{\"steps\":[{\"text\":\"$$\\\\left(\\\\begin{array}{cc|c} 1 & \\\\dfrac{1}{2} & 0 \\\\end{array}\\\\right)$$\"}],\"type\":\"steps\"}],\"book\":false,\"html\":null,\"index\":null,\"kind\":null,\"margin\":null,\"marks\":null,\"objectives\":null,\"pdf\":false,\"rows\":2,\"sources\":null,\"tags\":null,\"timeLimitMinutes\":null,\"title\":null,\"v\":1,\"width\":1376}",
+        "revision": "78b1e96562172e9dff562557f14ca745",
+        "printed": true
+      }
+    },
+    {
       "name": "nested-null",
       "input": {
         "data": {

@@ -72,6 +72,17 @@ final class ArtifactView: UIView {
             ctx.restoreGState()
         }
 
+        /// Part of the page as sharp as it shows on screen, to stand in for the tiles until they've drawn it.
+        func render(_ area: CGRect, scale: CGFloat) -> UIImage {
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = scale
+            format.opaque = false
+            return UIGraphicsImageRenderer(size: area.size, format: format).image {
+                $0.cgContext.translateBy(x: -area.minX, y: -area.minY)
+                self.draw(in: $0.cgContext)
+            }
+        }
+
         /// The whole page at a small scale, for under the tiles.
         func thumbnail(scale: CGFloat) -> UIImage {
             let format = UIGraphicsImageRendererFormat()
@@ -119,13 +130,15 @@ final class ArtifactView: UIView {
     private let underlay = UIImageView()
     private let tiles: Tiles
     private let underlayMask = CAShapeLayer()
+    /// What's on screen, already drawn, when the page changed under the reader: gone once the tiles have it.
+    private var cover: UIImageView?
     /// Cells of `cell` units square that a tile has covered.
     private var drawn = Set<Int>()
     private let cell: CGFloat = 128
     let url: URL
 
-    /// Nil when the file isn't a readable PDF.
-    init?(url: URL, size: CGSize) {
+    /// Nil when the file isn't a readable PDF. `cover`: a part of it already drawn (`Document.render`).
+    init?(url: URL, size: CGSize, cover: (area: CGRect, image: UIImage)? = nil) {
         guard let document = Document.open(url) else { return nil }
         self.document = document
         self.url = url
@@ -138,6 +151,12 @@ final class ArtifactView: UIView {
             v.frame = bounds
             v.autoresizingMask = [.flexibleWidth, .flexibleHeight]
             addSubview(v)
+        }
+        if let cover {
+            let v = UIImageView(image: cover.image)
+            v.frame = cover.area
+            insertSubview(v, belowSubview: tiles)
+            self.cover = v
         }
         underlay.contentMode = .scaleToFill
         // The soft underlay shows only where no tile has drawn yet, so it never sits as a halo
@@ -171,17 +190,33 @@ final class ArtifactView: UIView {
         var changed = false
         for r in r0...rEnd { for c in c0...cEnd where drawn.insert(r * cols + c).inserted { changed = true } }
         if changed { updateMask() }
+        if let area = cover?.frame, covered(area) {
+            cover?.removeFromSuperview()
+            cover = nil
+        }
+    }
+
+    /// Whether the tiles have drawn all of `area`.
+    private func covered(_ area: CGRect) -> Bool {
+        let cols = columns, rows = Int((bounds.height / cell).rounded(.up))
+        let across = stride(from: Int(max(0, area.minX) / cell), to: min(cols, Int((area.maxX / cell).rounded(.up))), by: 1)
+        let down = stride(from: Int(max(0, area.minY) / cell), to: min(rows, Int((area.maxY / cell).rounded(.up))), by: 1)
+        return down.allSatisfy { r in across.allSatisfy { drawn.contains(r * cols + $0) } }
     }
 
     private func updateMask() {
         let cols = columns, rows = max(1, Int((bounds.height / cell).rounded(.up)))
         let path = CGMutablePath()
+        // Nor round the sharp picture that stands in for them.
+        func has(_ r: Int, _ c: Int) -> Bool {
+            drawn.contains(r * cols + c) || cover?.frame.contains(CGRect(x: CGFloat(c) * cell, y: CGFloat(r) * cell, width: cell, height: cell).intersection(bounds)) == true
+        }
         for r in 0..<rows {
             var c = 0
             while c < cols {
-                guard !drawn.contains(r * cols + c) else { c += 1; continue }
+                guard !has(r, c) else { c += 1; continue }
                 let start = c
-                while c < cols, !drawn.contains(r * cols + c) { c += 1 }
+                while c < cols, !has(r, c) { c += 1 }
                 path.addRect(CGRect(x: CGFloat(start) * cell, y: CGFloat(r) * cell, width: CGFloat(c - start) * cell, height: cell))
             }
         }

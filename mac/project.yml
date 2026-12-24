@@ -41,6 +41,7 @@ targets:
       - path: ../ios/PadSync/Chat/ChatAnswer.swift
       - path: ../ios/PadSync/Library/HandwritingReview.swift
       - path: ../ios/PadSync/Library/CodePractice.swift
+      - path: ../ios/PadSync/Render/PageRenderer.swift
       - path: ../ios/PadSync/Settings/NotebookConnection.swift
       - path: ../docs/developer
         type: folder
@@ -50,8 +51,8 @@ targets:
       - path: MarkdownReader
         type: folder
         buildPhase: resources
-      # The iPad app's bundled page renderer (ios/renderer, built by npm run build:ios-renderer): the
-      # Mac makes the printed pages' canonical artifacts with it (Web/ArtifactMaker.swift).
+      # The page renderer both apps bundle (ios/renderer, built by npm run build:ios-renderer): the
+      # printed pages' canonical artifacts are made with it (Web/ArtifactMaker.swift).
       - path: ../ios/PadSync/Renderer
         type: folder
         buildPhase: resources

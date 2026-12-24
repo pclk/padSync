@@ -6,7 +6,7 @@ import type { StrokeData } from "@/lib/types";
 // top of the page until the 30 s wait runs out.
 
 vi.mock("@/ink/render", () => ({ strokePath: vi.fn(() => ({})), seedPath: vi.fn(), paintStroke: vi.fn(), cachedPath: vi.fn() }));
-vi.mock("@/lib/store", () => ({ putEntities: vi.fn(async () => []), newEntity: vi.fn(), logEvent: vi.fn(async () => {}), setDeleted: vi.fn(async () => {}), moveStrokes: vi.fn(async () => {}) }));
+vi.mock("@/lib/store", () => ({ putEntities: vi.fn(async () => []), newEntity: vi.fn(), logEvent: vi.fn(async () => {}), setDeleted: vi.fn(async () => {}) }));
 vi.mock("@/lib/db", () => ({ db: {}, deviceId: () => "dev" }));
 
 beforeEach(() => {

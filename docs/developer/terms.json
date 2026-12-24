@@ -123,6 +123,11 @@
     "tip": "One stored item in padSync, such as a notebook, a page, a stroke or a flashcard: a small JSON document with an id, a kind, a parent, a timestamp and its own data.",
     "label": "entity"
   },
+  "fold-sheet": {
+    "term": "Fold sheet",
+    "tip": "A second layout of a printed page, with every drop-down open. When you open a line, its part of this sheet is cut out and placed in the page.",
+    "label": "fold sheet"
+  },
   "frame": {
     "term": "Frame (live)",
     "tip": "A message sent over a live connection. Preview frames such as ink and scrolling can travel directly between nearby native devices or through the room without being saved.",

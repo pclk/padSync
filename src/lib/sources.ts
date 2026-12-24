@@ -1,7 +1,7 @@
 import { withoutSourceSemantic } from "../../bridge/page-tree";
 import { nanoid } from "nanoid";
 import { db } from "./db";
-import { logEvent, newEntity, putEntities } from "./store";
+import { logEvent, newEntity, pageCount, putEntities } from "./store";
 import { onShelf } from "./reading";
 import { weeklyPage } from "./weekly-pages";
 import { needsProcessing, withUse, type FileUse } from "./supplementary";
@@ -342,8 +342,7 @@ export async function orphans(courseId: string): Promise<Orphan[]> {
   const titles = new Map(nbs.map((n) => [n.id, n.data.title]));
   const list = sections.filter((s) => s.data.orphaned);
   return Promise.all(list.map(async (section) => {
-    const kids = (await db.entities.where("[parentId+kind+deleted]").anyOf(["stroke", "textbox", "image"].map((k) => [section.id, k, 0])).toArray()) as (StrokeEntity | TextBoxEntity | ImageEntity)[];
-    return { section, notebookTitle: titles.get(section.notebookId) ?? "Notebook", ink: kids.length };
+    return { section, notebookTitle: titles.get(section.notebookId) ?? "Notebook", ink: await pageCount(section.id, ["stroke", "textbox", "image"]) };
   }));
 }
 

@@ -184,6 +184,10 @@ final class TestControlServer {
             var result: [String: Any] = ["width": content.bounds.width, "height": content.bounds.height]
             let column = app.appModel.currentNotebook?.column
             if let column, let scroll = column.enclosingScrollView {
+                if let y = (body["scrollTo"] as? NSNumber)?.doubleValue {
+                    scroll.contentView.scroll(to: NSPoint(x: scroll.contentView.bounds.minX, y: y))
+                    scroll.reflectScrolledClipView(scroll.contentView)
+                }
                 let viewport = scroll.contentView.bounds
                 result["documentFits"] = viewport.minX <= 1 && viewport.maxX >= column.frame.width - 1
                 result["canvasWidth"] = scroll.frame.width

@@ -23,9 +23,9 @@ export interface ArtifactGeometry {
 
 const round = (n: number) => Math.round(n * 100) / 100;
 
-/** A rect relative to `origin`, rounded to hundredths of a unit. */
-function rel(r: DOMRect, origin: DOMRect) {
-  return { x: round(r.left - origin.left), y: round(r.top - origin.top), w: round(r.width), h: round(r.height) };
+/** A rect relative to `origin`, rounded to hundredths of a unit (`unit`: pixels to one, on a zoomed page). */
+export function rel(r: DOMRect, origin: DOMRect, unit = 1) {
+  return { x: round((r.left - origin.left) / unit), y: round((r.top - origin.top) / unit), w: round(r.width / unit), h: round(r.height / unit) };
 }
 
 /** Whether an element is inside a closed drop-down, which the page's PDF doesn't draw. Browsers that hide
@@ -37,10 +37,10 @@ export function folded(el: Element): boolean {
   return false;
 }
 
-const NOWHERE = { x: 0, y: 0, w: 0, h: 0 };
+export const NOWHERE = { x: 0, y: 0, w: 0, h: 0 };
 
 /** Each text node's lines: the node's words grouped by the line box each one landed on. */
-function textLines(root: Element, origin: DOMRect, out: GeometryText[], limit: number) {
+export function textLines(root: Element, origin: DOMRect, out: GeometryText[], limit: number, unit = 1) {
   const walker = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   const range = root.ownerDocument.createRange();
   for (let node = walker.nextNode() as Text | null; node && out.length < limit; node = walker.nextNode() as Text | null) {
@@ -52,7 +52,7 @@ function textLines(root: Element, origin: DOMRect, out: GeometryText[], limit: n
     const rects = [...range.getClientRects()].filter((r) => r.width > 0 && r.height > 0);
     if (!rects.length) continue;
     if (rects.length === 1) {
-      out.push({ ...rel(rects[0], origin), t: text.replace(/\s+/g, " ").trim() });
+      out.push({ ...rel(rects[0], origin, unit), t: text.replace(/\s+/g, " ").trim() });
       continue;
     }
     // Wrapped across lines: put each word on the line box its own rect sits in.
@@ -66,7 +66,7 @@ function textLines(root: Element, origin: DOMRect, out: GeometryText[], limit: n
       const line = lines.find((l) => mid >= l.r.top && mid <= l.r.bottom) ?? lines[lines.length - 1];
       line.words.push(m[0]);
     }
-    for (const l of lines) if (l.words.length) out.push({ ...rel(l.r, origin), t: l.words.join(" ") });
+    for (const l of lines) if (l.words.length) out.push({ ...rel(l.r, origin, unit), t: l.words.join(" ") });
   }
 }
 
@@ -112,7 +112,7 @@ export function measureGeometry(opts: {
     for (const r of el.getClientRects()) actions.push({ kind: "link", ...rel(r, origin), data: { href, ...dataOf(el), block: blockOf(el) } });
   }
   // HTML pages: folds, sources, clips and other marked controls keep their data for the device. One in
-  // a closed drop-down is kept without a size, so the nth fold here is the page's nth (page-folds.ts).
+  // a closed drop-down is kept without a size, so the nth fold here is the page's nth (page-opening.ts).
   for (const el of opts.section.querySelectorAll("summary, [data-source], [data-clip], [data-cite], [data-sheet], [data-concept]")) {
     const kind = el.tagName === "SUMMARY" ? "fold" : el.hasAttribute("data-clip") ? "clip" : el.hasAttribute("data-cite") || el.hasAttribute("data-source") ? "source" : el.hasAttribute("data-sheet") ? "sheet" : "concept";
     // A fold's hidden part isn't in the PDF (it's drawn closed): its text travels with the action.

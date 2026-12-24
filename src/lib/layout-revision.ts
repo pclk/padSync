@@ -1,3 +1,4 @@
+import { hasMatrixFraction } from "./matrix-rows";
 import { PAGE_WIDTH, type SectionData } from "./types";
 
 // A section's layout revision (native app plan §6.2, step 4.2): the hash of everything that
@@ -7,7 +8,9 @@ import { PAGE_WIDTH, type SectionData } from "./types";
 // Keyed by content, not by the row's stamp: rewriting a row (a reading position, a moved section)
 // keeps its revision, and nothing about layout is ever written back into the row. The renderer's
 // own version is deliberately left out: an artifact made by an older renderer stays the one drawn,
-// so an update never reflows annotated pages behind the user's back.
+// so an update never reflows annotated pages behind the user's back. The one change that names its pages
+// anew is `rows`: matrices with stacked fractions, whose lines ran into each other before Dec 2026. No page
+// that had one had been written on.
 //
 // Ported in ios/Packages/PadModel/Sources/PadModel/LayoutRevision.swift (goldens: tests/golden/layout.golden.ts).
 
@@ -46,6 +49,7 @@ export function layoutInputs(data: Partial<SectionData>, index: number): Json {
     margin: pick("margin"),
     html: pick("html"),
     book: !!data.chapter,
+    ...(hasMatrixFraction(data.html?.body) || hasMatrixFraction(data.blocks) ? { rows: 2 } : {}),
   };
 }
 

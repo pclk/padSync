@@ -1,7 +1,7 @@
 import { db } from "./db";
 import { courseNotebooks } from "./sources";
 import { courseStudy } from "./study";
-import { createNotebook } from "./store";
+import { createNotebook, pageCount } from "./store";
 import type { CardEntity, FolderEntity, SectionData, SectionEntity } from "./types";
 
 // A handwritten review worksheet from past mistakes (FT-041). Mistakes come from cards made from
@@ -78,5 +78,5 @@ export async function buildMistakeWorksheet(course: FolderEntity, items: Mistake
 
 /** Whether a page has been attempted: some ink or a typed note on it. */
 export async function attempted(sectionId: string): Promise<boolean> {
-  return (await db.entities.where("[parentId+kind+deleted]").anyOf([[sectionId, "stroke", 0], [sectionId, "textbox", 0]]).count()) > 0;
+  return (await pageCount(sectionId, ["stroke", "textbox"])) > 0;
 }

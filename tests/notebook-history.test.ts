@@ -4,7 +4,9 @@ import { db } from "@/lib/db";
 import { listSectionHistory, previewSnapshotAt, restorableAt, restoreVersions, unrestore, type Version } from "@/lib/history";
 import { MAX_REVISIONS_PER_ENTITY as LOCAL_MAX, pruneRevisions, REVISION_RETENTION_MS as LOCAL_RETENTION } from "@/lib/revisions";
 import { newEntity, putEntities, setDeleted, updateData } from "@/lib/store";
+import { foldRowId, PageOpening } from "@/lib/page-opening";
 import type { Entity, StrokeData, TextBoxData } from "@/lib/types";
+import { LESSON, pages } from "./helpers/opening";
 
 vi.mock("@/lib/sync", () => ({ requestSync: vi.fn(), requestEditSync: vi.fn() }));
 
@@ -130,6 +132,38 @@ describe("the browser's kept versions are bounded", () => {
       expect(await db.revisions.where("parentId").equals("s1").filter((r) => r.entityId === "n").count()).toBe(0);
       await pruneRevisions(T0 + LOCAL_RETENTION + 10 * 60 * 60_000);
       expect(await db.revisions.count()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("writing on what a line opened", () => {
+  it("is shown and restored, though the line is closed now", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      // After every stamp the tests above made: stamps only go up.
+      const at = T0 + 10 * 24 * 60 * 60_000;
+      vi.setSystemTime(at);
+      const page = pages(LESSON), on = foldRowId("s1", page.keys[0]);
+      await putEntities([
+        newEntity("section", "nb", "", { order: 0, blocks: [], template: "plain", createdAt: 0 }, "s1"), stroke("a", 100),
+        { ...stroke("on", 100), parentId: on }, { ...stroke("other", 100), parentId: foldRowId("s1-2", page.keys[0]) },
+      ]);
+      vi.setSystemTime(at + 60_000);
+      await setDeleted(["on"], true);
+      const h = await listSectionHistory("nb", "s1", noRoom), closed = new PageOpening(page.closed, page.sheet, []);
+      const items = restorableAt(h, at, closed);
+      expect(items.map((i) => [i.id, i.line])).toEqual([["on", closed.titleOf(on)]]);
+      expect(items[0].line).toBeTruthy();
+      // In the preview it's where the line's contents are, and still kept from their top.
+      const then = previewSnapshotAt(h, at, closed).strokes.find((s) => s.id === "on")!;
+      expect(then.data.pts[1]).toBeCloseTo(closed.showing([on]).place(on, 10)!, 1);
+      expect(items[0].version.data).toMatchObject({ pts: stroke("on", 100).data.pts });
+      expect(previewSnapshotAt(h, at).strokes.map((s) => s.id)).toEqual(["a"]);
+      await restoreVersions([items[0].version]);
+      expect(await db.entities.get("on")).toMatchObject({ deleted: 0, parentId: on });
+      expect(closed.nextToOpen(on)).toBe(0);
     } finally {
       vi.useRealTimers();
     }

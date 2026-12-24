@@ -13,7 +13,8 @@ import { CORPUS } from "./helpers/corpus";
 
 const { children, sectionsOf } = vi.hoisted(() => ({ children: new Map<string, unknown[]>(), sectionsOf: new Map<string, unknown[]>() }));
 vi.mock("@/lib/store", () => ({
-  liveChildren: async (sectionId: string, kind: string) => children.get(`${sectionId}/${kind}`) ?? [],
+  pageChildren: async (sectionId: string, kind: string) => children.get(`${sectionId}/${kind}`) ?? [],
+  pageFoldRows: async () => [],
   liveSections: async (notebookId: string) => sectionsOf.get(notebookId) ?? [],
 }));
 vi.mock("@/lib/pdf-export", async (original) => ({

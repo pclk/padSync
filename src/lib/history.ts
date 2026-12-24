@@ -1,7 +1,9 @@
 import { db } from "./db";
 import { hlcWall } from "./hlc";
 import { HISTORY_KINDS, pruneRevisions } from "./revisions";
-import { putEntities } from "./store";
+import { PageInk, type PageRow } from "./page-ink";
+import { pageOf, type PageOpening } from "./page-opening";
+import { everOnPage, putEntities } from "./store";
 import type { Entity, ImageData, SectionData, StrokeData, TextBoxData } from "./types";
 
 // A page's history (FT-014): every version known of the page and what's on it — rows as they are
@@ -39,7 +41,11 @@ export interface Restorable {
   /** The version to bring back. */
   version: Version;
   label: string;
+  /** The line of the drop-down it's on. */
+  line?: string;
 }
+
+const PAGE_KINDS = [...HISTORY_KINDS].filter((k) => k !== "section");
 
 type Remote = (notebookId: string, sectionId: string) => Promise<Version[] | null>;
 
@@ -62,8 +68,8 @@ export async function listSectionHistory(notebookId: string, sectionId: string, 
   void pruneRevisions().catch(() => {});
   const [section, children, kept, fromRoom] = await Promise.all([
     db.entities.get(sectionId),
-    db.entities.where("[parentId+kind]").anyOf([...HISTORY_KINDS].map((k) => [sectionId, k])).toArray(),
-    Promise.all([db.revisions.where("parentId").equals(sectionId).toArray(), db.revisions.where("[entityId+savedAt]").between([sectionId, -Infinity], [sectionId, Infinity]).toArray()]),
+    Promise.all(PAGE_KINDS.map((k) => everOnPage(sectionId, k))).then((all) => all.flat()),
+    Promise.all([db.revisions.where("parentId").equals(sectionId).toArray(), db.revisions.where("parentId").between(`fold-${sectionId}-`, `fold-${sectionId}.`).filter((r) => pageOf(r.parentId) === sectionId).toArray(), db.revisions.where("[entityId+savedAt]").between([sectionId, -Infinity], [sectionId, Infinity]).toArray()]),
     remote(notebookId, sectionId),
   ]);
   const byKey = new Map<string, Version>();
@@ -88,9 +94,12 @@ export function stateAt(h: SectionHistory, at: number): Map<string, Version> {
   return out;
 }
 
-/** The page as it was at `at`: what was there then (erased ink and deleted notes left out). */
-export function previewSnapshotAt(h: SectionHistory, at: number) {
-  const live = [...stateAt(h, at).values()].filter((v) => !v.deleted);
+/** The page as it was at `at`: what was there then (erased ink and deleted notes left out). What was written
+ *  on something a drop-down opened shows where it is with that open, given how the page opens (page-opening.ts). */
+export function previewSnapshotAt(h: SectionHistory, at: number, opening: PageOpening | null = null) {
+  const rows = [...stateAt(h, at).values()].filter((v) => !v.deleted);
+  const ink = new PageInk(h.sectionId, opening?.showing(rows.filter((v) => v.id !== h.sectionId && v.parentId !== h.sectionId).map((v) => v.parentId)) ?? null);
+  const live = rows.flatMap((v) => (v.id === h.sectionId ? v : (ink.shown(v as unknown as PageRow) as unknown as Version | null) ?? []));
   return {
     section: live.find((v) => v.id === h.sectionId) as (Version & { data: SectionData }) | undefined,
     strokes: live.filter((v) => v.kind === "stroke") as (Version & { data: StrokeData })[],
@@ -112,14 +121,15 @@ function label(v: Version) {
 }
 
 /** What was on the page at `at` and isn't the same now: erased or deleted since, or changed since. */
-export function restorableAt(h: SectionHistory, at: number): Restorable[] {
+export function restorableAt(h: SectionHistory, at: number, opening: PageOpening | null = null): Restorable[] {
   const out: Restorable[] = [];
   for (const [id, then] of stateAt(h, at)) {
     if (then.deleted) continue;
     const now = h.current.get(id)!;
     if (same(then, now)) continue;
+    const line = opening?.titleOf(then.parentId);
     // Restored with the newest stamp known (perhaps only the room's): the write must sort after it.
-    out.push({ id, kind: then.kind, change: now.deleted ? "deleted" : "changed", version: { ...then, hlc: now.hlc > then.hlc ? now.hlc : then.hlc }, label: label(then) });
+    out.push({ id, kind: then.kind, change: now.deleted ? "deleted" : "changed", version: { ...then, hlc: now.hlc > then.hlc ? now.hlc : then.hlc }, label: label(then), ...(line ? { line } : {}) });
   }
   // The page first, then notes, pictures and ink.
   const order = ["section", "textbox", "image", "stroke"];

@@ -92,6 +92,19 @@ public struct PageHistory: Sendable {
         }
     }
 
+    /// What was on the page at `at`, where it shows: what was written on something a drop-down opened, with
+    /// that open, given how the page opens. Without that, only what's on the page itself.
+    public func shown(at: Double, opening: PageOpening?) -> [HistoryVersion] {
+        let live = live(at: at)
+        let open = opening?.showing(live.filter { $0.id != sectionId && $0.parentId != sectionId }.map(\.parentId), section: sectionId)
+        return live.compactMap { v in
+            guard v.id != sectionId else { return v }
+            guard let open else { return v.parentId == sectionId ? v : nil }
+            let row = Entity(id: v.id, kind: v.kind, notebookId: v.notebookId, parentId: v.parentId, data: v.data, hlc: v.hlc, deleted: false, dirty: false)
+            return open.shown(row, section: sectionId).map { var v = v; v.data = $0.data; return v }
+        }
+    }
+
     /// What was there at `at` and isn't the same now.
     public func restorable(at: Double) -> [Restorable] {
         let order: [Entity.Kind] = [.section, .textbox, .image, .stroke]
@@ -199,25 +212,28 @@ extension AppDatabase {
                 WHERE id = ? AND notebookId = ? AND kind IN ('stroke', 'textbox', 'image', 'section')
                 UNION ALL
                 SELECT id, kind, notebookId, parentId, data, hlc, deleted, dirty FROM entity
-                WHERE notebookId = ? AND parentId = ? AND id != ? AND kind IN ('stroke', 'textbox', 'image', 'section')
+                WHERE notebookId = ? AND \(FoldRow.onPage) AND id != ? AND kind IN ('stroke', 'textbox', 'image', 'section')
                 """)
             let revStmt = try db.cachedStatement(sql: """
                 SELECT entityId, kind, notebookId, parentId, data, hlc, deleted FROM revision
                 WHERE entityId = ? AND notebookId = ?
                 UNION ALL
                 SELECT entityId, kind, notebookId, parentId, data, hlc, deleted FROM revision
-                WHERE parentId = ? AND notebookId = ? AND entityId != ?
+                WHERE \(FoldRow.onPage) AND notebookId = ? AND entityId != ?
                 """)
+            // The page's own, and what's on the things its drop-downs opened.
+            let on = FoldRow.onPage(sectionId)
+            func isOn(_ id: String, _ parent: String) -> Bool { id == sectionId || FoldRow.isOn(parent, section: sectionId) }
             var out: [HistoryVersion] = []
-            let entityCursor = try Row.fetchCursor(entityStmt, arguments: [sectionId, notebookId, notebookId, sectionId, sectionId])
+            let entityCursor = try Row.fetchCursor(entityStmt, arguments: StatementArguments([sectionId, notebookId, notebookId] + on + [sectionId]))
             while let r = try entityCursor.next() {
-                guard let kind = Entity.Kind(rawValue: r[1] as String),
+                guard isOn(r[0], r[3]), let kind = Entity.Kind(rawValue: r[1] as String),
                       let data = try? JSONValue.parse(r[4] as Data) else { continue }
                 out.append(HistoryVersion(id: r[0], kind: kind, notebookId: r[2], parentId: r[3], data: data, hlc: r[5], deleted: r[6]))
             }
-            let revCursor = try Row.fetchCursor(revStmt, arguments: [sectionId, notebookId, sectionId, notebookId, sectionId])
+            let revCursor = try Row.fetchCursor(revStmt, arguments: StatementArguments([sectionId, notebookId] + on + [notebookId, sectionId]))
             while let r = try revCursor.next() {
-                guard let kind = Entity.Kind(rawValue: r[1] as String),
+                guard isOn(r[0], r[3]), let kind = Entity.Kind(rawValue: r[1] as String),
                       let data = try? JSONValue.parse(r[4] as Data) else { continue }
                 out.append(HistoryVersion(id: r[0], kind: kind, notebookId: r[2], parentId: r[3], data: data, hlc: r[5], deleted: r[6]))
             }

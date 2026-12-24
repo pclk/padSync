@@ -5,8 +5,8 @@ decisions, 100 High, 197 Medium and 499 Low, with the owner's choice in `answer`
 `answer_text`. The [philosophy](developer/00-philosophy.md) and the
 [interface vocabulary](developer/ui-vocabulary.md) cite them by id.
 
-Later decisions win. For example, the notebook on the Mac now hides its bar until the pointer
-rests on the top edge, which replaces the three-control toolbar of P-21.
+Later decisions win. For example, the notebook on the Mac keeps its whole bar in view (24 December
+2026, after a day hidden past the top edge), which replaces the three-control toolbar of P-21.
 
 **50 philosophies** (P-01 to P-50) settle 682 of the questions, and the other **114** were answered
 one by one. The `philosophy` column names the one that settles a question. `answer` holds `P-13=B`

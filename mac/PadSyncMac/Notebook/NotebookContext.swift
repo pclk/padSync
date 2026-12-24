@@ -134,7 +134,7 @@ extension MacNotebookModel {
             } else if scope == .screen || options.renders {
                 for page in pages {
                     var ref = page.pdfRef
-                    if ref == nil, let rev = page.layoutRevision {
+                    if ref == nil, let rev = page.artifactKey {
                         ref = .init(documentId: "art:\(rev)", page: 1, pdfWidth: page.width, height: page.artifactHeight ?? page.height)
                     }
                     if let ref, document(ref.documentId) == nil {

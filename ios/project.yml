@@ -43,9 +43,12 @@ targets:
       - path: Shared
       - path: PadSync
         excludes:
-          # The page renderer (built from ios/renderer) is the Mac app's now, which makes the printed
-          # pages' canonical artifacts with it (mac/project.yml); no web engine draws pages here (12.2).
           - Renderer
+      # The page renderer (built from ios/renderer): lays out a page of HTML, or what its drop-downs
+      # hold, that no other device has laid out yet (Render/PageMaker.swift).
+      - path: PadSync/Renderer
+        type: folder
+        buildPhase: resources
     dependencies:
       - package: GRDB
       - package: PadModel
