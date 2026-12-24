@@ -124,6 +124,7 @@ struct MaterialsReview: Decodable {
     let retry: [RetryFile]?
     let notes, last, scan: String?
     let warningSummary: MacCourseNotes?
+    var writesExplanations: Bool { presets.first(where: { $0.id == selected })?.commentary ?? true }
 }
 
 extension WebController {
@@ -233,6 +234,7 @@ struct MacMaterialsView: View {
     let active: Bool
     @Binding var showEstimate: Bool
     @Binding var selection: MacSourceSelection
+    @Binding var outputs: MacRunOutputs
     let needsScan: Bool
     let showFiles: () -> Void
     @Binding var review: MaterialsReview?
@@ -254,18 +256,6 @@ struct MacMaterialsView: View {
         (model.sourcesByCourse[course] ?? []).filter(\.needsProcessing)
     }
 
-    private var selectionSummary: String {
-        let count = (model.sourcesByCourse[course] ?? []).filter { $0.state != "deleted" }.count
-        if let review, matches(review), let inspection = review.inspection {
-            let count = selection.batch(inspection.rows, browsing: browsingWeek).count
-            if count == 0 { return "No files selected for this update" }
-            if let browsingWeek { return "\(count) selected for Week \(browsingWeek)" }
-            if directBatch { return "\(count) selected for this update" }
-            return "\(count) to read · \(inspection.label)"
-        }
-        return "\(picked.count) selected for update out of \(count) course files"
-    }
-
     private var picked: [String] { (model.sourcesByCourse[course] ?? []).filter(selection.includes).map(\.id) }
     private var hasFiles: Bool { !pending.isEmpty || !selection.reprocess.isEmpty }
     private var directBatch: Bool {
@@ -281,7 +271,6 @@ struct MacMaterialsView: View {
             selection.matches(pending: data.pending, rows: data.inspection?.rows ?? [], files: model.sourcesByCourse[course] ?? [])
     }
 
-    @State private var showProcessing = false
     @State private var showTopics = false
 
     private var hasLesson: Bool {
@@ -299,95 +288,133 @@ struct MacMaterialsView: View {
                     // Keep the user's choices while a file selection refreshes the estimate.
                     MacTopicReview(proposal: proposal, send: send)
                         .id(proposal.id).disabled(busy || error != nil || !matches(data))
-                } else if !needsScan && matches(data) {
-                    if hasLesson {
-                        DisclosureGroup("Topics and concepts", isExpanded: $showTopics) {
-                            MacTopicActions(data: data, week: browsingWeek, send: send).disabled(busy || error != nil)
-                        }
-                    } else {
-                        MacTopicActions(data: data, week: browsingWeek, send: send).disabled(busy || error != nil)
-                        Divider()
-                    }
+                } else if !needsScan && data.topics == 0 && matches(data) {
+                    MacTopicActions(data: data, week: browsingWeek, send: send).disabled(busy || error != nil)
                 }
             }
-            if (hasLesson || review?.proposal != nil || review?.refresh == true) && job == nil &&
-                error == nil && !needsScan && review?.orchestration?.pending == nil {
-                DisclosureGroup("Files and processing", isExpanded: $showProcessing) { processingControls }
-            } else {
-                processingControls
+            processingControls
+            if let data = review, data.topics > 0, data.proposal == nil, !data.refresh, job == nil, !needsScan {
+                DisclosureGroup("Topics and concepts", isExpanded: $showTopics) {
+                    MacTopicActions(data: data, week: browsingWeek, send: send).disabled(busy || error != nil || !matches(data))
+                }
             }
         }
-        .onChange(of: browsingWeek, initial: true) { _, _ in
-            showTopics = false
-            showProcessing = !selection.reprocess.isEmpty || !selection.requested.isEmpty
-        }
+        .onChange(of: browsingWeek) { _, _ in showTopics = false }
         .task(id: "\(active)-\(model.materialsRevision)-\(revision)-\(job?.id ?? "")-\(model.reviewCounts[course] ?? 0)") {
             guard active else { return }
             await load()
         }
         .onChange(of: pending.map(\.id)) { _, _ in revision += 1 }
-        .onChange(of: selection) { _, _ in revision += 1; showProcessing = true }
+        .onChange(of: selection) { _, _ in revision += 1 }
         .onChange(of: model.currentMaterials.topics.map(\.id)) { _, _ in revision += 1 }
     }
 
     private var processingControls: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 10) {
-                if let job, job.kind == "process" {
-                    Button("View course files", action: showFiles).buttonStyle(PadRowStyle(link: true))
-                } else if hasFiles {
-                    Button(selectionSummary, action: showFiles)
-                        .buttonStyle(PadRowStyle(link: true)).help("Choose files below")
-                } else {
-                    Text(needsScan ? "Files copied. Scan to include them." : "No files waiting to process.")
-                        .font(Pad.sm).foregroundStyle(Pad.textMuted)
+            if let data = review, let inspection = data.inspection, job == nil, !needsScan,
+               data.topics > 0, !data.refresh, data.proposal == nil, data.orchestration?.pending == nil {
+                runPlan(data, inspection)
+            }
+            if needsScan { Text("Scan the folder to include the files you just imported.").font(Pad.smMedium) }
+            if job == nil {
+                HStack {
+                    Button(needsScan || !hasFiles ? "Scan folder" : "Rescan") { send("scan") }
+                        .buttonStyle(.pad(needsScan ? .primary : .ghost, small: true))
+                        .disabled(busy || review == nil)
+                    Button("Manage files", action: showFiles).buttonStyle(PadRowStyle(link: true))
+                    Spacer()
+                    if busy { ProgressView().controlSize(.small) }
+                    Button { refreshCatalog = true; revision += 1 } label: {
+                        Image(systemName: "arrow.clockwise")
+                    }.buttonStyle(.padIcon).help("Reload models and course details").disabled(busy)
                 }
-                Spacer()
-                if busy { ProgressView() }
-                Button { refreshCatalog = true; revision += 1 } label: {
-                    Image(systemName: "arrow.clockwise")
-                }.buttonStyle(.padIcon).help("Reload models and course details").disabled(busy)
             }
             if let data = review, let retry = data.retry, !retry.isEmpty, job == nil, !needsScan,
                !data.refresh, data.proposal == nil, data.orchestration?.pending == nil {
                 VStack(alignment: .leading, spacing: 5) {
                     Button(data.orchestration?.config.mode == "assisted" ? "Plan retry…" : retry.count == 1 ? "Retry file" : "Retry \(retry.count) files") {
                         let files = Dictionary(retry.map { ($0.id, $0.fingerprint) }, uniquingKeysWith: { a, _ in a })
-                        send("processFiles", ["files": files])
-                    }.buttonStyle(.padPrimary).disabled(busy)
+                        send("processFiles", ["files": files, "outputs": outputs.request(commentary: data.writesExplanations)])
+                    }.buttonStyle(.padSecondary).disabled(busy || !outputs.valid)
                     ForEach(retry, id: \.id) { file in
                         Text(file.path).lineLimit(1).truncationMode(.middle).font(Pad.xs).foregroundStyle(Pad.textMuted)
                     }
                 }
             }
-            HStack {
-                Button(needsScan || !hasFiles ? "Scan folder" : "Rescan") { send("scan") }
-                    .buttonStyle(.pad(needsScan ? .primary : .ghost, small: true))
-                    .disabled(job != nil || busy || review == nil)
-                if let data = review, job == nil, !needsScan, !data.refresh, data.proposal == nil,
-                   data.topics > 0, hasFiles, matches(data), let inspection = data.inspection,
-                   !selection.batch(inspection.rows, browsing: browsingWeek).isEmpty {
-                    let rows = selection.batch(inspection.rows, browsing: browsingWeek)
-                    let rereading = rows.allSatisfy { selection.reprocess[$0.id] == $0.fingerprint }
-                    Button {
-                        if directBatch {
-                            let files = Dictionary(rows.map { ($0.id, $0.fingerprint) }, uniquingKeysWith: { a, _ in a })
-                            send("processFiles", ["files": files])
-                        } else {
-                            send("process", ["preset": data.selected, "pending": data.pending, "picked": picked, "reprocess": selection.reprocess])
-                        }
-                    } label: {
-                        let verb = data.orchestration?.config.mode == "assisted" ? "Plan" : rereading ? "Reprocess" : "Process"
-                        Label("\(verb) \(rows.count) \(rows.count == 1 ? "file" : "files")", systemImage: "sparkles")
-                            .frame(maxWidth: .infinity)
-                    }.buttonStyle(.padPrimary)
-                        .disabled(busy || picked.isEmpty || error != nil || data.orchestration?.pending != nil)
-                    #if DEBUG
-                    .onAppear { model.updatePagesCourse = course }
-                    .onDisappear { if model.updatePagesCourse == course { model.updatePagesCourse = nil } }
-                    #endif
+            if let flow = review?.orchestration, flow.pending != nil, job == nil {
+                Button("Review source plan…") { reviewingPlan = true }.buttonStyle(.padPrimary).disabled(busy)
+            }
+            if let error { failure(error) }
+            if let job { progress(job) }
+            if let review, matches(review) {
+                estimate(review).disabled(busy || error != nil)
+            } else if error == nil && job == nil {
+                HStack { ProgressView(); Text("Checking course files and estimates…") }
+            }
+            DisclosureGroup("Models, scope & strategy") { configuration }
+            if job == nil, let review, matches(review) { controls(review).disabled(busy || error != nil) }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padSheet(isPresented: $reviewingPlan) {
+            if let flow = review?.orchestration, let plan = flow.pending ?? flow.report {
+                MacReadingReview(plan: plan) { jobId, choices in
+                    reviewingPlan = false
+                    if let choices { send("approveReading", ["jobId":jobId, "changes":choices]) }
+                    else { send("dismissReading", ["jobId":jobId]) }
                 }
             }
+        }
+    }
+
+    private func runPlan(_ data: MaterialsReview, _ inspection: SourceInspectionData) -> some View {
+        let files = model.sourcesByCourse[course] ?? []
+        let rows = selection.batch(inspection.rows, browsing: browsingWeek)
+        let rereading = rows.allSatisfy { selection.reprocess[$0.id] == $0.fingerprint }
+        let assisted = data.orchestration?.config.mode == "assisted"
+        let verb = assisted ? "Plan" : rereading && !rows.isEmpty ? "Reprocess" : "Process"
+        let title = "\(verb) \(rows.count) \(rows.count == 1 ? "file" : "files")"
+        let current = Dictionary(files.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let ready = rows.allSatisfy { row in
+            current[row.id]?.fingerprint == row.fingerprint && inspection.refused?[row.id] == nil
+        }
+        let enabled = outputs.valid && !rows.isEmpty && ready && matches(data) && !busy && error == nil
+        return VStack(alignment: .leading, spacing: 14) {
+            MacRunChecklist(files: files, inspection: inspection, week: browsingWeek,
+                            commentary: data.writesExplanations, count: rows.count, selection: $selection, outputs: $outputs)
+                .disabled(submitting)
+            VStack(alignment: .leading, spacing: 6) {
+                Button {
+                    let requested = outputs.request(commentary: data.writesExplanations)
+                    if directBatch {
+                        let ids = Dictionary(rows.map { ($0.id, $0.fingerprint) }, uniquingKeysWith: { a, _ in a })
+                        var args: [String: Any] = ["files": ids, "outputs": requested]
+                        if let browsingWeek { args["week"] = browsingWeek }
+                        send("processFiles", args)
+                    } else {
+                        send("process", ["preset": data.selected, "pending": data.pending, "picked": picked,
+                                         "reprocess": selection.reprocess, "outputs": requested])
+                    }
+                } label: {
+                    HStack {
+                        Text(rows.isEmpty ? "Select files to start" : title)
+                        Spacer()
+                        Image(systemName: "arrow.right")
+                    }.frame(maxWidth: .infinity)
+                }.buttonStyle(.padPrimary).disabled(!enabled)
+                #if DEBUG
+                .onAppear { if enabled { model.updatePagesCourse = course } }
+                .onChange(of: enabled) { _, on in model.updatePagesCourse = on ? course : nil }
+                .onDisappear { if model.updatePagesCourse == course { model.updatePagesCourse = nil } }
+                #endif
+                Text(!ready ? "Files changed. Refresh the list or clear unavailable files." :
+                     assisted ? "Review the source plan before processing." : "These choices apply to this run only.")
+                    .font(Pad.xs).foregroundStyle(Pad.textMuted)
+            }
+        }
+    }
+
+    private var configuration: some View {
+        VStack(alignment: .leading, spacing: 12) {
             if let review, let flow = review.orchestration {
                 CourseModelPanel(route: review.courseModels, flow: flow, code: model.selectedCourse?.courseCode ?? "",
                                 busy: busy, running: job != nil) { edit in
@@ -444,68 +471,56 @@ struct MacMaterialsView: View {
                         send("workflow", ["workflow": value, "picked": picked])
                     }
                 }
-                if flow.pending != nil || flow.report != nil {
-                    Button(flow.pending != nil ? "Review source plan…" : "Last source decisions…") { reviewingPlan = true }
-                        .disabled(busy).padSheet(isPresented: $reviewingPlan) {
-                            if let plan = flow.pending ?? flow.report {
-                                MacReadingReview(plan: plan) { jobId, choices in
-                                    reviewingPlan = false
-                                    if let choices { send("approveReading", ["jobId":jobId, "changes":choices]) }
-                                    else { send("dismissReading", ["jobId":jobId]) }
-                                }
-                            }
-                        }
+                if flow.pending == nil && flow.report != nil {
+                    Button("Last source decisions…") { reviewingPlan = true }.disabled(busy)
                 }
-            }
-            if needsScan && !pending.isEmpty {
-                Text("Scan the folder to include the files you just imported.").font(Pad.smMedium)
-            }
-            if let error {
-                PadInlineError(message: error)
-                HStack {
-                    Button("Retry") {
-                        if job == nil && review == nil { web.reload() }
-                        revision += 1
-                    }
-                    if job == nil && !picked.isEmpty && selection != MacSourceSelection() {
-                        Button("Clear selection") {
-                            selection = MacSourceSelection(excluded: Set(pending.map(\.id)))
-                        }
-                    }
-                }.disabled(busy)
-            }
-            if let job {
-                HStack {
-                    Text(job.runningLabel).font(Pad.smMedium)
-                    Text(job.activity["status"]?.string ?? (job.status == "away" ? "Waiting for the Mac bridge" : job.status.capitalized))
-                        .foregroundStyle(job.activity.yes("blocked") ? Color.orange : Color.secondary)
-                    Spacer()
-                    Button("Cancel job") { send("cancel", ["jobId": job.id]) }.disabled(submitting)
-                }
-                if job.activity != .null {
-                    MacRunProgress(activity: job.activity, compact: true)
-                } else {
-                    if let routing = job.routing { Text(routing).font(Pad.smMedium).foregroundStyle(Pad.brand700) }
-                    if let total = job.progressTotal, total > 0 {
-                        let done = job.progressDone ?? 0
-                        Text("\(job.progressStage == "weeks" ? "Week" : "File") \(min(done + 1, total)) of \(total)").monospacedDigit()
-                        ProgressView(value: Double(done), total: Double(total))
-                    }
-                }
-                if job.kind != "scan" {
-                    Button("Change model or recover…") {
-                        model.workspaceTab = "Pipeline"
-                        model.recoveryJob = job.id
-                    }.buttonStyle(.pad(.secondary, small: true))
-                }
-                if let review { estimate(review).disabled(busy) }
-            } else if let review, matches(review) {
-                controls(review).disabled(busy || error != nil)
-            } else if error == nil {
-                HStack { ProgressView(); Text("Checking course files and estimates…") }
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func failure(_ error: String) -> some View {
+        VStack(alignment: .leading) {
+            PadInlineError(message: error)
+            HStack {
+                Button("Retry") {
+                    if job == nil && review == nil { web.reload() }
+                    revision += 1
+                }
+                if job == nil && !picked.isEmpty && selection != MacSourceSelection() {
+                    Button("Clear selection") {
+                        selection = MacSourceSelection(excluded: Set(pending.map(\.id)))
+                    }
+                }
+            }.disabled(busy)
+        }
+    }
+
+    private func progress(_ job: MacSourcesModel.ActiveJob) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text(job.runningLabel).font(Pad.smMedium)
+                Text(job.activity["status"]?.string ?? (job.status == "away" ? "Waiting for the Mac bridge" : job.status.capitalized))
+                    .foregroundStyle(job.activity.yes("blocked") ? Color.orange : Color.secondary)
+                Spacer()
+                Button("Cancel job") { send("cancel", ["jobId": job.id]) }.disabled(submitting)
+            }
+            if job.activity != .null {
+                MacRunProgress(activity: job.activity, compact: true)
+            } else {
+                if let routing = job.routing { Text(routing).font(Pad.smMedium).foregroundStyle(Pad.brand700) }
+                if let total = job.progressTotal, total > 0 {
+                    let done = job.progressDone ?? 0
+                    Text("\(job.progressStage == "weeks" ? "Week" : "File") \(min(done + 1, total)) of \(total)").monospacedDigit()
+                    ProgressView(value: Double(done), total: Double(total))
+                }
+            }
+            if job.kind != "scan" {
+                Button("Change model or recover…") {
+                    model.workspaceTab = "Pipeline"
+                    model.recoveryJob = job.id
+                }.buttonStyle(.pad(.secondary, small: true))
+            }
+        }
     }
 
     private func settingsRow(_ title: String, detail: String, icon: String, arrow: String = "chevron.right") -> some View {
@@ -525,7 +540,6 @@ struct MacMaterialsView: View {
             if let summary = data.warningSummary { summary }
             else if let notes = data.notes { PadInlineError(message: notes) }
         }
-        estimate(data)
         if !data.refresh && data.proposal == nil && !hasLesson && (!hasFiles || data.inspection?.count == 0) && !data.weeks.isEmpty {
             Button(data.inspection?.mode == "all" ? "Render all pages again" : "Render selected weeks again") { send("pages") }.disabled(scopeMismatch)
         }
@@ -609,7 +623,7 @@ struct MacMaterialsView: View {
                 if action == "configure" || action == "sourcePlan" || action == "workflow" {
                     review = try JSONDecoder().decode(MaterialsReview.self, from: Data(json.utf8))
                 } else {
-                    if action == "process" || action == "processFiles" || action == "approveReading" { selection = MacSourceSelection() }
+                    if action == "process" || action == "processFiles" || action == "approveReading" { selection = MacSourceSelection(); outputs = MacRunOutputs() }
                     revision += 1
                 }
             } catch { self.error = error.localizedDescription }

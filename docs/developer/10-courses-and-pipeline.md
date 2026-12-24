@@ -152,13 +152,25 @@ for dates and the concept tree; problem files for problems and solutions.
 
 ### The Sources page
 
-On the Mac, **Sources** shows course files and processing controls together.
-Choose **Inspect with study page** from the file’s **…** menu to compare it with a page. The checkboxes control which files to process independently of
-the open preview. The checkbox above the list ticks every file shown, in the week you picked or
-the whole course, including processed files, which are read again. It leaves out files a run
-refuses (held, another lecture group's, a copy) and their rows say why. Choose **Course model** beside the processing controls. On Mac, **Processing & estimate**
-sets reading depth. In the browser, use **Study pages** for setup and processing.
-The panel also has the inspector, run controls, plan, chat and orphan tray.
+In **Sources**, use **Next run** on the right to choose what to read and update.
+In a browser, open **Study pages** to see the same checklist. Each file group
+shows how many files are selected. Expand it to check names and PDF page ranges.
+Tick a whole group or individual files. Previously processed files appear under
+**Read again**. **Clear** leaves the run empty until you pick files or choose **Select pending**.
+
+Choose **Overview**, **Lesson** or both. They share a writing pass. A page you
+leave unchecked keeps its published version. **Code practice & activities** lets
+the AI add an exercise when it helps. This needs a Lesson and a preset with
+explanations. Turning it off keeps existing code practice on retained concepts.
+An assisted plan and any follow-up writing keep the run’s choices. They reset for
+the next run. Scheduled updates still use the course settings.
+
+On Mac, choose **Inspect with study page** from a file’s **…** menu to compare it
+with a page. The checkbox above the file list ticks every file shown, including
+processed files, which are read again. Held files, other lecture groups and
+duplicates stay out. **Processing & estimate** sets reading depth. Expand
+**Models, scope & strategy** to change the course defaults or inspect sources.
+The browser panel also has the inspector, run controls, plan, chat and orphan tray.
 
 The native Mac reads available originals from disk. Its SwiftUI views use PDFKit,
 AVKit and a local document reader. The signed-in Mac app uploads each scanned
@@ -644,7 +656,7 @@ because it can't inspect the Mac's saved files.
 
 | Where | What to use |
 | --- | --- |
-| Mac app, a week in **Sources** | **Edit specific parts**, **Rebuild both pages** and **Rewrite the entire lesson** under its pages |
+| Mac app, a week in **Sources** | **Edit specific parts**, **Rebuild both pages** and **Rewrite the entire lesson** in **Edit or rebuild this lesson** |
 | Mac app, an open page | **Actions**: **Revise section…**, **Revise Week…**, **Rewrite Week… from scratch…** |
 | Browser | **Controls**: **Revise the lesson** and **Rewrite from scratch…** |
 | Course chat | `/revise 5 what to change` |
@@ -1329,7 +1341,7 @@ requests or external libraries. Closing a studio activity resets its working sta
 
 ### Code practice from a Lesson
 
-When the AI writes a Lesson, it decides whether the student needs to run or debug code.
+With **Code practice & activities** enabled, the AI decides whether a Lesson calls for running or debugging code.
 For example, learning to filter a log can call for a short exercise. Reading an example
 of how a log works can stay in the Lesson. This choice also works for a single week.
 In **AI activity**, look for the reason in the writing step and the separate check of the tests.

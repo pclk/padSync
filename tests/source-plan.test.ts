@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  checklistFiles,
   defaultPlan,
   handwritingSettings,
   editPlan,
@@ -38,6 +39,17 @@ describe("Source review", () => {
     row("c", "Lecture01_Intro.pdf"),
     row("d", "Books/Shared.pdf"),
   ];
+  it("keeps unchecked files and rereads available without selecting held or out-of-scope files", () => {
+    const read = row("done", "Week 01/Worked.pdf");
+    read.data.state = "processed";
+    const held = row("later", "Week 01/Draft.pdf");
+    const scoped = editPlan(plan, {id:"later", fingerprint:"later", choice:{role:"hold"}}, [held]);
+    const all = [files[0], files[1], held, read];
+    expect(checklistFiles(all, scoped, course).filter(item => !item.reason).map(item => item.id).sort()).toEqual(["a", "done"]);
+    expect(sourceSelection(all, scoped, course, []).files).toEqual([]);
+    expect(sourceSelection(all, scoped, course).files.map(s => s.id)).toEqual(["a"]);
+  });
+
   it("needs no week for a textbook: it goes with every week it covers", () => {
     const week = row("w", "Week 01/Slides.pdf");
     const book = row("b", "Contemporary linear algebra.pdf");

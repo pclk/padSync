@@ -362,6 +362,15 @@ export function refusedFiles(sources: SourceEntity[], plan: SourcePlan, course: 
   const { rows } = sourceSelection(all, plan, course, all.map((s) => s.id), excludeBooks, true);
   return Object.fromEntries(rows.flatMap((r) => (r.reason ? [[r.id, r.reason]] : []))) as Record<string, string>;
 }
+/** Options independent of the current checkmarks, so an unchecked file stays selectable.
+ * Include rereads explicitly, then apply the same holds, page and week checks as a run. */
+export function checklistFiles(sources: SourceEntity[], plan: SourcePlan, course: CourseData, excludeBooks = false) {
+  const all = [...sources].sort((a, b) => Number(b.data.state === "processed") - Number(a.data.state === "processed"));
+  return sourceSelection(all, plan, course, all.map(s => s.id), excludeBooks).rows
+    .filter(r => !r.textbook)
+    .map(({ id, week, reason, pages }) => ({ id, week, reason, pages }));
+}
+
 export type PlanEdit = Partial<Omit<SourcePlan, "files" | "matches">> & {
   id?: string;
   fingerprint?: string;

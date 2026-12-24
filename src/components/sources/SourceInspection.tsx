@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { courseKeys, startPipeline, useCourseValue } from "@/lib/course-jobs";
-import { DEFAULT_PROCESSING, processingFor } from "@/lib/course-processing";
+import { DEFAULT_PROCESSING, PRESETS, processingFor } from "@/lib/course-processing";
 import {
   courseWeeks,
   defaultPlan,
@@ -18,15 +18,17 @@ import {
 import { checkPdf } from "@/lib/inspect-pdf";
 import type { FolderEntity, SourceEntity } from "@/lib/types";
 
-export function useSourceSelection(course: FolderEntity, sources: SourceEntity[], picked: string[]) {
-  const keys = courseKeys(course.id);
+export function useSourceSelection(courseId: string, course: FolderEntity | null | undefined, sources: SourceEntity[] | undefined, picked?: Set<string>) {
+  const keys = courseKeys(courseId);
   const [plan, save] = useCourseValue(keys.sourcePlan, defaultPlan);
   const [prefs] = useCourseValue(keys.processing, DEFAULT_PROCESSING);
-  const data = course.data.course!;
-  const ids = picked.length ? picked : undefined;
-  const selection = sourceSelection(sources, plan, data, ids, processingFor(prefs).excludeBookPdfs);
+  const data = course?.data.course;
+  if (!data || !course || !sources) return;
+  const ids = picked && sources.filter(s => !s.deleted && s.data.state !== "deleted" && picked.has(s.id)).map(s => s.id);
+  const processing = processingFor(prefs);
+  const selection = sourceSelection(sources, plan, data, ids, processing.excludeBookPdfs);
   return {
-    ...selection,
+    ...selection, ids, processing, course: data, preset: PRESETS[prefs.selected]?.label,
     reprocessing: selection.files.length > 0 && selection.files.every(s => s.data.state === "processed"),
     ready: courseWeeks(data).length > 0,
     assign: () => startPipeline(course, "assign", { only: ids }),
@@ -37,7 +39,8 @@ export function useSourceSelection(course: FolderEntity, sources: SourceEntity[]
     edit: (patch: PlanEdit) => save(editPlan(plan, patch, sources)),
   };
 }
-type Review = ReturnType<typeof useSourceSelection>;
+export type SourceReview = NonNullable<ReturnType<typeof useSourceSelection>>;
+type Review = SourceReview;
 type Check = Awaited<ReturnType<typeof checkPdf>>;
 const keyOf = (r: SelectionRow) => r.id + "-" + r.fingerprint + "-" + (r.choice.pages ?? "");
 

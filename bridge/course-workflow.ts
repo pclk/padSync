@@ -26,6 +26,22 @@ export const roleDefaults = {
     effort: "medium",
   },
 } as const;
+/** A single Sources run, including its plan approval and any later writing pass. */
+export interface RunOutputs {
+  lesson: boolean;
+  overview: boolean;
+  practice: boolean;
+}
+
+export const allOutputs: RunOutputs = { lesson: true, overview: true, practice: true };
+
+export function runOutputs(value: RunOutputs = allOutputs): RunOutputs {
+  if (!value || typeof value.lesson !== "boolean" || typeof value.overview !== "boolean" ||
+      typeof value.practice !== "boolean" || (!value.lesson && !value.overview))
+    throw new Error("Choose a Lesson, an Overview or both for this run.");
+  return { lesson: value.lesson, overview: value.overview, practice: value.lesson && value.practice };
+}
+
 export type Role = keyof typeof roleDefaults;
 export const roles = Object.keys(roleDefaults) as Role[];
 export type RoleSetting = { model?: string; effort?: string; fallback?: string; fallbackEffort?: string; backups?: { model?: string; effort?: string }[] };

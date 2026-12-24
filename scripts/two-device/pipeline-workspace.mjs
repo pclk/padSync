@@ -105,6 +105,20 @@ export async function run(roomArg) {
     console.log("✓ Week matching samples only unassigned files and respects manual overrides");
     await inspection.getByText("1 of 2 files in this update").waitFor({ timeout: 5000 });
     await inspection.getByRole("button", { name: "Done", exact: true }).click();
+    const checklist = mac.page.getByRole("region", { name: "Next run" });
+    await checklist.getByRole("button", { name: "Show New files" }).click();
+    assert.equal(await checklist.getByLabel("Proofs.pdf").isChecked(), true);
+    assert.equal(await checklist.getByText("Later.pdf").count(), 0);
+    if (process.env.SHOTS) await checklist.screenshot({ path: process.env.SHOTS + "/next-run.png" });
+    await checklist.getByLabel("New files", { exact: true }).uncheck();
+    assert.equal(await checklist.getByText("Select files to start").isDisabled(), true);
+    await checklist.getByLabel("Proofs.pdf").check();
+    await checklist.getByLabel("Lesson", { exact: true }).uncheck();
+    assert.equal(await checklist.getByLabel("Code practice & activities").isDisabled(), true);
+    await checklist.getByLabel("Overview", { exact: true }).uncheck();
+    assert.equal(await checklist.getByRole("button", { name: /^Process/ }).isDisabled(), true);
+    await checklist.getByLabel("Lesson", { exact: true }).check();
+    assert.equal(await checklist.getByLabel("Code practice & activities").isChecked(), true);
     const pickerButton = mac.page.getByRole("button", { name: /^Course model ·/ });
     await pickerButton.click();
     const models = mac.page.getByRole("dialog", { name: "Course models" });
@@ -168,6 +182,7 @@ export async function run(roomArg) {
     assert.equal(body.options.model, "gpt-6.3-astra");
     const draft = JSON.parse(body.files.find((f) => f.path === "pipeline.json").text);
     assert.equal(draft.step, "plan");
+    assert.deepEqual(draft.outputs, {lesson:true, overview:false, practice:true});
     assert.equal(draft.roles.writer.model, primary);
     assert.equal(draft.roles.writer.effort, "high");
     assert.ok(!draft.roles.planner?.model);
@@ -190,6 +205,8 @@ export async function run(roomArg) {
     await approve.click();
     const request = JSON.parse((await queued).postDataJSON().files.find((f) => f.path === "pipeline.json").text);
     assert.deepEqual(request.planning.approved, sourcePlan);
+    assert.deepEqual(request.outputs, draft.outputs);
+    console.log("✓ File and page selections survive source plan approval, with practice tied to Lesson");
     assert.equal(request.step, "process");
     assert.deepEqual(request.weekScope, [1]);
     assert.deepEqual(request.only, [id + "-source"]);

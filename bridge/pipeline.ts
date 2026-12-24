@@ -92,10 +92,12 @@ export interface PipelineSource {
 export type PipelineStep = "concepts" | "assign" | "plan" | "process" | "pages";
 
 import { studioPage, type StudioRequest } from "./studio.ts";
+import { runOutputs, type RunOutputs } from "./course-workflow.ts";
 import { codeActivity } from "./code-practice.ts";
 import { keptWriting } from "./kept.ts";
 import type { Revision } from "./revise.ts";
 export interface PipelineRequest {
+  outputs?: RunOutputs;
   studio?: StudioRequest;
   version: 1 | 2 | 3;
   roles?: RoleSettings;
@@ -206,6 +208,7 @@ export interface PageOut {
   week: number;
   kind: "overview" | "reference" | `custom-${string}`;
   tools?: Record<string,string>;
+  keepPractice?: true;
   onlySection?: string;
   title: string;
   html: string;
@@ -1163,6 +1166,8 @@ export interface WeekWork {
 
 export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Promise<PipelineResult> {
   const req = parseRequest(rawRequest);
+  const outputs = runOutputs(req.outputs);
+  const pageKinds = (["reference", "overview"] as const).filter(kind => kind === "reference" ? outputs.lesson : outputs.overview);
   const estimate = deps.estimate;
   if (estimate && (req.step !== "pages" || req.weeksToRender?.length !== 1 || req.revise || req.rewrite ||
     req.studio || req.applyHandwriting || req.plainFirst || req.commentary === false || req.planning))
@@ -2143,7 +2148,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
         const concepts = sortConcepts(req.concepts.filter(c => conceptWeek(c.id, byId) === week &&
           units.get(c.id)?.some(u => u.concepts[0] === c.id)));
         if (!concepts.length) continue;
-        for (const kind of ["reference", "overview"] as const) {
+        for (const kind of pageKinds) {
           aborted();
           const doc = docId(req.course, week, kind);
           const ctx = { course: req.course, week, doc, weekInfo: req.weeks.find(w => w.n === week),
@@ -2490,7 +2495,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
       for (const item of plan.weeks) {
         if (!item || !weekOrder.includes(item.week) || planned.has(item.week)) continue;
         planned.add(item.week);
-        if (typeof item.activity==="string" && item.activity.trim()) activities.set(item.week,item.activity.slice(0,1000));
+        if (outputs.practice && typeof item.activity==="string" && item.activity.trim()) activities.set(item.week,item.activity.slice(0,1000));
         decisions.push("Week " + item.week + " · " + String(item.reason ?? "").slice(0,500));
       }
       weekOrder = urgencyOrder(weekOrder,[...planned,...weekOrder]);
@@ -2520,7 +2525,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     if (!concepts.length && change) throw new Error(`Week ${week} has no lesson to ${change}.`);
     if (!concepts.length) {
       // Nothing left in the week: an empty page, so its old sections go to the orphan tray.
-      for (const kind of ["reference", "overview"] as const) {
+      for (const kind of pageKinds) {
         const ctx = { course: req.course, week, weekInfo: req.weeks.find((w) => w.n === week), concepts: [], tree: byId, units: byConcept, doc: docId(req.course, week, kind) };
         const page = kind === "reference" ? referencePage(ctx) : overviewPage(ctx);
         result.pages.push({ doc: ctx.doc, week, kind, title: pageTitle(req.course, week, kind, req.weeks), html: page.html, solutions: {}, semantic: semantics(page.sections) });
@@ -2539,7 +2544,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     const missing: string[] = [];
     let writing: WeekWriting | undefined;
     const preview = deps.snapshot && !cacheOnly ? async (draft: Pick<WeekWriting, "composed" | "week" | "rest" | "alsoIn">) => {
-      for (const kind of ["reference", "overview"] as const) {
+      for (const kind of pageKinds) {
         const doc = docId(req.course, week, kind);
         const ctx = { course: req.course, week, doc, weekInfo: req.weeks.find(w => w.n === week), concepts, tree: byId, units: byConcept, byId: unitById, writing: draft };
         const page = kind === "reference" ? referencePage(ctx) : overviewPage(ctx);
@@ -2565,7 +2570,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     }
     // The student's own block, from what their dialogues left open (plan 2.3): its own pass, cache and check.
     let forYou: Map<string, ForYou> | undefined;
-    if (writeNow && req.study && Object.keys(req.study).length) {
+    if (outputs.lesson && writeNow && req.study && Object.keys(req.study).length) {
       forYou = await writeForYou({ teaching, concepts, tree: byId, units: (id) => byConcept.get(id) ?? [], study: req.study, agent: deps.agent, cacheDir: work, reviewer: deps.reviewer ?? JSON.stringify(req.roles?.reviewer), label, warnings: result.warnings, outcome: deps.outcome, progress: deps.progress, cacheOnly, missing })
         .catch((e: Error) => (aborted(), result.warnings.push(`${label}: no For you (${e.message})`), undefined));
     }
@@ -2574,7 +2579,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
       if (u) u.alsoIn = also;
     }
     // The week's lecture clips, tidied for reading (bridge/clips.ts); the words as heard stay behind them.
-    if (writeNow && !teaching) {
+    if (outputs.lesson && writeNow && !teaching) {
       const clips = concepts.flatMap((c) => primary(c.id)).filter((u) => u.t !== undefined && u.kind === "passage" && !u.readable);
       if (clips.length) {
         const tidy = await readableClips(clips, deps.agent, work, (l) => deps.progress(`${label}: ${l}`), { where: label, outcome: deps.outcome, cacheOnly, missing }).catch(() => new Map<string, string>());
@@ -2646,7 +2651,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     };
     // The textbook, last: what the week's own files and the writing already cover decides what it adds.
     let book: WeekBook | undefined;
-    if (books?.size && pictures) {
+    if (outputs.lesson && books?.size && pictures) {
       try {
         const reports = new Map(weekReport.concepts.map((r) => [r.concept, r]));
         book = await books.week({
@@ -2670,7 +2675,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     // Works for single-week updates and the writing pass that follows plain pages.
     // Resolve flexible lecture headings to the same stable anchor as the printed lesson.
     let codingTools: Record<string, string> | undefined;
-    for (const [id, section] of writing?.composed ?? []) {
+    for (const [id, section] of outputs.practice ? writing?.composed ?? [] : []) {
       const brief = section.codePractice ?? section.readings?.find(r => r.codePractice)?.codePractice;
       if (!brief || section.report?.outlineOnly || !section.body.length) continue;
       try {
@@ -2684,18 +2689,25 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     }
     deps.progress(`${label}: pages`);
     const priority = req.priority?.length ? new Map(req.priority.map((p, rank) => [p.id, { rank, level: p.level }])) : undefined;
-    const ctx = { course: req.course, week, writing, extras, report: weekReport, ...(book ? { book } : {}), ...(forYou?.size ? { forYou } : {}), byId: unitById, weekInfo: req.weeks.find((w) => w.n === week), concepts, tree: byId, units: byConcept, ...(priority ? { priority } : {}), cutouts: await cutDrawings(writing?.composed.values() ?? []) };
+    const ctx = { course: req.course, week, writing, extras, report: weekReport, ...(book ? { book } : {}), ...(forYou?.size ? { forYou } : {}), byId: unitById, weekInfo: req.weeks.find((w) => w.n === week), concepts, tree: byId, units: byConcept, ...(priority ? { priority } : {}), cutouts: outputs.lesson ? await cutDrawings(writing?.composed.values() ?? []) : undefined };
     const own = (html: string) => (pictures ? html : inlinePictures(html));
     let gaps: string[] = [];
     const render = (refPictures: boolean, overviewPictures: boolean, drawings?: number): PageOut[] => {
-      const ref = referencePage({ ...ctx, doc: docId(req.course, week, "reference"), pictures: refPictures, drawings });
-      const overview = overviewPage({ ...ctx, doc: docId(req.course, week, "overview"), pictures: overviewPictures });
-      gaps = [["Lesson", ref.sections] as const, ["Overview", overview.sections] as const].flatMap(([page, sections]) =>
-        selfContainedGaps(sections.map(({ semantic, tree }) => ({ semantic, html: toHtml(tree) }))).map((g) => `${label}: ${page} ${g}`));
-      return [
-        { doc: docId(req.course, week, "reference"), week, kind: "reference", title: pageTitle(req.course, week, "reference", req.weeks), html: own(ref.html), solutions: ref.solutions, semantic: semantics(ref.sections), ...(codingTools ? { tools: codingTools } : {}) },
-        { doc: docId(req.course, week, "overview"), week, kind: "overview", title: pageTitle(req.course, week, "overview", req.weeks), html: own(overview.html), solutions: {}, semantic: semantics(overview.sections) },
-      ];
+      const pages: PageOut[] = [];
+      gaps = [];
+      for (const kind of pageKinds) {
+        const lesson = kind === "reference";
+        const doc = docId(req.course, week, kind);
+        const page = lesson ? referencePage({ ...ctx, doc, pictures: refPictures, drawings })
+          : { ...overviewPage({ ...ctx, doc, pictures: overviewPictures }), solutions: {} };
+        const issues = selfContainedGaps(page.sections.map(({ semantic, tree }) => ({ semantic, html: toHtml(tree) })));
+        gaps.push(...issues.map(g => `${label}: ${lesson ? "Lesson" : "Overview"}: ${g}`));
+        pages.push({ doc, week, kind, title: pageTitle(req.course, week, kind, req.weeks), html: own(page.html),
+          solutions: page.solutions, semantic: semantics(page.sections),
+          ...(lesson && codingTools ? { tools: codingTools } : {}),
+          ...(lesson && !outputs.practice ? { keepPractice: true } : {}) });
+      }
+      return pages;
     };
     let pages = render(true, true);
     if (pictures) {

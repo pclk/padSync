@@ -229,11 +229,12 @@ device's work. See `mac/PadSyncMacTests/NotebookEditingTests.swift`.
   overview lists them by week. Checked Lesson previews also open the player.
   In **Sources**, choose a week to open its published **Overview** or **Lesson**.
   Right-click either page to move just that notebook and its annotations to
-  **Recently Deleted** after confirmation. A week with a lesson shows three actions,
-  each with its scope and expected AI usage. **Topics and concepts** lets you
-  plan one week or find additions across the course. Those choices are already
-  visible for a week without a lesson. Open **Files and processing** for file
-  updates and model settings. **Preview changes** opens the pending proposal
+  **Recently Deleted** after confirmation. **Next run** groups files by status.
+  Choose the pages to update and whether the AI can add practice. Expand
+  **Edit or rebuild this lesson** for revisions, rebuilds and rewrites with usage
+  estimates. **Topics and concepts** lets you plan one week or find additions
+  across the course. Expand **Models, scope & strategy** for course settings.
+  **Preview changes** opens the pending proposal
   for this week, or names the next one waiting if this week has none.
   Run previews remain in **AI activity**.
   When signed in, the app also uploads scanned course PDFs under 50 MB each.

@@ -48,7 +48,7 @@ export interface PipelineResult {
   picturesFrom?: string;
   failed: { id: string; error: string }[];
   skipped: { id: string; reason: string }[];
-  pages: { doc: string; provisional?: true; week: number; kind: "overview" | "reference" | `custom-${string}`; onlySection?:string; tools?:Record<string,string>; title: string; html: string; solutions: Record<string, string>; semantic?: Record<string, import("../../bridge/page-tree").PageSemantic> }[];
+  pages: { doc: string; provisional?: true; week: number; kind: "overview" | "reference" | `custom-${string}`; onlySection?:string; tools?:Record<string,string>; keepPractice?:true; title: string; html: string; solutions: Record<string, string>; semantic?: Record<string, import("../../bridge/page-tree").PageSemantic> }[];
   deferredWeeks: number[];
   /** Weeks rendered from an older recipe's writing, and weeks the next job writes (bridge/pipeline.ts). */
   staleWeeks?: number[];
@@ -76,7 +76,7 @@ export interface PipelineJob {
 /** The pipeline.json a job carries: the course's tree and every live source. */
 export type ReadingReceipt = Pick<PipelineResult["processed"][number], "id" | "fingerprint" | "parts">;
 
-export function pipelineRequest(course: FolderEntity, sources: SourceEntity[], step: PipelineStep, extra: import("../../bridge/ink-steps").InkOptions & import("../../bridge/course-workflow").LearningOptions & { applyHandwriting?: boolean; handwriting?: import("../../bridge/handwriting").VerificationMode; inkDecisions?: import("../../bridge/handwriting").InkDecision[]; roles?: RoleSettings; escalate?: boolean; segment?: boolean; planning?: Planning; receipts?:ReadingReceipt[]; skipBooks?: string[]; routing?: PipelineResult["routing"]; studio?:import("../../bridge/studio").StudioRequest; revise?: import("../../bridge/revise").Revision; rewrite?: { textbook?: boolean }; policy?: {adaptive: boolean; instructions: string; writers: number; separateReview?: boolean; maxCalls?: number; maxTokens?: number; mechanicalModel?: string}; fallbacks?: import("./chat-ui").ModelChoice[]; only?: string[]; reusePending?: boolean; weekScope?: number[]; sourceWeeks?: Record<string, number>; pageRanges?: Record<string, string>; reorganise?: { week: number; sources: string[] }; weeksToRender?: number[]; note?: string; previous?: CourseConcept[]; commentary?: boolean; smallParts?: boolean; fullBooks?: boolean; quality?: import("../../bridge/course-workflow").QualitySettings; holdScans?: boolean; maxMathsPages?: number; priority?: { id: string; level: "high" | "medium" | "low" }[]; study?: Record<string, StudyOpen>; urgency?: number[]; plainFirst?: boolean; inkWeeks?: number[] } = {}) {
+export function pipelineRequest(course: FolderEntity, sources: SourceEntity[], step: PipelineStep, extra: import("../../bridge/ink-steps").InkOptions & import("../../bridge/course-workflow").LearningOptions & { outputs?: import("../../bridge/course-workflow").RunOutputs; applyHandwriting?: boolean; handwriting?: import("../../bridge/handwriting").VerificationMode; inkDecisions?: import("../../bridge/handwriting").InkDecision[]; roles?: RoleSettings; escalate?: boolean; segment?: boolean; planning?: Planning; receipts?:ReadingReceipt[]; skipBooks?: string[]; routing?: PipelineResult["routing"]; studio?:import("../../bridge/studio").StudioRequest; revise?: import("../../bridge/revise").Revision; rewrite?: { textbook?: boolean }; policy?: {adaptive: boolean; instructions: string; writers: number; separateReview?: boolean; maxCalls?: number; maxTokens?: number; mechanicalModel?: string}; fallbacks?: import("./chat-ui").ModelChoice[]; only?: string[]; reusePending?: boolean; weekScope?: number[]; sourceWeeks?: Record<string, number>; pageRanges?: Record<string, string>; reorganise?: { week: number; sources: string[] }; weeksToRender?: number[]; note?: string; previous?: CourseConcept[]; commentary?: boolean; smallParts?: boolean; fullBooks?: boolean; quality?: import("../../bridge/course-workflow").QualitySettings; holdScans?: boolean; maxMathsPages?: number; priority?: { id: string; level: "high" | "medium" | "low" }[]; study?: Record<string, StudyOpen>; urgency?: number[]; plainFirst?: boolean; inkWeeks?: number[] } = {}) {
   const c = course.data.course!;
   // A plain-page follow-up can be queued before the first result passes review.
   // Supply its checked evidence without marking any source processed in the database.
@@ -406,6 +406,9 @@ export async function planPage(courseId: string, page: PipelineResult["pages"][n
     void _was;
     // The pad stays yours: only the page side, its title, sources and solution are the page's.
     const data: SectionData = { ...keep, title: f.title, html: { ...f.html!, ...(old.data.html?.width && !f.html!.width ? { width: old.data.html.width } : {}) }, sources: f.sources, solution: f.solution };
+    // Skipping practice leaves the existing exercise in place on a retained concept.
+    if (page.keepPractice && old.data.html?.tool?.startsWith("<!--padsync-practice-v1:") && data.html && !data.html.tool)
+      data.html.tool = old.data.html.tool;
     // The semantics alone arriving or changing (an older section getting its tree, plan 4.7) is
     // written without a preview: nothing printed moves.
     const printed = (d: SectionData) => JSON.stringify({ ...d, order: 0, ...(d.html ? { html: { ...d.html, semantic: undefined } } : {}) });

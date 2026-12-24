@@ -26,6 +26,8 @@ import { Dialog } from "../Dialog";
 import { Icon, type IconName } from "../Icons";
 import { SyncBadge } from "../SyncBadge";
 import { PipelineWorkspace } from "./PipelineWorkspace";
+import { allOutputs, runOutputs } from "../../../bridge/course-workflow";
+import { useSourceSelection } from "./SourceInspection";
 import { PipelinePanel } from "./PipelinePanel";
 import { initialNarrowPane, visiblePanes, type NarrowPane } from "./layout";
 
@@ -86,8 +88,11 @@ function CourseSources({ courseId, params }: { courseId: string; params: URLSear
   // By kind of file, or by the folder it sits in on the Mac (usually its week).
   const [groupBy, setGroupBy] = useStoredState<"type" | "folder">("padsync.sources.group", "type");
   const [removing, setRemoving] = useState<SourceEntity | null>(null);
-  // Sources ticked to process on their own (a week at a time), instead of everything new.
-  const [picked, setPicked] = useState<Set<string>>(new Set());
+  // Undefined follows the pending files. An empty set is a deliberate "read nothing".
+  const [picked, setPicked] = useState<Set<string>>();
+  const [outputs, setOutputs] = useState(allOutputs);
+  const review = useSourceSelection(courseId, folder, sources, picked);
+  const resetRun = () => { setPicked(undefined); setOutputs(allOutputs); };
   const [error, setError] = useState("");
   // Problems from the course's last finished job, wherever you were when it finished (course-jobs.ts).
   const [notes, setNotes] = useCourseValue<string | null>(courseKeys(courseId).notes, null);
@@ -119,11 +124,13 @@ function CourseSources({ courseId, params }: { courseId: string; params: URLSear
       .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
       .map((dir) => ({ key: dir || "/", label: dir || "Top level", icon: "folder" as IconName, list: shown.filter((s) => dirOf(s.data.path) === dir) }));
   const live = sources.filter((s) => s.data.state !== "deleted");
-  const pickedLive = [...picked].filter((id) => live.some((s) => s.id === id));
-  const rereads = live.filter(s => picked.has(s.id) && s.data.state === "processed");
+  const pickedLive = review?.ids ?? [];
+  const rereads = live.filter(s => picked?.has(s.id) && s.data.state === "processed");
   const narrowPane = pane ?? (setup ? "panel" : panel === "workspace" ? "preview" :
     initialNarrowPane({ hasCourse: !!code, hasFile: !!fileId, panelParam: panel }));
   const { showLeft, showRight } = visiblePanes({ wide, hasCourse: !!code, leftOpen, rightOpen, narrowPane });
+  const planning = showRight && tab === "Study pages";
+  const checked = planning && review ? new Set(review.files.map(s => s.id)) : picked;
   const openLeft = () => wide ? setLeftOpen(true) : setPane("files");
   const closeLeft = () => wide ? setLeftOpen(false) : setPane("preview");
   const toggleRight = (open: boolean) => wide ? setRightOpen(open) : setPane(open ? "panel" : "preview");
@@ -134,8 +141,13 @@ function CourseSources({ courseId, params }: { courseId: string; params: URLSear
     setStarting(true);
     setError("");
     try {
-      await processFilesNow(folder, Object.fromEntries(files.map(s=>[s.id,s.data.fingerprint])));
-      setPicked(current => new Set([...current].filter(id=>!files.some(s=>s.id===id))));
+      const requested = runOutputs({ ...outputs, practice: !!review?.processing.commentary && outputs.practice });
+      await processFilesNow(folder, Object.fromEntries(files.map(s=>[s.id,s.data.fingerprint])), undefined, requested);
+      setOutputs(allOutputs);
+      setPicked(current => {
+        const rest = [...(current ?? [])].filter(id => !files.some(s => s.id === id));
+        return rest.length ? new Set(rest) : undefined;
+      });
       processing();
     } catch (e) {
       setError((e as Error).message);
@@ -283,8 +295,8 @@ function CourseSources({ courseId, params }: { courseId: string; params: URLSear
                           showDir={groupBy === "type"}
                           open={s.id === file?.id}
                           onOpen={() => pick(s)}
-                          picked={picked.has(s.id)}
-                          onPick={(on) => setPicked((old) => { const n = new Set(old); if (on) n.add(s.id); else n.delete(s.id); return n; })}
+                          picked={!!checked?.has(s.id)}
+                          onPick={(on) => { const n = new Set(checked); if (on) n.add(s.id); else n.delete(s.id); setPicked(n); }}
                         />
                       ))}
                     </ul>
@@ -292,12 +304,12 @@ function CourseSources({ courseId, params }: { courseId: string; params: URLSear
                 );
               })}
             </div>
-            {!!pickedLive.length && (
+            {!planning && !!pickedLive.length && (
               <div role="status" className="flex items-center gap-2 border-t border-slate-200 px-3 py-2.5 text-sm">
                 <span className="min-w-0 flex-1 font-medium text-slate-800">{pickedLive.length} ticked</span>
-                <button className="btn btn-ghost btn-sm" onClick={() => setPicked(new Set())}>Clear</button>
+                <button className="btn btn-ghost btn-sm" onClick={() => setPicked(undefined)}>Clear</button>
                 {code && <button className="btn btn-primary btn-sm" disabled={starting || !!jobs.length}
-                  onClick={() => void processNow(live.filter(s=>picked.has(s.id)))}>{!canProcess ? "Set up topics…" : rereads.length === pickedLive.length ? "Reprocess" : "Process"}</button>}
+                  onClick={() => void processNow(live.filter(s=>picked?.has(s.id)))}>{!canProcess ? "Set up topics…" : rereads.length === pickedLive.length ? "Reprocess" : "Process"}</button>}
               </div>
             )}
           </aside>
@@ -342,7 +354,7 @@ function CourseSources({ courseId, params }: { courseId: string; params: URLSear
                   <label className="shrink-0 text-xs text-slate-500" title="Lessons: processed for its week. Textbook: parts of it join every week they match, with nothing to process. Supplementary: only kept with the course.">
                     <span className="sr-only">Used for</span>
                     <select className="h-8 rounded-lg border border-slate-200 bg-white px-1 text-xs" value={fileUse(file.data)} aria-label="Used for"
-                      onChange={(e) => { void setFileUse(file, e.target.value as FileUse); setPicked((p) => new Set([...p].filter((id) => id !== file.id))); }}>
+                      onChange={(e) => { void setFileUse(file, e.target.value as FileUse); setPicked((p) => p && new Set([...p].filter((id) => id !== file.id))); }}>
                       <option value="lessons">Lessons</option>
                       {/\.pdf$/i.test(file.data.path) && <option value="textbook">Textbook</option>}
                       <option value="supplementary">Supplementary</option>
@@ -397,13 +409,13 @@ function CourseSources({ courseId, params }: { courseId: string; params: URLSear
                 tab={tab}
                 setTab={setTab}
                 processing={processing}
-                picked={pickedLive}
-                onPicked={() => setPicked(new Set())}
+                runCount={review?.files.length ?? 0}
                 orphansPanel={orphansPanel}
                 orphanCount={tray?.length ?? 0}
                 studyPanel={
                   <div className="min-h-0 flex-1 overflow-y-auto p-3">
-                    <PipelinePanel course={folder} sources={sources} onError={setError} picked={pickedLive} onPicked={() => setPicked(new Set())} />
+                    {review && <PipelinePanel course={folder} sources={sources} onError={setError} review={review}
+                      outputs={outputs} change={setOutputs} pick={setPicked} onPicked={resetRun} />}
                   </div>
                 }
               />

@@ -49,6 +49,18 @@ const ink = (nb: string, section: string) =>
   putEntities([newEntity<"stroke", StrokeData>("stroke", nb, section, { tool: "pen", color: "#000", size: 2, pts: [0, 0, 0.5, 0, 0, 0], t0: 0, input: "pen", device: "x" })]);
 
 describe("applyPage", () => {
+  it("keeps existing code exercises when the run only updates lesson text", async () => {
+    const tool = "<!--padsync-practice-v1:YWJj-->";
+    const lesson = page(["C5.1"], [unit("C5.1", "A relation.")]);
+    await applyPage(course, { ...lesson, tools: { "C5.1": tool } });
+    const [nb] = await courseNotebooks(course);
+    const next = page(["C5.1"], [unit("C5.1", "Updated text.")]);
+    await applyPage(course, { ...next, keepPractice: true });
+    const [section] = await liveSections(nb.id);
+    expect(section.data.html?.body).toContain("Updated text.");
+    expect(section.data.html?.tool).toBe(tool);
+  });
+
   it("makes the week's notebook in the course, one section per concept, with its sources and solutions", async () => {
     const p = page(["C5.1", "C5.2"], [
       unit("C5.1", "R is reflexive, symmetric and transitive."),
