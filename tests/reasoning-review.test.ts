@@ -31,6 +31,8 @@ describe("targeted checks", () => {
     "To prove this, suppose the converse holds.",
     "Since ∀x ∃y P(x,y), then ∃y ∀x P(x,y).",
     "A \\Rightarrow B \\Rightarrow C",
+    "True or false: a product of elementary matrices is elementary. False. Scale different rows.",
+    "No single row operation changes both diagonal entries of the identity.",
     "Differentiate implicitly to obtain y' = 1/(x-y).",
     "y'' = -10/(x+5)^3",
     "Squaring both sides gives x = 2.",

@@ -335,6 +335,12 @@ export async function planPage(courseId: string, page: PipelineResult["pages"][n
     if (hasRunPictures(page.html) && !jobId) throw new Error("This page came without the run that has its pictures. Render the week again.");
     parsed = parseHtmlPage(jobId ? await withPictures(jobId, page.html) : page.html, page.title, MAX_COURSE_PAGE_CHARS);
   }
+  // The original tree covers the entire concept. When the sync size limit
+  // splits it, let every part use its own HTML text, including the first.
+  const split = new Set(parsed.sections.flatMap(s => {
+    const id = s.html?.concept;
+    return id?.endsWith("~2") ? [id.slice(0,-2)] : [];
+  }));
   const fresh = parsed.sections
     .filter((s) => s.html?.concept)
     .map((s) => ({
@@ -342,7 +348,7 @@ export async function planPage(courseId: string, page: PipelineResult["pages"][n
       // What the HTML was made from (plan 4.7), so the AI and the app read the pieces, not the markup.
       html: {
         ...s.html!,
-        ...(page.semantic?.[s.html!.concept!] ? { semantic: page.semantic[s.html!.concept!] } : {}),
+        ...(!split.has(s.html!.concept!) && page.semantic?.[s.html!.concept!] ? { semantic: page.semantic[s.html!.concept!] } : {}),
         ...(Object.hasOwn(page.tools ?? {}, s.html!.concept!) ? { tool: page.tools![s.html!.concept!] } : {}),
       },
       sources: quotedSources(s.html!.body).map((id) => ({ attachmentId: id })),

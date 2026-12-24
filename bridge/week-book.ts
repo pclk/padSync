@@ -212,7 +212,7 @@ export class CourseBooks {
           book, matches, concepts: o.concepts, lines, agent: o.agent, label: o.label, progress: o.progress, outcome: o.outcome, cacheOnly: o.cacheOnly,
           load: (key) => saved.read(join(folder, `${key}.json`)),
           save: (key, value) => saved.write(join(folder, `${key}.json`), value as object),
-          again: o.parts === "again",
+          again: o.parts === "again", previous: out.parts,
           ...(o.parts ? { earlier: () => newest(folder, saved) } : {}),
         });
         picks = got.picks;
@@ -234,10 +234,10 @@ export class CourseBooks {
       const cut = await this.#checked(found, picks.map((pick) => ({ pick, images: partBoxes(pick.from, lines, drawings), answers: partBoxes(pick.answers ?? [], lines, drawings) })), lines, saved, o);
       if (o.estimate) continue;
       const planned = picks.flatMap((p, i) => {
-        const { images, answers, beyond, left } = cut[i];
+        const { images, answers, answered, beyond, left } = cut[i];
         // Its pages are under "Book pages": better there, whole, than here in pieces.
         if (left) { this.#warn(`${o.label} · ${p.concept} · source note · “${p.title}” from the textbook (${printed(book, p.from.map((x) => x.page))}) is only under Book pages: ${left}`); return []; }
-        return [{ p, beyond, images: specs(images, p.kind === "proof" || p.kind === "extra" || !!beyond), answers: specs(answers, true) }];
+        return [{ p, beyond, answered, answerPages:answers.map(a=>a.page), images: specs(images, p.kind === "proof" || p.kind === "extra" || !!beyond), answers: specs(answers, true) }];
       });
       o.progress?.(`${o.label}: textbook pictures`);
       const pictures = new Map([
@@ -246,7 +246,7 @@ export class CourseBooks {
       ]);
       const src = (x: { spec: string; hidden: boolean }) => pictures.get(`${x.hidden ? "f" : "o"}${x.spec}`);
       const shown = (list: { spec: string; hidden: boolean }[]) => list.map(src).filter((v): v is string => !!v);
-      for (const { p, beyond, images, answers } of planned) {
+      for (const { p, beyond, images, answers, answered, answerPages } of planned) {
         const made = shown(images);
         if (!made.length) continue;
         const back = shown(answers);
@@ -255,7 +255,7 @@ export class CourseBooks {
           id: `book-${createHash("sha256").update(JSON.stringify([s.id, p.from])).digest("hex").slice(0, 12)}`,
           kind: p.kind, title: p.title, ...(beyond ? { beyond } : {}), ...(p.why ? { why: p.why } : {}), cite: `${bookName(book.name)}${/^\d/.test(p.section) ? `, §${p.section}` : ""}, ${printed(book, p.from.map((x) => x.page))}`,
           where: printed(book, p.from.map((x) => x.page)), page: p.from[0].page, sourceId: s.id, images: made,
-          ...(back.length ? { answers: { images: back, where: `${bookName(book.name)}, ${printed(book, p.answers!.map((x) => x.page))}` } } : {}),
+          ...(back.length && back.length===answers.length ? { answers: { images: back, where: `${bookName(book.name)}, ${printed(book, answerPages)}`, answered } } : {}),
         });
         out.parts.set(p.concept, list);
       }

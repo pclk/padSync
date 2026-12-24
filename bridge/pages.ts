@@ -17,7 +17,7 @@ import type { Block, Composed, ForYou, Said, WeekComposed } from "./compose.ts";
 import type { SourceClass } from "./sources.ts";
 import { ROLE_LABELS, type ConceptReport, type CoverageRole, type WeekReport } from "./report.ts";
 import type { BookPartKind } from "./textbook.ts";
-import { POINTS_AT_PICTURE, selfContained } from "./self-contained.ts";
+import { needsPicture, POINTS_AT_PICTURE, selfContained } from "./self-contained.ts";
 import { fenceParts, proseOnly } from "./code-fences.ts";
 import { esc, h, joined, mark, semanticOf, toHtml, type Attrs, type ClaimRole, type Child, type PageEl, type PageNode, type PageSemantic } from "./page-tree.ts";
 
@@ -49,6 +49,8 @@ export interface PageUnit {
   image?: string;
   /** Whole page offered to the study writer. Never an extracted answer. */
   visual?: "question" | "answer" | "page";
+  /** Numbered headings read directly from the original slide. */
+  resultLabels?: string[];
   /** The page couldn't be read reliably: its picture is shown instead of the text. */
   originalPage?: boolean;
   /** Where the clip plays in Lectern: /watch/<module>/<id>?t=…, as data-watch (pages can't link out;
@@ -76,7 +78,7 @@ export interface BookPart {
   sourceId: string;
   images: string[];
   /** Practice: the answers printed at the back. */
-  answers?: { images: string[]; where: string };
+  answers?: { images: string[]; where: string; answered?: number[] };
   /** Practice on something the lesson doesn't teach: folded, and named as extra. */
   beyond?: true;
 }
@@ -426,11 +428,12 @@ const original = (u: PageUnit) => mark(
 function picture(u: PageUnit, folded = false, cls = "fig") {
   const shown = img(u, u.title || u.quote || `From ${plainCite(u)}`, folded);
   if (!shown && !u.quote) return "";
-  const caption = [u.title ?? "", u.quote ? `“${u.quote.replace(/\s+/g, " ")}”` : ""].filter(Boolean).join(" · ");
+  const title = u.title || (cls === "fig" ? u.resultLabels?.join(" · ") : "");
+  const caption = [title, u.quote ? `“${u.quote.replace(/\s+/g, " ")}”` : ""].filter(Boolean).join(" · ");
   return mark(
     h("figure", { class: cls, "data-source": u.sourceId, "data-unit": u.id, "data-source-page": u.page },
       "\n", shown, "\n",
-      h("figcaption", null, u.title ? [h("b", null, esc(u.title)), " · "] : "", u.quote ? `“${esc(u.quote.replace(/\s+/g, " "))}” · ` : "", cite(u)),
+      h("figcaption", null, title ? [h("b", null, esc(title)), " · "] : "", u.quote ? `“${esc(u.quote.replace(/\s+/g, " "))}” · ` : "", cite(u)),
       "\n"),
     { k: "figure", unit: u.id, source: u.sourceId, cite: plainCite(u), caption },
   );
@@ -475,6 +478,9 @@ interface Shown {
   pictures: boolean;
   /** Drawings an older padSync has no room for (PageContext.drawings). */
   leftOut?: Set<Block>;
+  /** An explanatory picture must not answer a prediction before the student tries. */
+  foldPictures?: boolean;
+  labelled?: Set<string>;
 }
 
 const newShown = (placed: Iterable<string>, pictures: boolean): Shown => ({ placed: new Set(placed), cut: new Set(), seen: new Set(), pictures });
@@ -495,7 +501,7 @@ function evidence(cited: PageUnit[], text: string, st: Shown | undefined) {
   const before: PageNode[] = [], named: PageUnit[] = [];
   const files = new Map<string, PageUnit[]>();
   // With a drawing from one of them in sight, or many pages to choose from, none is opened for the words.
-  const points = POINTS_AT_PICTURE.test(text) && !cited.some((u) => st.cut.has(u.id)) && cited.filter((u) => u.image && u.visual !== "answer").length <= 2;
+  const points = !st.foldPictures && POINTS_AT_PICTURE.test(text) && !cited.some((u) => st.cut.has(u.id)) && cited.filter((u) => u.image && u.visual !== "answer").length <= 2;
   for (const u of cited) {
     if (st.placed.has(u.id) || st.seen.has(u.id)) {
       named.push(u);
@@ -524,7 +530,18 @@ function written(claimed: Said, units: Map<string, PageUnit> | undefined, cls: s
   const s = { ...claimed, text: selfContained(claimed.text) };
   if (!s.text) return "";
   const cited = s.cite.map((id) => units?.get(id)).filter((u): u is PageUnit => !!u);
-  const refs = [...new Set(cited.map(plainCite))];
+  // A source label belongs to the slide, even when the writer combined two
+  // results or omitted their numbers. Never title generated working with it.
+  const labels: string[] = [];
+  if (role === "say" && !s.origin && st && !HEADING_ONLY.test(s.text)) {
+    const labelled = st.labelled ??= new Set();
+    for (const u of cited) if (u.resultLabels?.length && !labelled.has(u.id)) {
+      labelled.add(u.id);
+      const absent = u.resultLabels.filter(name => !s.text.includes(name));
+      if (absent.length) labels.push(absent.join(", ") + (u.page ? " · p. " + u.page : ""));
+    }
+  }
+  const refs = [...new Set([...cited.map(plainCite), ...labels])];
   const sources = [...new Set(cited.map((u) => u.sourceId))];
   // A heading by itself leaves its sources to the sentence under it.
   const { before, after, named } = HEADING_ONLY.test(s.text) ? { before: [], after: [], named: [] } : evidence(cited, proseOnly(s.text), st);
@@ -534,7 +551,7 @@ function written(claimed: Said, units: Map<string, PageUnit> | undefined, cls: s
   const where = named.length ? `<span class="refs">${citeList(named).map(esc).join("; ")}</span>` : "";
   const html = !where ? body : body.endsWith("</p>") ? `${body.slice(0, -4)} ${where}</p>` : `${body}<p>${where}</p>`;
   const claim = mark(
-    h("div", { class: cls }, label, by ? h("p", { class: "label by" }, by) : "", html),
+    h("div", { class: cls }, label, labels.length ? h("p", {class:"cite"}, esc(labels.join(" · "))) : "", by ? h("p", { class: "label by" }, by) : "", html),
     { k: "claim", role, text: by ? `${by} · ${s.text}` : s.text, sources, units: cited.map((u) => u.id), refs },
   );
   const wrap = (el: PageEl) => sources.reduce<PageEl>((x, id) => h("div", { "data-source": id }, x), el);
@@ -559,7 +576,7 @@ function block(b: Block, ctx: PageContext, st?: Shown): PageNode {
   const u = (id: string) => ctx.byId?.get(id);
   switch (b.t) {
     case "say":
-      if (b.question && b.origin) return recall(b.question, b, ctx, st, "say", { tag: "AI practice" });
+      if (b.question && b.origin) return recall(b.question, b, ctx, st, "say", { tag: b.origin === "generated" ? "AI practice" : "Practice from sources" });
       return written(b, ctx.byId, "ai", "say", undefined, st);
     case "pitfall":
       return written(b, ctx.byId, "ai pitfall", "pitfall", label("Watch out"), st);
@@ -591,7 +608,11 @@ function alsoNeeds(units: PageUnit[], self: string, tree: Map<string, ConceptNod
   return [ids.length ? line("Also uses", ids) : "", related.length ? line("Related", related) : ""];
 }
 
-const weekTitle = (ctx: PageContext) => (ctx.week ? `Week ${ctx.week}` : "Unscheduled") + (ctx.weekInfo?.label ? ` · ${ctx.weekInfo.label}` : "");
+function weekTitle(ctx: PageContext) {
+  const groups = [...new Set(ctx.concepts.flatMap(c => c.parent ? ctx.tree.get(c.parent)?.label ?? [] : []))];
+  const name = ctx.weekInfo?.label || (ctx.week && groups.length <= 2 ? groups.join(" and ") : "");
+  return (ctx.week ? `Week ${ctx.week}` : "Unscheduled") + (name ? " · " + name : "");
+}
 
 const byPastYear = (a: PageUnit, b: PageUnit) => Number(!!b.pastYear) - Number(!!a.pastYear) || byPriority(a, b);
 
@@ -638,10 +659,11 @@ const BOOK_LABEL: Record<BookPartKind, string> = {
 function bookPart(p: BookPart): PageNode {
   const folded = p.kind === "proof" || p.kind === "extra" || !!p.beyond;
   const pics = (images: string[], alt: string, hidden: boolean) => joined(images.map((src) => image(src, alt, hidden)), "\n");
+  const answerTitle = p.answers?.answered?.length ? "Printed answers for " + p.answers.answered.join(", ") : "Selected printed answers";
   const answers = p.answers?.images.length
-    ? mark(h("details", { class: "solution" }, h("summary", null, "Answers"), pics(p.answers.images, `Answers: ${p.title}`, true), h("p", { class: "cite" }, esc(p.answers.where))),
-      { k: "disclosure", role: "answer", summary: "Answers", open: false })
-    : p.kind === "practice" ? h("p", { class: "why", "data-frame": true }, "The book prints no answers to these.") : "";
+    ? mark(h("details", { class: "solution" }, h("summary", null, esc(answerTitle)), pics(p.answers.images, `Answers: ${p.title}`, true), h("p", { class: "cite" }, esc(p.answers.where))),
+      { k: "disclosure", role: "answer", summary: answerTitle, open: false })
+    : p.kind === "practice" ? h("p", { class: "why", "data-frame": true }, "No printed answer attached.") : "";
   const inside: Child[] = [
     p.why ? h("p", { class: "why", "data-frame": true }, inline(p.why)) : "",
     pics(p.images, p.title, folded), h("p", { class: "cite" }, esc(p.cite)), answers];
@@ -710,7 +732,7 @@ function writtenSection(c: ConceptNode, w: Composed, ctx: PageContext): Child[] 
     ...(r.flexible ? [readingHeading(r.title,r.topics)] : []),
     ...r.body.map(b=>block(b,ctx,st)),
   ]) : w.body.map((b) => block(b, ctx, st));
-  if (!body.length && w.coveredBy && w.preview) body.push(written(w.preview,ctx.byId,"ai lead","lead",undefined,st));
+  if (w.sharedExcerpt) body.push(written(w.sharedExcerpt,ctx.byId,"ai","say",undefined,st));
   const report = ctx.report?.concepts.find((r) => r.concept === c.id);
   const { node: gap, units: gapUnits } = gapNode(report, ctx, new Set([...st.placed, ...st.seen]));
   // What the model wasn't shown, and what it chose not to show: nothing is lost, it's folded away.
@@ -735,11 +757,11 @@ function writtenSection(c: ConceptNode, w: Composed, ctx: PageContext): Child[] 
     joined(body, "\n"),
     "\n", sharedHeadings(w),
     "\n", gap,
-    "\n", bookNode(c.id, ctx),
     "\n",
     checks.length ? [h3("Check yourself"), "\n", joined(checks, "\n")] : "",
     "\n",
     problems.length ? [h3("Problems"), "\n", joined(problems.map((u) => problem(u, pictures, false, undefined, false, w.hints?.[u.id])), "\n")] : "",
+    "\n", bookNode(c.id, ctx),
     "\n",
     moreFold(more, st.pictures),
   ];
@@ -887,7 +909,10 @@ function madeNode(r: ConceptReport | undefined): PageNode {
   if (!r) return "";
   const notes: string[] = [];
   const summary: string[] = [];
-  if (r.written) {
+  if (r.sharedWith?.length) {
+    summary.push("shared reading");
+    notes.push("The full explanation is shared with " + r.sharedWith.map(esc).join(", ") + ".");
+  } else if (r.written) {
     summary.push(`from ${plural(r.sources, "source")}`);
     notes.push(`Written by AI from ${plural(r.sources, "of your sources", "of your sources")}${r.problems ? ` and ${plural(r.problems, "problem")}` : ""}. Citations were matched to the sources.${r.rewritten ? " Written again for what students who read it still found hard." : ""}`);
     if (r.rest) notes.push(`${plural(r.rest, "source")} more ${r.rest === 1 ? "was" : "were"} not given to the AI (it sees at most 36 per concept); ${r.rest === 1 ? "it is" : "they are"} under <i>More from your sources</i>.`);
@@ -912,10 +937,11 @@ export const madeBlock = (r: ConceptReport | undefined) => toHtml(madeNode(r));
 function weekMadeNode(r: WeekReport | undefined): PageNode {
   if (!r) return "";
   const written = r.concepts.filter((c) => c.written).length;
+  const shared = r.concepts.filter(c => c.sharedWith?.length).length;
   const notes = ["AI wrote this summary from the previews of the concepts below, each shown with the source it rests on."];
   if (r.rejected.length) notes.push(`The check rejected ${plural(r.rejected.length, "sentence")} of this summary, left out here.`);
   for (const b of r.book ?? []) notes.push(`From ${b.name}: ${b.sections.join(", ")}, matched to this week by what your files share with it. All ${plural(b.pages, "page")} of it are in the Lesson${b.parts ? `, and ${plural(b.parts, "part")} AI picked from them` : ""}, as printed.`);
-  return madeDetails(`How this page was made · ${written} of ${plural(r.concepts.length, "concept")} written${r.rejected.length ? ` · ${plural(r.rejected.length, "sentence")} rejected` : ""}`, notes);
+  return madeDetails(`How this page was made · ${written} of ${plural(r.concepts.length, "concept")} written${shared ? " · " + shared + " covered jointly" : ""}${r.rejected.length ? ` · ${plural(r.rejected.length, "sentence")} rejected` : ""}`, notes);
 }
 
 export const weekMadeBlock = (r: WeekReport | undefined) => toHtml(weekMadeNode(r));
@@ -1019,7 +1045,6 @@ function gist(passages: PageUnit[]) {
   return [...passages].sort((a, b) => Number(isClip(a)) - Number(isClip(b)) || Number(OUTSIDE.test(a.sourcePath)) - Number(OUTSIDE.test(b.sourcePath)) || a.quote.length - b.quote.length).find((u) => u.quote.length >= 40) ?? passages[0];
 }
 
-const trim = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
 /**
  * The week's concepts as a map: what they build on (left) and the week's own (right), with a line
@@ -1035,23 +1060,41 @@ function conceptMapNode(ctx: PageContext): PageNode {
   const y = (i: number) => 14 + i * row;
   const depth = (c: ConceptNode) => c.id.split(".").length - Math.min(...right.map((r) => r.id.split(".").length));
   const edges: string[] = [];
+  const usesEarlier = new Map<string, string[]>();
   const at = new Map(right.map((c, i) => [c.id, i]));
   for (const [i, c] of right.entries()) {
     const uses = new Set((ctx.units.get(c.id) ?? []).filter((u) => u.concepts[0] === c.id).flatMap((u) => u.concepts.slice(1)));
-    for (const [j, l] of left.entries()) if (uses.has(l.id) || relatedTo(c.id, ctx.tree).includes(l.id)) edges.push(`<path d="M${xl + bw} ${y(j) + 10} C${xl + bw + 20} ${y(j) + 10}, ${xr - 20} ${y(i) + 10}, ${xr + depth(c) * 12} ${y(i) + 10}" class="edge"/>`);
+    for (const [j, l] of left.entries()) if (uses.has(l.id) || relatedTo(c.id, ctx.tree).includes(l.id)) {
+      usesEarlier.set(c.id, [...usesEarlier.get(c.id) ?? [], l.label]);
+      edges.push(`<path d="M${xl + bw} ${y(j) + 10} C${xl + bw + 20} ${y(j) + 10}, ${xr - 20} ${y(i) + 10}, ${xr + depth(c) * 12} ${y(i) + 10}" class="edge"/>`);
+    }
     if (c.parent && at.has(c.parent)) {
       const p = at.get(c.parent)!;
       edges.push(`<path d="M${xr + depth(right[p]) * 12 + 6} ${y(p) + 20} V${y(i) + 10} H${xr + depth(c) * 12}" class="tree"/>`);
     }
   }
-  const box = (c: ConceptNode, x: number, i: number, cls: string) => `<g class="${cls}"><rect x="${x}" y="${y(i)}" width="${bw - (x - (cls === "here" ? xr : xl))}" height="20" rx="5"/><text x="${x + 7}" y="${y(i) + 14}">${esc(trim(`${c.id} ${c.label}`, 44))}</text></g>`;
+  const name = (c: ConceptNode) => c.id + " " + c.label;
+  const map = { k: "conceptMap" as const, here: right.map(name), before: left.map(name) };
+  if (!edges.length || [...map.here,...map.before].some(label=>label.length>44)) {
+    const groups = new Map<string, Child[]>();
+    for (const c of right) {
+      const group = c.parent && !at.has(c.parent) ? ctx.tree.get(c.parent)?.label : undefined;
+      const heading = group || "This week";
+      const previous = usesEarlier.get(c.id);
+      if (!groups.has(heading)) groups.set(heading, []);
+      groups.get(heading)!.push(h("li",null,esc(name(c)), previous ? h("small",null," · builds on ",esc(previous.join(", "))) : ""));
+    }
+    return mark(h("figure",{class:"map","data-frame":true},[...groups].map(([label,items])=>
+      [h("b",null,esc(label)),h("ul",null,items)])),map);
+  }
+  const box = (c: ConceptNode, x: number, i: number, cls: string) => `<g class="${cls}"><rect x="${x}" y="${y(i)}" width="${bw - (x - (cls === "here" ? xr : xl))}" height="20" rx="5"/><text x="${x + 7}" y="${y(i) + 14}">${esc(name(c))}</text></g>`;
   // The drawing stays one piece of markup: SVG's paths and boxes mean nothing apart.
   const svg = `<svg viewBox="0 0 ${w} ${h0}" width="${w}" role="img" aria-label="How this week's concepts connect">
 <style>.map rect{fill:#fff;stroke:#c8d0da}.here rect{fill:#eef4ff;stroke:#2f6fdf}.map text{font:12px ui-sans-serif,system-ui,sans-serif;fill:#1d232b}.edge{fill:none;stroke:#9aa5b1;stroke-width:1.2}.tree{fill:none;stroke:#2f6fdf;stroke-width:1}</style>
 ${edges.join("")}${left.map((c, i) => box(c, xl, i, "before")).join("")}${right.map((c, i) => box(c, xr + depth(c) * 12, i, "here")).join("")}
 </svg>`;
-  return mark(h("figure", { class: "map", "data-frame": true }, svg, h("figcaption", null, `${left.length ? "Left: earlier concepts this week builds on. " : ""}Right: this week's concepts.`)),
-    { k: "conceptMap", here: right.map((c) => `${c.id} ${c.label}`), before: left.map((c) => `${c.id} ${c.label}`) });
+  return mark(h("figure", { class: "map", "data-frame": true }, svg, h("figcaption", null, left.length
+    ? "Left: earlier concepts this week builds on. Right: this week's concepts." : "This week's concepts.")),map);
 }
 
 export const conceptMap = (ctx: PageContext) => toHtml(conceptMapNode(ctx));
@@ -1061,7 +1104,7 @@ const GUESS = "Write your guess on the pad, then check it.";
 /** A question to commit to an answer for, before the lecture, with its answer folded under it. */
 function predict(p: Said & { q: string }, ctx: PageContext, st: Shown): PageNode {
   const cited = p.cite.map((id) => ctx.byId?.get(id)).filter((u): u is PageUnit => !!u && u.visual !== "answer");
-  const asks = POINTS_AT_PICTURE.test(proseOnly(p.q)) ? evidence(cited, p.q, st).before : [];
+  const asks = needsPicture(proseOnly(p.q)) ? evidence(cited, p.q, newShown([],st.pictures)).before : [];
   return mark(
     h("div", { class: "predict" }, frame("p", { class: "label", "data-frame": true }, "Guess before the lecture", "Guess before the lecture"),
       asks.length ? joined(asks, "\n") : "", questionText(p.q), frame("p", { class: "slot", "data-frame": true }, GUESS, GUESS),
@@ -1075,11 +1118,20 @@ function predict(p: Said & { q: string }, ctx: PageContext, st: Shown): PageNode
  */
 function quickNode(order: ConceptNode[], ctx: PageContext): Child[] {
   const topics = new Map<string, (Said & { q: string })[]>();
+  const week = ctx.writing?.week;
+  const weight = (id: string) => (week?.oneIdea?.cite.includes(id) ? 4 : 0)
+    + (week?.why?.cite.includes(id) ? 2 : 0) + (ctx.priority?.get(id)?.level === "high" ? 1 : 0);
+  const seen = new Set<string>();
   let total = 0;
-  for (const c of order) {
+  for (const c of [...order].sort((a,b)=>weight(b.id)-weight(a.id))) {
     const w = ctx.writing?.composed.get(c.id);
     const root = c.id.split(".")[0];
-    const qs = w ? guessesOf(w) : [];
+    const qs = w ? guessesOf(w).filter(g=>{
+      const key = g.q.trim().replace(/\s+/g," ");
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    }) : [];
     total += qs.length;
     topics.set(root, [...(topics.get(root) ?? []), ...qs]);
   }
@@ -1124,11 +1176,13 @@ export function overviewPage(ctx: PageContext) {
     const st = newShown([], pictures);
     const w = ctx.writing?.composed.get(c.id);
     const level = ctx.priority?.get(c.id)?.level;
-    const flagText = "High priority: important in the course, examined soon, and not yet known well";
-    const flag = level === "high" ? [frame("p", { class: "tag-line", "data-frame": true }, flagText, h("span", { class: "tag pri" }, "High priority"), " important in the course, examined soon, and not yet known well"), "\n"] : "";
+    const flag = level === "high" ? [frame("p", { class: "tag-line", "data-frame": true }, "High priority", h("span", { class: "tag pri" }, "High priority")), "\n"] : "";
+    // A prediction shows its own necessary givens. A reused illustration
+    // may include the answer, even when all of the writer's text is safe.
+    st.foldPictures = !!w && guessesOf(w).length > 0;
     // Figures first: up to two from the course's files, else a key frame from the lecture.
-    const figs = !pictures ? [] : [...units.filter((u) => u.kind === "figure" && u.image && !u.visual)].sort(byPriority).slice(0, w ? 1 : 2);
-    const frameUnit = !pictures || figs.length ? undefined : units.find((u) => isClip(u) && u.image);
+    const figs = !pictures || st.foldPictures ? [] : [...units.filter((u) => u.kind === "figure" && u.image && !u.visual)].sort(byPriority).slice(0, w ? 1 : 2);
+    const frameUnit = !pictures || st.foldPictures || figs.length ? undefined : units.find((u) => isClip(u) && u.image);
     const keyFrame = frameUnit
       ? mark(h("figure", { class: "fig", "data-source": frameUnit.sourceId, "data-unit": frameUnit.id, "data-source-page": frameUnit.page },
         img(frameUnit, `The lecture at ${clock(frameUnit.t!)}`),
@@ -1138,7 +1192,7 @@ export function overviewPage(ctx: PageContext) {
       : "";
     if (w && (w.preview || w.prequestion || w.watch || w.coveredBy || w.readings?.some(r=>r.watch))) {
       // Without a figure of its own, the first drawing its explanation uses.
-      const drawn = !pictures || figs.length || frameUnit ? undefined : w.body.find((b) => b.t === "show" && !!ctx.byId?.get(b.id)?.visual && !!ctx.byId.get(b.id)!.image);
+      const drawn = !pictures || st.foldPictures || figs.length || frameUnit ? undefined : w.body.find((b) => b.t === "show" && !!ctx.byId?.get(b.id)?.visual && !!ctx.byId.get(b.id)!.image);
       const from = drawn?.t === "show" ? ctx.byId?.get(drawn.id) : undefined;
       for (const u of [...figs, ...(frameUnit ? [frameUnit] : [])]) st.placed.add(u.id);
       if (drawn && from) (cutout(drawn, ctx) ? st.cut : st.placed).add(from.id);

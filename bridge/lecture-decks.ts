@@ -108,7 +108,7 @@ export function readingOrder(readings: Reading[]) {
 }
 
 /** Collect the checked readings for display. Only the approved topics leave the bridge as pad IDs. */
-export function withLectures(regular: Map<string,Composed>, readings: Reading[]) {
+export function withLectures(regular: Map<string,Composed>, readings: Reading[], byId: Map<string,PageUnit>) {
   if (!readings.length) return regular;
   const grouped = readingOrder(readings.filter(r => r.body.length || r.preview || r.prequestion || r.recall.length));
   const out = new Map<string,Composed>();
@@ -137,8 +137,25 @@ export function withLectures(regular: Map<string,Composed>, readings: Reading[])
     // A concept covered entirely alongside another one keeps its own pad for notes,
     // questions and book material, without printing the whole explanation twice.
     const w = out.get(id);
-    const preview = readings.find(r=>r.topics.includes(id) && r.preview)?.preview;
-    out.set(id, w ? {...w,coveredBy} : {concept:id,body:[],problems:[],recall:[],coveredBy,preview});
+    if (w) {
+      out.set(id, {...w,coveredBy});
+      continue;
+    }
+    // A joint heading isn't itself evidence. Use only text tied to a slide
+    // filed under this topic. Keep the complete explanation on its original pad.
+    const joint = readings.filter(r=>r.topics.includes(id));
+    const own = (cite: string[]) => byId.get(cite[0])?.concepts[0] === id;
+    const statements = joint.flatMap(r=>r.body).filter(b=>
+      b.t==="say" && !b.origin && !b.question && own(b.cite));
+    const excerpt = statements.find(b=>b.t==="say" && /^#{1,6}\s/.test(b.text)) ?? statements[0];
+    const check = joint.flatMap(r=>r.recall).find(q=>own(q.cite));
+    if (check) for (const {owner} of coveredBy) {
+      const full = out.get(owner);
+      if (full) full.recall = full.recall.filter(q=>q!==check);
+    }
+    out.set(id, {concept:id,body:[],problems:[],recall:[],coveredBy,
+      ...(excerpt?.t==="say" ? {sharedExcerpt:excerpt} : {}),
+      ...(check ? {prequestion:check} : {})});
   }
   return out;
 }

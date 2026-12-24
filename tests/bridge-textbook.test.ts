@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import type { PipelineSource } from "../bridge/pipeline";
-import { bookName, bookSections, boxesFor, checkPicks, figuresOf, isBook, matchSections, maybeBook, partBoxes, printedNumbers, type Line, type Outline, type Rect } from "../bridge/textbook";
+import { bookName, bookSections, boxesFor, checkPicks, featuredPicks, figuresOf, isBook, matchSections, maybeBook, partBoxes, printedNumbers, type BookPick, type Line, type Outline, type Rect } from "../bridge/textbook";
 import { keptWriting } from "../bridge/kept";
 import { referencePage } from "../bridge/pages";
 import { CourseBooks, type BookTools } from "../bridge/week-book";
@@ -98,6 +98,18 @@ const line = (t: string, y: number, x0 = 0.1, x1 = 0.9): Line => ({ t, x0, y0: y
 const linesOf = () => Array.from({ length: 10 }, (_, i) => line(`line ${i} of the page`, 0.1 + i * 0.05));
 
 describe("what the model picked", () => {
+  it("limits the merged 4 + 2 + 3 picks and gives a later answered exercise a place", () => {
+    const batches = [4,2,3].flatMap((n,i)=>Array.from({length:n},(_,j):BookPick=>({
+      concept:"C3.5",kind:"explanation",title:"Part "+j,section:"2."+i,from:[{page:i,a:j,b:j}],
+    })));
+    const last = batches.at(-1)!;
+    last.kind="practice";
+    last.answers=[{page:99,a:1,b:2}];
+    const other = {...last,concept:"C3.8"};
+    expect(featuredPicks([...batches,other])).toEqual([...batches.slice(0,3),last,other]);
+    expect(featuredPicks(batches,new Map([["C3.5",{length:3}]]))).toEqual([last]);
+  });
+
   const given = { concepts: new Set(["C1", "C2"]), sections: book.sections, lines: new Map([[15, linesOf()], [18, linesOf()], [192, linesOf()]]) };
 
   it("keeps only lines, pages and concepts it was given", () => {

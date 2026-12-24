@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -85,6 +85,63 @@ it("writes independent lectures, retains notebook IDs and reuses checked results
   expect(writes()).toHaveLength(2);
   await writeWeek({...o,notes:{C2:"Use my variable names."}});
   expect(writes().map(t=>t.images?.length)).toEqual([25,16,16]);
+});
+
+it("keeps a joint method findable on its own pad on a fresh run, a rebuild and a rewrite", async()=>{
+  const paired = [{id:"C5.11",label:"Inverse algorithm"},{id:"C5.12",label:"Solving a system"}];
+  const pages = slides("Chapter3",2,paired.map(t=>t.id));
+  pages[1].concepts = ["C5.12"];
+  pages[1].resultLabels = ["Theorem 3.3.5"];
+  const agent = vi.fn(async(task:Parameters<AgentTask>[0])=>{
+    if(task.phase==="summary") return {};
+    expect(JSON.parse(String(task.files["pages.json"]))[1].resultLabels).toEqual(["Theorem 3.3.5"]);
+    expect(task.prompt(".")).toContain("Keep printed result labels");
+    return {R1:{title:"Inverting and solving",concepts:paired.map(c=>c.id),
+      body:[say("Reduce the augmented matrix."),say("### Solving\n\nMultiply on the left by the inverse.","s2")],
+      preview:{text:"One shared preview.",cite:["s1"]},
+      recall:[{q:"How do we solve it?",a:"Multiply by the inverse on the left.",cite:["s2"]}]}};
+  });
+  const o = {...await options(agent),concepts:paired,tree:new Map(paired.map(c=>[c.id,c])),
+    units:(id:string)=>pages.filter(p=>p.concepts.includes(id)),lectures:await lectureDecks("LinAlg",paired,pages,title)};
+  for(const update of [{},{cacheOnly:true},{rewrite:true}]) {
+    const writing = await writeWeek({...o,...update});
+    expect(writing.concepts[1]).toMatchObject({written:false,sharedWith:["C5.11"]});
+    expect(writing.composed.get("C5.11")?.recall).toHaveLength(0);
+    expect(writing.composed.get("C5.12")?.sharedExcerpt?.cite).toEqual([pages[1].id]);
+    const ctx = {writing,tree:o.tree,concepts:paired,units:new Map(paired.map(t=>[t.id,o.units(t.id)])),byId:new Map(pages.map(p=>[p.id,p])),course:"LinAlg",week:3};
+    const ref = referencePage(ctx);
+    expect(ref.sections[1].semantic.text).toContain("Multiply on the left by the inverse");
+    expect(ref.sections[1].semantic.text).toContain("How do we solve it?");
+    expect(overviewPage(ctx).sections.at(-1)?.semantic.text).not.toContain("One shared preview");
+  }
+  expect(agent.mock.calls.filter(([t])=>t.phase==="write")).toHaveLength(2);
+});
+
+it("checks short counterexamples in old lecture caches once without rewriting either deck",async()=>{
+  const o = await options(async task=>task.phase==="summary" ? {} : task.images?.length===25 ? algebra : technical);
+  await writeWeek(o);
+  const dir = join(cacheDir,"compose");
+  for (const file of (await readdir(dir)).filter(s=>s.startsWith("lecture-"))) {
+    const saved = JSON.parse(await readFile(join(dir,file),"utf8"));
+    if(!saved.readings[0].flexible) continue;
+    delete saved.checkedArguments;
+    saved.readings[0].body.push({...practice,cite:[vectors[2].id],question:"True or false?",text:"No single row operation changes both diagonal entries."});
+    await writeFile(join(dir,file),JSON.stringify(saved));
+  }
+  const agent = vi.fn(async(task:Parameters<AgentTask>[0])=>{
+    expect(task.phase).toBe("check");
+    const {claims}=JSON.parse(String(task.files["claims.json"]));
+    expect(claims).toHaveLength(1);
+    return {reject:[{key:claims[0].key,why:"A swap does."}]};
+  });
+  await writeWeek({...o,agent,cacheOnly:true});
+  expect(agent).not.toHaveBeenCalled();
+  for(let i=0;i<2;i++){
+    const w = await writeWeek({...o,agent});
+    expect(JSON.stringify(w.composed.get("C1.1")?.body)).not.toContain("No single");
+    expect(w.composed.get("C1.1")?.report?.rejected[0]?.why).toBe("A swap does.");
+  }
+  expect(agent).toHaveBeenCalledOnce();
 });
 
 it("drops failed claims and dependent summaries, and retries when the check could not run",async()=>{

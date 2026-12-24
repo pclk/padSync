@@ -26,6 +26,12 @@ const weekOf = (id: string) => weeks[id] ?? 0;
 describe("a week's topics", () => {
   const scope = weekScope(TREE, 1, weekOf, new Set());
 
+  it("takes only known earlier topics as new prerequisites", () => {
+    const answer = {topics:[{label:"Inverses",group:"Matrices",buildsOn:["C1.2","C1.2","C999","C3.1"]}]};
+    const result = applyWeekTopics(answer,TREE,weekScope(TREE,2,weekOf,new Set()),2,[],new Set(["C1.2"]));
+    expect(result.concepts.find(c=>c.label==="Inverses")?.related).toEqual(["C1.2"]);
+  });
+
   it("may change the week's own topics and the undated ones beside them, never another week's", () => {
     expect(scope.map((c) => c.id)).toEqual(["C1", "C1.1", "C1.2", "C2", "C2.1", "C2.1.1", "C2.2"]);
     // An undated group the week's files were never filed under is left alone.

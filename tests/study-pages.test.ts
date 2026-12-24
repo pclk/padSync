@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { appendBlocks, checkComposed, composePrompt, evidenceFor, forYouPrompt, text, wholeText, writeWeek, type Composed } from "../bridge/compose";
-import { cutParts, headings, slideTitle } from "../bridge/parts";
+import { cutParts, headings, slideResults, slideTitle } from "../bridge/parts";
 import { cutKey, inline, markdown, overviewPage, paragraphs, referencePage, type PageContext, type PageUnit } from "../bridge/pages";
 import { conceptReport } from "../bridge/report";
 import { BREAKDOWN_VERSION, runPipeline, writeJson, type AgentTask, type PipelineSource } from "../bridge/pipeline";
@@ -200,7 +200,7 @@ describe("the writing's Markdown", () => {
       prequestion: { q: first, ...said("Only when x is small.", "u1") },
     }), [slide(1)]);
     const { html } = referencePage(ctx);
-    expect(html).toContain('<div class="q"><span class="tag">AI practice</span> <p>What is <code>a</code> now?</p><pre><code>' + code + "</code></pre></div>");
+    expect(html).toContain('<div class="q"><span class="tag">Practice from sources</span> <p>What is <code>a</code> now?</p><pre><code>' + code + "</code></pre></div>");
     expect(html).toMatch(/<summary>Hint<\/summary>[\s\S]*?<pre><code>whos<\/code><\/pre>[\s\S]*?<summary>Answer<\/summary>[\s\S]*?<pre><code>a = 2<\/code><\/pre>/);
     for (const page of [html, overviewPage(ctx).html]) {
       expect(page).toContain("<pre><code>if x &lt; 2:\n\tprint('**x**')</code></pre><p>What prints?</p>");
@@ -268,6 +268,29 @@ it("ends a long line to watch for at a sentence, not mid-word", () => {
 });
 
 describe("drawings from whole pages", () => {
+  it("recovers printed numbers from cited slides when the cached writer used a descriptive heading", () => {
+    const resultLabels = slideResults("Inverse\nTheorem 3.2.7 (Inverse formula)\nUse Theorem 3.2.8.\nDefinition 3.2.9\nTheorem 3.2.7");
+    expect(resultLabels).toEqual(["Theorem 3.2.7","Definition 3.2.9"]);
+    const c = written([{t:"say",...said("### The formula\n\nThe determinant must be nonzero.","u23")}]);
+    const ctx = context(c,[slide(23,{resultLabels})]);
+    const lesson = referencePage(ctx);
+    expect(lesson.html).toContain("Theorem 3.2.7, Definition 3.2.9 · p. 23");
+    expect(lesson.sections[0].semantic.text).toContain("Theorem 3.2.7");
+    expect(lesson.html).not.toContain("3.2.8");
+    expect(referencePage({...ctx,pictures:false}).html).toContain("Theorem 3.2.7");
+  });
+
+  it("keeps an explanatory slide out of sight before a guess and avoids ungrounded urgency", () => {
+    const c = written([{t:"show",id:"u3"}],{preview:said("The diagram compares lines.","u3"),
+      prequestion:{q:"How many intersections can two lines have?",...said("None, one or infinitely many.","u3")}});
+    const ctx = context(c,[slide(3)],{priority:new Map([["C1",{rank:1,level:"high"}]])});
+    const overview = overviewPage(ctx);
+    expect(overview.html).toContain("High priority");
+    expect(overview.html).not.toMatch(/examined soon|not yet known well/);
+    expect(overview.html.replace(/<details\b[\s\S]*?<\/details>/g,"")).not.toMatch(/<img|infinitely many/);
+    expect(referencePage(ctx).html).toContain("<img");
+  });
+
   const ev = evidenceFor(topic, [slide(7), slide(8), slide(9, { visual: "answer" })], tree);
   const idOf = (page: number) => [...ev.ids].find(([, u]) => u.page === page)![0];
   const check = (body: unknown[], teaching: "learning" | undefined = "learning") => checkComposed({ body }, "C1", ev, [], teaching).body;
@@ -387,6 +410,22 @@ describe("the Overview on a day without time for it", () => {
 
   it("is left out when the week has no more than that to guess", () => {
     expect(page([["C1", written([], { prequestion: guess("V1?") })]])).not.toContain("Short on time?");
+  });
+
+  it("prefers the central idea and a different lecture, and lists full topic names without a graph", () => {
+    const long = "Characterizations of invertibility and row equivalence";
+    const rows = [{...topic,id:"C1.1",parent:"C1"},{...topic,id:"C1.2",parent:"C1",label:long},
+      {...topic,id:"C1.3",parent:"C1"},{id:"C2.1",parent:"C2",label:"Indexing"}];
+    const ctx = context(written([]),[slide(1)],{concepts:rows});
+    ctx.writing!.week = {oneIdea:said("Invertibility","C1.2"),why:said("Solve systems","C1.3")};
+    ctx.writing!.composed = new Map(rows.map(c=>[c.id,written([],{prequestion:guess("Guess "+c.id)})]));
+    const {html} = overviewPage(ctx);
+    const quick = html.slice(html.indexOf("Short on time?"),html.indexOf('<figure class="map"'));
+    expect(quick).toMatch(/Guess C1\.2[\s\S]*Guess C2\.1[\s\S]*Guess C1\.3/);
+    expect(quick).not.toContain("Guess C1.1");
+    const mapStart = html.indexOf('<figure class="map"');
+    expect(html.slice(mapStart,html.indexOf("</figure>",mapStart))).toContain(long);
+    expect(html).not.toContain("Right: this week's concepts");
   });
 });
 

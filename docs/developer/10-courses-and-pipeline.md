@@ -257,7 +257,10 @@ have a place. A page mainly about another week's topic isn't moved into this wee
 its topics, select its files and choose **Reprocess**.
 **Approve only** uses no AI tokens. **Approve and rewrite Week N** asks for
 confirmation before saving the topics and starting file processing. The topics
-stay approved even if that run stops.
+stay approved even if that run stops. The app sends the approved week's files through
+normal processing with the course's teaching mode, assessment, instructions and budgets.
+The explicit file list skips automatic file selection. When proposing topics, the model
+can link a topic to up to two existing topics confirmed to be in earlier weeks.
 
 ## Step 2: processing the files
 
@@ -927,7 +930,10 @@ lecture in the same week can use different layouts.
 - For maths, the writer chooses headings, order and which approved concepts
   each section covers. A concept can appear under several headings. Each
   heading appears once on a relevant concept's pad. Other tagged concepts
-  point back to it. When a topic returns and has no other suitable pad, its
+  point back to it. For a topic taught entirely under another heading, its pad
+  can show an excerpt and a self-check that cite its own slides. The report
+  counts it as covered jointly. A heading alone can't close a gap in the evidence.
+  When a topic returns and has no other suitable pad, its
   sections stay together. The approved IDs still anchor ink and study history.
 - MATLAB and other technical references keep the supplied concept headings.
   Other recognised decks default to this layout. Question sheets, solutions
@@ -937,7 +943,12 @@ Each finished lecture is saved on its own, even when another call in the week fa
 to some weeks doesn't write from another week's pages, even those filed under one of its topics. That
 page's own week teaches it.
 
-The weekly summary draws on the assembled previews. Other material can share
+The writer receives printed result numbers from readable slides. The Lesson also
+shows these labels with the cited source when the writer omits them, including on
+a rebuild of saved writing. The bridge skips OCR text and protected sources when
+extracting numbers.
+
+The weekly summary draws on the assembled previews and asks for a task from each lecture. Other material can share
 a call across up to seven concepts within the evidence budget. A single fresh
 batch outside the lecture path can include the summary in the same call.
 
@@ -952,7 +963,7 @@ batch outside the lecture path can include the summary in the same call.
    with a hidden answer and a line about what to watch for. In Balanced and Learning-first each
    exercise on a course question sheet still gets its own solution. A hint, when supplied,
    opens separately from the answer. The reviewer rejects a hint only if it is false.
-   Both derived and original AI practice questions keep the prompt visible and
+   *Practice from sources* and *AI practice* both keep the question visible and
    the working folded. Neither supplies a grading key. The writer's valid recall
    questions survive both section parsing and joining long sections.
 
@@ -994,7 +1005,10 @@ batch outside the lecture path can include the summary in the same call.
 
    In the same two modes, `bridge/reasoning-review.ts` looks for proof arguments,
    implicit and higher derivatives, case or domain changes and long chains of
-   equalities. These rules can miss arguments or flag a routine one. The reviewer
+   equalities. Short true/false arguments and counterexamples also qualify.
+   The next ordinary processing run checks newly eligible arguments in saved
+   lectures without rewriting them. A cache-only rebuild makes no such call.
+   These rules can miss arguments or flag a routine one. The reviewer
    reworks the selected claims from the stated givens and checks individual
    steps, including proof hypotheses and exceptions. The bridge batches text
    separately from required image checks so a text-only reviewer can check
@@ -1072,9 +1086,15 @@ What the pages contain:
 | | **Lesson** (`cs1231s/w05/reference`) | **Overview** (`cs1231s/w05/overview`) |
 | --- | --- | --- |
 | Top | A key: shaded blocks are sources word for word; plain text is the AI's, with the slide or passage it rests on under it; amber blocks are the textbook | *Week N at a glance*: summary, why it matters, *Short on time?* (three questions to guess, in weeks with more than three), a map of the week's concepts and the earlier ones they build on, one refresh question per earlier concept, and the week's biggest past-paper question, not to try yet |
-| Per concept | The blended explanation (lecture clips with their key frame and a ▶ that plays it in the Lecture tab), *From the book*, *Check yourself* (answers folded), *Problems* with folded solutions, *More from your sources*, *Also uses* | The preview, a figure, key frame or drawing, *Guess before the lecture* with *Check your guess* under it, *Watch for in the lecture*, *Your questions* |
+| Per concept | The blended explanation (lecture clips with their key frame and a ▶ that plays it in the Lecture tab), *Check yourself* (answers folded), *Problems* with folded solutions, *From the book*, *More from your sources*, *Also uses* | The preview, a figure, key frame or drawing, *Guess before the lecture* with *Check your guess* under it, *Watch for in the lecture*, *Your questions* |
 | Last section | **Consolidation and Review** (`review-wNN`): the week's idea, how concepts connect, what past papers ask, *Can you do these now?* with each question in its drop-down, a problem from each earlier concept, and the week's book pages that belong to no single concept | — |
 | Solutions | Checked source solutions can become grading keys. Practice derivations remain labelled separately. | — |
+
+*Short on time?* favours questions about the week's key idea, rationale and
+high-priority topics, rotating across groups. A map with no connections or long
+labels becomes a list with the full topic names and earlier links. A prediction
+shows a picture when needed for the question and skips automatic illustrations
+that might give away the answer.
 
 Every picture of a week is on its pages: there is no size to fit (see *Nothing to look up*, below).
 Only an app that still needs pictures inside the page has a limit. There a section keeps four
@@ -1123,7 +1143,8 @@ isn't saved without it: the job reports it and can be tried again.
 
 A picture in sight is a JPEG up to 1,100 pixels wide, because the page's printed PDF can keep a
 JPEG as it is. One that starts in a drop-down is a smaller WebP. A section over 2 MB continues in
-another (`C1~2`) that sits right after it.
+another (`C1~2`) that sits right after it. Each piece gets searchable text
+from its own content.
 
 ### The textbook
 
@@ -1147,7 +1168,9 @@ folder. Nobody files it under a week or types a page range (`bridge/week-book.ts
    row of a matrix), what each concept's section already covers and works through, and what the
    writer said the course's own files don't give. It fills those gaps first, and names the lines worth
    having: a definition the slides skip, a proof they only state, a worked example, exercises with
-   the answers printed at the back. The choice is cached.
+   the answers printed at the back. The choice is cached. Across all batches and
+   books at most four selections are featured per concept, favouring variety
+   and practice with answers. The full matched pages remain available.
 5. **Showing them.** Code crops those lines out of the book's own pages. Nothing is retyped, so a
    scan's garbled formulas never reach your notes. A scan's text can miss an equation or a drawing
    altogether, so the model can't name it. Where a part runs on to the next page or column, the crop
@@ -1168,7 +1191,9 @@ folder. Nobody files it under a week or types a page range (`bridge/week-book.ts
    The new cutting is looked at again, twice at most. A part that still isn't whole is left out with
    a source note, because its pages are under **Book pages** anyway. The answer is kept by the chosen
    lines' boxes, so making the pages again asks nothing. If no model can look, the page shows the
-   cuttings as code made them and the run says so.
+   cuttings as code made them and the run says so. The check compares exercises
+   with their printed keys. Only numbers visible in both are listed. If a mismatch
+   persists after recutting, the practice stays without that key.
 
 They go under **From the book**, in amber blocks apart from the course's material. Definitions,
 explanations, examples and practice are in sight. Proofs and extras are folded. So is practice on

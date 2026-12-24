@@ -11,6 +11,7 @@ import type { BookConcept, BookPick, Box, Line } from "./textbook.ts";
 
 /** Bumped when the look-over changes, so kept answers are asked for again. */
 const CHECK_VERSION = 1;
+const ANSWER_CHECK_VERSION = 2;
 /** Parts looked over in a call, a sheet each; and sent back to be cut again, with their pages. */
 const LOOKED = 12;
 const RECUT = 4;
@@ -22,6 +23,8 @@ const SIDE = 2;
 /** Its pictures and its answers' pictures, as boxes on the book's pages. */
 export interface Cutting { images: Box[]; answers: Box[] }
 export interface Checked extends Cutting {
+  /** Exercise numbers visible in both the final question and answer images. */
+  answered?: number[];
   /** Practice on something the lesson doesn't teach. */
   beyond?: true;
   /** Why it isn't shown: it couldn't be cut whole. */
@@ -38,7 +41,7 @@ export interface CuttingTools {
 }
 
 type Problem = { picture: string; kind: string; what: string };
-const KINDS = ["cut", "missing", "repeat", "stray", "order"];
+const KINDS = ["cut", "missing", "repeat", "stray", "order", "mismatch"];
 /** What a student can't make up for. The rest is untidy, not wrong. */
 const BROKEN = new Set(["cut", "missing"]);
 
@@ -48,7 +51,7 @@ const words = (v: unknown, n: number) => (typeof v === "string" ? v.replace(/\s+
 const boxOf = (b: Box) => [b.x0, b.y0, b.x1, b.y1].map((v) => Math.round(v * 1000) / 1000);
 
 export const cuttingsKey = (book: string, parts: (Cutting & { pick: BookPick })[]) =>
-  createHash("sha256").update(JSON.stringify([CHECK_VERSION, book, parts.map((p) => [p.pick.concept, p.pick.kind, p.pick.title, p.images, p.answers])])).digest("hex").slice(0, 32);
+  createHash("sha256").update(JSON.stringify([parts.some(p=>p.answers.length) ? ANSWER_CHECK_VERSION : CHECK_VERSION, book, parts.map((p) => [p.pick.concept, p.pick.kind, p.pick.title, p.images, p.answers])])).digest("hex").slice(0, 32);
 
 export function lookPrompt(file: string) {
   return [
@@ -60,6 +63,8 @@ export function lookPrompt(file: string) {
     "- `repeat`: it shows what another picture of the same part already shows.",
     "- `stray`: it has pieces of something else: half of the next column, the end of the exercise above, answers to exercises that aren't in the part. A heading, a note or figure in the margin, a page number or one whole neighbouring exercise is fine. A picture of nothing but a heading is stray.",
     "- `order`: the pictures are in the wrong order.",
+    "For practice with answer images, list the individual exercise numbers actually visible in `exercises` and `answers` as integer arrays. Ignore ranges in instructions. Some exercises have no printed key. Never fill in missing numbers.",
+    "- `mismatch`: an answer image belongs to a different exercise, section or subpart, or its unknowns conflict with the question. Compare givens even when the numbers agree. Name the affected answer picture.",
     "Print that is only faint or skewed is not a problem. Don't judge whether the part was a good choice.",
     "`beyond`: true for a `practice` part when its exercises are about an application or a method that `taught` doesn't teach, so a student preparing for this course's exam could skip them. Harder exercises on what is taught are not beyond.",
     'Write `out/looked.json`: `{"parts":{"p1":{},"p2":{"problems":[{"picture":"2","kind":"repeat","what":"shows Exercise 19 again"}],"beyond":true}},"reject":[]}`, with every part named once and an empty object when it is fine.',
@@ -110,7 +115,7 @@ export async function checkCuttings(o: {
   progress?: (s: string) => void;
   outcome?: StepOutcome;
 }): Promise<Checked[]> {
-  const parts = o.parts.map((p, i) => ({ id: `p${i + 1}`, pick: p.pick, images: p.images, answers: p.answers, problems: [] as Problem[], beyond: false, refused: "" }));
+  const parts = o.parts.map((p, i) => ({ id: `p${i + 1}`, pick: p.pick, images: p.images, answers: p.answers, answered: [] as number[], problems: [] as Problem[], beyond: false, refused: "" }));
   type Part = (typeof parts)[number];
   const concept = new Map(o.concepts.map((c) => [c.id, c]));
   const about = (p: Part) => ({ part: p.id, kind: p.pick.kind, title: p.pick.title, ...(p.pick.why ? { why: p.pick.why } : {}), topic: concept.get(p.pick.concept)?.label ?? p.pick.concept });
@@ -132,7 +137,13 @@ export async function checkCuttings(o: {
     const lines: string[] = [];
     for (const p of some.filter((p) => p.id in got)) {
       const said = row(got[p.id]);
+      const numbers = (v:unknown) => list(v).filter((n):n is number=>typeof n==="number" && Number.isSafeInteger(n) && n>0 && n<10000);
+      const exercises = new Set(numbers(said.exercises));
+      const answers = numbers(said.answers);
+      p.answered = [...new Set(answers.filter(n=>exercises.has(n)))].slice(0,30);
       p.problems = list(said.problems).map(row).flatMap((x) => (KINDS.includes(String(x.kind)) ? [{ picture: words(x.picture, 4), kind: String(x.kind), what: words(x.what, 200) }] : []));
+      if (p.answers.length && exercises.size && answers.length && !p.answered.length && !p.problems.some(x=>x.kind==="mismatch"))
+        p.problems.push({picture:"A1",kind:"mismatch",what:"No printed answer number matches any exercise shown."});
       if (p.pick.kind === "practice" && said.beyond === true) p.beyond = true;
       if (p.problems.length) lines.push(`- **${p.pick.concept} ${p.pick.title}**: ${p.problems.map((x) => `${x.kind} (${x.what})`).join("; ")}`);
     }
@@ -190,6 +201,7 @@ export async function checkCuttings(o: {
   }
   return parts.map((p): Checked => {
     const broken = p.problems.find((x) => BROKEN.has(x.kind));
-    return { images: p.images, answers: p.answers, ...(p.beyond ? { beyond: true as const } : {}), ...(broken ? { left: p.refused || broken.what || "it couldn't be cut whole" } : {}) };
+    const answers = p.problems.some(x=>x.kind==="mismatch") ? [] : p.answers;
+    return { images: p.images, answers, ...(answers.length && p.answered.length ? {answered:p.answered} : {}), ...(p.beyond ? { beyond: true as const } : {}), ...(broken ? { left: p.refused || broken.what || "it couldn't be cut whole" } : {}) };
   });
 }

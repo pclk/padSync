@@ -19,7 +19,7 @@
 import { callPool, readSources } from "./source-queue.ts";
 import { addressedParts, resolveSpan, spanPrompt, type Span } from "./source-spans.ts";
 import { changedPassages, type ChangedPassage } from "./evidence.ts";
-import { slideTitle } from "./parts.ts";
+import { slideResults, slideTitle } from "./parts.ts";
 import { lectureClips, mapPassages, nearbySources, topicLeaves, visualTopics, protectedSource, protectedText, type Inspect, type ReadPage } from "./source-library.ts";
 import { lectureDecks } from "./lecture-decks.ts";
 import { teachingReviewer, cachedComposed, writeForYou, writeWeek, type Composed, type ForYou, type StudyOpen, type WeekWriting } from "./compose.ts";
@@ -1294,6 +1294,9 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     const scope = weekScope(req.concepts, week, weekOf, evidence);
     const inScope = new Set(scope.map((c) => c.id));
     const row = ({ id, label, parent }: Concept) => ({ id, label, ...(parent ? { parent } : {}) });
+    const elsewhere = req.concepts.filter(c => !inScope.has(c.id) && c.id.includes("."))
+      .map(c => ({id:c.id, label:c.label, week:weekOf(c.id)}));
+    const earlier = new Set(elsewhere.filter(c => c.week > 0 && c.week < week).map(c => c.id));
     const previous = req.note && Array.isArray(req.previous) ? req.previous.filter((c) => c && CONCEPT_ID_RE.test(c.id)).slice(0, 60).map((c) => c.label) : [];
     const label = `Work out Week ${week}'s topics`;
     deps.progress(label);
@@ -1302,7 +1305,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
       files: {
         "week.txt": outline.join("\n\n"),
         "topics.json": JSON.stringify({ current: scope.filter((c) => c.id.includes(".") || !scope.some((x) => x.parent === c.id)).map(row),
-          groups: req.concepts.filter((c) => !c.id.includes(".")).map(row), elsewhere: req.concepts.filter((c) => !inScope.has(c.id) && c.id.includes(".")).map((c) => c.label) }),
+          groups: req.concepts.filter((c) => !c.id.includes(".")).map(row), elsewhere }),
         ...(problems ? { "previous.json": JSON.stringify(last) } : previous.length ? { "previous.json": JSON.stringify(previous) } : {}),
       },
       prompt: (dir) => topicsPrompt(dir, week, { note: str(req.note, 1000), previous: !problems && previous.length > 0, assessment: str(req.assessment, 600) })
@@ -1315,7 +1318,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
       const left = topicProblems(again, decks);
       if (again && left.slides <= problems.slides) { raw = again; problems = left; }
     }
-    const { concepts, added, reorganised } = applyWeekTopics(raw, req.concepts, scope, week, Object.keys(req.retired ?? {}));
+    const { concepts, added, reorganised } = applyWeekTopics(raw, req.concepts, scope, week, Object.keys(req.retired ?? {}), earlier);
     if (problems.missing.length) reorganised.missing = problems.missing;
     result.proposal = { concepts: sortConcepts(concepts), weeks: req.weeks, added, reorganised };
     deps.outcome?.(label, [`**Proposed** ${reorganised.topics.length} topics for Week ${week}, in place of ${Object.keys(reorganised.replaced).length}:`, "",
@@ -2329,7 +2332,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
   // readings. Load each slide deck's search hints at most once.
   const weekOf = (id: string) => conceptWeek(id, byId);
   let nearby = new Map<string, PageUnit[]>();
-  if (teaching && req.commentary !== false && !req.plainFirst && !req.studio && req.concepts.some(c => c.parent)) {
+  if (teaching && req.commentary !== false && !req.plainFirst && !req.studio) {
     const candidates: PageUnit[] = [];
     const hints = new Map<string, string>();
     const slides = new Map<PipelineSource, PageUnit[]>();
@@ -2346,9 +2349,15 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     }
     for (const [s, pages] of slides) {
       const text = await cachedText(s);
-      for (const u of pages) hints.set(u.id, text?.pages[u.page! - 1]?.slice(0, 1200) ?? "");
+      for (const u of pages) {
+        const page = text?.pages[u.page! - 1] ?? "";
+        hints.set(u.id, page.slice(0, 1200));
+        if (s.class !== "readable" || protectedSource(s.path) || text?.ocr?.includes(u.page!)) continue;
+        const labels = slideResults(page);
+        if (labels.length) u.resultLabels = labels;
+      }
     }
-    nearby = nearbySources(req.concepts, candidates, weekOf, hints);
+    if (req.concepts.some(c => c.parent)) nearby = nearbySources(req.concepts, candidates, weekOf, hints);
   }
   // Nearby prose gives the writer context. Only the checked unit can be
   // cited. A problem never gains hidden solution text from the page.
@@ -2595,7 +2604,8 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     // Close local availability gaps, never an orchestrator's substantive gap.
     if (teaching && writing && result.coverage) {
       const used = new Set([...writing.composed.values()].filter(c=>c.body.some(b=>
-        "cite" in b && b.cite.some(id=>unitById.get(id)?.visual))).map(c=>c.concept));
+        "cite" in b && b.cite.some(id=>unitById.get(id)?.visual)) ||
+        c.sharedExcerpt?.cite.some(id=>unitById.get(id)?.visual)).map(c=>c.concept));
       result.coverage.gaps = result.coverage.gaps.filter(g=>g.missing!=="No checked source material" || !used.has(g.topic));
     }
     if (writing?.stale?.length) (result.staleWeeks ??= []).push(week);

@@ -10,8 +10,14 @@ const derivative = /\b(?:implicit(?:ly)? differentiat\w*|differentiat\w* implici
 const variablePower = /[a-z)]\s*\^\s*\{?[a-z](?![a-z])/i;
 const domainChange = /\b(?:squar(?:e|ing) both sides|extraneous (?:roots?|solutions?)|divid(?:e|ing) (?:both sides )?by [a-z]\b|(?:improper|principal value) integral|radius of convergence|interchange (?:the )?(?:limit|sum|integral))\b|\\begin\{cases\}/i;
 
+/** A one-line counterexample can have a valid conclusion and a false reason. */
+export function shortArgument({ text, question, origin }: Argument) {
+  return !!(question || origin) && /\b(?:true\s*(?:or|\/)\s*false|counter[- ]?example|no single)\b/i.test(text);
+}
+
 export function reasoningRisk({ text, question, origin, proofSource }: Argument): Reasoning | undefined {
   const work = question ? text.slice(question.length) : text;
+  if (shortArgument({text, question, origin})) return "proof";
   const equations = work.match(/(?<![<>=!])=(?![=>])/g)?.length ?? 0;
   const implications = work.match(/=>|⇒|⇔|\\(?:Long)?(?:Rightarrow|implies|iff)\b/g)?.length ?? 0;
   const argument = equations || implications || /\b(?:assume|suppose|let|since|implies|then|hence|therefore|thus|because|follows|arbitrary|contradict\w*)\b/i.test(work);

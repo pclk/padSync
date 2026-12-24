@@ -22,6 +22,22 @@ function setup(parts: { pick: BookPick; images: Box[]; answers: Box[] }[], repli
 }
 
 describe("looking over the textbook's cuttings", () => {
+  it("names only printed answers visible for these exercises and withholds a mismatched key", async () => {
+    const practice = {pick:pick("Row reduction","practice"),images:[box(15)],answers:[box(190)]};
+    const t = setup([practice,practice,practice],[
+      ()=>({parts:{
+        p1:{exercises:[9,10,11,12,19,20],answers:[9,11,11,19,"20",33]},
+        p2:{exercises:[27],answers:[27],problems:[{kind:"mismatch",picture:"A1",what:"Wrong number of variables"}]},
+        p3:{exercises:[28],answers:[29]},
+      }}),
+      ()=>({reject:[{key:"p2",why:"No matching key"}]}),
+    ]);
+    const [numbered,unmatched,disjoint] = await t.run();
+    expect(numbered.answered).toEqual([9,11,19]);
+    expect(unmatched).toEqual({images:practice.images,answers:[]});
+    expect(disjoint).toEqual({images:practice.images,answers:[]});
+  });
+
   it("shows a sheet per part, and leaves whole ones as they were cut", async () => {
     const parts = [{ pick: pick("A"), images: [box(15)], answers: [] }, { pick: pick("B", "practice"), images: [box(15, 0.4, 0.5), box(16)], answers: [box(190)] }];
     const t = setup(parts, [() => ({ parts: { p1: { beyond: true }, p2: { beyond: true } }, reject: [] })]);

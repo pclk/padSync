@@ -49,6 +49,7 @@ export function topicsPrompt(dir: string, week: number, o: { note?: string; prev
     "- Cover everything the slides teach, in the order they teach it. No topic for an introduction, a contents slide, discussion questions or a summary.",
     "- `slides`: the slides that teach the topic, by the file's letter in week.txt, such as {\"A\":\"15-16\"}. Discussion questions and exercises go with the topic they practise. List in `left` only slides that teach nothing: titles, contents, thanks. Every slide of every file must be in a topic or in `left`.",
     "- Name a topic as the course names it, in a few words. Don't repeat a topic from `elsewhere`.",
+    "- Optional `buildsOn` lists up to two IDs from earlier numbered weeks in `elsewhere`. Include only prerequisites used on the topic's slides. Omit it for a general resemblance.",
     "- `group`: the id of the group it goes under, or a short name for a new one if none fits.",
     "- `from`: the ids in `current` it takes over, wholly or in part. Every current topic should be taken over by the topic that now teaches it. `same` is true when a topic stays exactly as it was.",
     "- `covers`: where it is taught, in a few words (\"Chapter 1 slides 15–16\").",
@@ -100,7 +101,7 @@ export const topicsAgain = (dir: string, p: { missing: string[]; thin: string[] 
 ].join("\n");
 
 /** The model's topics as a new tree: ids given here, the week's old topics gone, everything else as it was. */
-export function applyWeekTopics(raw: unknown, tree: Concept[], scope: Concept[], week: number, retired: string[] = []): { concepts: Concept[]; reorganised: Reorganised; added: string[] } {
+export function applyWeekTopics(raw: unknown, tree: Concept[], scope: Concept[], week: number, retired: string[] = [], earlier = new Set<string>()): { concepts: Concept[]; reorganised: Reorganised; added: string[] } {
   const rows = (raw as { topics?: unknown } | null)?.topics;
   if (!Array.isArray(rows)) throw new Error("The proposed topics could not be read. Try again.");
   const inScope = new Map(scope.map((c) => [c.id, c]));
@@ -112,6 +113,7 @@ export function applyWeekTopics(raw: unknown, tree: Concept[], scope: Concept[],
     seen.add(label.toLowerCase());
     return [{ label, group: typeof x.group === "string" ? x.group.trim().slice(0, 80) : "", same: x.same === true,
       from: [...new Set(Array.isArray(x.from) ? x.from.filter((f): f is string => typeof f === "string" && inScope.has(f)) : [])],
+      buildsOn: [...new Set(Array.isArray(x.buildsOn) ? x.buildsOn.filter((id): id is string => typeof id === "string" && earlier.has(id)) : [])].slice(0,2),
       covers: typeof x.covers === "string" ? x.covers.replace(/\s+/g, " ").trim().slice(0, 120) : "" }];
   }).slice(0, MOST_TOPICS);
   if (!wanted.length) throw new Error("No topics were proposed for this week. Check that its files are in the course folder.");
@@ -156,7 +158,7 @@ export function applyWeekTopics(raw: unknown, tree: Concept[], scope: Concept[],
     last.set(group.id, n);
     const id = `${group.id}.${n}`;
     if (stays) kept.add(id);
-    return { id, label: w.label, parent: group.id, from: w.from, ...(w.covers ? { covers: w.covers } : {}) };
+    return { id, label: w.label, parent: group.id, from: w.from, ...(w.covers ? { covers: w.covers } : {}), ...(w.buildsOn.length ? {related:w.buildsOn} : {}) };
   });
 
   const gone = scope.filter((c) => !kept.has(c.id) && !groups.has(c.id));
@@ -177,7 +179,7 @@ export function applyWeekTopics(raw: unknown, tree: Concept[], scope: Concept[],
   }
   for (const t of topics) {
     const was = scope.filter((c) => t.from.includes(c.id));
-    const related = moved(was.flatMap((c) => c.related ?? []), t.id);
+    const related = moved([...was.flatMap((c) => c.related ?? []), ...t.related ?? []], t.id);
     byId.set(t.id, { id: t.id, label: t.label, parent: t.parent, week, ...(related.length ? { related } : {}) });
   }
   // A group taught only this week belongs to it, so a slide about all of it has a place.

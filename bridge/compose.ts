@@ -11,7 +11,7 @@ import { basename, join } from "node:path";
 import type { TeachingMode } from "./course-workflow.ts";
 import type { InkRun } from "./handwriting.ts";
 import { retrieve, toolGuide, type Inspect, type ReadPage } from "./source-library.ts";
-import { reasoningRisk, type Reasoning } from "./reasoning-review.ts";
+import { reasoningRisk, shortArgument, type Reasoning } from "./reasoning-review.ts";
 import { formulaTokens } from "./math-pages.ts";
 import { shingleCache, shingleOverlap } from "./pairs.ts";
 import { byPriority, type PageUnit } from "./pages.ts";
@@ -66,6 +66,8 @@ export interface Composed {
   /** Display headings inside this stable notebook anchor, in the lecture writer's order. */
   readings?: Reading[];
   coveredBy?: { title: string; owner: string }[];
+  /** A checked excerpt from a joint reading, on the other topic's pad. */
+  sharedExcerpt?: Said;
   concept: string;
   report?: WriteReport;
   body: Block[];
@@ -216,7 +218,10 @@ export function composePrompt(file: string, mode?: TeachingMode, summary=false, 
     ...(lecture ? [lecture === "flexible"
       ? "Choose the section boundaries, titles and reading order. A section can cover multiple concepts and a concept can occur in several sections. Index each section with the applicable supplied IDs."
       : "Use one section per supported concept in the supplied order. Use its approved ID as the key and its label as the heading.",
-      "Cover the supplied lecture. All concepts share the same source IDs in pages.json. Other lectures are written separately."] : []),
+      "Cover the supplied lecture. All concepts share the same source IDs in pages.json. Other lectures are written separately.",
+      "Keep printed result labels (resultLabels in pages.json) beside their statements and cite the defining slide. Preserve hypotheses. Never invent or renumber results.",
+      "Give a separately taught method its own reading. When combining topics, cite each topic's slides on the explanation and recall question for that topic.",
+      "Write prediction questions that stand on their own without a solution diagram. Do not rely on a drawing from the Lesson."] : []),
     "Use reader_feedback for the student's preferences and requests when provided.",
     ...(assessment ? ["The assessment field describes how this student is assessed, in their own words."] : []),
     ...(mode === "learning" ? ["The student selected Learning-first (more original examples)."] : []),
@@ -266,6 +271,7 @@ export function weekPrompt(file: string) {
     '- `summary` {"text","cite"} covers the week and connections between concepts.',
     '- `why` {"text","cite"} explains why the week matters.',
     '- `oneIdea` {"text","cite"} is the key idea shown in the review at the end of the Lesson.',
+    "Within 900 characters for summary and 500 for why, give a concrete task for each lecture, including a specific operation for a programming lecture. Connect the tasks when supported. Keep oneIdea within 300 characters.",
     "`cite` lists the concept ids whose previews support the text. Use only what the previews say. Maths in LaTeX inside \\( … \\).",
     SELF_CONTAINED,
   ].join("\n");
@@ -277,6 +283,7 @@ export function verifyPrompt(file: string, reasoning = false) {
     "For each reasoning flag independently reconstruct the result from the stated givens before comparing it with the working. Check every consequential step, domain, exceptional case, sign and final answer. Reject a correct answer with invalid working or insufficient givens.",
     "A `hint` is shown before the working. Reject its claim only if the hint states something false.",
     "For proofs, check the hypotheses, quantifiers, both directions where needed, base and induction steps, exhaustive cases and absence of circular reasoning. Try to find a counterexample.",
+    "For true/false problems test each supporting assertion separately. Try every allowed case against impossibility claims, even when the counterexample and verdict are correct.",
     "When reasoningOnly is true, evaluate the maths from the question and stated premises. Images are intentionally omitted. Empty citations are expected. Do not claim to have checked source fidelity.",
     "Otherwise also require support from the cited sources for every assertion. Reject changed conditions, invented course facts or misattributed answers. A labelled derivation or generated example must be valid and relevant but need not occur verbatim.",
     'Write `out/verdict.json`: {"accept":["key",...],"reject":[{"key":"…","why":"…"}]}. List EVERY claim key exactly once, even when all pass. Use an empty array for no rejections.',
@@ -628,6 +635,7 @@ export interface ConceptWriting {
   concept: string;
   /** False: its page shows the sources as they are, for `reason`. */
   written: boolean;
+  sharedWith?: string[];
   reason?: string;
   /** Sources the model was shown, and those it wasn't (too many) that went under "More from your sources". */
   sources: number;
@@ -836,7 +844,7 @@ async function packPages(o: Pages, tasks: { ev: Evidence }[], slides?: (readonly
     if (!bytes?.length) throw new Error("Original unavailable: "+citeOf(u));
     pages[imageName(u)] = bytes;
     manifest.push({image:imageName(u),source:citeOf(u),from:sourceKind(u),material:u.visual,
-      ...(slides ? {id,pageIndex:manifest.length+1,page:u.page,caption:await o.pageTitle?.(u)} : {})});
+      ...(slides ? {id,pageIndex:manifest.length+1,page:u.page,caption:await o.pageTitle?.(u),resultLabels:u.resultLabels} : {})});
   }
   const input = tasks.map(({ev})=>{
     if (slides || !manifest.length) return ev.json;
@@ -1054,11 +1062,12 @@ export async function writeWeek(o: {
   type Batch = typeof todo;
   type DeckJob = {
     deck: Lecture; batch: Batch; path: string; cached: boolean;
+    checkedArguments?: boolean;
     readings: Reading[]; outlines: Record<string,string>; notes: Record<string,string[]>;
     /** The file its lesson was read from or saved to. */
     from: string;
     /** What a rewrite replaces, for when it fails. */
-    before?: Pick<DeckJob,"readings"|"outlines"|"notes">;
+    before?: Pick<DeckJob,"readings"|"outlines"|"notes"|"checkedArguments">;
   };
   // A revision starts from the lesson as last saved, even under a name today's settings don't give it.
   const latest = (what: unknown) => join(o.cacheDir,"compose","latest",hash(what)+".json");
@@ -1106,9 +1115,9 @@ export async function writeWeek(o: {
     if (!saved && o.cacheOnly) missing.push(...deck.topics.map(c=>c.id));
     if (saved) for (const c of deck.topics) cachedIds.add(c.id);
     lectures.push({deck,batch,path,cached:!!saved && !o.rewrite,readings:saved?.readings??[],outlines:saved?.outlines??{},notes:saved?.notes??{},from,
-      ...(o.rewrite && saved ? {before:saved} : {})});
+      checkedArguments:saved?.checkedArguments, ...(o.rewrite && saved ? {before:saved} : {})});
   }
-  const assembled = (regular: Map<string,Composed>) => withLectures(regular,lectures.flatMap(l=>l.readings));
+  const assembled = (regular: Map<string,Composed>) => withLectures(regular,lectures.flatMap(l=>l.readings),byId);
   for (const c of o.concepts) {
     const all = o.units(c.id);
     const units = all.filter(u=>!lectureIds.has(u.id));
@@ -1429,7 +1438,11 @@ export async function writeWeek(o: {
           unfinished.add(job);
           why.set(c.id,"the lecture returned no supported section");
         }
-        o.outcome?.(label,job.readings.map(r=>"- **"+r.title+"** ("+r.topics.join(", ")+") "+blockLine(r)).join("\n"));
+        const labels = job.deck.pages.flatMap(u=>u.resultLabels ?? []).length;
+        o.outcome?.(label,[
+          `Lecture writer · ${job.deck.layout} · ${job.deck.pages.length} slides · ${labels} printed result labels supplied`,
+          ...job.readings.map(r=>"- **"+r.title+"** ("+r.topics.join(", ")+") "+blockLine(r)),
+        ].join("\n"));
         return;
       }
       if(combine && raw?.week && typeof raw.week==="object")overview=raw.week as Record<string,unknown>;
@@ -1551,10 +1564,24 @@ export async function writeWeek(o: {
 
   // The check, over everything written afresh.
   const pending = [...deckBatch.values()].filter(job=>!(unfinished.has(job) && job.before));
+  // Older lectures passed the original risk filter. Check only newly eligible
+  // arguments on the next ordinary run, without asking for a new lecture.
+  const recheck = new Map<string, string>();
+  if (!o.revise && !o.cacheOnly && !o.reviewOnly) for (const [i,job] of lectures.entries()) {
+    if (!job.cached || job.checkedArguments || !claimsOf(job.readings, {}, byId, previews).some(shortArgument)) continue;
+    // Cached and fresh decks may both have been the first call of their run.
+    for (const [j,r] of job.readings.entries()) {
+      const key = "saved" + i + "." + j;
+      recheck.set(key, r.concept);
+      r.concept = key;
+    }
+    pending.push(job);
+  }
   const toCheck = [...fresh.map(f=>f.composed), ...pending.flatMap(l=>l.readings)];
   if (toCheck.length || weekFresh) await preview(week);
   if (toCheck.length || weekFresh) {
-    const claims = claimsOf(toCheck, weekFresh ? week : {}, byId, previews);
+    const claims = claimsOf(toCheck, weekFresh ? week : {}, byId, previews)
+      .filter(c => !recheck.has(c.key.split("/")[0]) || shortArgument(c));
     const verdicts = new Map<string,string>();
     if(o.ink) await checkDerivations(claims,verdicts,o.ink);
     const review = reviewClaims(claims.filter(c => !verdicts.has(c.key)), o.teaching);
@@ -1617,10 +1644,12 @@ export async function writeWeek(o: {
     await saveSection(f.c.id, f.composed);
   }
   for (const job of pending) if (job.readings.some(r=>incomplete.has(r.concept))) unfinished.add(job);
+  for (const job of pending) for (const r of job.readings) r.concept = recheck.get(r.concept) ?? r.concept;
   restore();
   const finished = pending.filter(job => !unfinished.has(job));
   for (const job of [...finished, ...changedLectures]) {
-    await kept.write(job.path,{readings:job.readings,outlines:job.outlines,notes:job.notes},join(o.cacheDir,"compose",job.from));
+    await kept.write(job.path,{readings:job.readings,outlines:job.outlines,notes:job.notes,
+      checkedArguments:!o.revise || job.checkedArguments},join(o.cacheDir,"compose",job.from));
     job.from = basename(job.path);
   }
   for (const id of changedSections) await saveSection(id, composed.get(id)!);
@@ -1681,9 +1710,11 @@ function conceptRows(concepts: Concept[], composed: Map<string, Composed>, evs: 
     const ids = ev ? [...ev.ids.keys()] : [];
     const blocks: Record<string, number> = {};
     for (const b of w?.body ?? []) blocks[b.t] = (blocks[b.t] ?? 0) + 1;
+    const sharedWith = w?.body.length ? undefined : w?.coveredBy?.map(x => x.owner);
     return {
       concept: c.id,
-      written: !!w,
+      written: !!w && !sharedWith?.length,
+      ...(sharedWith?.length ? {sharedWith:[...new Set(sharedWith)]} : {}),
       ...(!w ? { reason: why.get(c.id) ?? "not written" } : {}),
       sources: ids.filter((id) => id.startsWith("s")).length,
       rest: ev?.rest.length ?? 0,

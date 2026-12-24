@@ -302,6 +302,25 @@ export interface BookConcept {
 const CALL_CHARS = 80_000;
 const MAX_PICKS = 4;
 
+/** Several independently ranked section batches can teach the same topic.
+ * Prefer a mix of useful kinds, then the writer's order. Keep the book's page order for display. */
+export function featuredPicks(picks: BookPick[], previous?: ReadonlyMap<string, {length:number}>) {
+  const chosen = new Set<BookPick>();
+  for (const concept of new Set(picks.map(p=>p.concept))) {
+    const own = picks.filter(p=>p.concept===concept);
+    const slots = Math.max(0, MAX_PICKS - (previous?.get(concept)?.length ?? 0));
+    const kinds = new Set<BookPartKind>();
+    for (let i=0; i<slots && own.length; i++) {
+      const score = (p: BookPick) => (p.kind==="extra" ? -4 : 0) + (kinds.has(p.kind) ? 0 : 2) + (p.answers?.length ? 1 : 0);
+      const best = own.reduce((a,b)=>score(b)>score(a) ? b : a);
+      chosen.add(best);
+      kinds.add(best.kind);
+      own.splice(own.indexOf(best),1);
+    }
+  }
+  return picks.filter(p=>chosen.has(p));
+}
+
 export function bookPrompt(file: string) {
   return [
     "You are adding a course textbook to a university student's weekly study page in padSync. The page already teaches each concept from the lecturer's own files; the book goes in separate blocks beside it. The student must never have to open the book: whatever is worth having is shown on the page, as a picture of the lines you choose.",
@@ -345,8 +364,9 @@ export function checkPicks(raw: unknown, given: { concepts: Set<string>; section
     if (!given.concepts.has(concept) || !BOOK_PART_KINDS.includes(kind) || !title || !from.length) continue;
     if (picks.filter((k) => k.concept === concept).length >= MAX_PICKS) continue;
     if (picks.some((k) => k.from.some((a) => from.some((b) => a.page === b.page && a.a <= b.b && b.a <= a.b)))) continue;
-    const answers = kind === "practice" ? spans(p.answers, true) : [];
-    picks.push({ concept, kind, title, ...(line(p.why, 220) ? { why: line(p.why, 220) } : {}), section: within(from[0].page, false)!.id, from, ...(answers.length ? { answers } : {}) });
+    const section = within(from[0].page, false)!;
+    const answers = kind === "practice" ? spans(p.answers, true).filter(a=>section.answers?.includes(a.page)) : [];
+    picks.push({ concept, kind, title, ...(line(p.why, 220) ? { why: line(p.why, 220) } : {}), section: section.id, from, ...(answers.length ? { answers } : {}) });
   }
   const pages: BookPicks["pages"] = [];
   const seen = new Set<number>();
@@ -383,6 +403,8 @@ export async function pickFromBook(o: {
    */
   earlier?: () => Promise<unknown[]>;
   again?: boolean;
+  /** Parts already featured for these topics from an earlier book. */
+  previous?: ReadonlyMap<string, {length:number}>;
 }): Promise<BookPicks & { waiting: boolean }> {
   const shown = (page: number) => (o.lines.get(page) ?? []).flatMap((l, i) => (PIECES.test(l.t) ? [`${i}: ${l.t.slice(0, 160)}`] : [])).join("\n");
   const parts = o.matches.map(({ section: s, shared }) => ({
@@ -441,7 +463,10 @@ export async function pickFromBook(o: {
     for (const p of checked.picks) if (!out.picks.some((k) => k.from.some((a) => p.from.some((b) => a.page === b.page && a.a <= b.b && b.a <= a.b)))) out.picks.push(p);
     for (const p of checked.pages) if (!out.pages.some((k) => k.page === p.page)) out.pages.push(p);
   }
-  return out;
+  const picks = featuredPicks(out.picks, o.previous);
+  if (picks.length < out.picks.length)
+    o.progress?.(o.label + ": featured " + picks.length + " of " + out.picks.length + " textbook selections across sections. All matched pages remain available.");
+  return { ...out, picks };
 }
 
 // ── The picture of some lines ───────────────────────────────────────────────────────────────

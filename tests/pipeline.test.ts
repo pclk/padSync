@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { referencePage, renderReference, type PageUnit } from "../bridge/pages";
 import { db } from "@/lib/db";
 import { htmlLecternLinks } from "@/lib/lectern";
+import { sideText } from "@/lib/html-page";
 import { applyPage, applyResult, applySummary, approveConcepts, approveLink, dismissLink, suggestedLinks, type PipelineResult } from "@/lib/pipeline";
 import { courseNotebooks, courseSources, orphans, removeSource, saveScan } from "@/lib/sources";
 import { createFolder, liveSections, newEntity, putEntities } from "@/lib/store";
@@ -130,6 +131,19 @@ describe("the pages' semantic tree (plan 4.7)", () => {
     expect(s1.data.html?.semantic?.text).toContain("> R is reflexive.\n> — notes.pdf, p. 2");
   });
 
+  it("uses only the text of each physical page when a large concept splits", async () => {
+    const p = withTree(["C5.1","C5.2"],[unit("C5.1","Final question"),unit("C5.2","Other topic")]);
+    const large = "<p>" + "x".repeat(1_100_000) + "</p>";
+    p.html = p.html.replace(/(<section [^>]*data-concept="C5\.1"[^>]*>)/, "$1"+large+large);
+    await applyPage(course,p);
+    const [nb] = await courseNotebooks(course);
+    const [first,second,other] = (await liveSections(nb.id)).map(s=>s.data.html!);
+    expect([first.concept,second.concept,other.concept]).toEqual(["C5.1","C5.1~2","C5.2"]);
+    expect(sideText(first)).not.toContain("Final question");
+    expect(sideText(second)).toContain("Final question");
+    expect(other.semantic?.text).toContain("Other topic");
+  });
+
   it("gives an older section its semantics without a preview: nothing printed moves", async () => {
     const { planCourseRefresh } = await import("@/lib/course-refresh");
     const units = [unit("C5.1", "R is reflexive.")];
@@ -161,7 +175,7 @@ describe("the week's review section", () => {
     let secs = await liveSections(nb.id);
     expect(secs.map((s) => s.data.html?.concept)).toEqual(["C5.1", "C5.2", "review-w05"]);
     const body = secs[2].data.html!.body;
-    expect(secs[2].data.title).toBe("Week 5: Consolidation & Review");
+    expect(secs[2].data.title).toBe("Week 5 · Relations: Consolidation & Review");
     expect(body).toContain("T5 Q1");
     expect(body).toContain("It builds on");
     await applyPage(course, page(["C5.1"], [unit("C5.1", "Def.")], true));

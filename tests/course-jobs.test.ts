@@ -169,6 +169,31 @@ describe("course jobs", () => {
     expect(await review()).toMatchObject({ weekProposals: [{ week: 3, previous: undefined }] });
   });
 
+  it("Approve and rewrite uses the approved week and keeps the normal writer settings and budgets", async () => {
+    const folder = await makeCourse("LinAlg"), courseId = folder.id, keys = courseKeys(courseId);
+    const course = {code:"LinAlg", assessment:"Closed book", concepts:[{id:"C1",label:"Vectors",week:1}]};
+    const slides = [1,3].map(week => newEntity<"source", SourceData>("source",courseId,"",{
+      name:"slides.pdf",path:`Week ${week}/slides.pdf`,class:"readable",origin:"folder",fingerprint:"fp"+week,
+      size:100,modifiedAt:1,state:"new",addedAt:1,seenAt:1,
+    }, "slides"+week));
+    await putEntities([{...folder,data:{...folder.data,course}}, ...slides]);
+    writeValue(keys.sourcePlan,{mode:"only",week:1,lectures:false,files:{},teaching:"learning",quality:{holdWeak:true}});
+    writeValue(keys.policy,{maxCalls:12,maxTokens:80000,instructions:"Keep numbered results."});
+    const jobId = await macMaterials({courseId,action:"weekTopics",week:3}) as string;
+    const topic = {id:"C2.1",label:"Inverses",week:3,parent:"C2"};
+    const concepts = [...course.concepts,{id:"C2",label:"Matrices",week:3},topic];
+    finish(jobId,{...proposal([]),proposal:{concepts,weeks:[],added:[topic.id],
+      reorganised:{week:3,topics:[{...topic,from:[]}],replaced:{}}}});
+    await pollCourseJobs();
+    await macMaterials({courseId,action:"approve",jobId,rewrite:true});
+    expect(posted.at(-1)?.pipeline).toMatchObject({
+      step:"process",concepts,only:["slides3"],weekScope:[3],assessment:course.assessment,teaching:"learning",
+      quality:{holdWeak:true},policy:{maxCalls:12,maxTokens:80000,instructions:"Keep numbered results."},
+      planning:{requireAll:true},commentary:true,
+    });
+    expect(stored(keys.sourcePlan).week).toBe(1);
+  });
+
   it("reviews a Mac proposal and updates only the files shown in the native sheet", async () => {
     const { id: courseId } = await makeCourse("CS3230");
     const request = { courseId, action: "process", preset: "saver" } as const;

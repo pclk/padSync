@@ -351,7 +351,7 @@ it.each(["balanced", "learning"])("sends only admitted images once and never bui
     expect(r.failed).toEqual([]);
     expect(r.inkReviews).toBeUndefined();
     const ref=r.pages.find(p=>p.kind==="reference")!;
-    expect(ref?.html).toContain("AI practice");
+    expect(ref?.html).toContain("Practice from sources");
     expect(ref.html).toContain("AI derivation");
     expect(ref.html).not.toMatch(/Bad answer|Invisible|corrupted|Insertion sort/);
     expect(ref.solutions).toEqual({});

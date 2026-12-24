@@ -8,6 +8,16 @@ export function slideTitle(text: string | undefined): string | undefined {
   return line && line.length <= 90 && /\p{L}{3}/u.test(line) && !/[=∑∫√]/.test(line) ? line : undefined;
 }
 
+/** Printed result headings only. A cross-reference in a sentence is not a new result. */
+export function slideResults(text: string) {
+  const labels = new Set<string>();
+  for (const line of text.split(/\r?\n/)) {
+    const m = /^(Theorem|Definition|Lemma|Corollary|Proposition)[ \t]+(\d{1,3}(?:\.\d{1,3}){1,3})\.?(?:\s+\([^)]*\))?$/i.exec(line.trim());
+    if (m) labels.add(m[1][0].toUpperCase() + m[1].slice(1).toLowerCase() + " " + m[2]);
+  }
+  return [...labels];
+}
+
 const CONTINUED = /[\s(–—-]*\b(?:continued|cont(?:['’]?d)?)\b\.?\)?\s*$/i;
 const plain = (title: string) => title.replace(CONTINUED, "").trim();
 
