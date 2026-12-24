@@ -1,3 +1,4 @@
+import "@/lib/rich-styles";
 import type { Root } from "react-dom/client";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
@@ -8,8 +9,11 @@ import { renderMarkdown } from "@/lib/markdown";
 import { openedFolds } from "@/lib/page-folds";
 import { sectionPaperStyle } from "@/lib/paper";
 import { buildPdf, sectionPage, type PdfPage } from "@/lib/pdf-export";
-import { liveChildren, liveSections } from "@/lib/store";
-import { PAGE_WIDTH, type ImageEntity, type SectionEntity, type StrokeEntity, type TextBoxData, type TextBoxEntity } from "@/lib/types";
+import { measureLines, setOpen } from "@/lib/fold-sheet";
+import { PageInk, setPageInk, type PageRow } from "@/lib/page-ink";
+import { foldRowId, PageOpening } from "@/lib/page-opening";
+import { liveSections, pageChildren, pageFoldRows } from "@/lib/store";
+import { PAGE_WIDTH, type FoldEntity, type ImageEntity, type SectionEntity, type StrokeEntity, type TextBoxData, type TextBoxEntity } from "@/lib/types";
 import { exportReport, type ConversionReport } from "@/lib/fidelity";
 import { Blocks, HtmlBackdrop, HtmlColumn, MarginColumn, SectionHeader } from "./SectionContent";
 
@@ -72,21 +76,29 @@ async function offscreen<T>(run: (root: Root, host: HTMLElement) => Promise<T>):
 /** Mounts one section, lets its pictures and fonts load, grows it to fit its notes, hands it to
  *  `withEl`, and unmounts it: only one section's DOM and pictures are alive at a time. */
 async function withPrinted<T>(root: Root, host: HTMLElement, s: SectionEntity, index: number, withEl: (el: HTMLElement) => Promise<T>): Promise<T> {
-  const [strokes, texts, images] = await Promise.all([
-    liveChildren<StrokeEntity>(s.id, "stroke"),
-    liveChildren<TextBoxEntity>(s.id, "textbox"),
-    liveChildren<ImageEntity>(s.id, "image"),
+  const [keptStrokes, keptTexts, keptImages, folds] = await Promise.all([
+    pageChildren<StrokeEntity>(s.id, "stroke"),
+    pageChildren<TextBoxEntity>(s.id, "textbox"),
+    pageChildren<ImageEntity>(s.id, "image"),
+    s.data.html ? pageFoldRows(s.id) : [],
   ]);
-  const inkBottom = unionBox(strokes.map(strokeBox))?.maxY ?? 0;
-  const textBottom = texts.reduce((m, t) => Math.max(m, t.data.y + 200), 0);
-  const imageBottom = images.reduce((m, t) => Math.max(m, t.data.y + t.data.h + 48), 0);
-  const minHeight = Math.ceil(Math.max(s.data.minHeight, s.data.pdf?.height ?? 0, inkBottom + 48, textBottom, imageBottom));
-  try {
+  const kept = [...keptStrokes, ...keptTexts, ...keptImages];
+  const render = (ink: PageInk) => {
+    const strokes = ink.all(keptStrokes), texts = ink.all(keptTexts), images = ink.all(keptImages);
+    const minHeight = printHeight(s, strokes, texts, images);
     flushSync(() => root.render(<PrintSection key={s.id} section={s} index={index} minHeight={minHeight} texts={texts} images={images} />));
+  };
+  try {
+    render(new PageInk(s.id, null));
     await Promise.all([...host.querySelectorAll("img")].map((img) => img.decode().catch(() => undefined)));
     await document.fonts?.ready;
     const el = host.querySelector<HTMLElement>(`[data-section-id="${CSS.escape(s.id)}"]`);
     if (!el) throw new Error(`Could not render section ${index + 1}`);
+    if (folds.length) {
+      const ink = openLines(el.querySelector<HTMLElement>(".section-content")!, s.id, folds, kept);
+      render(ink);
+      setPageInk(el, ink);
+    }
     // A long note can run past the estimate: the paper covers it.
     const notes = textBoxBottom(el);
     if (notes + 48 > el.offsetHeight) el.style.minHeight = `${Math.ceil(notes + 48)}px`;
@@ -94,6 +106,31 @@ async function withPrinted<T>(root: Root, host: HTMLElement, s: SectionEntity, i
   } finally {
     flushSync(() => root.render(null));
   }
+}
+
+/** Opens the lines of a printed page that are open in the notebook, and any with your own writing behind
+ *  them, which would otherwise be left out. */
+function openLines(content: HTMLElement, sectionId: string, folds: FoldEntity[], kept: PageRow[]): PageInk {
+  const laid = measureLines(content), written = new Set(kept.map((r) => r.parentId));
+  const rows = new Map(folds.map((r) => [r.id, { id: r.id, data: { ...r.data, open: r.data.open || written.has(r.id) } }]));
+  let opening = new PageOpening(laid.closed, laid.sheet, [...rows.values()]);
+  for (;;) {
+    const line = opening.lines().find((l) => opening.hides(l.n, written));
+    if (!line) break;
+    const id = foldRowId(sectionId, line.key);
+    rows.set(id, { id, data: { ...rows.get(id)?.data, key: line.key, open: true } });
+    opening = new PageOpening(laid.closed, laid.sheet, [...rows.values()]);
+  }
+  const open = new Set(opening.lines().filter((l) => l.open).map((l) => l.key));
+  setOpen(content, (key) => open.has(key), (key) => opening.leadOf(key));
+  return new PageInk(sectionId, opening);
+}
+
+function printHeight(s: SectionEntity, strokes: StrokeEntity[], texts: TextBoxEntity[], images: ImageEntity[]): number {
+  const inkBottom = unionBox(strokes.map(strokeBox))?.maxY ?? 0;
+  const textBottom = texts.reduce((m, t) => Math.max(m, t.data.y + 200), 0);
+  const imageBottom = images.reduce((m, t) => Math.max(m, t.data.y + t.data.h + 48), 0);
+  return Math.ceil(Math.max(s.data.minHeight, s.data.pdf?.height ?? 0, inkBottom + 48, textBottom, imageBottom));
 }
 
 const printOne = (root: Root, host: HTMLElement, s: SectionEntity, index: number) => withPrinted(root, host, s, index, (el) => sectionPage(s, el));
@@ -160,7 +197,7 @@ export async function exportCheck(sourceName: string, notebookIds: string[], hid
   for (const id of notebookIds) sections.push(...(await liveSections(id)));
   const textboxes = new Map<string, TextBoxData[]>();
   for (const s of sections) {
-    const t = await liveChildren<TextBoxEntity>(s.id, "textbox");
+    const t = await pageChildren<TextBoxEntity>(s.id, "textbox");
     if (t.length) textboxes.set(s.id, t.map((e) => e.data));
   }
   return exportReport(sourceName, sections, { hidden, textboxes });

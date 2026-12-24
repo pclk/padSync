@@ -112,6 +112,8 @@ enum PrintedContent {
     private static var heights: [String: CGFloat] = [:]
 
     static func noteContentHeight(_ art: LayoutArtifact) { heights[art.revision] = art.geometry.contentHeight }
+    /// As it shows with lines open (PadData.PageOpening).
+    static func note(height: CGFloat, for rev: String) { heights[rev] = height }
 
     static func cachedContentHeight(_ section: Entity, index: Int) -> CGFloat? {
         let rev = revision(section, index: index)

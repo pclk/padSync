@@ -373,9 +373,19 @@ final class MacStore {
 
     /// Generates an artifact locally via `ArtifactMaker` when neither local cache nor Worker has one.
     func produceArtifactIfMissing(for section: Entity, index: Int, using maker: ArtifactMaker) async -> LayoutArtifact? {
-        guard LayoutRevision.hasPrintedContent(section.data) else { return nil }
-        let rev = LayoutRevision.revision(section.data, index: index)
         if let existing = await artifact(for: section, index: index) { return existing }
+        guard LayoutRevision.hasPrintedContent(section.data) else { return nil }
+        return await produce(LayoutRevision.revision(section.data, index: index), section, index: index, using: maker, sheet: false)
+    }
+
+    /// The page's fold sheet, what its drop-downs open out of (PadData.PageOpening), likewise.
+    func produceSheetIfMissing(for section: Entity, index: Int, using maker: ArtifactMaker) async -> LayoutArtifact? {
+        let rev = FoldSheet.revision(of: LayoutRevision.revision(section.data, index: index))
+        if let existing = await LayoutArtifacts.load(rev, transport: transport) { return existing }
+        return await produce(rev, section, index: index, using: maker, sheet: true)
+    }
+
+    private func produce(_ rev: String, _ section: Entity, index: Int, using maker: ArtifactMaker, sheet: Bool) async -> LayoutArtifact? {
         let wire: JSONValue = .object([
             "id": .string(section.id),
             "kind": .string(section.kind.rawValue),
@@ -384,7 +394,7 @@ final class MacStore {
         ])
         let jsonData = wire.serialized()
         guard let text = String(data: jsonData, encoding: .utf8),
-              let made = try? await maker.make(sectionJSON: text, index: index),
+              let made = try? await maker.make(sectionJSON: text, index: index, sheet: sheet),
               let geomJSON = try? JSONValue.parse(Data(made.geometry.utf8)),
               let geom = ArtifactGeometry(json: geomJSON) else { return nil }
         let pdfBytes = made.pdfData

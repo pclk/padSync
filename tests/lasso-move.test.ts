@@ -9,7 +9,6 @@ const store = vi.hoisted(() => ({
   newEntity: (kind: string, notebookId: string, parentId: string, data: unknown) => ({ id: `s${Math.random()}`, kind, notebookId, parentId, data, hlc: "", deleted: 0, dirty: 1 }),
   logEvent: vi.fn(async () => {}),
   setDeleted: vi.fn(async () => {}),
-  moveStrokes: vi.fn(async () => {}),
 }));
 vi.mock("@/ink/render", () => ({ strokePath: vi.fn(() => ({})), seedPath: vi.fn(), paintStroke: vi.fn(), cachedPath: vi.fn() }));
 vi.mock("@/lib/store", () => store);
@@ -22,6 +21,9 @@ const box = { minX: 100, minY: 100, maxX: 140, maxY: 120 };
 const ev = (type: string, x: number, y: number, pointerType = "touch") =>
   ({ type, pointerType, button: 0, buttons: type === "pointerup" ? 0 : 1, pointerId: 7, clientX: x, clientY: y, pressure: 0.5, timeStamp: 1, preventDefault() {} }) as unknown as PointerEvent;
 
+/** Where the last save put the stroke's two points. */
+const moved = () => { const p = store.putEntities.mock.calls.at(-1)?.[0][0].data.pts; return p && [p[0], p[1], p[6], p[7]]; };
+
 async function setup() {
   const { InkController } = await import("@/ink/controller");
   const onDragging = vi.fn();
@@ -31,7 +33,7 @@ async function setup() {
 }
 
 beforeEach(() => {
-  store.moveStrokes.mockClear();
+  store.putEntities.mockClear();
   vi.stubGlobal("requestAnimationFrame", () => 1);
   vi.stubGlobal("window", { devicePixelRatio: 2, innerWidth: 100, innerHeight: 100 });
 });
@@ -45,7 +47,7 @@ describe("moving a lasso selection", () => {
     expect(onDragging).toHaveBeenCalledWith(new Set(["a"]));
     c.move(ev("pointermove", 150, 210), sec);
     c.up(ev("pointerup", 150, 210));
-    await vi.waitFor(() => expect(store.moveStrokes).toHaveBeenCalledWith([stroke], 40, 100));
+    await vi.waitFor(() => expect(moved()).toEqual([140, 200, 180, 220]));
     expect(c.selection?.box).toEqual({ minX: 140, minY: 200, maxX: 180, maxY: 220 });
     expect(c.isDrawing()).toBe(false);
   });
@@ -61,7 +63,7 @@ describe("moving a lasso selection", () => {
     c.grab(ev("pointerdown", 110, 110, "pen"), sec, { setPointerCapture() {} } as unknown as Element);
     c.move(ev("pointermove", -500, 5000, "pen"), sec);
     c.up(ev("pointerup", -500, 5000, "pen"));
-    await vi.waitFor(() => expect(store.moveStrokes).toHaveBeenCalledWith([stroke], -100, 480));
+    await vi.waitFor(() => expect(moved()).toEqual([0, 580, 40, 600]));
   });
 
   it("ignores a press when nothing is selected in that section", async () => {

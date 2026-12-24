@@ -8,7 +8,6 @@ const store = vi.hoisted(() => ({
   newEntity: (kind: string, notebookId: string, parentId: string, data: unknown) => ({ id: `n${Math.random()}`, kind, notebookId, parentId, data, hlc: "", deleted: 0, dirty: 1 }),
   logEvent: vi.fn(async () => {}),
   setDeleted: vi.fn(async () => {}),
-  moveStrokes: vi.fn(async () => {}),
 }));
 vi.mock("@/ink/render", () => ({ strokePath: vi.fn(() => ({})), seedPath: vi.fn(), paintStroke: vi.fn(), cachedPath: vi.fn() }));
 vi.mock("@/lib/store", () => store);

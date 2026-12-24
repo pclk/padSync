@@ -3,7 +3,8 @@ import { db } from "./db";
 import { cardChecks, cardRow, liveCards, newCard, parseCardChanges, saveCards } from "./cards";
 import { courseOf, courseStudy } from "./study";
 import { getThread } from "./chat-api";
-import { listNotebooks, liveChildren, liveSections } from "./store";
+import { stackedInk } from "./page-ink";
+import { listNotebooks, liveSections, pageChildren } from "./store";
 import { sectionSource } from "./export";
 import { blobToBase64 } from "./ask-bundle";
 import { paintStrokes } from "@/ink/render";
@@ -40,7 +41,7 @@ const taskText: Record<Mode,string> = {
 
 
 async function handwriting(section: SectionEntity) {
-  const strokes = await liveChildren<StrokeEntity>(section.id, "stroke");
+  const strokes = stackedInk(section.id, await pageChildren<StrokeEntity>(section.id, "stroke"));
   const box = unionBox(strokes.map(strokeBox));
   if (!box) return;
   const height = Math.max(1, box.maxY - box.minY + 32);

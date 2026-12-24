@@ -12,7 +12,7 @@ struct PageReading {
         var label: String
         var rect: CGRect?
         var header = false
-        /// What activating it does (a fold opens, a source or clip shows), when the artifact has it.
+        /// What activating it does (a fold opens, a clip shows), when the artifact has it.
         var action: ArtifactGeometry.Action?
     }
 
@@ -105,10 +105,10 @@ struct PageReading {
         case "solution":
             let summary = n["open"]?.bool == true ? "Worked solution" : "Solution"
             let action = fold(summary)
-            add("\(summary), folded. From \(s("cite"))", action?.rect, action: action)
+            add("\(summary). From \(s("cite"))", action?.rect, action: action)
         case "disclosure":
             let action = fold(s("summary"))
-            add("\(Self.spoken(s("summary"))), folded", action?.rect, action: action)
+            add(Self.spoken(s("summary")), action?.rect, action: action)
         case "question":
             let lead = s("role") == "predict" ? "Guess before the lecture" : "Question"
             add("\(lead): \(Self.spoken(s("text")))", line(starting: s("text")))

@@ -7,7 +7,8 @@ import WebKit
 ///   The panel never creates a second notebook editor.
 ///
 /// The bar stays above both. Nothing sits over the page or in its corners: Contents opens from the
-/// bar (or ⇧⌘F), and passing notes show at the foot of the page.
+/// bar (or ⇧⌘F), and passing notes show at the foot of the page. Inside a book's opened pages a second
+/// bar has their numbers and Close (NotebookBookBar).
 struct MacNotebookView: View {
     @Bindable var model: MacNotebookModel
     let store: MacStore
@@ -23,6 +24,7 @@ struct MacNotebookView: View {
     @State private var scrolling = false
     @State private var outlineFilter = ""
     @State private var showContents = false
+    @State private var reading: NotebookColumnView.Reading?
     @State private var width: CGFloat = 1000
     @AppStorage("padsync.notebook.chatWidth") private var chatWidth = 400.0
     @FocusState private var finding: Bool
@@ -114,6 +116,14 @@ struct MacNotebookView: View {
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { w in
                     paneWidth = w
                     if model.fitsWidth { model.zoom = fitZoom(w) }
+                }
+                .overlay(alignment: .top) {
+                    if let reading {
+                        NotebookBookBar(reading: reading) { y in
+                            // Its page under this bar, not behind it.
+                            visit(reading.section, offset: y - NotebookBookBar.height / model.zoom + 14, stepping: true)
+                        } close: { model.toggle(reading.line.n, on: reading.section) }
+                    }
                 }
                 .overlay(alignment: .bottom) {
                     VStack(spacing: 8) {
@@ -437,7 +447,7 @@ struct MacNotebookView: View {
                         model.column = column
                         model.editor.column = column
                         column.editor = model.editor
-                        column.foldAt = { [weak model] in model?.fold(on: $0, at: $1) }
+                        column.toggleLine = { [weak model] in model?.toggle($0, on: $1) }
                     },
                     onVisibleSectionChanged: { secId in
                         if model.remoteFollowTarget == nil && scrollTarget == nil { model.activeSectionId = secId }
@@ -448,6 +458,7 @@ struct MacNotebookView: View {
                             model.zoom = nextZoom
                         }
                     },
+                    onReading: { next in Task { reading = next } },
                     onUserScroll: { active in
                         scrolling = active
                         if active { scrollTarget = nil; pauseFollow() }

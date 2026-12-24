@@ -1,5 +1,6 @@
 import { inMacApp } from "./mac-app";
 import { hasPrintedContent, layoutRevision } from "./layout-revision";
+import { sheetRevision } from "./page-opening";
 import { listNotebooks, liveSections } from "./store";
 import type { SectionEntity } from "./types";
 import type { ArtifactGeometry } from "./artifact-geometry";
@@ -11,6 +12,9 @@ import type { ArtifactGeometry } from "./artifact-geometry";
 // app bundles (mac/PadSyncMac/Web/ArtifactMaker.swift); this loop, in the page, finds the pages
 // that have none and uploads what the app made. Write-once on the Worker: a page that already has
 // one (made by an iPad first, say) keeps it.
+//
+// A page with drop-downs has a second one, its fold sheet: the page with all of them open, which each
+// device takes what a line holds out of when it opens in the page (src/lib/page-opening.ts).
 //
 // Only in the Mac app: a browser tab has no way to make a vector PDF of a page, so in a tab this does
 // nothing and the iPad makes its own (stated in docs/developer/06-ios.md).
@@ -38,13 +42,16 @@ export async function produceArtifacts(opts: { limit?: number; notebookIds?: str
     .filter((n) => !opts.notebookIds || opts.notebookIds.includes(n.id))
     // Recently opened first: the pages someone is about to write on.
     .sort((a, b) => ((b.data as { lastOpenedAt?: number }).lastOpenedAt ?? 0) - ((a.data as { lastOpenedAt?: number }).lastOpenedAt ?? 0));
-  const todo: { section: SectionEntity; index: number; rev: string }[] = [];
+  const todo: { section: SectionEntity; index: number; rev: string; sheet?: true }[] = [];
   for (const nb of notebooks) {
     const sections = await liveSections(nb.id);
     for (const [index, section] of sections.entries()) {
       if (!hasPrintedContent(section.data)) continue;
       const rev = await layoutRevision(section.data, index);
       if (!known.has(rev)) todo.push({ section, index, rev });
+      if (!section.data.html?.body.includes("<details")) continue;
+      const sheet = await sheetRevision(rev);
+      if (!known.has(sheet)) todo.push({ section, index, rev: sheet, sheet: true });
     }
   }
   pass.checked = todo.length;
@@ -60,7 +67,7 @@ export async function produceArtifacts(opts: { limit?: number; notebookIds?: str
     if (have[t.rev]) { known.add(t.rev); pass.existing++; continue; }
     if (budget-- <= 0) break;
     try {
-      const made = (await make.postMessage({ section: { id: t.section.id, kind: "section", hlc: t.section.hlc, data: t.section.data }, index: t.index })) as { pdf: string; geometry: ArtifactGeometry } | null;
+      const made = (await make.postMessage({ section: { id: t.section.id, kind: "section", hlc: t.section.hlc, data: t.section.data }, index: t.index, ...(t.sheet ? { sheet: true } : {}) })) as { pdf: string; geometry: ArtifactGeometry } | null;
       if (!made?.pdf) { pass.failed++; continue; }
       const res = await fetch(`/api/artifacts/${t.rev}`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(made) });
       if (res.status === 201 || res.status === 409) {

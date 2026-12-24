@@ -4,8 +4,7 @@
 // asked in the Survey dialogue on any device appears without the page being made again.
 //
 // Principle 3: the slot never changes the page's height. A filled slot is one summary line in the
-// fallback's room; it opens to the list in a card over the page (page-taps.ts toggleDisclosure),
-// like every other fold, so ink beside and below it never moves. Without a record (the iPad's
+// fallback's room, and opens in the page like every other line (page-opening.ts). Without a record (the iPad's
 // snapshot renderer, an exported page) the hint stays, at the same height.
 
 import type { StudyData } from "./types";

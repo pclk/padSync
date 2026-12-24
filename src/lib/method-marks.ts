@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { askForJson, type Submit } from "./ask-job";
 import { db } from "./db";
+import { stackedInk } from "./page-ink";
+import { pageChildren } from "./store";
 import { sectionSource } from "./export";
 import { DEFAULT_LAYER, layerOf, normalizeView, notebookLayers, getLayerView } from "./layers";
 import type { NotebookData, SectionEntity, StrokeEntity, TextBoxEntity } from "./types";
@@ -61,7 +63,7 @@ export function blankGrade(sectionId: string, rubric: RubricCriterion[]): Questi
 
 /** The strokes graded: the page's active handwriting layer only (hidden attempts aren't this one). */
 export async function gradedStrokes(section: SectionEntity): Promise<StrokeEntity[]> {
-  const strokes = (await db.entities.where("[parentId+kind+deleted]").equals([section.id, "stroke", 0]).toArray()) as StrokeEntity[];
+  const strokes = stackedInk(section.id, await pageChildren<StrokeEntity>(section.id, "stroke"));
   const nb = await db.entities.get(section.notebookId);
   const layers = notebookLayers(nb?.data as NotebookData | undefined);
   if (layers.length < 2) return strokes;

@@ -1,6 +1,5 @@
 // A card the Mac's AI puts over the student's open page (bridge/harness.ts emit_page_callout, passed
-// on by the room as an ephemeral `page_callout` frame, never stored). Like a revealed answer
-// (page-taps.ts toggleDisclosure), it floats: it's appended to <body> with `position: fixed` beside
+// on by the room as an ephemeral `page_callout` frame, never stored). It floats: it's appended to <body> with `position: fixed` beside
 // the page's `[data-concept]` element, outside `.html-page`'s flow, so the page's height and
 // everything written on it stay exactly where they were. Built from text and a fetched image only:
 // no markup from the frame reaches the DOM.

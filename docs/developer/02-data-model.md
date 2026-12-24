@@ -40,7 +40,7 @@ field and editing newer rows on another device without losing it.
 creates image and text rows with UUIDs. Predictable ids let retries
 and concurrent offline creation converge on one row. Examples include
 `presence-<device>` for position, `study-<course>-<concept>` (first 100 characters) for study records,
-`<cardId>:<n>` for prompt schedules and capture-derived ids for phone photos.
+`<cardId>:<n>` for prompt schedules, `fold-<section>-<key>` for a page's drop-downs and capture-derived ids for phone photos.
 
 **Flags.** IndexedDB cannot index booleans, so `deleted` and `dirty` use `0`
 or `1` in place of `true`/`false`. Only the client stores `dirty`.
@@ -54,9 +54,10 @@ or `1` in place of `true`/`false`. Only the client stores `dirty`.
 | `notebook` | `NotebookData`: title, description, folder, source, `reading`, `layers`, `paper`, generated page `doc` id | — | Notebook or book. Regeneration matches the page id to update it in place. |
 | `folder` | `FolderData`: name, parent folder, optional `archivedAt`, optional `CourseData` (concept tree, weeks, assessments, statistics) | — | A course code turns a library folder into a course. |
 | `section` | `SectionData`: `order`, `title`, `blocks`, `template`, `minHeight`, and optional `solution`, `pdf`, `html`, `margin`, `sources`, `marks`, `timeLimitMinutes`, … | — | One page. `order` sorts a notebook's pages. |
-| `stroke` | `StrokeData`: tool, colour, size, the points, start time, input type, device, pen settings, layer, and for iPad strokes the PencilKit original | section | One line of handwriting. |
-| `textbox` | `TextBoxData`: position, width, text, font size, colour, optional voice note | section | Typed notes on a page. |
-| `image` | `ImageData` stores section-local `x`, `y`, `w`, `h` and a `src` data URL | section | A picture beneath the ink. Cropping on the Mac replaces the image bytes and updates its frame. |
+| `fold` | `FoldData`: `key` (which of the page's drop-downs), `open`, `at`, and optional `keep` and `lead` | section | A drop-down opened in its page, or closed again. Ink, text and pictures on what it holds have this row as their parent, with `y` from the top of it. |
+| `stroke` | `StrokeData`: tool, colour, size, the points, start time, input type, device, pen settings, layer, and for iPad strokes the PencilKit original | section or `fold` | One line of handwriting. |
+| `textbox` | `TextBoxData`: position, width, text, font size, colour, optional voice note | section or `fold` | Typed notes on a page. |
+| `image` | `ImageData` stores section-local `x`, `y`, `w`, `h` and a `src` data URL | section or `fold` | A picture beneath the ink. Cropping on the Mac replaces the image bytes and updates its frame. |
 | `presence` | `PresenceData`: device, `deviceKind`, the page on screen, how far into it, `at` | — | Where each device is, so the Mac can follow the iPad. Some special rows use this kind too (chat hand-off, resume points, a page the Mac asks the iPad to open). |
 | `card` | `CardData`: type, front, back, source quote, concept, tags, `status`, `suspended` | section or none | A flashcard. |
 | `cardstate` | `CardStateData`: the [[FSRS|fsrs]] scheduling state, when it is due, first and last answered | card | The schedule of one prompt of a card. |

@@ -3,7 +3,7 @@ import { PAGE_WIDTH } from "@/lib/types";
 import { MAX_BUNDLE_BYTES, pickSections, type ContextOptions, type Raster, type SectionInput, type SelectionInput } from "./context";
 import { sectionPng, type RenderOmit } from "./export";
 import { MAX_RENDER_PART, renderParts } from "./hints";
-import { db } from "./db";
+import { everOnPage } from "./store";
 import type { SectionEntity, StrokeEntity, TextBoxEntity } from "./types";
 
 // Browser half of the context bundle: reads notes, activity and renders from the local database
@@ -51,8 +51,8 @@ export async function gatherSections(sections: SectionEntity[]): Promise<Section
     sections.map(async (s) => {
       // Deleted children too: erasing ink is activity, and must invalidate a previewed render.
       const [strokes, texts] = await Promise.all([
-        db.entities.where("[parentId+kind]").equals([s.id, "stroke"]).toArray() as Promise<StrokeEntity[]>,
-        db.entities.where("[parentId+kind]").equals([s.id, "textbox"]).toArray() as Promise<TextBoxEntity[]>,
+        everOnPage<StrokeEntity>(s.id, "stroke"),
+        everOnPage<TextBoxEntity>(s.id, "textbox"),
       ]);
       // hlc strings sort as clocks and every write gets a fresh one, so the latest child stamp plus
       // the counts identifies the section's state; the wall-clock ms alone can collide.

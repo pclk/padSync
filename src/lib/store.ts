@@ -4,6 +4,7 @@ import { db, deviceId, writerId } from "./db";
 import { blankPage, withPaper, type PaperChoice } from "./paper";
 import { hlcNow, hlcObserve, hlcWall } from "./hlc";
 import { archivedFolders } from "./library";
+import { pageOf } from "./page-opening";
 import { onShelf } from "./reading";
 import { HISTORY_KINDS, keepRevisions } from "./revisions";
 import type { SectionChange } from "./roundtrip";
@@ -11,9 +12,9 @@ import { requestEditSync, requestSync } from "./sync";
 import { debugNow, recordSyncDebug, syncDebugEnabled } from "./sync-debug";
 import {
   SCREEN_HEIGHT,
-  STROKE_STRIDE,
   type Entity,
   type EntityKind,
+  type FoldEntity,
   type FolderData,
   type FolderEntity,
   type NotebookData,
@@ -21,7 +22,6 @@ import {
   type PadEvent,
   type SectionData,
   type SectionEntity,
-  type StrokeEntity,
   type TextBoxData,
   type TextBoxEntity,
 } from "./types";
@@ -133,23 +133,11 @@ export async function swapSectionOrder(a: SectionEntity, b: SectionEntity) {
   ]);
 }
 
-export async function addTextBox(notebookId: string, sectionId: string, x: number, y: number) {
-  const tb = newEntity<"textbox", TextBoxData>("textbox", notebookId, sectionId, { x, y, w: 420, text: "", fontSize: 20, color: "#1f2937" });
+/** `parentId`: the page, or the `fold` row of the line whose contents it's put on (page-opening.ts). */
+export async function addTextBox(notebookId: string, parentId: string, x: number, y: number) {
+  const tb = newEntity<"textbox", TextBoxData>("textbox", notebookId, parentId, { x, y, w: 420, text: "", fontSize: 20, color: "#1f2937" });
   await putEntities([tb]);
   return tb.id;
-}
-
-export async function moveStrokes(strokes: StrokeEntity[], dx: number, dy: number) {
-  await putEntities(
-    strokes.map((s) => {
-      const pts = s.data.pts.slice();
-      for (let i = 0; i < pts.length; i += STROKE_STRIDE) {
-        pts[i] += dx;
-        pts[i + 1] += dy;
-      }
-      return { ...s, data: { ...s.data, pts } };
-    }),
-  );
 }
 
 export async function logEvent(notebookId: string, sectionId: string | null, type: string, data: Record<string, unknown> = {}) {
@@ -339,6 +327,39 @@ export function liveChildren<T extends Entity>(sectionId: string, kind: EntityKi
     .toArray()
     .then((rows) => rows as T[]);
 }
+
+/**
+ * A page's live rows of one kind: on the page itself, and on what its drop-downs opened, which are kept
+ * under that drop-down's `fold` row (page-opening.ts; their y is from the top of what it opened).
+ */
+export async function pageChildren<T extends Entity>(sectionId: string, kind: EntityKind): Promise<T[]> {
+  const [own, under] = await Promise.all([
+    liveChildren<T>(sectionId, kind),
+    db.entities.where("[parentId+kind+deleted]").between([`fold-${sectionId}-`], [`fold-${sectionId}.`]).filter((e) => e.kind === kind && !e.deleted && pageOf(e.parentId) === sectionId).toArray(),
+  ]);
+  return under.length ? [...own, ...(under as T[])] : own;
+}
+
+/** The same with deleted ones: what a page's history of activity is read from. */
+export async function everOnPage<T extends Entity>(sectionId: string, kind: EntityKind): Promise<T[]> {
+  const [own, under] = await Promise.all([
+    db.entities.where("[parentId+kind]").equals([sectionId, kind]).toArray(),
+    db.entities.where("[parentId+kind]").between([`fold-${sectionId}-`], [`fold-${sectionId}.`]).filter((e) => e.kind === kind && pageOf(e.parentId) === sectionId).toArray(),
+  ]);
+  return [...own, ...under] as T[];
+}
+
+/** How many of these a page has on it, from the index alone: on the page and on what its drop-downs opened. */
+export async function pageCount(sectionId: string, kinds: readonly EntityKind[]): Promise<number> {
+  const [own, under] = await Promise.all([
+    db.entities.where("[parentId+kind+deleted]").anyOf(kinds.map((k) => [sectionId, k, 0])).count(),
+    db.entities.where("[parentId+kind+deleted]").between([`fold-${sectionId}-`], [`fold-${sectionId}.`]).keys(),
+  ]);
+  return own + (under as unknown as [string, EntityKind, number][]).filter(([parent, kind, deleted]) => !deleted && kinds.includes(kind) && pageOf(parent) === sectionId).length;
+}
+
+/** Which of a page's drop-downs were opened in it, on any device (page-opening.ts). */
+export const pageFoldRows = (sectionId: string) => liveChildren<FoldEntity>(sectionId, "fold");
 
 export type { TextBoxEntity };
 

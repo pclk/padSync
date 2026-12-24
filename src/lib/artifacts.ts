@@ -53,20 +53,23 @@ export function loadArtifact(revision: string): Promise<Artifact | null> {
   return task;
 }
 
+/** Whether a page's artifact may be asked for again now (one that wasn't there is left alone for a while). */
+export const askAgain = (revision: string) => void missingUntil.delete(revision);
+
 /** The most pixels an artifact is drawn at in the browser: 256 MB while it draws. */
 const MAX_IMAGE_PIXELS = 64_000_000;
 
-/** The artifact's page as an image at `scale` device pixels per unit (pdf.js, vector to raster). */
-export async function artifactImage(art: Artifact, scale: number): Promise<string> {
+/** The artifact's page, or its part between two y, as an image at `scale` device pixels per unit (pdf.js, vector to raster). */
+export async function artifactImage(art: Artifact, scale: number, from = 0, to = art.geometry.snapshotHeight): Promise<string> {
   const pdf = await (await pdfEngine()).getDocument({ data: new Uint8Array(await art.pdf.arrayBuffer()), disableWorkerRendering: true } as never).promise;
   try {
     const page = await pdf.getPage(1);
     // A page of a whole chapter's slides is tall: past this many pixels a browser gives no canvas.
-    const sharp = Math.min(scale, Math.sqrt(MAX_IMAGE_PIXELS / (art.geometry.width * art.geometry.snapshotHeight)));
-    const viewport = page.getViewport({ scale: sharp * art.geometry.width / page.getViewport({ scale: 1 }).width });
+    const sharp = Math.min(scale, Math.sqrt(MAX_IMAGE_PIXELS / (art.geometry.width * (to - from))));
+    const viewport = page.getViewport({ scale: sharp * art.geometry.width / page.getViewport({ scale: 1 }).width, offsetY: -from * sharp });
     const canvas = document.createElement("canvas");
     canvas.width = Math.ceil(viewport.width);
-    canvas.height = Math.ceil(viewport.height);
+    canvas.height = Math.ceil((to - from) * sharp);
     await page.render({ canvas, canvasContext: canvas.getContext("2d")!, viewport }).promise;
     const blob = await new Promise<Blob>((ok, fail) => canvas.toBlob((b) => (b ? ok(b) : fail(new Error("render failed"))), "image/png"));
     canvas.width = canvas.height = 0;

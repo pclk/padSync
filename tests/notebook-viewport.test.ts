@@ -210,7 +210,6 @@ const store = vi.hoisted(() => ({
   newEntity: (kind: string, notebookId: string, parentId: string, data: unknown) => ({ id: `s${Math.random()}`, kind, notebookId, parentId, data, hlc: "", deleted: 0, dirty: 1 }),
   logEvent: vi.fn(async () => {}),
   setDeleted: vi.fn(async () => {}),
-  moveStrokes: vi.fn(async () => {}),
 }));
 vi.mock("@/lib/store", () => store);
 vi.mock("@/lib/db", () => ({ db: {}, deviceId: () => "dev" }));

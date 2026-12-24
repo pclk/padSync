@@ -70,7 +70,7 @@ final class ArtifactMaker: NSObject, WKScriptMessageHandlerWithReply {
               let json = try? JSONSerialization.data(withJSONObject: section), let text = String(data: json, encoding: .utf8) else {
             return (nil, "bad request")
         }
-        guard let made = try? await make(sectionJSON: text, index: index), let geometry = try? JSONSerialization.jsonObject(with: Data(made.geometry.utf8)) else {
+        guard let made = try? await make(sectionJSON: text, index: index, sheet: body["sheet"] as? Bool == true), let geometry = try? JSONSerialization.jsonObject(with: Data(made.geometry.utf8)) else {
             return (nil, "could not lay the page out")
         }
         return (["pdf": made.pdf, "geometry": geometry], nil)
@@ -85,11 +85,13 @@ final class ArtifactMaker: NSObject, WKScriptMessageHandlerWithReply {
         let geometry: String
     }
 
-    func make(sectionJSON: String, index: Int) async throws -> Made {
+    /// The page's artifact, or with `sheet` its fold sheet: the page with every drop-down open, which its
+    /// lines open out of (PadData.PageOpening).
+    func make(sectionJSON: String, index: Int, sheet: Bool = false) async throws -> Made {
         try Task.checkCancellation()
         let slot = try await acquireSlot()
         defer { releaseSlot(slot) }
-        return try await slot.render(sectionJSON: sectionJSON, index: index, producer: await Self.producerAsync())
+        return try await slot.render(sectionJSON: sectionJSON, index: index, producer: await Self.producerAsync(), sheet: sheet)
     }
 
     /// The page after a page in an exported PDF: what its drop-downs hold, laid out open (a PDF can't
@@ -145,7 +147,7 @@ final class ArtifactMaker: NSObject, WKScriptMessageHandlerWithReply {
         private var loaded: CheckedContinuation<Void, Error>?
         private var ready = false
 
-        func render(sectionJSON: String, index: Int, producer: String) async throws -> Made {
+        func render(sectionJSON: String, index: Int, producer: String, sheet: Bool = false) async throws -> Made {
             let timeout = Task { [weak self] in
                 do { try await Task.sleep(for: .seconds(30)) } catch { return }
                 self?.reset(URLError(.timedOut))
@@ -154,12 +156,17 @@ final class ArtifactMaker: NSObject, WKScriptMessageHandlerWithReply {
             let web = try await prepare()
             let result = try await web.callAsyncJavaScript("return await padsyncRender(JSON.parse(entity), index)",
                                                             arguments: ["entity": sectionJSON, "index": index], in: nil, contentWorld: .page)
-            guard let dict = result as? [String: Any], let snap = (dict["snapshotHeight"] as? NSNumber)?.doubleValue else { throw CocoaError(.coderReadCorrupt) }
+            guard let dict = result as? [String: Any], var snap = (dict["snapshotHeight"] as? NSNumber)?.doubleValue else { throw CocoaError(.coderReadCorrupt) }
+            if sheet {
+                let open = try await web.callAsyncJavaScript("return await padsyncSheet()", in: nil, contentWorld: .page) as? [String: Any]
+                guard let tall = (open?["height"] as? NSNumber)?.doubleValue else { throw CocoaError(.coderValueNotFound) }
+                snap = tall.rounded(.up)
+            }
             let height = max(1, CGFloat(snap))
             web.setFrameSize(NSSize(width: ArtifactMaker.pageWidth, height: height))
             // Single animation frame after resize is enough for WebKit layout/paint commit.
             _ = try? await web.callAsyncJavaScript("await new Promise(r => requestAnimationFrame(r))", in: nil, contentWorld: .page)
-            let geometry = try await web.callAsyncJavaScript("return JSON.stringify(padsyncGeometry(producer, snap))",
+            let geometry = try await web.callAsyncJavaScript("return JSON.stringify(\(sheet ? "padsyncSheetGeometry(producer)" : "padsyncGeometry(producer, snap)"))",
                                                               arguments: ["producer": producer, "snap": snap], in: nil, contentWorld: .page)
             guard let text = geometry as? String else { throw CocoaError(.coderReadCorrupt) }
             let pdf = try await onePage(web, height: height)

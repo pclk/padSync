@@ -237,6 +237,7 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
             guard let context else { return false }
             return !context.inking.isEmpty && context.tool.kind != .eraser
         }
+        context.onNote = { [weak self] text in self?.note(text, seconds: 3) }
         context.onSelectionDrag = { [weak self] v, d, state in self?.dragSelection(v, by: d, state: state) }
         context.onSelectionResize = { [weak self] v, h, d, state in self?.resizeSelection(v, h, by: d, state: state) }
         setUpControls()
@@ -476,6 +477,71 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
         scrollView.contentInset = UIEdgeInsets(top: max(0, locatorClearance - Self.gap * scrollView.zoomScale), left: inset, bottom: scrollView.bounds.height * 0.4, right: 0)
     }
 
+    /// A page opens or closes one of its lines: what's at the top of the screen stays there, and what's
+    /// under the line slides away from it (or fades back in under it) instead of jumping.
+    private func turn(_ v: SectionView, tapped: (cut: CGFloat, opens: Bool)?, _ change: () -> Void) {
+        guard views[v.section.id] === v, let i = sections.firstIndex(where: { $0.id == v.section.id }) else { return change() }
+        if context.selection?.sectionId == v.section.id { finishCrop(apply: false); clearSelection() }
+        let zoom = scrollView.zoomScale, top = scrollView.contentOffset.y / zoom - tops[i]
+        // Only a page the screen starts inside can move what's at its top; layoutColumn holds the rest.
+        let place = restored && top > 0 && top < v.height ? v.mark(at: top) : nil
+        var cover: UIView?
+        if let tapped, view.window != nil, v.isOnScreen {
+            let cut = max(0, column.convert(CGPoint(x: 0, y: v.frame.minY + tapped.cut), to: view).y)
+            let below = CGRect(x: 0, y: cut, width: view.bounds.width, height: view.bounds.height - cut)
+            if below.height > 1 {
+                cover = scrollView.resizableSnapshotView(from: view.convert(below, to: scrollView), afterScreenUpdates: false, withCapInsets: .zero)
+                cover?.frame = below
+            }
+        }
+        let height = v.opening?.grown ?? 0
+        change()
+        if let place {
+            let y = v.place(of: place), closed = v.opening?.place(place.owner, place.y) == nil && !place.owner.isEmpty
+            // Closed from inside: its line comes back into view under the bar.
+            let shift = closed ? y - max(Self.gap, locatorClearance / zoom) - top : y - top
+            if abs(shift) > 0.01 {
+                let end = max(-scrollView.contentInset.top, scrollView.contentSize.height + scrollView.contentInset.bottom - scrollView.bounds.height)
+                scrollView.contentOffset.y = min(max(-scrollView.contentInset.top, scrollView.contentOffset.y + shift * zoom), end)
+            }
+        }
+        updateBook()
+        guard let cover, let tapped else { return }
+        view.insertSubview(cover, aboveSubview: scrollView)
+        let by = min(((v.opening?.grown ?? 0) - height) * zoom, cover.bounds.height)
+        let slides = tapped.opens && by > 0 && !UIAccessibility.isReduceMotionEnabled
+        UIView.animate(withDuration: slides ? 0.22 : 0.15, delay: 0, options: [.curveEaseOut, .allowUserInteraction]) {
+            if slides { cover.transform = CGAffineTransform(translationX: 0, y: by) } else { cover.alpha = 0 }
+        } completion: { _ in cover.removeFromSuperview() }
+    }
+
+    /// The bar with a book's page numbers, while the screen is inside its pages opened in the page.
+    private let bookBar = BookBar()
+
+    private func updateBook() {
+        let zoom = scrollView.zoomScale, top = scrollView.contentOffset.y / zoom, under = top + (bookTop + BookBar.height) / zoom
+        guard restored, !tops.isEmpty, !context.pasting, crop == nil else { return bookBar.show(nil) }
+        let i = sectionIndex(at: under), id = sections[i].id
+        guard let v = views[id], let line = v.lines.last(where: { $0.wide && $0.open && tops[i] + $0.top <= under && tops[i] + $0.top + $0.height > under }) else { return bookBar.show(nil) }
+        // Two across: the row the middle of the screen is in.
+        let y = top + scrollView.bounds.height / zoom / 2 - tops[i] - line.top, rows = Set(line.pages.map(\.y)).sorted()
+        let row = rows.last { $0 <= y } ?? rows.first
+        bookBar.show(.init(section: id, line: line, now: Set(line.pages.indices.filter { line.pages[$0].y == row })))
+        if bookBar.superview == nil {
+            bookBar.go = { [weak self] section, y in
+                guard let self else { return }
+                self.jump(toSection: section, offset: y - (self.bookTop + BookBar.height + 14) / self.scrollView.zoomScale)
+            }
+            bookBar.close = { [weak self] section, n in _ = self?.views[section]?.toggle(n) }
+            if context.readOnly { view.addSubview(bookBar) } else { overlay.insertSubview(bookBar, at: 0) }
+        }
+        let width = min(view.bounds.width - 24, 760)
+        bookBar.frame = CGRect(x: (view.bounds.width - width) / 2, y: bookTop, width: width, height: BookBar.height)
+    }
+
+    /// Under the notebook's own bar.
+    private var bookTop: CGFloat { context.readOnly ? 10 : locatorClearance }
+
     /// Sections within a screen of the viewport get views; the rest are dropped. New views are made
     /// nearest the screen first, within a time budget per frame (`mountBudget`), except when none is
     /// mounted yet (opening) or `all` (a caller that needs every view in range now).
@@ -523,6 +589,10 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
                     guard self.heights[v.section.id] != v.height else { return }
                     self.heights[v.section.id] = v.height
                     self.layoutColumn(holding: v.section.id)
+                }
+                v.onTurn = { [weak self, weak v] tapped, change in
+                    guard let self, let v else { return change() }
+                    self.turn(v, tapped: tapped, change)
                 }
                 // A section measured before keeps that height while its ink loads again; only an
                 // estimate is replaced by the new view's.
@@ -798,6 +868,7 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
         moved()
         mountVisible()
         placeLassoCircle()
+        updateBook()
         guard restored else { return }
         let current = currentSection()?.id
         if current != lastSectionId {
@@ -1636,13 +1707,26 @@ extension NotebookViewController {
         saveImages(rows.map { change($0) ?? { var r = $0; r.deleted = true; return r }($0) }, undoTo: rows, name: name)
     }
 
-    /// Writes picture rows with an undo step that writes `before` back; in the same event as a
-    /// stroke change, the two are one step.
+    /// Writes picture rows (as they show on their pages) with an undo step that writes `before` back; in
+    /// the same event as a stroke change, the two are one step.
     private func saveImages(_ rows: [Entity], undoTo before: [Entity], name: String) {
+        keepImages(rows.map(kept), undoTo: before.map(kept), name: name)
+    }
+
+    /// A row that shows on a page as it's kept: on the page itself, or on what one of its lines opened.
+    private func kept(_ row: Entity) -> Entity { views[row.parentId]?.stored(row) ?? row }
+
+    /// The mounted page something is written on, by its row's parent.
+    private func page(of parent: String) -> SectionView? {
+        views[parent] ?? views.values.first { FoldRow.isOn(parent, section: $0.section.id) }
+    }
+
+    /// The same with rows as they're kept, so an undo is right whatever is open by then.
+    private func keepImages(_ rows: [Entity], undoTo before: [Entity], name: String) {
         view.window?.undoManager?.registerUndo(withTarget: self) { vc in
             MainActor.assumeIsolated {
                 vc.clearSelection()
-                vc.saveImages(before, undoTo: rows, name: name)
+                vc.keepImages(before, undoTo: rows, name: name)
             }
         }
         view.window?.undoManager?.setActionName(name)
@@ -1730,6 +1814,7 @@ extension NotebookViewController {
         frame.onChange = show
         crop = (frame, v.section.id, c.row.id, bar)
         updateLocator()
+        updateBook()
         placeLassoCircle()
     }
 
@@ -1879,8 +1964,8 @@ extension NotebookViewController {
         for c in changes {
             guard let v = views[c.id] else { continue }
             let d = v.strokeChanges(from: c.before, to: c.after)
-            before += d.before
-            after += d.after.map(\.0)
+            before += d.before.map(v.stored)
+            after += d.after.map { v.stored($0.0) }
             shows.append((v, c.after, d.after))
         }
         show(commitStrokes(after, undoTo: before, name: name), shows)
@@ -1890,10 +1975,10 @@ extension NotebookViewController {
     private func show(_ saved: [Entity]?, _ shows: [(SectionView, PKDrawing, [(Entity, StrokeCodec.Key)])]) {
         guard let saved else { return }
         let byId = Dictionary(saved.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        for (v, drawing, rows) in shows { v.adopt(drawing, saved: rows.map { (byId[$0.0.id] ?? $0.0, $0.1) }) }
+        for (v, drawing, rows) in shows { v.adopt(drawing, saved: rows.map { r in (byId[r.0.id].map { v.shown($0) ?? $0 } ?? r.0, r.1) }) }
     }
 
-    /// Stores stroke rows as one undo step whose undo puts `before` back (StrokeUndo).
+    /// Stores stroke rows (as they're kept) as one undo step whose undo puts `before` back (StrokeUndo).
     @discardableResult
     func commitStrokes(_ after: [Entity], undoTo before: [Entity], name: String) -> [Entity]? {
         guard !after.isEmpty, let saved = try? context.save(after) else { return nil }
@@ -1925,7 +2010,7 @@ extension NotebookViewController {
         let from = current.filter { still.contains($0.id) }
         guard let saved = commitStrokes(back, undoTo: from, name: name) else { return }
         for id in Set(saved.map(\.parentId) + from.map(\.parentId)) {
-            guard let v = views[id] else { continue }
+            guard let v = page(of: id) else { continue }
             Task { await v.reloadStrokes() }
         }
     }
@@ -1946,8 +2031,8 @@ extension NotebookViewController {
             var next = row
             next.parentId = target.section.id
             next.data = StrokeCodec.data(for: st, device: device, layerId: InkLayers.layer(of: row.data))
-            before.append(row)
-            after.append((next, StrokeCodec.key(st)))
+            before.append(v.stored(row))
+            after.append((target.stored(next), StrokeCodec.key(st)))
         }
         let into = target.canvas.drawing
         show(commitStrokes(after.map(\.0), undoTo: before, name: "Move"),
@@ -2681,7 +2766,7 @@ extension NotebookViewController {
         reportPosition()
     }
 
-    private func jump(toSection id: String, offset: CGFloat) {
+    func jump(toSection id: String, offset: CGFloat) {
         unfold(id)
         guard let i = sections.firstIndex(where: { $0.id == id }), tops.indices.contains(i) else { return }
         let y = (tops[i] + offset) * scrollView.zoomScale

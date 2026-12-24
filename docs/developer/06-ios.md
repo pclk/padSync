@@ -141,19 +141,38 @@ Markdown, [[KaTeX|katex]] maths, code, study blocks and HTML pages.
   and SwiftMath. First ink fixes that revision’s layout and submits it to the Worker. If another
   device submitted first, use its layout.
 - **Offline.** Store artifacts in Application Support, outside Caches.
-  Offline course downloads include them.
+  Offline course downloads include them and their fold sheets.
 - **Performance.** On iPad Pro, artifacts added no measurable scrolling or
   zooming overhead. Earlier snapshot bitmaps cost 8× the hitch time and 3×
   the memory (docs/native-app-plan-baselines.md).
 
-Reveals never move a page, on the Mac or the iPad: answers, reasons, definitions and HTML fold-outs
-open in a card over the page, so ink written beside them stays attached (plan step 4.0).
+A study block's Show chip (answers, reasons, definitions) opens a card over the page and never moves it.
 
-The artifact shows a page with its drop-downs closed. Tapping one opens `PageFoldCard`
-(`PageActionsView.swift`) with what the page's own HTML has behind it: pictures, maths and any
-drop-downs inside. PadModel's `PageFold` finds it by its place among the page's summaries, as
-`src/lib/page-folds.ts` does on the web. The Pencil writes and the page scrolls while the card is
-open. Tap the summary again to close it.
+### Drop-downs open in the page
+
+Tap a drop-down's line and what it holds opens under it in the page: a slide or an answer at the
+column's width, with the pad beside it free, and a book's pages two across over the whole page.
+Tap the line again to close it. A closed line runs on in dots to the column's edge, so it shows that
+something is behind it. If you have written on what it holds, the dots go on into the pad in ink with a
+pencil at the end. Inside a book's pages, a bar at the top names them, jumps between them and closes them.
+
+An artifact shows its page with every line closed and never changes. So a page with drop-downs has a
+second one, its **[[fold sheet|fold-sheet]]**: the same page with every line open, made by the Mac beside
+the first and kept under a revision derived from it. `PageOpening` (`src/lib/page-opening.ts`,
+PadData's `PageOpening.swift`, held together by `Golden/opening.json`) cuts the page at each open line and
+puts that part of the sheet in between. `OpenedPage` draws the result into one PDF, so tiles, search
+and actions work on it as on any artifact.
+
+- **What's open** is a `fold` row for each line, so it's open on every device.
+- **Ink keeps two places.** *Stored*, it's where it is on the closed page, or, when it's written on what a
+  line opened, under that line's `fold` row with `y` from the top of what it opened. *Shown*, it's where
+  that is with these lines open. Opening a line rewrites no ink: `shown(_:)` and `stored(_:)` convert as
+  rows are read and saved, and every editor works in shown places.
+- **A note that runs past a line** stays in one piece beside it. The row's `keep` lists the strokes, and
+  `lead` leaves room above a book's pages.
+- **A line without its sheet** says it isn't here yet. It opens once the Mac has made the sheet. Offline
+  course downloads include the sheets.
+- **Page history** lists the page's own ink, not what's written on an opening.
 
 Card faces and solutions use the native **flow renderer** in `Render/RichText.swift`, with
 SwiftMath and padSync's colour macros. Rich chat answers use the same offline reader as the Mac.

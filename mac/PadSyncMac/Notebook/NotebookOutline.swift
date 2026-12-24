@@ -150,7 +150,7 @@ private struct OutlinePreview: View {
             guard paper == nil, paperRequest == nil else { return }
             if let ref = page.pdfRef, let doc = model.pdfDocuments[ref.documentId] {
                 draw("pdf:\(ref.documentId)", doc, ref.page, CGSize(width: ref.pdfWidth, height: ref.height))
-            } else if let rev = page.layoutRevision, let doc = model.artifactDocuments[rev] {
+            } else if let rev = page.artifactKey, let doc = model.artifactDocuments[rev] {
                 draw("art:\(rev)", doc, 1, CGSize(width: page.width, height: page.artifactHeight ?? page.height))
             }
         }

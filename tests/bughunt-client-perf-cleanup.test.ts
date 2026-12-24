@@ -10,7 +10,6 @@ vi.mock("@/lib/store", () => ({
   newEntity: (kind: string, notebookId: string, parentId: string, data: unknown) => ({ id: "new", kind, notebookId, parentId, data, hlc: "", deleted: 0, dirty: 1 }),
   logEvent: vi.fn(async () => {}),
   setDeleted: vi.fn(async () => {}),
-  moveStrokes: vi.fn(async () => {}),
 }));
 vi.mock("@/lib/db", () => ({ db: {}, deviceId: () => "dev" }));
 

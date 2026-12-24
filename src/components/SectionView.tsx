@@ -11,8 +11,8 @@ import { warmJobs, warmThenPaint } from "@/ink/tile-warm";
 import { paintDelta, planTiles, sameVersions, tileScale } from "@/ink/tiles";
 import { renderMarkdown } from "@/lib/markdown";
 import { sectionPaperStyle } from "@/lib/paper";
-import { liveChildren, logEvent, putEntities, setDeleted, updateData } from "@/lib/store";
-import { PAGE_WIDTH, type ImageEntity, type SectionData, type SectionEntity, type StrokeEntity, type StudyEntity, type TextBoxData, type TextBoxEntity } from "@/lib/types";
+import { liveChildren, logEvent, pageChildren, pageFoldRows, putEntities, setDeleted, updateData } from "@/lib/store";
+import { PAGE_WIDTH, type EntityKind, type FoldEntity, type ImageEntity, type SectionData, type SectionEntity, type StrokeEntity, type StudyEntity, type TextBoxData, type TextBoxEntity } from "@/lib/types";
 
 import type { LassoAction } from "@/lib/lasso-settings";
 import { PdfBackground } from "./PdfBackground";
@@ -28,9 +28,11 @@ import { courseOf, studyId } from "@/lib/study";
 import { questionsFor, slotConcepts, type SlotQuestion } from "@/lib/your-questions";
 import { db } from "@/lib/db";
 import { courseSheetProblems, matchOrigins, openOrigin, readReferenceProblems } from "@/lib/reference-practice";
-import { isTap, pageTapTarget, toggleDisclosure, type PageTap } from "@/lib/page-taps";
-import { foldOf, type PageFold } from "@/lib/page-folds";
-import { FoldCard } from "./FoldCard";
+import { isTap, pageTapTarget, type PageTap } from "@/lib/page-taps";
+import { setPageInk, type PageInk, type PageRow } from "@/lib/page-ink";
+import { BookBar } from "./BookBar";
+import { FoldMarks } from "./FoldMarks";
+import { usePageLines } from "./page-lines";
 import { FollowUpRecord, TransferCheck } from "./PageChecks";
 
 interface Props {
@@ -60,37 +62,32 @@ interface Props {
   sent?: boolean;
   sentY0?: number;
   sentY1?: number;
+  /** Where the visible area starts (under the toolbar). */
+  topInset?: number;
 }
+
+const NO_FOLDS: FoldEntity[] = [];
 
 export const SectionView = memo(function SectionView(p: Props) {
   const { section, controller } = p;
-  const allStrokes = useLiveQuery(() => liveChildren<StrokeEntity>(section.id, "stroke"), [section.id], [] as StrokeEntity[]);
+  // An HTML page's lines open in it, and what's written on those is kept under them (page-opening.ts).
+  const isHtml = !!section.data.html;
+  const children = <T extends PageRow>(kind: EntityKind) => (isHtml ? pageChildren<T>(section.id, kind) : liveChildren<T>(section.id, kind));
+  const keptStrokes = useLiveQuery(() => children<StrokeEntity>("stroke"), [section.id, isHtml], [] as StrokeEntity[]);
+  const keptTexts = useLiveQuery(() => children<TextBoxEntity>("textbox"), [section.id, isHtml], [] as TextBoxEntity[]);
+  const keptImages = useLiveQuery(() => children<ImageEntity>("image"), [section.id, isHtml], [] as ImageEntity[]);
+  const foldRows = useLiveQuery(() => (isHtml ? pageFoldRows(section.id) : NO_FOLDS), [section.id, isHtml], NO_FOLDS);
   // Handwriting layers (FT-037): only the active layer's ink is handed to the controller (so only it
   // can be erased, lassoed or moved); other shown layers are drawn under it, overlays faintly.
   const layers = useContext(LayerContext);
   // A timed paper being sat (or not yet submitted): no Reveal until it's submitted (FT-023).
   const feedback = useContext(FeedbackContext);
-  const split = useMemo(() => splitByLayer(allStrokes, layers.view, layers.layered), [allStrokes, layers]);
-  const strokes = split.active;
-  const under = useMemo(() => [...split.visible, ...split.overlay], [split]);
-  const textboxes = useLiveQuery(() => liveChildren<TextBoxEntity>(section.id, "textbox"), [section.id], [] as TextBoxEntity[]);
-  const images = useLiveQuery(() => liveChildren<ImageEntity>(section.id, "image"), [section.id], [] as ImageEntity[]);
-  const strokesRef = useRef(strokes);
-  const imagesRef = useRef(images);
-  useLayoutEffect(() => {
-    strokesRef.current = strokes;
-    imagesRef.current = images;
-  }, [strokes, images]);
-
   const surfaceRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const navigate = useNavigate();
   // A finger or mouse press on the HTML page's own controls (a solution's <summary>, a link to a
   // problem's sheet), handed to them when it lifts as a tap; the Pencil always writes (FT-036).
   const pageTap = useRef<{ tap: PageTap; x: number; y: number; id: number } | null>(null);
-  const isHtml = !!section.data.html;
-  // The drop-down open over the page, for as long as the page is the one it came from.
-  const [opened, setOpened] = useState<{ fold: PageFold; from: HTMLElement; body: string; y: number; room: number } | null>(null);
   // Problem pages of the course's sheets, to find the Reference's problems on them.
   const courseSheets = useLiveQuery(async () => {
     if (!isHtml) return [];
@@ -133,18 +130,7 @@ export const SectionView = memo(function SectionView(p: Props) {
     }
     return () => made.forEach((b) => b.remove());
   }, [courseSheets, htmlBody]);
-  const open = opened && opened.body === htmlBody ? opened : null;
-  const pressSummary = (summary: HTMLElement) => {
-    const details = summary.parentElement as HTMLDetailsElement;
-    // One that started open closes and opens in the room it has.
-    if (details.open || details.hasAttribute("data-fixed-reveal")) { toggleDisclosure(summary); return; }
-    if (open?.from === details) { setOpened(null); return; }
-    const fold = foldOf(details), page = surfaceRef.current?.getBoundingClientRect();
-    if (!fold || !page) return;
-    const unit = page.width / PAGE_WIDTH;
-    setOpened({ fold, from: details, body: htmlBody ?? "", y: (summary.getBoundingClientRect().bottom - page.top) / unit + 4, room: (window.innerHeight * 0.75) / unit });
-  };
-  const openSheet = (el: HTMLElement) => openOrigin({ notebookId: el.dataset.originNotebook!, sectionId: el.dataset.openOrigin! }, section.notebookId, (href) => navigate(href));
+  const goToSheet = (el: HTMLElement) => openOrigin({ notebookId: el.dataset.originNotebook!, sectionId: el.dataset.openOrigin! }, section.notebookId, (href) => navigate(href));
   const [contentH, setContentH] = useState(0);
 
   useLayoutEffect(() => {
@@ -156,10 +142,36 @@ export const SectionView = memo(function SectionView(p: Props) {
     return () => ro.disconnect();
   }, []);
 
-  const inkBottom = useMemo(() => unionBox([...strokes, ...under].map(strokeBox))?.maxY ?? 0, [strokes, under]);
   // Ink on a page laid out elsewhere (an iPad): drawn from that layout's artifact, so it stays put.
-  const foreign = useForeignArtifact(section.data, p.index, strokes.length + under.length + textboxes.length + images.length > 0);
-  const printedH = foreign ? foreign.geometry.contentHeight : contentH;
+  const foreign = useForeignArtifact(section.data, p.index, keptStrokes.length + keptTexts.length + keptImages.length > 0);
+  const shownRows = useRef<PageRow[]>([]);
+  const page = usePageLines({ section, root: contentRef, rows: foldRows, foreign, questions, zoom: p.zoom, topInset: p.topInset ?? 0, controller, shownRows });
+  const { ink, opening } = page;
+  const allStrokes = useMemo(() => ink.all(keptStrokes), [ink, keptStrokes]);
+  const textboxes = useMemo(() => ink.all(keptTexts), [ink, keptTexts]);
+  const images = useMemo(() => ink.all(keptImages), [ink, keptImages]);
+  const split = useMemo(() => splitByLayer(allStrokes, layers.view, layers.layered), [allStrokes, layers]);
+  const strokes = split.active;
+  const under = useMemo(() => [...split.visible, ...split.overlay], [split]);
+  const strokesRef = useRef(strokes);
+  const imagesRef = useRef(images);
+  const inkRef = useRef(ink);
+  useLayoutEffect(() => {
+    strokesRef.current = strokes;
+    imagesRef.current = images;
+    inkRef.current = ink;
+    shownRows.current = [...allStrokes, ...textboxes, ...images];
+    const el = surfaceRef.current?.closest("section");
+    if (el) setPageInk(el, ink);
+  }, [strokes, images, ink, allStrokes, textboxes]);
+  // The closed lines with your own writing behind them.
+  const hiding = useMemo(() => {
+    const written = new Set([...keptStrokes, ...keptTexts, ...keptImages].flatMap((r) => (r.parentId === section.id ? [] : [r.parentId])));
+    return new Set(written.size && opening ? page.lines.filter((l) => opening.hides(l.n, written)).map((l) => l.n) : []);
+  }, [keptStrokes, keptTexts, keptImages, section.id, opening, page.lines]);
+
+  const inkBottom = useMemo(() => unionBox([...strokes, ...under].map(strokeBox))?.maxY ?? 0, [strokes, under]);
+  const printedH = opening ? opening.closed.contentHeight + opening.grown : foreign ? foreign.geometry.contentHeight : contentH;
   const textBottom = textboxes.reduce((m, t) => Math.max(m, t.data.y + 120), 0);
   const imageBottom = images.reduce((m, t) => Math.max(m, t.data.y + t.data.h), 0);
   // Sections grow as you write near the bottom, so there is always room below your ink.
@@ -173,6 +185,7 @@ export const SectionView = memo(function SectionView(p: Props) {
       },
       strokes: () => strokesRef.current,
       images: () => imagesRef.current,
+      ink: () => inkRef.current,
     }),
     [section.id],
   );
@@ -216,7 +229,7 @@ export const SectionView = memo(function SectionView(p: Props) {
           <div ref={contentRef} className="section-content absolute left-0 top-0" style={{ visibility: foreign ? "hidden" : undefined }}
             onClick={(e) => {
               const summary = (e.target as Element).closest<HTMLElement>("summary");
-              if (summary) { e.preventDefault(); pressSummary(summary); }
+              if (summary) { e.preventDefault(); page.toggle(page.lineOf(summary)); }
             }}>
             <HtmlColumn html={section.data.html} questions={questions} />
           </div>
@@ -227,7 +240,8 @@ export const SectionView = memo(function SectionView(p: Props) {
           <Blocks blocks={section.data.blocks} />
         </div>
       )}
-      {foreign && <ArtifactPage art={foreign} blocks={section.data.blocks} html={section.data.html} zoom={p.zoom} />}
+      {foreign && <ArtifactPage art={foreign} sheet={page.sheet} opening={opening} lines={page.lines} onLine={page.toggle} blocks={section.data.blocks} zoom={p.zoom} />}
+      {section.data.html && <FoldMarks lines={page.lines} hiding={hiding} column={htmlPx(section.data.html)} />}
 
       {/* Pictures sit under the ink, so they can be written on. */}
       {images.map((im) => (
@@ -279,8 +293,8 @@ export const SectionView = memo(function SectionView(p: Props) {
           if (t && t.id === e.pointerId) {
             pageTap.current = null;
             if (!isTap(t, { x: e.clientX, y: e.clientY })) return;
-            if (t.tap.kind === "summary") pressSummary(t.tap.el);
-            else openSheet(t.tap.el);
+            if (t.tap.kind === "summary") page.toggle(page.lineOf(t.tap.el));
+            else goToSheet(t.tap.el);
             return;
           }
           controller.up(e.nativeEvent, handle);
@@ -290,10 +304,12 @@ export const SectionView = memo(function SectionView(p: Props) {
         onPointerLeave={() => controller.leave()}
       />
 
-      {open && !foreign && section.data.html && (
-        <FoldCard fold={open.fold} css={section.data.html.css} x={16} y={open.y} width={Math.max(480, htmlPx(section.data.html) - 32)} maxHeight={open.room}
-          onClose={() => setOpened(null)} onOrigin={openSheet} />
-      )}
+      {page.lines.map((l) => l.open && l.wide && l.pages.length > 0 && (
+        <BookBar key={l.key} line={l} zoom={p.zoom} topInset={p.topInset ?? 0} onClose={() => page.toggle(l.n)} />
+      ))}
+      {page.notice && page.lines.filter((l) => l.n === page.notice!.n).map((l) => (
+        <p key={l.key} role="status" data-page-overlay data-line-notice className="pointer-events-none absolute z-20 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-700 shadow-md" style={{ left: l.x, top: l.y + l.h + 6 }}>{page.notice!.text}</p>
+      ))}
 
       {textboxes.map((tb) => (
         <TextBox
@@ -303,6 +319,7 @@ export const SectionView = memo(function SectionView(p: Props) {
           interactive={p.textMode}
           onEdit={() => p.setEditingTextId(tb.id)}
           onDone={() => p.setEditingTextId(null)}
+          ink={ink}
           zoom={p.zoom}
         />
       ))}
@@ -599,7 +616,7 @@ const InkTile = memo(function InkTile({ top, height, strokes, zoom, hidden, cont
   );
 }, sameTile);
 
-function TextBox({ tb, editing, interactive, onEdit, onDone, zoom }: { tb: TextBoxEntity; editing: boolean; interactive: boolean; onEdit: () => void; onDone: () => void; zoom: number }) {
+function TextBox({ tb, editing, interactive, onEdit, onDone, ink, zoom }: { tb: TextBoxEntity; ink: PageInk; editing: boolean; interactive: boolean; onEdit: () => void; onDone: () => void; zoom: number }) {
   const drag = useRef<{ id: number; sx: number; sy: number; x: number; y: number } | null>(null);
   const [offset, setOffset] = useState<[number, number]>([0, 0]);
   const style = { left: tb.data.x + offset[0], top: tb.data.y + offset[1], width: tb.data.w, fontSize: tb.data.fontSize, color: tb.data.color };
@@ -612,6 +629,7 @@ function TextBox({ tb, editing, interactive, onEdit, onDone, zoom }: { tb: TextB
     <>
     <div
       data-textbox="1"
+      data-textbox-id={tb.id}
       className={`textbox absolute z-10 rounded p-1 leading-snug ${interactive ? "cursor-move ring-1 ring-slate-300 hover:ring-blue-400" : "pointer-events-none"}`}
       style={style}
       onDoubleClick={onEdit}
@@ -637,7 +655,7 @@ function TextBox({ tb, editing, interactive, onEdit, onDone, zoom }: { tb: TextB
           onEdit();
           return;
         }
-        await putEntities([{ ...tb, data: { ...tb.data, x: tb.data.x + d.x, y: tb.data.y + d.y } }]);
+        await putEntities([ink.stored({ ...tb, data: { ...tb.data, x: tb.data.x + d.x, y: tb.data.y + d.y } })]);
         setOffset([0, 0]);
       }}
       dangerouslySetInnerHTML={{ __html: html }}

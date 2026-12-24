@@ -3,12 +3,20 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ArtifactPage } from "@/components/ArtifactPage";
-import { FoldCard } from "@/components/FoldCard";
-import { folded, measureGeometry } from "@/lib/artifact-geometry";
-import { foldAt, foldOf, openedFolds } from "@/lib/page-folds";
+import { folded, measureGeometry, type ArtifactGeometry } from "@/lib/artifact-geometry";
+import { openedFolds } from "@/lib/page-folds";
+import { foldRowId, PageOpening } from "@/lib/page-opening";
+import { LESSON, pages } from "./helpers/opening";
 
-// What's behind a page's drop-downs is on the page: it opens in a card with its pictures and maths,
-// wherever the page is drawn from, and an exported PDF has it laid out (src/lib/page-folds.ts).
+// What's behind a page's drop-downs: a page drawn from its PDF opens them in itself (ArtifactPage.tsx),
+// and an exported PDF has them laid out after it (src/lib/page-folds.ts).
+
+const drawn = vi.hoisted(() => [] as { revision: string; from: number; to: number }[]);
+vi.mock("@/lib/artifacts", async (real) => ({
+  ...(await real<typeof import("@/lib/artifacts")>()),
+  artifactImage: async (art: { revision: string }, _scale: number, from: number, to: number) => { drawn.push({ revision: art.revision, from, to }); return `blob:${art.revision}`; },
+}));
+URL.revokeObjectURL ??= () => {};
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const PIC = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
@@ -27,22 +35,6 @@ const mount = (el: React.ReactElement) => {
 };
 
 describe("a drop-down's contents", () => {
-  it("are read from the page by its place among the summaries", () => {
-    const slide = foldAt(body, 0)!;
-    expect(slide.title).toBe("Slide · p. 5");
-    expect(slide.html).toContain(PIC);
-    expect(slide.html).not.toContain("<summary>Slide");
-    const answers = foldAt(body, 1)!;
-    // The book's styles go with it, its maths is drawn, and the drop-down in it is still one.
-    expect(answers.className).toBe("solution book");
-    expect(answers.title).toContain("katex");
-    expect(answers.html).toContain("katex");
-    expect(answers.html).toContain("<summary>Why</summary>");
-    expect(foldAt(body, 2)!.title).toBe("Why");
-    expect(foldAt(body, 9)).toBeNull();
-    expect(foldOf(document.createElement("details"))).toBeNull();
-  });
-
   it("follow the page in a PDF, all of them open, without the notes on how it was made", () => {
     const page = document.createElement("div");
     page.innerHTML = openedFolds(body)!;
@@ -51,18 +43,6 @@ describe("a drop-down's contents", () => {
     expect([...page.querySelectorAll("details")].map((d) => d.open)).toEqual([true]);
     expect(page.textContent).not.toContain("By AI");
     expect(openedFolds("<p>Nothing hidden</p>")).toBeNull();
-  });
-
-  it("show in a card that closes by its button and by Escape", () => {
-    const close = vi.fn();
-    const el = mount(createElement(FoldCard, { fold: foldAt(body, 1)!, css: ".solution { color: green; }", x: 16, y: 40, width: 600, maxHeight: 500, onClose: close }));
-    const card = el.querySelector<HTMLElement>("[data-fold-card]")!;
-    expect(card.getAttribute("aria-label")).toContain("Answers to");
-    expect(card.querySelector("[data-fold-body]")!.className).toBe("solution book");
-    expect(card.querySelector("style")!.textContent).toContain("green");
-    act(() => card.querySelector<HTMLButtonElement>("button[aria-label=Close]")!.click());
-    act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); });
-    expect(close).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -89,21 +69,32 @@ describe("a page drawn from its PDF", () => {
     el.remove();
   });
 
-  it("opens a drop-down with its pictures, from the page's HTML", () => {
-    const actions = [
-      { kind: "fold", x: 10, y: 50, w: 200, h: 20, data: { text: "Slide · p. 5", body: "" } },
-      { kind: "fold", x: 10, y: 90, w: 200, h: 20, data: { text: "Answers", body: "x = 2" } },
-      { kind: "fold", x: 0, y: 0, w: 0, h: 0, data: { text: "Why", body: "Because." } },
-    ];
-    const art = { revision: "r", pdf: new Blob(), geometry: { v: 1 as const, producer: "webkit-mac:2-x", width: 1376, contentHeight: 300, snapshotHeight: 300, blocks: [], actions, text: [] } };
-    const el = mount(createElement(ArtifactPage, { art, blocks: [], html: { body, css: "" }, zoom: 1 }));
-    const buttons = [...el.querySelectorAll<HTMLButtonElement>("[data-artifact-action=fold]")];
-    expect(buttons).toHaveLength(2);
-    act(() => buttons[0].click());
-    expect(el.querySelector("[data-fold-card] img")?.getAttribute("alt")).toBe("Slide 5");
-    act(() => buttons[1].click());
-    expect(el.querySelector("[data-fold-card]")?.textContent).toContain("Why");
-    act(() => buttons[1].click());
-    expect(el.querySelector("[data-fold-card]")).toBeNull();
+  it("opens a line in the page, out of its fold sheet", async () => {
+    const { closed, sheet, keys } = pages(LESSON);
+    const art = (revision: string, geometry: ArtifactGeometry) => ({ revision, pdf: new Blob(), geometry });
+    const pressed = vi.fn();
+    const show = async (open: number[]) => {
+      const opening = new PageOpening(closed, sheet, open.map((n) => ({ id: foldRowId("s", keys[n]), data: { key: keys[n], open: true } })));
+      const el = mount(createElement(ArtifactPage, { art: art("p", closed), sheet: art("s", sheet), opening, lines: opening.lines(), onLine: pressed, blocks: [], zoom: 1 }));
+      await act(async () => {});
+      return el;
+    };
+    let el = await show([]);
+    const lines = () => [...el.querySelectorAll<HTMLButtonElement>("[data-artifact-action=fold]")];
+    // The slides inside the first answer have no place while it's closed.
+    expect(lines().map((l) => l.getAttribute("aria-expanded"))).toEqual(Array(5).fill("false"));
+    expect(el.querySelectorAll("[data-slice=page]")).toHaveLength(1);
+    act(() => lines()[2].click());
+    expect(pressed).toHaveBeenCalledWith(2);
+    el.remove();
+    el = await show([2]);
+    expect(lines()).toHaveLength(7);
+    expect(el.querySelector<HTMLElement>("[data-artifact]")!.style.height).toBe(`${closed.snapshotHeight + 342}px`);
+    const held = [...el.querySelectorAll<HTMLElement>("[data-slice=sheet]")];
+    expect(held.length).toBeGreaterThan(1);
+    // Only that part of the sheet is drawn, and each piece shows its own place in it.
+    expect(drawn.at(-1)).toMatchObject({ revision: "s" });
+    expect(drawn.at(-1)!.to - drawn.at(-1)!.from).toBeLessThan(sheet.snapshotHeight / 2);
+    for (const h of held) expect(parseFloat(h.querySelector("img")!.style.top)).toBeLessThanOrEqual(0);
   });
 });

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { askForJson, InvalidJobResult, type Submit } from "./ask-job";
 import type { BundleFile } from "./context";
 import { db } from "./db";
+import { pageOf } from "./page-opening";
 import { htmlText } from "./html-page";
 import { courseNotebooks } from "./sources";
 import { courseStudy, saveStudy } from "./study";
@@ -156,7 +157,7 @@ export async function findPracticeProblem(courseId: string, concept: string, o: 
     const sections = (await db.entities.where("[notebookId+kind]").equals([nb.id, "section"]).toArray()) as SectionEntity[];
     const live = sections.filter((s) => !s.deleted && s.data.kind === "problem" && conceptOf(s) === concept);
     if (!live.length) continue;
-    const inked = new Set(((await db.entities.where("[notebookId+kind]").equals([nb.id, "stroke"]).toArray()) as { parentId: string; deleted: number }[]).filter((x) => !x.deleted).map((x) => x.parentId));
+    const inked = new Set(((await db.entities.where("[notebookId+kind]").equals([nb.id, "stroke"]).toArray()) as { parentId: string; deleted: number }[]).filter((x) => !x.deleted).map((x) => pageOf(x.parentId)));
     for (const s of live) {
       if (inked.has(s.id)) continue;
       found.push({ notebookId: nb.id, sectionId: s.id, title: s.data.title ?? nb.data.title, marks: typeof s.data.marks === "number", generated: !!(s.data.transferMeta || s.data.followUp), order: s.data.order });

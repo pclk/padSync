@@ -226,7 +226,8 @@ function Editor({ notebookId, navigate, undoMove }: {
         onDragging: setDragging,
         onSaveError: (waiting) => setUnsavedInk(waiting),
         onTextCreate: async (sectionId, x, y) => {
-          const tid = await addTextBox(notebookId, sectionId, x, y);
+          const at = controller.sectionById(sectionId)?.ink?.().opening?.locate(y);
+          const tid = await addTextBox(notebookId, at?.owner || sectionId, x, at?.y ?? y);
           emitLocalText(notebookId);
           setEditingText(tid);
           void logEvent(notebookId, sectionId, "text_create", { id: tid });
@@ -1616,6 +1617,7 @@ function Editor({ notebookId, navigate, undoMove }: {
             setEditingTextId={setEditingText}
             registerEl={registerEl}
             textMode={tool.kind === "text"}
+            topInset={controlsBottom}
           />
           </SectionSlot>
         ))}

@@ -18,6 +18,12 @@ const CHAT_MACROS = {
   "\\inner": "\\left\\langle #1,#2 \\right\\rangle",
 };
 
+/** Rows of a matrix with stacked fractions in it: KaTeX sets them as close as plain numbers, one on another. */
+function matrixRows(src: string): Record<string, string> {
+  const frac = /\\begin\{(?:[a-zA-Z]*matrix\*?|array)\}(?:(?!\\end\{)[\s\S])*?\\([dt]?frac)/.exec(src);
+  return frac ? { "\\arraystretch": frac[1] === "dfrac" ? "2" : "1.45" } : {};
+}
+
 const TEX_CACHE_MAX = 1000;
 const texCache = new Map<string, string>();
 
@@ -30,7 +36,7 @@ export function tex(src: string, displayMode: boolean, mode?: "chat"): string {
     texCache.set(key, out);
     return out;
   }
-  out = katex.renderToString(src, { displayMode, throwOnError: false, strict: "ignore", trust: trustColour, macros: { ...(mode === "chat" ? CHAT_MACROS : {}), ...COLOR_MACROS } });
+  out = katex.renderToString(src, { displayMode, throwOnError: false, strict: "ignore", trust: trustColour, macros: { ...matrixRows(src), ...(mode === "chat" ? CHAT_MACROS : {}), ...COLOR_MACROS } });
   texCache.set(key, out);
   if (texCache.size > TEX_CACHE_MAX) texCache.delete(texCache.keys().next().value!);
   return out;

@@ -1,11 +1,9 @@
 import { renderHtmlBody } from "./html-page";
 
-// What a page's drop-down holds, taken out of the page to show in a card over it (FoldCard.tsx), with
-// its pictures, maths and own drop-downs. The page itself never opens one in place: that would move
-// the lines under it, and the ink with them (native app plan §6.5). The iPad's PageFold.swift
-// reads the same drop-down from the same HTML.
+// What a page's drop-downs hold, for the page after it in an exported PDF, which can't open one. In the
+// notebook they open in the page itself (page-opening.ts).
 
-export interface PageFold {
+interface PageFold {
   /** Its summary, as the page shows it. */
   title: string;
   /** What's behind it. */
@@ -15,7 +13,7 @@ export interface PageFold {
 }
 
 /** The contents of a drop-down on the page. */
-export function foldOf(details: Element): PageFold | null {
+function foldOf(details: Element): PageFold | null {
   const summary = details.querySelector(":scope > summary");
   if (!summary) return null;
   const inner = details.cloneNode(true) as Element;
@@ -26,14 +24,6 @@ export function foldOf(details: Element): PageFold | null {
     html: inner.innerHTML,
     className: [...new Set([...details.classList, ...(block?.classList.contains("book") ? ["book"] : [])])].join(" "),
   };
-}
-
-/** The `n`th drop-down of a page's body, counted as the page's `<summary>`s are (nested ones too). */
-export function foldAt(body: string, n: number): PageFold | null {
-  const page = document.createElement("template");
-  page.innerHTML = renderHtmlBody(body);
-  const details = page.content.querySelectorAll("summary")[n]?.parentElement;
-  return details?.tagName === "DETAILS" ? foldOf(details) : null;
 }
 
 /**

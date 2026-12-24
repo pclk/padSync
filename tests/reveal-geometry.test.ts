@@ -3,7 +3,6 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vitest";
 import { StudyBlock } from "@/components/StudyBlocks";
-import { toggleDisclosure } from "@/lib/page-taps";
 import type { Block } from "@/lib/types";
 
 // Reveals keep the page's geometry (native app plan §6.5, step 4.0): what a reveal shows
@@ -51,26 +50,4 @@ describe("study block reveals", () => {
       expect(page()).toBe(before);
     });
   }
-});
-
-describe("HTML page disclosures", () => {
-  it("open over the page, and one that started open keeps its room when closed", () => {
-    const root = document.createElement("div");
-    root.className = "html-page";
-    root.innerHTML = `<details><summary>Answer</summary><p>Forty-two</p><p>Because.</p></details><details open><summary>Worked example</summary><p>Step 1</p></details>`;
-    document.body.append(root);
-    const [closed, open] = [...root.querySelectorAll("details")];
-    Object.defineProperty(open, "offsetHeight", { value: 180 });
-    expect(toggleDisclosure(closed.querySelector("summary")!)).toBe(true);
-    const card = closed.querySelector(":scope > [data-reveal-card]")!;
-    expect(card.textContent).toBe("Forty-twoBecause.");
-    expect([...closed.children].map((c) => c.tagName)).toEqual(["SUMMARY", "DIV"]);
-    expect(closed.hasAttribute("data-fixed-reveal")).toBe(true);
-    expect(toggleDisclosure(open.querySelector("summary")!)).toBe(false);
-    expect(open.style.minHeight).toBe("180px");
-    // Opening again doesn't wrap twice.
-    toggleDisclosure(open.querySelector("summary")!);
-    expect(open.querySelectorAll("[data-reveal-card]").length).toBe(1);
-    root.remove();
-  });
 });

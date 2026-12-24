@@ -5,7 +5,7 @@ import { renderReference, type PageUnit } from "../bridge/pages";
 import { conceptPractice } from "../bridge/practice";
 import { db } from "@/lib/db";
 import { applyPage } from "@/lib/pipeline";
-import { pageTapTarget, isTap, toggleDisclosure } from "@/lib/page-taps";
+import { pageTapTarget, isTap } from "@/lib/page-taps";
 import { readPosition } from "@/lib/position";
 import { pairQuestionSolutions, scratchpadSections, splitProblemSheet } from "@/lib/problem-sheet";
 import { courseSheetProblems, matchOrigins, openOrigin, readReferenceProblems } from "@/lib/reference-practice";
@@ -85,20 +85,13 @@ describe("revealing solutions on the page", () => {
     return root;
   };
 
-  it("a finger or mouse tap on a summary reveals that solution alone; the Pencil writes instead", () => {
+  it("a finger or mouse tap on a summary is that solution's; the Pencil writes instead", () => {
     const root = dom();
-    const [sa, sb] = [...root.querySelectorAll<HTMLElement>("summary")];
+    const [sa] = [...root.querySelectorAll<HTMLElement>("summary")];
     const under = (el: Element) => [document.createElement("canvas"), el.firstChild?.nodeType === 1 ? (el.firstChild as Element) : el, el];
     expect(pageTapTarget("pen", under(sa), root)).toBeNull();
-    const tap = pageTapTarget("touch", under(sa), root)!;
-    expect(tap).toEqual({ kind: "summary", el: sa });
+    expect(pageTapTarget("touch", under(sa), root)).toEqual({ kind: "summary", el: sa });
     expect(pageTapTarget("mouse", under(sa.nextElementSibling!), root)).toBeNull(); // the answer itself isn't a control
-    expect(toggleDisclosure(tap.el)).toBe(true);
-    const [da, db] = [sa.parentElement as HTMLDetailsElement, sb.parentElement as HTMLDetailsElement];
-    expect([da.open, db.open]).toEqual([true, false]);
-    expect(toggleDisclosure(sb)).toBe(true);
-    expect(toggleDisclosure(sa)).toBe(false);
-    expect([da.open, db.open]).toEqual([false, true]);
     // A drag is a stroke, not a tap.
     expect(isTap({ x: 10, y: 10 }, { x: 13, y: 14 })).toBe(true);
     expect(isTap({ x: 10, y: 10 }, { x: 40, y: 10 })).toBe(false);

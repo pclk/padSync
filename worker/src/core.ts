@@ -29,7 +29,7 @@ export const hlcSupersedes = (incoming: string, stored: string) => isValidHlc(in
 
 const entity = z.object({
   id: z.string().min(1).max(100),
-  kind: z.enum(["notebook", "section", "stroke", "textbox", "image", "presence", "folder", "card", "cardstate", "source", "study", "mathreview"]),
+  kind: z.enum(["notebook", "section", "stroke", "textbox", "image", "presence", "folder", "card", "cardstate", "source", "study", "mathreview", "fold"]),
   notebookId: z.string().max(100),
   parentId: z.string().max(100),
   data: z.record(z.string(), z.unknown()),
@@ -105,7 +105,7 @@ export const snapshotQuery = z.object({
   fresh: z.boolean().default(false),
   /** Only rows of these kinds (FT-042: a fresh phone takes its notebooks and cards before any ink,
    *  then the whole snapshot); the reply's positions are within those kinds. */
-  kinds: z.array(z.enum(["notebook", "section", "stroke", "textbox", "image", "presence", "folder", "card", "cardstate", "source", "study", "mathreview"])).min(1).max(12).optional(),
+  kinds: z.array(z.enum(["notebook", "section", "stroke", "textbox", "image", "presence", "folder", "card", "cardstate", "source", "study", "mathreview", "fold"])).min(1).max(13).optional(),
 });
 export type SnapshotQuery = z.infer<typeof snapshotQuery>;
 /** What other devices are sent after a push: every row in (from, to], so a device whose cursor is

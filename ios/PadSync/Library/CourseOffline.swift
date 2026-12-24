@@ -326,7 +326,8 @@ final class CourseOffline: Identifiable {
             // the Mac laid it out, not this iPad's fallback layout.
             if !Task.isCancelled, readiness?.keepsNotebooks == true,
                let ids = try? await database.writer.read({ db in try Self.contents(db, courseId: self.courseId).notebooks.map(\.id) }) {
-                let revs = (try? await database.writer.read { db in try Self.printedRevisions(db, notebookIds: ids) }) ?? []
+                // With what their drop-downs open, laid out beside each (FoldSheet).
+                let revs = ((try? await database.writer.read { db in try Self.printedRevisions(db, notebookIds: ids) }) ?? []).flatMap { [$0, FoldSheet.revision(of: $0)] }
                 let wanted = revs.filter { LayoutArtifacts.cached($0) == nil }
                 if !wanted.isEmpty, let have = await LayoutArtifacts.have(wanted, transport: HTTPTransport()) {
                     let fetch = wanted.filter { have[$0] != nil }

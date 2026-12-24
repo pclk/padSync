@@ -273,6 +273,10 @@ final class TestControlServer {
                     "artifact": v.canonicalArtifact.map { ["revision": $0.revision, "producer": $0.geometry.producer, "contentHeight": $0.geometry.contentHeight,
                                                   "actions": $0.geometry.actions.count, "text": $0.geometry.text.count] as [String: Any] } ?? NSNull(),
                     "ownLayout": v.drawsOwnLayout, "pending": LayoutArtifacts.pendingRevisions(),
+                    // Its drop-downs as they show, and the ones with writing folded away behind them.
+                    "lines": v.lines.map { ["n": $0.n, "title": $0.title, "open": $0.open, "x": $0.x, "y": $0.y, "w": $0.w, "h": $0.h, "top": $0.top, "height": $0.height,
+                                            "hides": v.hiding.contains($0.n)] as [String: Any] },
+                    "height": v.height, "ink": v.canvas.drawing.strokes.map { [$0.renderBounds.midX, $0.renderBounds.midY] },
                     "sheetLinks": v.sheetLinkFrames.map { [$0.minX, $0.minY, $0.width, $0.height] },
                     "problems": v.artifact?.geometry.actions.filter { $0.kind == "problem" }.map { [$0.x, $0.y, $0.w, $0.h] } ?? []]
         case "tapPage":
@@ -284,19 +288,24 @@ final class TestControlServer {
             if action.kind == "link" {
                 try? await Task.sleep(for: .milliseconds(100))
             } else if action.kind == "fold" {
-                try? await Task.sleep(for: .milliseconds(600))
+                // Opened once it's drawn.
+                let title = action.data["text"]?.string, was = v.line(of: action)?.open
+                let deadline = Date.now.addingTimeInterval(8)
+                var line: PageOpening.Line? { v.lines.first { $0.title == title && $0.open != was } }
+                while line == nil, Date.now < deadline { try? await Task.sleep(for: .milliseconds(30)) }
+                return ["action": action.kind, "performed": done, "title": title ?? "", "open": line?.open ?? was ?? false, "top": line?.top ?? 0, "height": line?.height ?? 0]
             } else {
                 let deadline = Date.now.addingTimeInterval(0.6)
                 while v.lastPresentedAction == nil, Date.now < deadline {
                     try? await Task.sleep(for: .milliseconds(15))
                 }
             }
-            return ["action": action.kind, "performed": done, "shown": v.lastPresentedAction ?? NSNull(), "pictures": v.lastPresentedPictures]
+            return ["action": action.kind, "performed": done, "shown": v.lastPresentedAction ?? NSNull()]
         case "dismissPresented":
             // Only the topmost card: dismissing from the root would take the notebook with it.
             var top = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow?.rootViewController }.first
             while let next = top?.presentedViewController { top = next }
-            if top?.presentingViewController != nil, top is UIHostingController<PageActionCard> || top is UIHostingController<PageFoldCard> { top?.dismiss(animated: false) }
+            if top?.presentingViewController != nil, top is UIHostingController<PageActionCard> { top?.dismiss(animated: false) }
             return [:]
         case "closeNotebook":
             model.openNotebook = nil
@@ -305,7 +314,8 @@ final class TestControlServer {
             return ["mounted": NotebookViewController.current.map { Array($0.views.keys) } ?? []]
         case "scrollToSection":
             guard let id = body["sectionId"] as? String, let vc = NotebookViewController.current else { throw Failure("sectionId / no notebook open") }
-            vc.jump(toSection: id)
+            // `offset`: how far down the page, in section units.
+            if let offset = (body["offset"] as? NSNumber)?.doubleValue { vc.jump(toSection: id, offset: offset) } else { vc.jump(toSection: id) }
             let unmountId = body["unmountSectionId"] as? String
             let deadline = Date.now.addingTimeInterval(0.3)
             while (vc.views[id] == nil || (unmountId != nil && vc.views[unmountId!] != nil)), Date.now < deadline {

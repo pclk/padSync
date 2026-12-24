@@ -1,16 +1,14 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { artifactImage, isOwnLayout, loadArtifact, revealContent, type Artifact } from "@/lib/artifacts";
 import { hasPrintedContent, layoutRevision } from "@/lib/layout-revision";
 import { renderMarkdown } from "@/lib/markdown";
-import { foldAt, type PageFold } from "@/lib/page-folds";
-import type { Block, HtmlSide, SectionData } from "@/lib/types";
-import { FoldCard } from "./FoldCard";
-import { htmlPx } from "./SectionContent";
+import type { FoldLine, PageOpening, Slice } from "@/lib/page-opening";
+import type { Block, SectionData } from "@/lib/types";
 
 // An annotated printed page drawn from its canonical artifact (native app plan §6.2), when
 // that artifact isn't this page's own layout: an iPad laid it out first and the ink was written on
-// that. Its controls (reveals, folds, links) come from the artifact's tap regions; the page never
-// moves, open or closed.
+// that. Its controls (reveals, lines, links) come from the artifact's tap regions. A reveal never moves
+// the page; a drop-down's line opens in it, cut out of the artifact's fold sheet (page-opening.ts).
 
 /** The revision's artifact to draw instead of the live layout, or null (draw live). */
 export function useForeignArtifact(data: SectionData, index: number, annotated: boolean): Artifact | null {
@@ -25,32 +23,65 @@ export function useForeignArtifact(data: SectionData, index: number, annotated: 
   return wanted ? art : null;
 }
 
-export function ArtifactPage({ art, blocks, html, zoom }: { art: Artifact; blocks: Block[]; html?: HtmlSide; zoom: number }) {
-  const [src, setSrc] = useState<string | null>(null);
-  const [open, setOpen] = useState<{ i: number; title: string; html: string } | { i: number; fold: PageFold; room: number } | null>(null);
-  const scale = Math.min(4, Math.max(1, Math.ceil((typeof window === "undefined" ? 1 : window.devicePixelRatio || 1) * zoom * 2) / 2));
+interface Drawn { src: string; from: number; to: number }
+
+/** An artifact, or its part between two y, as an image; the last one stays until the next is drawn. */
+function useImage(art: Artifact | null, scale: number, from: number, to: number): Drawn | null {
+  const [drawn, setDrawn] = useState<(Drawn & { art: Artifact }) | null>(null);
   useEffect(() => {
-    let live = true, url: string | null = null;
-    void artifactImage(art, scale).then((u) => { url = u; if (live) setSrc(u); else URL.revokeObjectURL(u); }).catch(() => {});
-    return () => { live = false; if (url) URL.revokeObjectURL(url); };
-  }, [art, scale]);
-  const g = art.geometry;
+    if (!art || to <= from) return;
+    let live = true;
+    void artifactImage(art, scale, from, to).then((src) => {
+      if (live) setDrawn({ art, src, from, to });
+      else URL.revokeObjectURL(src);
+    }).catch(() => {});
+    return () => { live = false; };
+  }, [art, scale, from, to]);
+  useEffect(() => { const src = drawn?.src; return () => { if (src) URL.revokeObjectURL(src); }; }, [drawn]);
+  return drawn && drawn.art === art ? drawn : null;
+}
+
+export function ArtifactPage({ art, sheet, opening, lines, onLine, blocks, zoom }: {
+  art: Artifact;
+  /** Its fold sheet, once it's here, and the page with its lines as they are. */
+  sheet: Artifact | null;
+  opening: PageOpening | null;
+  lines: FoldLine[];
+  onLine: (n: number) => void;
+  blocks: Block[];
+  zoom: number;
+}) {
+  const [open, setOpen] = useState<{ i: number; title: string; html: string } | null>(null);
+  const scale = Math.min(4, Math.max(1, Math.ceil((typeof window === "undefined" ? 1 : window.devicePixelRatio || 1) * zoom * 2) / 2));
+  const { g, slices, from, to } = useMemo(() => {
+    const cut = opening?.isOpen ? opening : null;
+    const slices: Slice[] = cut?.slices() ?? [{ sheet: false, from: 0, to: art.geometry.snapshotHeight, top: 0 }];
+    const held = slices.filter((s) => s.sheet);
+    return { g: cut?.geometry() ?? art.geometry, slices, from: Math.floor(Math.min(...held.map((s) => s.from), Infinity)), to: Math.ceil(Math.max(...held.map((s) => s.to), 0)) };
+  }, [art, opening]);
+  const page = useImage(art, scale, 0, art.geometry.snapshotHeight);
+  const held = useImage(to > 0 ? sheet : null, scale, to > 0 ? from : 0, to);
   return (
     <div data-artifact={art.revision} data-artifact-producer={g.producer} className="absolute left-0 top-0" style={{ width: g.width, height: g.snapshotHeight }}>
-      {src && <img src={src} alt="" draggable={false} className="pointer-events-none absolute left-0 top-0 select-none" style={{ width: g.width, height: g.snapshotHeight }} />}
+      {slices.map((s, i) => {
+        const image = s.sheet ? held : page;
+        return image && (
+          <div key={i} data-slice={s.sheet ? "sheet" : "page"} className="pointer-events-none absolute left-0 overflow-hidden" style={{ top: s.top, width: g.width, height: s.to - s.from }}>
+            <img src={image.src} alt="" draggable={false} className="absolute left-0 max-w-none select-none" style={{ top: image.from - s.from, width: g.width, height: image.to - image.from }} />
+          </div>
+        );
+      })}
+      {lines.map((l) => (
+        <button key={l.key} type="button" aria-label={l.title} aria-expanded={l.open} data-artifact-action="fold"
+          onPointerDown={(e) => e.stopPropagation()} onClick={() => onLine(l.n)}
+          className="absolute z-10 rounded-sm" style={{ left: l.x, top: l.y, width: l.w, height: l.h }} />
+      ))}
       {g.actions.map((a, i) => {
-        // A drop-down inside a closed one has no place on the page: it opens inside the other's card.
-        if (!["reveal", "fold", "link"].includes(a.kind) || !a.w || !a.h) return null;
+        if (!["reveal", "link"].includes(a.kind) || !a.w || !a.h) return null;
         const label = a.kind === "reveal" ? `Show ${String(a.data?.label ?? "answer")}` : String(a.data?.text ?? a.data?.href ?? "");
         const act = () => {
           if (open?.i === i) { setOpen(null); return; }
           if (a.kind === "link" && typeof a.data?.href === "string") { window.open(a.data.href, "_blank", "noopener"); return; }
-          if (a.kind === "fold") {
-            // Every summary was measured, in the page's order: the nth is the nth in its HTML.
-            const fold = html && foldAt(html.body, g.actions.slice(0, i).filter((x) => x.kind === "fold").length);
-            setOpen(fold ? { i, fold, room: (window.innerHeight * 0.75) / zoom } : { i, title: String(a.data?.text ?? ""), html: renderMarkdown(String(a.data?.body ?? "")) });
-            return;
-          }
           const c = revealContent(blocks, Number(a.data?.block), Number(a.data?.n));
           if (c) setOpen({ i, title: c.title, html: renderMarkdown(c.markdown) });
         };
@@ -67,18 +98,14 @@ export function ArtifactPage({ art, blocks, html, zoom }: { art: Artifact; block
           />
         );
       })}
-      {open && (() => {
-        const a = g.actions[open.i];
-        if ("fold" in open) return html && <FoldCard fold={open.fold} css={html.css} x={16} y={a.y + a.h + 4} width={Math.max(480, htmlPx(html) - 32)} maxHeight={open.room} onClose={() => setOpen(null)} />;
-        return (
-          <div role="region" aria-label={open.title} data-reveal-card onPointerDown={(e) => e.stopPropagation()}
-            className="absolute z-20 max-h-[420px] w-[min(520px,90vw)] overflow-auto rounded-xl border border-slate-200 bg-white/95 p-3 text-[16px] text-slate-800 shadow-lg"
-            style={{ left: a.x, top: a.y + a.h + 4 }}>
-            <div className="mb-1 font-semibold">{open.title}</div>
-            <div className="prose-pad" dangerouslySetInnerHTML={{ __html: open.html }} />
-          </div>
-        );
-      })()}
+      {open && g.actions[open.i] && (
+        <div role="region" aria-label={open.title} data-reveal-card onPointerDown={(e) => e.stopPropagation()}
+          className="absolute z-20 max-h-[420px] w-[min(520px,90vw)] overflow-auto rounded-xl border border-slate-200 bg-white/95 p-3 text-[16px] text-slate-800 shadow-lg"
+          style={{ left: g.actions[open.i].x, top: g.actions[open.i].y + g.actions[open.i].h + 4 }}>
+          <div className="mb-1 font-semibold">{open.title}</div>
+          <div className="prose-pad" dangerouslySetInnerHTML={{ __html: open.html }} />
+        </div>
+      )}
     </div>
   );
 }

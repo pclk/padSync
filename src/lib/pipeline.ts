@@ -6,7 +6,7 @@ import { taskModel } from "./task-models";
 import type { StudyOpen } from "./for-you";
 import type { HtmlPageParse } from "./html-page";
 import { courseNotebooks, courseSources } from "./sources";
-import { createNotebook, logEvent, newEntity, putEntities } from "./store";
+import { createNotebook, logEvent, newEntity, pageCount, putEntities } from "./store";
 import type { CourseConcept, CourseData, CourseWeek, Entity, FolderEntity, NotebookEntity, SectionData, SectionEntity, SourceClass, SourceEntity } from "./types";
 
 // The source pipeline, padSync's side (docs/developer/10-courses-and-pipeline.md, plan §4–§9). The Mac does the work
@@ -279,9 +279,7 @@ export async function weeksWithInk(courseId: string): Promise<number[]> {
   return [...out].sort((a, b) => a - b);
 }
 
-async function inkCount(sectionId: string) {
-  return db.entities.where("[parentId+kind+deleted]").anyOf(INK.map((k) => [sectionId, k, 0])).count();
-}
+const inkCount = (sectionId: string) => pageCount(sectionId, INK);
 
 /** The sources a section's page quotes (its data-source attributes). */
 function quotedSources(body: string) {

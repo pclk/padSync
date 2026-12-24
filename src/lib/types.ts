@@ -11,13 +11,13 @@ export const SCHEMA_VERSION = 2;
 export const PAGE_WIDTH = 1376; // iPad Pro 13" (M4) landscape width in CSS px
 export const SCREEN_HEIGHT = 1032; // landscape height, used for default section sizes
 
-export type EntityKind = "notebook" | "section" | "stroke" | "textbox" | "image" | "presence" | "folder" | "card" | "cardstate" | "source" | "study" | "mathreview";
+export type EntityKind = "notebook" | "section" | "stroke" | "textbox" | "image" | "presence" | "folder" | "card" | "cardstate" | "source" | "study" | "mathreview" | "fold";
 
 export interface Entity<K extends EntityKind = EntityKind, D = unknown> {
   id: string;
   kind: K;
   notebookId: string;
-  /** Section id for strokes/textboxes; empty otherwise. */
+  /** Section id for strokes/textboxes, or the fold row's for ones on what a drop-down opened; empty otherwise. */
   parentId: string;
   data: D;
   hlc: string;
@@ -393,6 +393,20 @@ export type SectionEntity = Entity<"section", SectionData>;
 export type StrokeEntity = Entity<"stroke", StrokeData>;
 export type TextBoxEntity = Entity<"textbox", TextBoxData>;
 export type ImageEntity = Entity<"image", ImageData>;
+/** A `fold` row's data (docs/developer/02-data-model.md). */
+export interface FoldData {
+  /** Which of the page's drop-downs: its title's hash and which one of that title (foldKeys). */
+  key: string;
+  open: boolean;
+  /** Ink under the line that stays beside it when it opens: the rest of a note that runs past the line. */
+  keep?: string[];
+  /** Room left above a full-width opening for such a note. */
+  lead?: number;
+  /** The line's y on the closed page, for ink whose line a rewrite of the page took away. */
+  at?: number;
+}
+/** One of a page's drop-downs, opened in the page or closed again (src/lib/page-opening.ts). Its parent is the page. */
+export type FoldEntity = Entity<"fold", FoldData>;
 export type PresenceEntity = Entity<"presence", PresenceData>;
 export type FolderEntity = Entity<"folder", FolderData>;
 export type CardEntity = Entity<"card", CardData>;

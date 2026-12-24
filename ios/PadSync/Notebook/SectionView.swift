@@ -15,6 +15,8 @@ final class EditorContext {
     }
     /// The Pencil went down on a page (true) or lifted from every page (false).
     var onWriting: ((Bool) -> Void)?
+    /// A word to the person from a page (NotebookViewController.note).
+    var onNote: (String) -> Void = { _ in }
     /// A photo (true) or voice note (false) from the iPhone landed on this section (P-46, H-024).
     var onCaptureLanded: ((_ sectionId: String, _ photo: Bool) -> Void)?
     /// The current tool, colours and sizes (the web's `padsync.tool`).
@@ -108,9 +110,11 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
     private let blocksView = UIImageView()
     private var blocksTask: Task<Void, Never>?
     private var contentHeight: CGFloat = 0
-    /// The canonical artifact drawn for this layout revision, and the revision it's for.
+    /// The page's layout as drawn: `page`, with its open lines opened (`opening`).
     private var artifactView: ArtifactView?
     private(set) var artifact: LayoutArtifact?
+    /// The layout revision's own artifact, its drop-downs closed.
+    private(set) var page: LayoutArtifact?
     private var adoptTask: Task<Void, Never>?
     /// The revision this device's layout was offered for (once per revision).
     private var adoptedRevision: String?
@@ -183,6 +187,9 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
     private var textboxes: [Entity] = []
     /// Pictures on the page (kind "image", src/lib/page-images.ts), under the ink.
     private(set) var images: [Entity] = []
+    /// Both as they're kept, those on closed drop-downs too: `textboxes` and `images`, like the ink on the
+    /// canvas, are where they show with the page's lines open as they are (`shown`).
+    private var keptBoxes: [Entity] = [], keptImages: [Entity] = []
     private let imageLayer = UIView()
     private var imageViews: [String: UIImageView] = [:]
     /// The src each view shows, by its hash, so a move doesn't decode again.
@@ -242,11 +249,14 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
         NotificationCenter.default.addObserver(forName: PrintedContent.replaced_, object: nil, queue: .main) { [weak self] note in
             let revs = note.userInfo?["revisions"] as? [String] ?? []
             MainActor.assumeIsolated {
-                guard let self, let rev = self.artifact?.revision, revs.contains(rev) else { return }
+                guard let self, let rev = self.page?.revision, revs.contains(rev) else { return }
                 self.dropArtifact()
                 self.renderBlocks()
             }
         }
+        marksView.isUserInteractionEnabled = false
+        marksView.layer.addSublayer(marks)
+        addSubview(marksView)
         addSubview(imageLayer)
 
         canvas.backgroundColor = .clear
@@ -298,6 +308,8 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
         observation?.cancel()
         pdfTask?.cancel()
         blocksTask?.cancel()
+        sheetTask?.cancel()
+        turnTask?.cancel()
         tileCheck?.cancel()
         TileTurns.leave(self)
         editor?.resignFirstResponder()
@@ -400,15 +412,15 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
         let section = section, index = index
         let rev = PrintedContent.revision(section, index: index)
         // The same revision already drawn from its artifact: nothing moves.
-        if artifact?.revision == rev, artifactView != nil, !showingOwn {
+        if page?.revision == rev, artifactView != nil, !showingOwn {
             blocksSettled = true
             return
         }
-        if artifact != nil, artifact?.revision != rev { dropArtifact() }
+        if page != nil, page?.revision != rev { dropArtifact() }
         // Kept on this device: drawn at once, before any await, so a page never flashes.
         if let here = LayoutArtifacts.cached(rev), show(here) { return }
         // The native layout (no WebKit): this device's own, drawn now, until a canonical one exists.
-        if artifact?.revision != rev, let own = PrintedContent.nativeOwn(section, index: index, rev: rev) {
+        if page?.revision != rev, let own = PrintedContent.nativeOwn(section, index: index, rev: rev) {
             show(own, own: true)
         }
         blocksTask = Task { [weak self] in
@@ -423,41 +435,270 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
     /// Draws the revision's canonical artifact in place of this device's own layout.
     @discardableResult
     private func show(_ art: LayoutArtifact, own: Bool = false) -> Bool {
-        let size = CGSize(width: Self.pageWidth, height: max(1, art.geometry.snapshotHeight))
-        guard let view = ArtifactView(url: art.pdf, size: size) else { return false }
-        artifactView?.removeFromSuperview()
-        insertSubview(view, aboveSubview: blocksView)
-        artifactView = view
-        artifact = art
+        guard ArtifactView.Document.open(art.pdf) != nil else { return false }
+        page = art
         showingOwn = own
-        PrintedContent.noteContentHeight(art)
         blocksView.image = nil
-        contentHeight = art.geometry.contentHeight
         titleLabel.isHidden = true
-        blocksSettled = true
-        relayout()
-        onArtifactChange(art)
+        takeSheet()
+        turn(now: true)
         return true
     }
 
     private func dropArtifact() {
+        turnTask?.cancel()
+        sheetTask?.cancel()
         artifactView?.removeFromSuperview()
         artifactView = nil
         showingOwn = false
+        page = nil
+        sheet = nil
         if artifact != nil { artifact = nil; onArtifactChange(nil) }
+        // What was written shows where it's kept until the page has a layout again.
+        if opening != nil { apply(nil, drawn: nil) }
+    }
+
+    /// Puts a layout of the page on screen: its own, or with lines open.
+    private func draw(_ art: LayoutArtifact, cover: (area: CGRect, image: UIImage)? = nil) {
+        let size = CGSize(width: Self.pageWidth, height: max(1, art.geometry.snapshotHeight))
+        artifactView?.removeFromSuperview()
+        artifactView = ArtifactView(url: art.pdf, size: size, cover: cover)
+        if let artifactView { insertSubview(artifactView, aboveSubview: blocksView) }
+        artifact = art
+        contentHeight = art.geometry.contentHeight
+        if let page { PrintedContent.note(height: contentHeight, for: page.revision) }
+    }
+
+    // MARK: Drop-downs, opened in the page (PadData.PageOpening)
+
+    /// The page laid out with all its drop-downs open, which each one's contents are cut out of.
+    private var sheet: LayoutArtifact?
+    private var sheetTask: Task<Void, Never>?
+    /// Which are open, synced between devices; and the stamps of the rows read.
+    private var foldRows: [FoldRow] = []
+    private var foldStamps: [String: String]?
+    /// The page as it shows. Nil: as laid out (all closed), and what its lines hold isn't here yet.
+    private(set) var opening: PageOpening?
+    /// What `opening` was made of, so the same again only draws.
+    private struct Turned: Equatable { var key: String; var rows: [FoldRow] }
+    private var turned: Turned?
+    /// Counts the times the page opened or closed a line, for work begun before one.
+    private var turns = 0
+    private var turnTask: Task<Void, Never>?
+    /// The page is to change, once the Pencil is up and its ink stored.
+    private var turnWaits = false
+    /// The line just tapped: what's under it slides (NotebookViewController.turn).
+    private var tapped: (cut: CGFloat, opens: Bool)?
+    /// Every drop-down's line, where it shows, and the marks on them.
+    private(set) var lines: [PageOpening.Line] = []
+    private(set) var hiding: Set<Int> = []
+    private let marksView = UIView()
+    private let marks = PageLinesLayer()
+    private var marksScale: CGFloat = 2
+    /// Drop-downs with ink on them, by their rows' ids (`hiding`).
+    private var inkOn: Set<String> = []
+    /// Wraps the change when a line opens or closes, so the notebook holds the place being read.
+    var onTurn: (_ tapped: (cut: CGFloat, opens: Bool)?, _ change: () -> Void) -> Void = { _, change in change() }
+
+    /// A row of this page as it shows, nil while it's on a closed drop-down; another page's as it is.
+    func shown(_ row: Entity) -> Entity? {
+        guard FoldRow.isOn(row.parentId, section: section.id) else { return row }
+        guard let opening else { return row.parentId == section.id ? row : nil }
+        return opening.shown(row, section: section.id)
+    }
+
+    /// The other way: a row as edited here, as it's kept.
+    func stored(_ row: Entity) -> Entity { opening?.stored(row, section: section.id) ?? row }
+
+    /// Every write of what's on this page: kept where it belongs, and given back as it shows.
+    private func save(_ rows: [Entity]) throws -> [Entity] {
+        try context.save(rows.map(stored)).map { shown($0) ?? $0 }
+    }
+
+    /// The page's fold sheet: kept here, or fetched.
+    private func takeSheet() {
+        sheetTask?.cancel()
+        guard let page, !showingOwn, FoldSheet.needed(page.geometry) else { sheet = nil; return }
+        if foldStamps == nil { readFolds() }
+        let rev = FoldSheet.revision(of: page.revision)
+        sheet = LayoutArtifacts.cached(rev)
+        guard sheet == nil else { return }
+        sheetTask = Task { [weak self] in
+            let got = await PrintedContent.artifact(rev)
+            guard let self, !Task.isCancelled, self.page?.revision == page.revision else { return }
+            self.sheet = got
+            if got == nil { self.blocksSettled = true } else { self.turn(now: false) }
+        }
+    }
+
+    private func readFolds() {
+        let id = section.id
+        guard let rows = try? context.database.writer.read({ try Entity.fetchAll($0, sql: "SELECT * FROM entity WHERE parentId = ? AND kind = 'fold' AND deleted = 0", arguments: [id]) }) else { return }
+        foldStamps = Dictionary(uniqueKeysWithValues: rows.map { ($0.id, $0.hlc) })
+        foldRows = rows.compactMap(FoldRow.init)
+    }
+
+    /// Shows the page with its lines open as their rows say. `now`: its place at once and its drawing as
+    /// soon as it's made (a page coming on screen); else it stays as it is until then.
+    private func turn(now: Bool) {
+        turnTask?.cancel()
+        guard let page else { return }
+        let folds = !showingOwn && FoldSheet.needed(page.geometry)
+        // A page rewritten without the lines that were opened still has what was written on them.
+        let from = folds ? sheet : showingOwn || foldRows.isEmpty ? nil : page
+        let next = from.map { PageOpening(closed: page.geometry, sheet: $0.geometry, rows: foldRows) }
+        let plan = next.map { OpenedPage.planned(page, opening: $0) } ?? (page: page, drawn: true)
+        // Open lines whose contents are on their way count as not drawn yet (settle).
+        blocksSettled = plan.drawn && !(folds && sheet == nil && foldRows.contains(where: \.open))
+        if now || (plan.drawn && !isOnScreen) { apply(next, drawn: plan.page) }
+        guard !now || !plan.drawn else { return }
+        guard isOnScreen || !plan.drawn else { return }
+        let sheet = sheet
+        // What's on screen comes ready drawn, so the words don't blur while the tiles catch up.
+        let area = isOnScreen ? inView.map { CGRect(x: 0, y: max(0, $0.top), width: Self.pageWidth, height: min($0.bottom, plan.page.geometry.snapshotHeight) - max(0, $0.top)) } : nil
+        let pixels = inView?.pixels ?? 2
+        turnTask = Task { [weak self] in
+            let made = await Task.detached(priority: .userInitiated) { () -> (page: LayoutArtifact, cover: (area: CGRect, image: UIImage)?)? in
+                guard let next, let sheet else { return (page, Self.cover(page.pdf, area, pixels)) }
+                guard let art = OpenedPage.artifact(page, sheet: sheet, opening: next) else { return nil }
+                return (art, Self.cover(art.pdf, area, pixels))
+            }.value
+            guard let self, !Task.isCancelled, self.page?.revision == page.revision else { return }
+            self.blocksSettled = true
+            guard let made else { self.context.onNote("This page couldn\u{2019}t be drawn with that line open."); return }
+            self.apply(next, drawn: made.page, cover: made.cover)
+        }
+    }
+
+    nonisolated private static func cover(_ pdf: URL, _ area: CGRect?, _ pixels: CGFloat) -> (area: CGRect, image: UIImage)? {
+        guard let doc = ArtifactView.Document.open(pdf) else { return nil }
+        _ = doc.underlay()
+        guard let area, area.height > 1 else { return nil }
+        return (area, doc.render(area, scale: min(pixels, 4)))
+    }
+
+    /// The page as it shows from now on, and everything written on it put where it is on that.
+    private func apply(_ next: PageOpening?, drawn: LayoutArtifact?, cover: (area: CGRect, image: UIImage)? = nil) {
+        let made = next.map { _ in Turned(key: drawn?.revision ?? "", rows: foldRows) }
+        if made == turned, turned != nil || opening == nil {
+            // The same lines open: only what's drawn, or that it's drawn at all.
+            if let drawn { draw(drawn, cover: cover); refreshPage() }
+            return
+        }
+        guard opening?.isOpen == true || next?.isOpen == true || !foldRows.isEmpty else {
+            // What the lines hold is here, and nothing was ever opened: no ink to move.
+            opening = next
+            turned = made
+            if let drawn, artifactView == nil || artifact?.revision != drawn.revision { draw(drawn, cover: cover) }
+            refreshPage()
+            return
+        }
+        // A text box being typed in is stored where the page has it now.
+        editor?.resignFirstResponder()
+        // The Pencil's stroke, and ink the store doesn't have yet, are where the page is now too.
+        guard editor == nil, !context.inking.contains(ObjectIdentifier(canvas)), provisionalErased.isEmpty, saveInk() else {
+            turnWaits = true
+            if artifact == nil, let page { draw(page); refreshPage() }
+            return
+        }
+        turnWaits = false
+        let line = tapped
+        tapped = nil
+        onTurn(line) {
+            opening = next
+            turned = made
+            turns += 1
+            if let drawn { draw(drawn, cover: cover) }
+            // An erase undone would bring a stroke back where it was; PencilKit forgets those undos too.
+            erased = [:]
+            underLayersSig = ""
+            textboxes = keptBoxes.compactMap(shown)
+            images = keptImages.compactMap(shown)
+            layoutTextboxes()
+            layoutImages()
+            if strokesLoaded { try? merge(turned: true) }
+            refreshPage()
+        }
+    }
+
+    /// The page's height, marks and what VoiceOver finds on it, after its drawing changed.
+    private func refreshPage() {
+        lines = showingOwn ? [] : opening?.lines() ?? page.map { PageOpening.closedLines($0.geometry) } ?? []
+        mark()
+        relayout()
+        onArtifactChange(artifact)
+    }
+
+    /// Dots after each closed line, in ink where something is written behind it.
+    private func mark() {
+        let written = inkOn.union((keptBoxes + keptImages).map(\.parentId))
+        hiding = opening.map { o in Set(lines.map(\.n).filter { o.hides($0, written: written) }) } ?? []
+        marks.show(lines, hiding: hiding, column: FoldSheet.column(of: section.data), scale: marksScale)
+    }
+
+    /// Opens a drop-down in the page, or closes it, on every device.
+    @discardableResult
+    func toggle(_ n: Int) -> Bool {
+        guard !showingOwn, let line = lines.first(where: { $0.n == n }) else { return false }
+        guard let opening else { fetch(line: n); return true }
+        // Decided by the ink as it is on the page: what runs past the line stays by it.
+        guard saveInk() else { return false }
+        let written = PageOpening.boxes(Array(entities.values) + underStrokes + textboxes + images)
+        guard let row = opening.toggled(n, section: section.id, ink: written, column: FoldSheet.column(of: section.data)),
+              let saved = try? context.save([Entity(id: row.id, kind: .fold, notebookId: context.notebookId, parentId: section.id, data: row.data, hlc: "", deleted: false, dirty: true)]).first else { return false }
+        foldRows = foldRows.filter { $0.id != row.id } + [row]
+        foldStamps = (foldStamps ?? [:]).merging([saved.id: saved.hlc]) { _, b in b }
+        context.sync.requestEditSync(reason: "drop-down")
+        tapped = (line.y + line.h, row.open)
+        turn(now: false)
+        return true
+    }
+
+    /// A line tapped before what it holds is here: fetched, then opened.
+    private func fetch(line n: Int) {
+        guard let page else { return }
+        let rev = FoldSheet.revision(of: page.revision)
+        sheetTask?.cancel()
+        sheetTask = Task { [weak self] in
+            // Said only when there's a wait to explain, and gone once the line is open.
+            let waiting = Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(400))
+                if !Task.isCancelled { self?.context.onNote("Getting what this line holds\u{2026}") }
+            }
+            LayoutArtifacts.forgetMissing(rev)
+            let got = await PrintedContent.artifact(rev)
+            waiting.cancel()
+            guard let self, !Task.isCancelled, self.page?.revision == page.revision else { return }
+            guard let got else { return self.context.onNote("This line isn\u{2019}t here yet. It opens once your Mac has prepared the page.") }
+            self.context.onNote("")
+            self.sheet = got
+            self.turn(now: true)
+            self.toggle(n)
+        }
+    }
+
+    /// Where a place on the page is among what's kept, to find it again after a line opens or closes.
+    func mark(at y: CGFloat) -> (owner: String, y: Double) {
+        opening?.locate(y) ?? ("", y)
+    }
+
+    /// That place as the page shows now; the line it's behind, when it's folded away.
+    func place(of mark: (owner: String, y: Double)) -> CGFloat {
+        guard let opening else { return mark.owner.isEmpty ? mark.y : 0 }
+        return opening.place(mark.owner, mark.y) ?? lines.last { FoldRow.id(section: section.id, key: $0.key) == mark.owner }?.y ?? 0
     }
 
     /// "Work on it on its sheet" on a Reference page's problems that a sheet has (plan 7.5).
     private var sheetLinks: [UIButton] = []
-    private var sheetTask: Task<Void, Never>?
+    private var linksTask: Task<Void, Never>?
 
     private func placeSheetLinks(_ art: LayoutArtifact?) {
-        sheetTask?.cancel()
+        linksTask?.cancel()
         sheetLinks.forEach { $0.removeFromSuperview() }
         sheetLinks = []
         guard let art, art.geometry.actions.contains(where: { $0.kind == "problem" }), !context.readOnly else { return }
         let db = context.database, notebookId = context.notebookId, actions = art.geometry.actions
-        sheetTask = Task { [weak self] in
+        linksTask = Task { [weak self] in
             let found = (try? await db.writer.read { try ReferenceSheets.origins($0, notebookId: notebookId, actions: actions) }) ?? []
             guard let self, !Task.isCancelled else { return }
             for (action, origin) in found {
@@ -502,31 +743,49 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
                 e.accessibilityTraits = piece.header ? .header : piece.action == nil ? .staticText : [.staticText, .button]
                 if let action = piece.action {
                     covered.append(action)
+                    if action.kind == "fold" { e.accessibilityValue = line(of: action)?.open == true ? "Open" : "Closed" }
                     e.activate = { [weak self] in self?.perform(action) ?? false }
                 }
                 elements.append(e)
             }
             covered += art.geometry.actions.filter { $0.kind == "source" }
         }
-        // What's inside a closed drop-down was measured too, with no size: it's reached through its card.
-        for action in art.geometry.actions where ["reveal", "link", "fold", "source", "clip"].contains(action.kind) && action.w > 0 && action.h > 0 && !covered.contains(action) {
+        // What's inside a closed drop-down was measured too, with no size: it's reached once it's open.
+        for action in art.geometry.actions where Self.taps.contains(action.kind) && action.w > 0 && action.h > 0 && !covered.contains(action) {
             let e = PageActionElement(accessibilityContainer: self)
             e.accessibilityFrameInContainerSpace = action.rect.insetBy(dx: -6, dy: -6)
             e.accessibilityLabel = action.spokenLabel
             e.accessibilityTraits = action.kind == "link" ? .link : .button
+            if action.kind == "fold" { e.accessibilityValue = line(of: action)?.open == true ? "Open" : "Closed" }
             e.activate = { [weak self] in self?.perform(action) ?? false }
             elements.append(e)
+        }
+        // What an open line holds, after it: its words (a slide or a book's page is a picture).
+        for line in lines where line.open {
+            let words = art.geometry.text.filter { $0.y + $0.h / 2 > line.top && $0.y + $0.h / 2 < line.top + line.height }.map(\.t).joined(separator: " ")
+            let e = PageActionElement(accessibilityContainer: self)
+            e.accessibilityFrameInContainerSpace = CGRect(x: line.x, y: line.top, width: line.wide ? Self.pageWidth - 2 * line.x : line.w, height: line.height)
+            e.accessibilityLabel = InlineText.spoken(words.isEmpty ? "Picture from \(line.title)" : words)
+            e.accessibilityTraits = .staticText
+            elements.insert(e, at: elements.firstIndex { ($0 as? PageActionElement).map { $0.accessibilityFrameInContainerSpace.minY > line.top } ?? false } ?? elements.count)
         }
         // The canvas and text boxes stay reachable after the page's own controls.
         accessibilityElements = elements.isEmpty ? nil : elements + subviews.filter { !$0.isHidden && $0.isAccessibilityElement }
     }
 
+    /// What a finger does something on: a source's words are already the page's.
+    private static let taps: Set = ["reveal", "link", "fold", "clip"]
+
     /// The tap region under a finger at `p` (section units), with a little slack: chips are small.
     func action(at p: CGPoint) -> ArtifactGeometry.Action? {
-        guard let actions = artifact?.geometry.actions else { return nil }
-        let here = actions.filter { ["reveal", "link", "fold", "source", "clip"].contains($0.kind) && $0.w > 0 && $0.h > 0 && $0.rect.insetBy(dx: -8, dy: -8).contains(p) }
-        // A source's region is all of its block, with drop-downs and links in it: those come first.
-        return here.first { $0.kind != "source" } ?? here.min { $0.w * $0.h < $1.w * $1.h }
+        let here = (artifact?.geometry.actions ?? []).filter { Self.taps.contains($0.kind) && $0.w > 0 && $0.h > 0 && $0.rect.insetBy(dx: -8, dy: -8).contains(p) }
+        // A link in a drop-down's title, or two lines close together: the one the finger is in.
+        return here.filter { $0.rect.contains(p) }.min { $0.w * $0.h < $1.w * $1.h } ?? here.first
+    }
+
+    /// The drop-down's line a fold's tap region is.
+    func line(of action: ArtifactGeometry.Action) -> PageOpening.Line? {
+        lines.first { abs($0.x - action.x) < 1 && abs($0.y - action.y) < 1 }
     }
 
     @objc private func tapAction(_ g: UITapGestureRecognizer) {
@@ -545,10 +804,10 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
                   let content = PageReveal.content(blocks: blocks, block: Int(block), n: Int(n)) else { return false }
             present(title: content.title, markdown: content.markdown, at: action.rect)
         case "fold":
-            presentFold(action)
-        case "source", "clip":
+            return line(of: action).map { toggle($0.n) } ?? false
+        case "clip":
             if let why = context.refusal(.citation) { present(title: "Not now", markdown: why, at: action.rect); return true }
-            present(title: action.kind == "clip" ? "Recording" : "Source", markdown: action.data["text"]?.string ?? "", at: action.rect)
+            present(title: "Recording", markdown: action.data["text"]?.string ?? "", at: action.rect)
         case "link":
             guard let href = action.data["href"]?.string, let url = URL(string: href, relativeTo: Server.url("/")) else { return false }
             if url.scheme == "padsync" || url.scheme == "https" || url.scheme == "http" { UIApplication.shared.open(url.absoluteURL) }
@@ -572,65 +831,10 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
         lastPresentedAction = title
     }
 
-    /// The drop-down open over a page, whichever page it's on: one at a time.
-    private static weak var foldCard: UIViewController?
-    private static var foldRevision: String?
-
-    /// A drop-down's card: what the page's HTML has behind it. Tapping its summary again closes it, and
-    /// the page takes the Pencil and scrolls while it's open.
-    private func presentFold(_ action: ArtifactGeometry.Action) {
-        let title = action.data["text"]?.string ?? "", words = action.data["body"]?.string ?? ""
-        guard let art = artifact, let html = section.data["html"]?["body"]?.string,
-              let n = art.geometry.folds.first(where: { $0.x == action.x && $0.y == action.y && $0.title == title })?.n else {
-            return present(title: title, markdown: words, at: action.rect)
-        }
-        let which = "\(art.revision)|\(n)"
-        if let open = Self.foldCard {
-            Self.foldCard = nil
-            open.dismiss(animated: false)
-            if Self.foldRevision == which { return }
-        }
-        lastPresentedAction = title
-        Self.foldRevision = which
-        Task { [weak self] in
-            let fold = await Task.detached(priority: .userInitiated) { PageFold.read(body: html, at: n) }.value
-            guard let self, let window = self.window, Self.foldRevision == which else { return }
-            self.lastPresentedPictures = fold?.pictures ?? 0
-            guard let host = window.rootViewController.map({ self.top($0) }) else { return }
-            weak var shown: UIViewController?
-            // As tall as what's in it, up to most of the screen. A slide or a book's page is read at
-            // close to its printed size.
-            let most = window.bounds.height * 0.72, width = min(self.lastPresentedPictures > 0 ? 720 : 520, window.bounds.width * 0.8)
-            let card = UIHostingController(rootView: PageFoldCard(title: fold?.title ?? title, pieces: fold?.pieces ?? [.text(words)], fits: { height in
-                let size = CGSize(width: width, height: min(max(height, 120), most))
-                if let shown, abs(shown.preferredContentSize.height - size.height) > 1 { shown.preferredContentSize = size }
-            }, close: { shown?.dismiss(animated: true) }))
-            shown = card
-            card.modalPresentationStyle = .popover
-            card.preferredContentSize = CGSize(width: width, height: min(240, most))
-            let popover = card.popoverPresentationController
-            popover?.sourceView = self
-            popover?.sourceRect = action.rect
-            popover?.permittedArrowDirections = [.up, .down, .left, .right]
-            popover?.passthroughViews = [self.enclosingScrollView ?? self]
-            host.present(card, animated: true)
-            Self.foldCard = card
-        }
-    }
-
-    /// The scroll view the page is in: it keeps scrolling under an open card.
-    private var enclosingScrollView: UIView? {
-        var v = superview
-        while let here = v { if here is UIScrollView { return here }; v = here.superview }
-        return nil
-    }
-
     private func top(_ vc: UIViewController) -> UIViewController { vc.presentedViewController.map(top) ?? vc }
 
     /// The last card shown (tests).
     private(set) var lastPresentedAction: String?
-    /// How many pictures the last drop-down opened with, the ones inside its own drop-downs too (tests).
-    private(set) var lastPresentedPictures = 0
 
     /// A page drawn from this device's own layout that has ink on it makes that layout the
     /// revision's artifact (once), so the ink stays put on every device from now on.
@@ -689,7 +893,7 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
     /// The canvas joins the page once it has its ink and the page has its place (one made ahead of
     /// being shown hasn't).
     private func offerCanvas() {
-        guard inkReady, shown != nil, !canvasJoined, !canvasWaits else { return }
+        guard inkReady, inView != nil, !canvasJoined, !canvasWaits else { return }
         // A blank page has no ink to lose, and PencilKit never says it's done with one: it's ready to
         // be written on at once.
         guard !canvas.drawing.strokes.isEmpty else { return joinCanvas() }
@@ -713,22 +917,22 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
     }
 
     /// Whether any of this page is on the screen (TileTurns).
-    var isOnScreen: Bool { shown.map { $0.top < height && $0.bottom > 0 } ?? false }
+    var isOnScreen: Bool { inView.map { $0.top < height && $0.bottom > 0 } ?? false }
 
     /// The part of this section on screen (section units) and how many pixels one unit is.
-    private var shown: (top: CGFloat, bottom: CGFloat, pixels: CGFloat)?
+    private var inView: (top: CGFloat, bottom: CGFloat, pixels: CGFloat)?
 
     /// Places the canvas over the part of the section on screen, with room around it. It moves
     /// only when the screen nears its edge, and never under the Pencil (a move then waits for the
     /// lift); its height changes only with the zoom, in steps, and at once if over the cap.
     func showCanvas(top: CGFloat, bottom: CGFloat, pixelsPerUnit: CGFloat) {
-        shown = (top, bottom, max(pixelsPerUnit, 0.01))
+        inView = (top, bottom, max(pixelsPerUnit, 0.01))
         offerCanvas()
         placeCanvas()
     }
 
     private func placeCanvas() {
-        guard let shown, canvasJoined else { return }
+        guard let shown = inView, canvasJoined else { return }
         let screen = max(1, shown.bottom - shown.top)
         let cap = Self.maxPixels / shown.pixels
         var f = canvas.frame
@@ -880,7 +1084,7 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
         let textBottom = textboxes.map { ($0.data["y"]?.double ?? 0) + 120 }.max() ?? 0
         let imageBottom = images.map { Self.frame(ofImage: $0).maxY + 200 }.max() ?? 0
         // Sections grow as you write near the bottom, so there's always room below the ink (SectionView.tsx).
-        let printed = blocksView.image != nil || artifactView != nil
+        let printed = blocksView.image != nil || artifact != nil
         let content = !printed ? Self.baseHeight(section, index: index) : max(CGFloat(section.data["minHeight"]?.double ?? 0), contentHeight + 80)
         let next = ceil(max(content, inkBottom + 360, textBottom + 200, imageBottom))
         let pdfHeight = CGFloat(section.data["pdf"]?["height"]?.double ?? 0)
@@ -899,6 +1103,7 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
         }
         canvas.contentSize = CGSize(width: Self.pageWidth, height: max(next, canvas.frame.maxY))
         imageLayer.frame = CGRect(x: 0, y: 0, width: Self.pageWidth, height: next)
+        marksView.frame = imageLayer.frame
         if next != height {
             height = next
             // The frame, not the bounds: resizing the bounds keeps the centre, so the page would
@@ -913,6 +1118,9 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
 
     /// Renders the page for the notebook's zoom, at most once per pixel density.
     func renderPDF(zoom: CGFloat, displayScale: CGFloat) {
+        // The marks on its lines, as sharp (never softer than at 1:1, so a pinch out leaves them be).
+        let sharp = max(displayScale, (displayScale * zoom).rounded(.up))
+        if sharp != marksScale { marksScale = sharp; mark() }
         guard let pdf = section.data["pdf"], let documentId = pdf["documentId"]?.string, let page = pdf["page"]?.int,
               let pageHeight = pdf["height"]?.double else {
             pdfSettled = true
@@ -972,25 +1180,33 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
         observation = Task { [weak self] in
             // Track only ids and clocks; whole rows are read when something actually changed.
             let versions = ValueObservation.tracking { db in
-                try Row.fetchAll(db, sql: "SELECT id, hlc, kind FROM entity WHERE parentId = ? AND deleted = 0 AND kind IN ('stroke', 'textbox', 'image')", arguments: [id])
+                try Row.fetchAll(db, sql: "SELECT id, hlc, kind FROM entity WHERE \(FoldRow.onPage) AND deleted = 0 AND kind IN ('stroke', 'textbox', 'image', 'fold')", arguments: StatementArguments(FoldRow.onPage(id)))
                     .map { VersionRow(id: $0["id"], hlc: $0["hlc"], kind: $0["kind"]) }
             }.removeDuplicates().values(in: writer)
             do {
                 for try await rows in versions {
                     guard let self else { return }
                     // An iPhone capture that wasn't here when the page loaded: marked where it lands.
-                    let known = Set(self.images.map(\.id) + self.textboxes.map(\.id))
+                    let known = Set(self.keptImages.map(\.id) + self.keptBoxes.map(\.id))
                     let arrived = self.imagesLoaded ? rows.filter { ($0.id.hasPrefix("capture-img-") || $0.id.hasPrefix("capture-voice-")) && !known.contains($0.id) } : []
                     let strokes = Dictionary(uniqueKeysWithValues: rows.filter { $0.kind == "stroke" }.map { ($0.id, $0.hlc) })
                     let boxes = rows.filter { $0.kind == "textbox" }
-                    if boxes.map(\.hlc) != self.textboxes.map(\.hlc) || boxes.map(\.id) != self.textboxes.map(\.id) {
-                        self.textboxes = try await writer.read { db in try Entity.fetchAll(db, keys: boxes.map(\.id)) }
+                    if boxes.map(\.hlc) != self.keptBoxes.map(\.hlc) || boxes.map(\.id) != self.keptBoxes.map(\.id) {
+                        self.keptBoxes = try await writer.read { db in try Entity.fetchAll(db, keys: boxes.map(\.id)) }
+                        self.textboxes = self.keptBoxes.compactMap(self.shown)
                         self.layoutTextboxes()
                     }
                     let pictures = rows.filter { $0.kind == "image" }
-                    if pictures.map(\.hlc) != self.images.map(\.hlc) || pictures.map(\.id) != self.images.map(\.id) {
-                        self.images = try await writer.read { db in try Entity.fetchAll(db, keys: pictures.map(\.id)) }
+                    if pictures.map(\.hlc) != self.keptImages.map(\.hlc) || pictures.map(\.id) != self.keptImages.map(\.id) {
+                        self.keptImages = try await writer.read { db in try Entity.fetchAll(db, keys: pictures.map(\.id)) }
+                        self.images = self.keptImages.compactMap(self.shown)
                         self.layoutImages()
+                    }
+                    // A line opened or closed on another device.
+                    let folds = Dictionary(uniqueKeysWithValues: rows.filter { $0.kind == "fold" }.map { ($0.id, $0.hlc) })
+                    if folds != self.foldStamps ?? [:] {
+                        self.readFolds()
+                        self.turn(now: false)
                     }
                     self.imagesLoaded = true
                     for r in arrived { self.markArrival(r.id, photo: r.kind == "image") }
@@ -1045,20 +1261,22 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
         // no Pencil is down after the wait: then there is no ink of its own the merge could lose.
         if canvas.drawing.strokes.isEmpty, known.isEmpty, idsByKey.isEmpty {
             let id = section.id, writer = context.database.writer
-            let layered = context.layered, layers = context.layers
-            let prepared = try await Task.detached(priority: .userInitiated) { () throws -> (all: [Entity], rows: [Entity], under: [Entity], strokes: [(String, PKStroke)]) in
-                let all = try writer.read { db in try Entity.filter(sql: "parentId = ? AND kind = 'stroke' AND deleted = 0", arguments: [id]).fetchAll(db) }
+            let layered = context.layered, layers = context.layers, opening = opening, turn = turns
+            let prepared = try await Task.detached(priority: .userInitiated) { () throws -> (stamps: [String: String], on: Set<String>, rows: [Entity], under: [Entity], strokes: [(String, PKStroke)]) in
+                let kept = try writer.read { db in try Entity.filter(sql: "\(FoldRow.onPage) AND kind = 'stroke' AND deleted = 0", arguments: StatementArguments(FoldRow.onPage(id))).fetchAll(db) }
+                let all = opening.map { o in kept.compactMap { o.shown($0, section: id) } } ?? kept.filter { $0.parentId == id }
                 let rows = layered ? all.filter { InkLayers.layer(of: $0.data) == layers.activeLayerId } : all
                 let under = layered ? all.filter { InkLayers.role(InkLayers.layer(of: $0.data), in: layers) != .active } : []
                 let ordered = rows.sorted { a, b in
                     let ah = a.data["tool"]?.string == "highlighter", bh = b.data["tool"]?.string == "highlighter"
                     return ah != bh ? ah : (a.data["t0"]?.double ?? 0) < (b.data["t0"]?.double ?? 0)
                 }
-                return (all, rows, under, ordered.compactMap { r in StrokeCodec.stroke(id: r.id, data: r.data).map { (r.id, $0) } })
+                return (Dictionary(uniqueKeysWithValues: kept.map { ($0.id, $0.hlc) }), Set(kept.map(\.parentId)), rows, under, ordered.compactMap { r in StrokeCodec.stroke(id: r.id, data: r.data).map { (r.id, $0) } })
             }.value
-            if canvas.drawing.strokes.isEmpty, known.isEmpty, idsByKey.isEmpty, context.layers == layers, context.layered == layered,
+            if canvas.drawing.strokes.isEmpty, known.isEmpty, idsByKey.isEmpty, context.layers == layers, context.layered == layered, turns == turn,
                !context.inking.contains(ObjectIdentifier(canvas)), provisionalErased.isEmpty {
-                seenStrokes = Dictionary(uniqueKeysWithValues: prepared.all.map { ($0.id, $0.hlc) })
+                seenStrokes = prepared.stamps
+                inkOn = prepared.on
                 underStrokes = prepared.under
                 entities = Dictionary(uniqueKeysWithValues: prepared.rows.map { ($0.id, $0) })
                 known = entities.mapValues(\.hlc)
@@ -1074,21 +1292,30 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
                 pendingRemote = false
                 strokesLoaded = true
                 placeInk()
+                mark()
                 relayout()
                 drawUnderLayers()
                 return
             }
         }
+        try merge(turned: false)
+    }
+
+    /// Reads the page's ink and puts it on the canvas. `turned`: a line opened or closed, so ink whose row
+    /// is the same may still be somewhere else.
+    private func merge(turned: Bool) throws {
         // Read synchronously: nothing can change the canvas between this read and the merge
         // below. Across an await, a stroke saved meanwhile is missing from the read, the merge
         // takes it for one the store doesn't know and redraws without it, and a Pencil that came
         // down meanwhile loses its stroke to that redraw.
         let id = section.id
         let writer = context.database.writer
-        let all = try { () throws -> [Entity] in
-            try writer.read { db in try Entity.filter(sql: "parentId = ? AND kind = 'stroke' AND deleted = 0", arguments: [id]).fetchAll(db) }
+        let kept = try { () throws -> [Entity] in
+            try writer.read { db in try Entity.filter(sql: "\(FoldRow.onPage) AND kind = 'stroke' AND deleted = 0", arguments: StatementArguments(FoldRow.onPage(id))).fetchAll(db) }
         }()
-        seenStrokes = Dictionary(uniqueKeysWithValues: all.map { ($0.id, $0.hlc) })
+        seenStrokes = Dictionary(uniqueKeysWithValues: kept.map { ($0.id, $0.hlc) })
+        inkOn = Set(kept.map(\.parentId))
+        let all = kept.compactMap(shown)
         // Only the active layer's ink goes on the canvas; the rest is drawn underneath, if shown.
         let rows = context.layered ? all.filter { InkLayers.layer(of: $0.data) == context.layers.activeLayerId } : all
         underStrokes = context.layered ? all.filter { InkLayers.role(InkLayers.layer(of: $0.data), in: context.layers) != .active } : []
@@ -1106,12 +1333,15 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
             unclaimed[key] = ids
             return id
         }
-        let plan = InkMerge.plan(current: current, known: known, rows: ordered.map {
+        let plan = turned ? .redraw : InkMerge.plan(current: current, known: known, rows: ordered.map {
             InkMerge.Row(id: $0.id, hlc: $0.hlc, highlighter: $0.data["tool"]?.string == "highlighter")
         })
+        let before = entities
         entities = Dictionary(uniqueKeysWithValues: rows.map { ($0.id, $0) })
+        // The same rows, elsewhere on the page.
+        if turned { bottomCache = [:] }
         known = entities.mapValues(\.hlc)
-        var drawing = canvas.drawing
+        var drawing = canvas.drawing, moved = !turned
         switch plan {
         case .none:
             break
@@ -1125,17 +1355,30 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
             if !strokes.isEmpty { drawing.append(PKDrawing(strokes: strokes)) }
         case .redraw:
             var strokes: [PKStroke] = []
+            // Ink a line only pushed down the page is moved, not decoded again.
+            var here: [String: PKStroke] = [:]
+            if turned { for (id, stroke) in zip(current, canvas.drawing.strokes) { if let id { here[id] = stroke } } }
+            let start = { (e: Entity) in e.data["pts"]?.array.flatMap { $0.count > 1 ? $0[1].double : nil } }
             idsByKey = [:]
             transforms = [:]
             colors = [:]
             for row in ordered {
-                guard let stroke = StrokeCodec.stroke(id: row.id, data: row.data) else { continue }
+                var stroke: PKStroke?
+                if let was = here[row.id], let old = before[row.id], old.hlc == row.hlc, let from = start(old), let to = start(row) {
+                    // Made anew, so PencilKit paints it again (repaintable).
+                    if abs(to - from) >= 0.005 { moved = true }
+                    stroke = abs(to - from) < 0.005 ? was : PKStroke(ink: was.ink, path: was.path, transform: was.transform.concatenating(.init(translationX: 0, y: to - from)), mask: was.mask, randomSeed: was.randomSeed)
+                }
+                else { moved = true }
+                guard let stroke = stroke ?? StrokeCodec.stroke(id: row.id, data: row.data) else { continue }
                 strokes.append(stroke)
                 track(stroke, id: row.id)
             }
             drawing = PKDrawing(strokes: strokes)
+            if strokes.count != current.count { moved = true }
         }
-        if plan != .none {
+        // Opening a line under all the ink leaves the canvas (and its undo) alone.
+        if plan != .none, moved {
             applying = true
             canvas.drawing = drawing
             applying = false
@@ -1144,6 +1387,7 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
         pendingRemote = false
         strokesLoaded = true
         placeInk()
+        mark()
         relayout()
         drawUnderLayers()
     }
@@ -1199,7 +1443,10 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
         // Provisional erases are settled before a held-back reload, which would otherwise take a
         // stroke PencilKit kept off the canvas to match the store.
         if !provisionalErased.isEmpty { scheduleEraseReconcile() }
-        else if pendingRemote { Task { try? await reload() } }
+        else {
+            if turnWaits { turn(now: false) }
+            if pendingRemote { Task { try? await reload() } }
+        }
         // A move held back while the Pencil was down.
         placeCanvas()
         if mendWaits { lookOverTiles() }
@@ -1292,7 +1539,7 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
         let saved: [Entity]
         do {
             // Synchronous, so `known` matches before the store's observation reports this write.
-            saved = writes.isEmpty ? [] : try context.save(writes)
+            saved = writes.isEmpty ? [] : try save(writes)
         } catch {
             // Nothing moves on: the next change, or the scheduled retry, writes all of it again.
             pendingIds = nextPending
@@ -1343,6 +1590,8 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
         inkRetry = nil
         inkRetryDelay = 1
         showSaveWarning()
+        // Not from inside the save: whoever saved is about to go on with the page as it is.
+        if turnWaits { Task { turn(now: false) } }
         if pendingRemote { Task { try? await reload() } }
     }
 
@@ -1411,7 +1660,7 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
         }
         guard !writes.isEmpty else { return }
         do {
-            for e in try context.save(writes) {
+            for e in try save(writes) {
                 entities[e.id] = nil
                 known[e.id] = nil
                 if let key = keys[e.id] {
@@ -1442,6 +1691,7 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
             try? await Task.sleep(for: delay)
             guard !Task.isCancelled, let self else { return }
             self.reconcileProvisionalErases()
+            if self.turnWaits { self.turn(now: false) }
             if self.pendingRemote, self.context.inking.isEmpty { try? await self.reload() }
         }
     }
@@ -1462,7 +1712,7 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
             restoredKeys.append(key)
         }
         provisionalErased.removeAll()
-        guard !writes.isEmpty, let saved = try? context.save(writes) else { return }
+        guard !writes.isEmpty, let saved = try? save(writes) else { return }
         for (e, key) in zip(saved, restoredKeys) {
             entities[e.id] = e
             known[e.id] = e.hlc
@@ -1720,15 +1970,14 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
         return image
     }
 
-    /// Shows image rows just written here before the store reports them: added, moved in, moved
-    /// out or deleted.
+    /// Shows image rows just written here (as they're kept) before the store reports them: added, moved
+    /// in, moved out or deleted.
     func mergeImages(_ rows: [Entity]) {
-        var next = images
         for r in rows {
-            next.removeAll { $0.id == r.id }
-            if r.parentId == section.id && !r.deleted { next.append(r) }
+            keptImages.removeAll { $0.id == r.id }
+            if FoldRow.isOn(r.parentId, section: section.id) && !r.deleted { keptImages.append(r) }
         }
-        images = next
+        images = keptImages.compactMap(shown)
         layoutImages()
     }
 
@@ -1815,15 +2064,14 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
         let p = g.location(in: self)
         let box = Entity(id: newId(), kind: .textbox, notebookId: context.notebookId, parentId: section.id,
                          data: TextBoxes.newData(x: p.x.rounded(), y: p.y.rounded()), hlc: "", deleted: false, dirty: true)
-        guard let saved = try? context.save([box]).first else {
+        guard let saved = try? context.save([stored(box)]).first else {
             // Nothing typed yet, so nothing is lost; say so, and the next tap tries again.
             flashTextFailure()
             return
         }
         logText("text_create", data: ["id": .string(saved.id)])
         context.sync.requestEditSync()
-        textboxes.append(saved)
-        layoutTextboxes()
+        keep(saved)
         editText(saved.id)
     }
 
@@ -1857,6 +2105,7 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
         failedDraft = nil
         showSaveWarning()
         layoutTextboxes()
+        if turnWaits { Task { turn(now: false) } }
     }
 
     private var textSaveFailed: Bool { failedDraft != nil || textFailureShown }
@@ -1942,15 +2191,22 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
     /// refused it; the box shows as it was.
     @discardableResult
     private func write(_ box: Entity) -> Bool {
-        guard let saved = try? context.save([box]).first else {
+        guard let saved = try? context.save([stored(box)]).first else {
             layoutTextboxes()
             return false
         }
-        if saved.deleted { textboxes.removeAll { $0.id == saved.id } }
-        else if let i = textboxes.firstIndex(where: { $0.id == saved.id }) { textboxes[i] = saved }
         context.sync.requestEditSync()
-        layoutTextboxes()
+        keep(saved)
         return true
+    }
+
+    /// Takes a box as the store has it now, and shows it.
+    private func keep(_ saved: Entity) {
+        if saved.deleted { keptBoxes.removeAll { $0.id == saved.id } }
+        else if let i = keptBoxes.firstIndex(where: { $0.id == saved.id }) { keptBoxes[i] = saved }
+        else { keptBoxes.append(saved) }
+        textboxes = keptBoxes.compactMap(shown)
+        layoutTextboxes()
     }
 
     private func logText(_ type: String, data: [String: JSONValue]) {

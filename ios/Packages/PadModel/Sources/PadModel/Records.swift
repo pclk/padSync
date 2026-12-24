@@ -15,12 +15,14 @@ public struct Entity: Sendable, Hashable, Identifiable {
         /// A course's source files (src/lib/sources.ts) and its study records (src/lib/study.ts);
         /// kept and synced, shown by the web screens.
         case source, study, mathreview
+        /// One of a page's drop-downs, open or closed (PadData.PageOpening); the parent of what's written on what it opened.
+        case fold
     }
 
     public var id: String
     public var kind: Kind
     public var notebookId: String
-    /// Section id for strokes and text boxes; empty otherwise.
+    /// Section id for strokes and text boxes, or the fold row's for ones on what a drop-down opened; empty otherwise.
     public var parentId: String
     public var data: JSONValue
     public var hlc: String

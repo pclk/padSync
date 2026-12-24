@@ -255,11 +255,12 @@ device's work. See `mac/PadSyncMacTests/NotebookEditingTests.swift`.
   (`MacNotebookModel.iPadScreen`). Scroll here to pause following, then use Resume to rejoin it.
 - **Review AI results** in the chat. Inspect proposed card and page changes before applying
   them. If another device edited an item, reload the review before trying again.
-- **Open a drop-down** on a printed page by clicking it. `NotebookFold.swift` shows what's behind it,
-  pictures included, in a popover, and the page keeps its layout.
+- **Open a drop-down** by clicking its line. What it holds opens in the page, here and on the iPad
+  ([The iOS app](#md-the-ios-app), “Drop-downs open in the page”). While you're inside a book's
+  pages, `NotebookBookBar.swift` shows under the top bar: their numbers to jump between, and Close.
 - **Export as PDF** with ⌘E. After each page that has drop-downs comes a page with all of them
-  opened. A missing PDF or failed page stops export so you can
-  retry without saving an incomplete document. `MacPDFPageCache.swift` serialises
+  opened. A missing PDF or failed page stops export so you can retry without saving an
+  incomplete document. `MacPDFPageCache.swift` serialises
   drawing for each PDF document.
 - **Account** offers sync recovery and **Manage devices**. Signing out another device stops
   sync there and leaves its local notebooks in place.

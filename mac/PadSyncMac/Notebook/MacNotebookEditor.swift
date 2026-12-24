@@ -13,10 +13,15 @@ final class MacNotebookEditor {
         let point: CGPoint
         let width: CGFloat
     }
+    /// A text box being written, as it's kept: a line opened meanwhile moves only where it shows.
     struct Draft: Identifiable {
         let original: Entity
         var id: String { original.id }
     }
+    /// A row as its page shows it with its drop-downs open as they are, and as it's kept
+    /// (PadData.PageOpening). The page, its selection and every gesture use the first.
+    @ObservationIgnored var shown: (Entity) -> Entity? = { $0 }
+    @ObservationIgnored var stored: (Entity) -> Entity = { $0 }
 
     private let book: String
     private let store: MacStore
@@ -77,19 +82,19 @@ final class MacNotebookEditor {
 
     func addText() {
         guard available, let target = column?.pasteTarget() else { return }
-        draft = Draft(original: textRow("", at: target))
+        draft = Draft(original: stored(textRow("", at: target)))
     }
 
     func editText() {
         guard available, let selection, selection.text != nil else { return }
-        draft = Draft(original: selection.row)
+        draft = Draft(original: stored(selection.row))
     }
 
     func finishText(_ original: Entity, text: String, size: Double) {
         var row = original
         row.data["text"] = .string(text)
         if size != original.data["fontSize"]?.double { row.data["fontSize"] = .double(size) }
-        if row.data == original.data || commit(row, replacing: original.hlc.isEmpty ? nil : original, name: "Edit Text") {
+        if row.data == original.data || save(row, replacing: original.hlc.isEmpty ? nil : original, name: "Edit Text") {
             draft = nil
         }
     }
@@ -221,16 +226,24 @@ final class MacNotebookEditor {
         }
     }
 
-    /// One write per completed gesture. Undo is also a synced edit, including a tombstone
-    /// for an insertion. Never overwrite intervening changes from another device.
+    /// A completed gesture on the page as it shows.
     @discardableResult
     private func commit(_ row: Entity, replacing previous: Entity?, name: String) -> Bool {
+        save(stored(row), replacing: previous.map(stored), name: name)
+    }
+
+    /// One write per completed gesture, in the coordinates rows are kept in. Undo is also a synced edit, including a tombstone
+    /// for an insertion. Never overwrite intervening changes from another device.
+    @discardableResult
+    private func save(_ row: Entity, replacing previous: Entity?, name: String) -> Bool {
         do {
             guard row.kind == .image || row.kind == .textbox, row.notebookId == book else { throw EditError.stale }
             if row.kind == .textbox && row.data.serialized().count > 6_000_000 { throw EditError.oversized }
             let replay = history.isUndoing || history.isRedoing
             let saved = try store.database.save([row], validating: { db in
-                guard let page = try Entity.fetchOne(db, key: row.parentId), page.kind == .section,
+                // On what a drop-down opened, the page is its `fold` row's.
+                let parent = try Entity.fetchOne(db, key: row.parentId)
+                guard let page = parent?.kind == .fold ? try Entity.fetchOne(db, key: parent!.parentId) : parent, page.kind == .section,
                       !page.deleted, page.notebookId == row.notebookId,
                       let notebook = try Entity.fetchOne(db, key: row.notebookId), notebook.kind == .notebook, !notebook.deleted
                 else { throw EditError.stale }
@@ -248,12 +261,13 @@ final class MacNotebookEditor {
             var before = previous ?? saved
             if previous == nil { before.deleted = true }
             history.registerUndo(withTarget: self) { [before] editor in
-                MainActor.assumeIsolated { _ = editor.commit(before, replacing: saved, name: name) }
+                MainActor.assumeIsolated { _ = editor.save(before, replacing: saved, name: name) }
             }
             history.setActionName(name)
-            select(saved.deleted ? nil : NotebookObject(saved))
+            let placed = saved.deleted ? nil : shown(saved)
+            select(placed.flatMap(NotebookObject.init))
             // Offset consecutive pastes instead of hiding one copy under the next.
-            if previous == nil, let target = insertion, target.page == saved.parentId {
+            if previous == nil, let target = insertion, target.page == placed?.parentId {
                 let p = CGPoint(x: target.point.x + 24, y: target.point.y + 24)
                 insertion = Target(page: target.page, point: p, width: target.width)
             }

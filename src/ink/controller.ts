@@ -2,8 +2,9 @@ import { emitActivity, setInking, whenIdle } from "@/lib/activity";
 import { renderFlag } from "@/lib/render-flags";
 import { db, deviceId } from "@/lib/db";
 import { LiveInkSender, type LiveInkView } from "@/lib/live-ink";
-import { logEvent, moveStrokes, newEntity, putEntities, setDeleted } from "@/lib/store";
+import { logEvent, newEntity, putEntities, setDeleted } from "@/lib/store";
 import { nanoid } from "nanoid";
+import { shiftRow, type PageInk } from "@/lib/page-ink";
 import { cropImage, imageBox, imageElement, lassoImages, placeImage } from "@/lib/page-images";
 import { PAGE_WIDTH, STROKE_STRIDE, type ImageData, type ImageEntity, type StrokeData, type StrokeEntity } from "@/lib/types";
 import { isStrayDot, type Contact } from "./filters";
@@ -72,6 +73,9 @@ export interface SectionHandle {
   strokes: () => StrokeEntity[];
   /** Pictures on the page (src/lib/page-images.ts); none where the page has no images. */
   images?: () => ImageEntity[];
+  /** Between a row as it's kept and as it shows, on a page with lines open in it (src/lib/page-ink.ts).
+   *  strokes() and images() are as they show; `shown` is null for what's folded away. */
+  ink?: () => Pick<PageInk, "shown" | "stored" | "opening">;
 }
 
 export interface Selection {
@@ -659,7 +663,7 @@ export class InkController implements LiveInkView {
       .sort((a, b) => a.data.t0 - b.data.t0)
       .map((s, i, all) => newEntity<"stroke", StrokeData>("stroke", this.notebookId, sec.id, { ...s.data, t0: now - (all.length - 1 - i), pts: shiftPts(s.data.pts, dx, dy) }));
     const pictureCopies = pictures.map((s) => newEntity<"image", ImageData>("image", this.notebookId, sec.id, { ...s.data, x: s.data.x + dx, y: s.data.y + dy }));
-    await putEntities([...pictureCopies, ...copies]);
+    await putEntities([...pictureCopies, ...copies].map((r) => stored(sec, r)));
     const ids = [...copies, ...pictureCopies].map((s) => s.id);
     const copySel = { sectionId: sec.id, ids: new Set(ids), box: shift(sel.box, dx, dy), area: sel.area && shift(sel.area, dx, dy), bounds: sel.bounds && shift(sel.bounds, dx, dy) };
     this.setSelection(copySel);
@@ -699,7 +703,7 @@ export class InkController implements LiveInkView {
     const now = this.now();
     const strokes = clip.strokes.map((d, i, all) => newEntity<"stroke", StrokeData>("stroke", this.notebookId, sec.id, onLayer({ ...d, t0: now - (all.length - 1 - i), pts: shiftPts(d.pts, dx, dy) }, this.activeLayerId)));
     const images = clip.images.map((d) => newEntity<"image", ImageData>("image", this.notebookId, sec.id, { ...d, x: d.x + dx, y: d.y + dy }));
-    await putEntities([...images, ...strokes]);
+    await putEntities([...images, ...strokes].map((r) => stored(sec, r)));
     const ids = [...strokes, ...images].map((s) => s.id);
     const pasted = { sectionId: sec.id, ids: new Set(ids), box: shift(clip.box, dx, dy) };
     this.setSelection(pasted);
@@ -749,14 +753,16 @@ export class InkController implements LiveInkView {
     );
     const done = cuts.filter((c): c is NonNullable<typeof c> => !!c);
     if (!done.length) return 0;
-    const write = async (to: (c: (typeof done)[number]) => ImageData) => {
-      const rows = (await db.entities.bulkGet(done.map((c) => c.row.id))) as (ImageEntity | undefined)[];
-      await putEntities(done.flatMap((c, i) => (rows[i] ? [{ ...rows[i]!, data: to(c) }] : [])));
+    const sec = this.sectionById(done[0].row.parentId);
+    const before = done.map((c) => stored(sec, c.row)), after = done.map((c) => stored(sec, { ...c.row, data: c.data }));
+    const write = async (to: ImageEntity[]) => {
+      const rows = (await db.entities.bulkGet(to.map((c) => c.id))) as (ImageEntity | undefined)[];
+      await putEntities(to.flatMap((c, i) => (rows[i] ? [{ ...rows[i]!, parentId: c.parentId, data: c.data }] : [])));
       await this.refreshSelectionBox();
     };
-    await write((c) => c.data);
+    await write(after);
     emitActivity({ notebookId: this.notebookId, source: "local", kinds: ["stroke"], at: Date.now() });
-    this.undo.push({ label: "crop", undo: () => write((c) => c.row.data), redo: () => write((c) => c.data) });
+    this.undo.push({ label: "crop", undo: () => write(before), redo: () => write(after) });
     void logEvent(this.notebookId, done[0].row.parentId, "image_crop", { ids: done.map((c) => c.row.id) });
     return done.length;
   }
@@ -768,7 +774,7 @@ export class InkController implements LiveInkView {
   async pasteImage(sec: SectionHandle, x: number, y: number, picture: { src: string; width: number; height: number }) {
     if (!this.persist) return;
     const row = newEntity<"image", ImageData>("image", this.notebookId, sec.id, { ...placeImage(picture.width, picture.height, x, y), src: picture.src });
-    await putEntities([row]);
+    await putEntities([stored(sec, row)]);
     const pasted = { sectionId: sec.id, ids: new Set([row.id]), box: imageBox(row.data) };
     this.setSelection(pasted);
     emitActivity({ notebookId: this.notebookId, source: "local", kinds: ["stroke"], at: Date.now() });
@@ -848,12 +854,21 @@ export class InkController implements LiveInkView {
     );
     if (!rows.length) return;
     type Fields = Record<string, unknown>;
-    const patch = (r: StrokeEntity | ImageEntity): Fields => (r.kind === "image" ? imagePatchOf!(r.data) : patchOf(r.data));
-    const after = new Map(rows.map((r) => [r.id, patch(r)]));
-    const before = new Map(rows.map((r) => [r.id, pick(r.data as unknown as Fields, Object.keys(after.get(r.id)!))]));
-    const apply = async (from: Map<string, Fields>, to: Map<string, Fields>) => {
-      const now = (await db.entities.bulkGet([...to.keys()])).filter((r) => !!r && holds(r.data as Fields, from.get(r.id)!));
-      if (now.length) await putEntities(now.map((r) => ({ ...r!, data: { ...(r!.data as Fields), ...to.get(r!.id)! } })));
+    // What each step leaves of a row, where it's kept: a patch is of the row as it shows.
+    type Step = Map<string, { parentId: string; data: Fields }>;
+    const sec = this.sectionById(sel.sectionId);
+    const after: Step = new Map(), before: Step = new Map();
+    for (const r of rows) {
+      const at = shown(sec, r);
+      if (!at) continue;
+      const patch: Fields = at.kind === "image" ? imagePatchOf!(at.data) : patchOf(at.data);
+      const next = stored(sec, { ...at, data: { ...at.data, ...patch } } as typeof at);
+      after.set(r.id, { parentId: next.parentId, data: pick(next.data as unknown as Fields, Object.keys(patch)) });
+      before.set(r.id, { parentId: r.parentId, data: pick(r.data as unknown as Fields, Object.keys(patch)) });
+    }
+    const apply = async (from: Step, to: Step) => {
+      const now = (await db.entities.bulkGet([...to.keys()])).filter((r) => !!r && holds(r.data as Fields, from.get(r.id)!.data));
+      if (now.length) await putEntities(now.map((r) => ({ ...r!, parentId: to.get(r!.id)!.parentId, data: { ...(r!.data as Fields), ...to.get(r!.id)!.data } })));
       await this.refreshSelectionBox();
     };
     await apply(before, after);
@@ -866,7 +881,10 @@ export class InkController implements LiveInkView {
   private async refreshSelectionBox() {
     const sel = this.selection;
     if (!sel) return;
-    const rows = (await db.entities.bulkGet([...sel.ids])).filter((r): r is StrokeEntity | ImageEntity => !!r && !r.deleted && (r.kind === "stroke" || r.kind === "image"));
+    const sec = this.sectionById(sel.sectionId);
+    const rows = (await db.entities.bulkGet([...sel.ids]))
+      .filter((r): r is StrokeEntity | ImageEntity => !!r && !r.deleted && (r.kind === "stroke" || r.kind === "image"))
+      .flatMap((r) => shown(sec, r) ?? []);
     const box = unionBox([...rows.map((r) => (r.kind === "image" ? imageBox(r.data) : dataBox(r.data))), ...(sel.area ? [sel.area] : [])]);
     // Only if it is still the same selection once the rows have been read.
     if (box && this.selection === sel) this.setSelection({ ...sel, box });
@@ -901,7 +919,7 @@ export class InkController implements LiveInkView {
       if (this.live) this.pending.set(id, { data: g.data, path: strokePath(g.data), sec: g.sec, until: performance.now() + 1500 });
       return;
     }
-    const stroke = newEntity<"stroke", StrokeData>("stroke", this.notebookId, g.sec.id, g.data, g.id);
+    const stroke = stored(g.sec, newEntity<"stroke", StrokeData>("stroke", this.notebookId, g.sec.id, g.data, g.id));
     this.cb.onCommit?.(g.sec.id, g.data, stroke.id);
     const path = strokePath(g.data);
     this.pending.set(stroke.id, { data: g.data, path, sec: g.sec, until: performance.now() + 1500 });
@@ -917,14 +935,14 @@ export class InkController implements LiveInkView {
       this.cb.onSaveError?.(this.failed.size, error);
       return;
     }
-    this.stored(saved, path, g.sec.id);
+    this.saved(saved, path, g.sec);
     // The store works again: strokes it refused earlier go now too.
     if (this.failed.size) void this.retryFailedWrites();
   }
 
   /** What a stroke's save brings: its outline cached, activity, an undo step and the log. */
-  private stored(saved: StrokeEntity, path: Path2D, sectionId: string) {
-    seedPath(saved, path);
+  private saved(saved: StrokeEntity, path: Path2D, sec: SectionHandle) {
+    seedPath(shown(sec, saved) ?? saved, path);
     const id = saved.id;
     const data = saved.data;
     // The layout re-renders the whole editor on activity; let the next stroke start first.
@@ -933,7 +951,7 @@ export class InkController implements LiveInkView {
     this.undo.push({ label: "stroke", undo: () => setDeleted([id], true), redo: () => setDeleted([id], false) });
     const n = data.pts.length / STROKE_STRIDE;
     const box = dataBox(data);
-    whenIdle(() => void logEvent(this.notebookId, sectionId, "stroke", { id, tool: data.tool, points: n, durationMs: data.pts[data.pts.length - 1], box }));
+    whenIdle(() => void logEvent(this.notebookId, sec.id, "stroke", { id, tool: data.tool, points: n, durationMs: data.pts[data.pts.length - 1], box }));
   }
 
   /** Strokes the store refused, waiting to be saved. */
@@ -954,7 +972,7 @@ export class InkController implements LiveInkView {
     }
     saved.forEach((s, i) => {
       this.failed.delete(s.id);
-      this.stored(s, waiting[i].path, waiting[i].sec.id);
+      this.saved(s, waiting[i].path, waiting[i].sec);
     });
     this.requestFrame();
     this.cb.onSaveError?.(this.failed.size);
@@ -1002,20 +1020,23 @@ export class InkController implements LiveInkView {
       this.cb.onDragging(null);
       return;
     }
-    await moveStrokes(strokes, dx, dy);
-    if (images.length) await moveImages(images, dx, dy);
+    const rows = [...strokes, ...images], ids = rows.map((s) => s.id);
+    const from = rows.map((r) => stored(g.sec, r)), to = rows.map((r) => stored(g.sec, shiftRow(r, dx, dy)));
+    await putEntities(to);
     this.cb.onDragging(null);
     if (sel) this.setSelection({ ...sel, box: shift(sel.box, dx, dy), area: sel.area && shift(sel.area, dx, dy), bounds: sel.bounds && shift(sel.bounds, dx, dy) });
-    const ids = [...strokes, ...images].map((s) => s.id);
     // The selection box follows the ink back and forth, if those strokes are still selected.
-    const current = async (ddx: number, ddy: number) => {
-      const rows = (await db.entities.bulkGet(ids)).filter(Boolean) as (StrokeEntity | ImageEntity)[];
-      await moveStrokes(rows.filter((r): r is StrokeEntity => r.kind === "stroke"), ddx, ddy);
-      await moveImages(rows.filter((r): r is ImageEntity => r.kind === "image"), ddx, ddy);
+    const step = async (a: typeof rows, b: typeof rows) => {
+      const now = (await db.entities.bulkGet(ids)) as (typeof rows[number] | undefined)[];
+      await putEntities(now.flatMap((r, i) => {
+        if (!r) return [];
+        const [x0, y0] = startOf(a[i]), [x1, y1] = startOf(b[i]);
+        return { ...shiftRow(r, x1 - x0, y1 - y0), parentId: b[i].parentId };
+      }));
       await this.refreshSelectionBox();
     };
     emitActivity({ notebookId: this.notebookId, source: "local", kinds: ["stroke"], at: Date.now() });
-    this.undo.push({ label: "move", undo: () => current(-dx, -dy), redo: () => current(dx, dy) });
+    this.undo.push({ label: "move", undo: () => step(to, from), redo: () => step(from, to) });
     whenIdle(() => void logEvent(this.notebookId, g.sec.id, "lasso_move", { ids, dx, dy }));
   }
 
@@ -1203,9 +1224,11 @@ function holds(d: Record<string, unknown>, fields: Record<string, unknown>) {
   return Object.keys(fields).every((k) => JSON.stringify(d[k]) === JSON.stringify(fields[k]));
 }
 
-async function moveImages(images: ImageEntity[], dx: number, dy: number) {
-  if (images.length) await putEntities(images.map((p) => ({ ...p, data: { ...p.data, x: p.data.x + dx, y: p.data.y + dy } })));
-}
+const startOf = (r: StrokeEntity | ImageEntity) => (r.kind === "stroke" ? [r.data.pts[0] ?? 0, r.data.pts[1] ?? 0] : [r.data.x, r.data.y]);
+
+/** A row where it shows on its page, or null when it's folded away; and as it's kept (SectionHandle.ink). */
+const shown = <T extends StrokeEntity | ImageEntity>(sec: SectionHandle | null, row: T): T | null => (sec?.ink ? sec.ink().shown(row) : row);
+const stored = <T extends StrokeEntity | ImageEntity>(sec: SectionHandle | null, row: T): T => sec?.ink?.().stored(row) ?? row;
 
 /** The rectangle from a loop's first point to its last, as a loop. */
 function rectPoly(poly: number[][]): number[][] {
