@@ -307,9 +307,6 @@ export const SectionView = memo(function SectionView(p: Props) {
       {page.lines.map((l) => l.open && l.wide && l.pages.length > 0 && (
         <BookBar key={l.key} line={l} zoom={p.zoom} topInset={p.topInset ?? 0} onClose={() => page.toggle(l.n)} />
       ))}
-      {page.notice && page.lines.filter((l) => l.n === page.notice!.n).map((l) => (
-        <p key={l.key} role="status" data-page-overlay data-line-notice className="pointer-events-none absolute z-20 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-700 shadow-md" style={{ left: l.x, top: l.y + l.h + 6 }}>{page.notice!.text}</p>
-      ))}
 
       {textboxes.map((tb) => (
         <TextBox

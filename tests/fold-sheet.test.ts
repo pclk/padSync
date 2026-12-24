@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from "vitest";
-import { lineGeometry, pageFolds, setOpen, wrapFolds } from "@/lib/fold-sheet";
+import { lineGeometry, liveSheet, pageFolds, setOpen, wrapFolds } from "@/lib/fold-sheet";
 
 // A page's lines opened in the page's own HTML (src/lib/fold-sheet.ts).
 
@@ -43,6 +43,16 @@ describe("a page's lines", () => {
     setOpen(root, () => false);
     expect([...root.children].map((e) => e.id)).toEqual(["row", "next"]);
     expect(names()).toEqual(["A", "In A", "B"]);
+  });
+
+  it("are laid out open here when no device has made their sheet, and the page stays closed", () => {
+    page(`<p>One</p><details><summary>Hint</summary><p>Look</p><details><summary>More</summary>Deeper</details></details>`);
+    wrapFolds(root);
+    const closed = root.innerHTML, sheet = liveSheet(root);
+    expect(root.innerHTML.replaceAll(` style=""`, "")).toBe(closed);
+    expect(sheet.geometry.actions.map((a) => (a.data as { fold: { up: number | null } }).fold.up)).toEqual([null, 0]);
+    expect([...sheet.page.querySelectorAll("[data-fold-body]")].length).toBe(2);
+    expect(sheet.page.textContent).toContain("Deeper");
   });
 
   it("leave room above for a note that runs on", () => {

@@ -202,3 +202,17 @@ export function measureLines(root: HTMLElement): { closed: ArtifactGeometry; she
   setOpen(root, () => false);
   return { closed: lineGeometry(root), sheet };
 }
+
+/** A page's fold sheet as this browser lays it out: its geometry, and the page itself with every line open. */
+export interface LiveSheet { geometry: ArtifactGeometry; page: HTMLElement }
+
+/** Made from the page's own HTML, kept out of sight behind another device's artifact of it. It leaves the
+ *  page's lines closed. */
+export function liveSheet(root: HTMLElement): LiveSheet {
+  openSheet(root);
+  const geometry = sheetGeometry(lineGeometry(root), root), page = root.cloneNode(true) as HTMLElement;
+  page.removeAttribute("style");
+  for (const s of root.querySelectorAll<HTMLElement>("summary[data-mark]")) { s.style.removeProperty("list-style"); s.style.removeProperty("padding-left"); delete s.dataset.mark; }
+  setOpen(root, () => false);
+  return { geometry, page };
+}

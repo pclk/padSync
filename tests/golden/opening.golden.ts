@@ -42,6 +42,9 @@ it("writes opening goldens", async () => {
         inside: rows.map((r) => o.place(r.id, 12.5)),
         toggled: page.keys.map((_, n) => o.toggled(n, ink, 757)),
         hides: page.keys.map((_, n) => o.hides(n, new Set(rows.map((r) => r.id)))),
+        next: page.keys.map((k) => o.nextToOpen(foldRowId("s", k))),
+        titles: page.keys.map((k) => o.titleOf(foldRowId("s", k))),
+        showing: page.keys.map((k) => { const only = o.showing([foldRowId("s", k)]); return [only.grown, only.place(foldRowId("s", k), 12.5), only.lines().filter((l) => l.open).length]; }),
       },
     });
   }

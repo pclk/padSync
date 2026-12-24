@@ -1,4 +1,5 @@
 import katex from "katex";
+import { matrixFraction } from "./matrix-rows";
 
 /** The colours an answer may use; each is a class (md-c-*, md-hl-*) with light and dark values. */
 export const MD_COLORS = ["red", "orange", "yellow", "green", "teal", "blue", "purple", "pink", "gray"] as const;
@@ -20,8 +21,8 @@ const CHAT_MACROS = {
 
 /** Rows of a matrix with stacked fractions in it: KaTeX sets them as close as plain numbers, one on another. */
 function matrixRows(src: string): Record<string, string> {
-  const frac = /\\begin\{(?:[a-zA-Z]*matrix\*?|array)\}(?:(?!\\end\{)[\s\S])*?\\([dt]?frac)/.exec(src);
-  return frac ? { "\\arraystretch": frac[1] === "dfrac" ? "2" : "1.45" } : {};
+  const frac = matrixFraction(src);
+  return frac ? { "\\arraystretch": frac === "dfrac" ? "2" : "1.45" } : {};
 }
 
 const TEX_CACHE_MAX = 1000;

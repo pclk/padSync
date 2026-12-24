@@ -1,14 +1,16 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { artifactImage, isOwnLayout, loadArtifact, revealContent, type Artifact } from "@/lib/artifacts";
+import type { LiveSheet } from "@/lib/fold-sheet";
 import { hasPrintedContent, layoutRevision } from "@/lib/layout-revision";
 import { renderMarkdown } from "@/lib/markdown";
 import type { FoldLine, PageOpening, Slice } from "@/lib/page-opening";
-import type { Block, SectionData } from "@/lib/types";
+import { PAGE_WIDTH, type Block, type SectionData } from "@/lib/types";
 
 // An annotated printed page drawn from its canonical artifact (native app plan §6.2), when
 // that artifact isn't this page's own layout: an iPad laid it out first and the ink was written on
 // that. Its controls (reveals, lines, links) come from the artifact's tap regions. A reveal never moves
-// the page; a drop-down's line opens in it, cut out of the artifact's fold sheet (page-opening.ts).
+// the page; a drop-down's line opens in it, cut out of the artifact's fold sheet (page-opening.ts), or out of
+// the page's own HTML when no device has made one.
 
 /** The revision's artifact to draw instead of the live layout, or null (draw live). */
 export function useForeignArtifact(data: SectionData, index: number, annotated: boolean): Artifact | null {
@@ -41,10 +43,18 @@ function useImage(art: Artifact | null, scale: number, from: number, to: number)
   return drawn && drawn.art === art ? drawn : null;
 }
 
+/** Part of the page as laid out here, every line open, `from` down it. */
+function OwnSlice({ page, from }: { page: HTMLElement; from: number }) {
+  const at = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => { at.current?.replaceChildren(page.cloneNode(true)); }, [page]);
+  return <div ref={at} inert className="absolute left-0 select-none" style={{ top: -from, width: PAGE_WIDTH }} />;
+}
+
 export function ArtifactPage({ art, sheet, opening, lines, onLine, blocks, zoom }: {
   art: Artifact;
-  /** Its fold sheet, once it's here, and the page with its lines as they are. */
-  sheet: Artifact | null;
+  /** Its fold sheet, or the page as laid out here with its lines open, once it's here; and the page with its
+   *  lines as they are. */
+  sheet: Artifact | LiveSheet | null;
   opening: PageOpening | null;
   lines: FoldLine[];
   onLine: (n: number) => void;
@@ -60,13 +70,16 @@ export function ArtifactPage({ art, sheet, opening, lines, onLine, blocks, zoom 
     return { g: cut?.geometry() ?? art.geometry, slices, from: Math.floor(Math.min(...held.map((s) => s.from), Infinity)), to: Math.ceil(Math.max(...held.map((s) => s.to), 0)) };
   }, [art, opening]);
   const page = useImage(art, scale, 0, art.geometry.snapshotHeight);
-  const held = useImage(to > 0 ? sheet : null, scale, to > 0 ? from : 0, to);
+  const own = sheet && "page" in sheet ? sheet.page : null;
+  const held = useImage(to > 0 && sheet && "pdf" in sheet ? sheet : null, scale, to > 0 ? from : 0, to);
   return (
     <div data-artifact={art.revision} data-artifact-producer={g.producer} className="absolute left-0 top-0" style={{ width: g.width, height: g.snapshotHeight }}>
       {slices.map((s, i) => {
         const image = s.sheet ? held : page;
+        const place = { top: s.top, width: g.width, height: s.to - s.from };
+        if (s.sheet && own) return <div key={i} data-slice="sheet" className="pointer-events-none absolute left-0 overflow-hidden bg-white" style={place}><OwnSlice page={own} from={s.from} /></div>;
         return image && (
-          <div key={i} data-slice={s.sheet ? "sheet" : "page"} className="pointer-events-none absolute left-0 overflow-hidden" style={{ top: s.top, width: g.width, height: s.to - s.from }}>
+          <div key={i} data-slice={s.sheet ? "sheet" : "page"} className="pointer-events-none absolute left-0 overflow-hidden" style={place}>
             <img src={image.src} alt="" draggable={false} className="absolute left-0 max-w-none select-none" style={{ top: image.from - s.from, width: g.width, height: image.to - image.from }} />
           </div>
         );

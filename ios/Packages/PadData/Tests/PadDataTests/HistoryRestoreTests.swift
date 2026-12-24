@@ -137,4 +137,23 @@ struct HistoryRestoreTests {
         #expect(try row(db, "e")?.deleted == true)
         #expect(try row(db, "a")?.deleted == false)
     }
+
+    /// Writing on what a drop-down opened (its `fold` row is the parent) is in the page's history, and no other page's.
+    @Test func listsWritingOnWhatALineOpened() throws {
+        let db = try store(), key = "0123abcd-0"
+        var on = stroke("on", 100), other = stroke("other", 100), erased = stroke("gone", 100)
+        on.parentId = FoldRow.id(section: "s1", key: key)
+        erased.parentId = on.parentId
+        other.parentId = FoldRow.id(section: "s1-2", key: key)
+        let saved = try db.save([page(), stroke("a", 100), on, other, erased])
+        Thread.sleep(forTimeInterval: 0.01)
+        var gone = try #require(saved.first { $0.id == "gone" })
+        gone.deleted = true
+        try db.save([gone])
+        let history = PageHistory(sectionId: "s1", versions: try db.localHistory(notebookId: "nb", sectionId: "s1"))
+        #expect(Set(history.current.keys) == ["s1", "a", "on", "gone"])
+        #expect(history.restorable(at: history.moments[0]).map(\.id) == ["gone"])
+        // Without the page's layout only what's on the page itself can be placed.
+        #expect(Set(history.shown(at: history.moments[0], opening: nil).map(\.id)) == ["s1", "a"])
+    }
 }

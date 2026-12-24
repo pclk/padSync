@@ -1024,7 +1024,7 @@ the solution beyond the quoted excerpt, its location and the source file identit
 Each lecture caches its checked sections together. A change to its images,
 layout, topic index, feedback, assessment or reviewer invalidates that entry.
 To change a saved lecture without writing all of it again, see
-[Revise, or rewrite from scratch](#revise-or-rewrite-from-scratch).
+“Revise, or rewrite from scratch”.
 A later week can reuse the first checked recall question for a topic without
 loading earlier slide images. A failed review leaves the affected writing
 eligible for another attempt.
@@ -1135,7 +1135,7 @@ folder. Nobody files it under a week or types a page range (`bridge/week-book.ts
    it has numbered sections or bookmarks. In a Books, Textbooks, Readings or References folder 80
    pages are enough. Slides, admin files and answers never are. The first run that finds it labels
    it **Textbook** in Sources, and you can mark one yourself. From then on it has nothing to process (see
-   [Supplementary files](#supplementary-files)). **Hold** keeps it off the pages. Source-faithful runs
+   “Supplementary files”). **Hold** keeps it off the pages. Source-faithful runs
    treat it as an ordinary file.
 2. **Reading it once.** The Mac takes its sections from the bookmarks and the running heads. A scan
    gets local OCR. No model is called. Page numbers are the printed ones, worked out from the pages
@@ -1310,7 +1310,7 @@ as the notebook, scaled to fit. Drafts can change or disappear during checking.
 
 For a page you made yourself, select **Controls → Rewrite section** in **Browse
 published notebooks**, even after run history expires. On a Lesson or Overview the button is
-**Revise section**, which [revises the saved lesson](#revise-or-rewrite-from-scratch). Each job uses
+**Revise section**, which revises the saved lesson (“Revise, or rewrite from scratch”). Each job uses
 cached evidence, including for surveys and reviews. Jobs run serially per course and in parallel across courses.
 The submitting profile stores checked results by job ID in IndexedDB until
 **Review changes**. Applying a revision changes only its target and preserves
@@ -1572,7 +1572,7 @@ dialogue gap once, adds one for each open gap and one for each misconception.
 With at least three cards, add `10 × max(0, 0.6 − mean recall)`. Round the
 score to one decimal place.
 
-**Revise** sends the gap wording as a [revision](#revise-or-rewrite-from-scratch) of that topic's
+**Revise** sends the gap wording as a revision (“Revise, or rewrite from scratch”) of that topic's
 section. The course keeps the note with the job's id, so later jobs don't send it again. **Undo
 revision** goes back to the section before it, unless a later change was made on top. A note saved
 before revisions existed is still sent with every page job until you undo it. **Export for

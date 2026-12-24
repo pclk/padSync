@@ -186,6 +186,7 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
         // Artifact tiles draw again as they're seen (plan 4.9).
         for v in views.values { v.purgeArtifactTiles() }
         LayoutArtifacts.purgeParsed()
+        PageMaker.shared.release()
         CanvasPool.drain()
     }
 
@@ -2706,7 +2707,7 @@ extension NotebookViewController {
         overlay.closeFans()
         guard presentedViewController == nil, let sectionId = current?.id else { return }
         let sheet = PageHistorySheet(
-            notebookId: context.notebookId, sectionId: sectionId, database: context.database,
+            notebookId: context.notebookId, sectionId: sectionId, database: context.database, opening: views[sectionId]?.opening,
             onRestore: { [weak self] versions in self?.restoreHistory(versions) ?? 0 },
             onDone: { [weak self] in self?.dismiss(animated: true) })
         presentSidePanel(sheet)
@@ -2727,6 +2728,8 @@ extension NotebookViewController {
             }
         }
         undoManager?.setActionName("Restore")
+        // Behind a closed line, it wouldn't be seen to come back.
+        for parent in Set(restored.map(\.parentId)) { views.values.first { FoldRow.isOn(parent, section: $0.section.id) }?.open(row: parent) }
         return restored.count
     }
 

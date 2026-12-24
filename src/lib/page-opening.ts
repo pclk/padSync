@@ -125,7 +125,7 @@ export class PageOpening {
   private readonly closedFolds: GeometryAction[];
   private readonly sheetFolds: GeometryAction[];
 
-  constructor(readonly closed: ArtifactGeometry, readonly sheet: ArtifactGeometry, rows: FoldRow[]) {
+  constructor(readonly closed: ArtifactGeometry, readonly sheet: ArtifactGeometry, private readonly rows: FoldRow[]) {
     this.closedFolds = closed.actions.filter(isFold);
     this.sheetFolds = sheet.actions.filter(isFold);
     const byKey = new Map(rows.map((r) => [r.data.key, r]));
@@ -180,6 +180,28 @@ export class PageOpening {
 
   /** The room left above what a line opened. */
   leadOf(key: string) { return this.nodes.find((c) => c.open && c.fold.key === key)?.lead ?? 0; }
+
+  /** The drop-down whose contents a `fold` row's are, and the ones it's inside, outermost first. */
+  private around(row: string): Node[] {
+    const out: Node[] = [];
+    for (let c = this.nodes.find((x) => row.endsWith(`-${x.fold.key}`)); c; c = this.nodes.find((x) => x.n === c!.fold.up)) out.unshift(c);
+    return out;
+  }
+
+  /** The page with only these open: what's kept under these `fold` rows shows (page history's preview). */
+  showing(parents: Iterable<string>): PageOpening {
+    const open = new Map<string, string>();
+    for (const id of parents) for (const c of this.around(id)) open.set(c.fold.key, foldRowId(pageOf(id), c.fold.key));
+    const rows = this.rows.map((r) => ({ id: r.id, data: { ...r.data, open: open.has(r.data.key) } }));
+    for (const [key, id] of open) if (!rows.some((r) => r.data.key === key)) rows.push({ id, data: { key, open: true } });
+    return new PageOpening(this.closed, this.sheet, rows);
+  }
+
+  /** The line to open first for what's kept under a `fold` row to show; null when it shows, or its line is gone. */
+  nextToOpen(row: string): number | null { return this.around(row).find((c) => !c.open)?.n ?? null; }
+
+  /** The title of the line a `fold` row is for. */
+  titleOf(row: string): string | null { const c = this.around(row).at(-1); return c ? titleOf(this.sheetFolds[c.n]) : null; }
 
   /** A y on the sheet, in the space of what holds it: without what the drop-downs above it there hold. */
   private own(up: Node | null, list: Node[], y: number) {

@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import type { InkController } from "@/ink/controller";
 import type { ArtifactGeometry } from "@/lib/artifact-geometry";
-import { askAgain, loadArtifact, type Artifact } from "@/lib/artifacts";
-import { lineGeometry, measureLines, pageFolds, setOpen } from "@/lib/fold-sheet";
+import { loadArtifact, type Artifact } from "@/lib/artifacts";
+import { liveSheet, lineGeometry, measureLines, pageFolds, setOpen, type LiveSheet } from "@/lib/fold-sheet";
 import { inkBoxes, PageInk, type PageRow } from "@/lib/page-ink";
 import { closedLines, foldRowId, PageOpening, sheetRevision, type FoldLine } from "@/lib/page-opening";
 import { newEntity, putEntities } from "@/lib/store";
@@ -20,17 +20,19 @@ export interface PageLines {
   opening: PageOpening | null;
   ink: PageInk;
   lines: FoldLine[];
-  /** What the open lines of a page drawn from its artifact are drawn from. */
-  sheet: Artifact | null;
-  /** Something to say by a line, for a few seconds. */
-  notice: { n: number; text: string } | null;
+  /** What the open lines of a page drawn from its artifact are drawn from: its fold sheet, or this page's
+   *  own HTML when no device has made one. */
+  sheet: Artifact | LiveSheet | null;
   toggle: (n: number) => void;
   /** The line a summary of the live page is. */
   lineOf: (summary: Element) => number;
 }
 
 const hasFolds = (g: ArtifactGeometry) => g.actions.some((a) => a.kind === "fold");
-const NOT_HERE = "This line isn’t here yet. It opens once your Mac has prepared the page.";
+
+/** Opens the lines that a page's `fold` row's contents are behind, if the page is shown (page history). */
+export const showLine = (sectionId: string, row: string) => showing.get(sectionId)?.(row);
+const showing = new Map<string, (row: string) => void>();
 
 export function usePageLines({ section, root, rows, foreign, questions, zoom, topInset, controller, shownRows }: {
   section: SectionEntity;
@@ -48,11 +50,12 @@ export function usePageLines({ section, root, rows, foreign, questions, zoom, to
   const body = section.data.html?.body;
   const live = !!body && !foreign;
   const [laid, setLaid] = useState<Laid | null>(null);
-  const [sheet, setSheet] = useState<Artifact | null>(null);
+  /** Undefined until it's known whether there is one. */
+  const [made, setMade] = useState<Artifact | null | undefined>(undefined);
+  const [own, setOwn] = useState<LiveSheet | null>(null);
   /** A line was pressed before any was ever opened: the page is laid out open to know what it holds. */
   const [asked, setAsked] = useState(false);
   const [stamp, setStamp] = useState(0);
-  const [notice, setNotice] = useState<PageLines["notice"]>(null);
   const measure = asked || rows.length > 0;
 
   // The live page, measured again whenever its layout may have changed.
@@ -70,11 +73,26 @@ export function usePageLines({ section, root, rows, foreign, questions, zoom, to
   useEffect(() => {
     if (!foreign) return;
     let on = true;
-    void (hasFolds(foreign.geometry) ? sheetRevision(foreign.revision).then(loadArtifact) : Promise.resolve(foreign)).then((s) => { if (on) setSheet(s); }).catch(() => {});
+    void (hasFolds(foreign.geometry) ? sheetRevision(foreign.revision).then(loadArtifact) : Promise.resolve(foreign)).catch(() => null).then((s) => { if (on) setMade(s); });
     return () => { on = false; };
   }, [foreign]);
   const [part, setPart] = useState(wanted);
-  if (part !== wanted) { setPart(wanted); setSheet(null); }
+  if (part !== wanted) { setPart(wanted); setMade(undefined); setOwn(null); }
+
+  // No device has made it: what the lines hold comes from this page's own HTML, laid out behind the artifact.
+  const lay = !!foreign && !!body && made === null && measure;
+  useLayoutEffect(() => {
+    const el = root.current;
+    if (!el || !lay) return;
+    let on = true;
+    const read = () => { if (on) setOwn(liveSheet(el)); };
+    read();
+    // Its pictures have no height until they're here.
+    const coming = [...el.querySelectorAll("img")].filter((i) => !i.complete);
+    if (coming.length) void Promise.allSettled(coming.map((i) => i.decode())).then(read);
+    return () => { on = false; };
+  }, [root, lay, body, questions]);
+  const sheet = made ?? (lay ? own : null);
 
   const closed = foreign ? foreign.geometry : live ? laid?.closed ?? null : null;
   const open = foreign ? sheet?.geometry ?? null : live ? laid?.sheet ?? null : null;
@@ -143,12 +161,6 @@ export function usePageLines({ section, root, rows, foreign, questions, zoom, to
 
   useLayoutEffect(() => { pageHeight.current = page.current?.offsetHeight ?? 0; });
 
-  useEffect(() => {
-    if (!notice) return;
-    const t = setTimeout(() => setNotice(null), 5000);
-    return () => clearTimeout(t);
-  }, [notice]);
-
   const { id: sectionId, notebookId } = section, html = section.data.html;
   const write = useCallback(async (o: PageOpening, n: number) => {
     if (!html) return;
@@ -161,25 +173,31 @@ export function usePageLines({ section, root, rows, foreign, questions, zoom, to
     await putEntities([row ? { ...row, data, deleted: 0 as const } : newEntity("fold", notebookId, sectionId, data, id)]);
   }, [html, sectionId, notebookId, shownRows]);
 
-  // A line pressed before what it holds was known opens once it is.
+  // A line pressed before what it holds was known opens once it is; so do the ones around what's to be shown.
   const waiting = useRef<number | null>(null);
+  const toShow = useRef<string | null>(null);
+  const showNext = useCallback((o: PageOpening) => {
+    const n = toShow.current === null ? null : o.nextToOpen(toShow.current);
+    if (n === null) toShow.current = null;
+    else void write(o, n);
+  }, [write]);
   useEffect(() => {
-    if (!opening || waiting.current === null) return;
+    if (!opening) return;
     const n = waiting.current;
     waiting.current = null;
-    void write(opening, n);
-  }, [opening, write]);
+    if (n !== null) void write(opening, n);
+    else showNext(opening);
+  }, [opening, write, showNext]);
+  useEffect(() => {
+    const show = (row: string) => { toShow.current = row; if (opening) showNext(opening); };
+    showing.set(sectionId, show);
+    return () => { if (showing.get(sectionId) === show) showing.delete(sectionId); };
+  }, [sectionId, opening, showNext]);
   const toggle = (n: number) => {
-    setNotice(null);
     if (opening) return void write(opening, n);
     waiting.current = n;
-    if (!foreign) return setAsked(true);
-    void sheetRevision(foreign.revision).then((rev) => { askAgain(rev); return loadArtifact(rev); }).then((s) => {
-      if (s) return setSheet(s);
-      waiting.current = null;
-      setNotice({ n, text: NOT_HERE });
-    });
+    setAsked(true);
   };
   const lineOf = (summary: Element) => (root.current ? pageFolds(root.current).indexOf(summary.parentElement as HTMLDetailsElement) : -1);
-  return { opening, ink, lines, sheet: foreign ? sheet : null, notice, toggle, lineOf };
+  return { opening, ink, lines, sheet: foreign ? sheet : null, toggle, lineOf };
 }

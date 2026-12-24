@@ -50,6 +50,17 @@ describe("the room keeps earlier versions", () => {
     expect((await r.core.op("history", "section", { notebookId: "nb", sectionId: "s1" }) as typeof h).current.some((v) => v.id === "x")).toBe(false);
   });
 
+  it("has what's written on something a drop-down opened, and none from a page whose id starts the same", async () => {
+    let now = T0;
+    const r = room(() => now);
+    const push = (...c: WireEntity[]) => r.core.store.sync({ since: 0, changes: c, events: [] });
+    push(wire("s1", "section", "", { title: "Q1" }, T0), wire("on", "stroke", "fold-s1-0123abcd-0", { pts: [1] }, T0), wire("other", "stroke", "fold-s1-2-0123abcd-0", { pts: [1] }, T0));
+    now += 10_000; push(wire("on", "stroke", "fold-s1-0123abcd-0", { pts: [1] }, now, 1), wire("other", "stroke", "fold-s1-2-0123abcd-0", { pts: [1] }, now, 1));
+    const h = await r.core.op("history", "section", { notebookId: "nb", sectionId: "s1" }) as ReturnType<typeof sectionHistory>;
+    expect(h.current.map((v) => [v.id, v.deleted]).sort()).toEqual([["on", 1], ["s1", 0]]);
+    expect(h.revisions.map((v) => v.id)).toEqual(["on"]);
+  });
+
   it("prunes to the newest versions of each row and the retention window", () => {
     let now = T0;
     const r = room(() => now);

@@ -386,15 +386,8 @@ final class MacStore {
     }
 
     private func produce(_ rev: String, _ section: Entity, index: Int, using maker: ArtifactMaker, sheet: Bool) async -> LayoutArtifact? {
-        let wire: JSONValue = .object([
-            "id": .string(section.id),
-            "kind": .string(section.kind.rawValue),
-            "hlc": .string(section.hlc),
-            "data": section.data,
-        ])
-        let jsonData = wire.serialized()
-        guard let text = String(data: jsonData, encoding: .utf8),
-              let made = try? await maker.make(sectionJSON: text, index: index, sheet: sheet),
+        let text = PageRenderer.json(section)
+        guard let made = try? await maker.make(sectionJSON: text, index: index, sheet: sheet),
               let geomJSON = try? JSONValue.parse(Data(made.geometry.utf8)),
               let geom = ArtifactGeometry(json: geomJSON) else { return nil }
         let pdfBytes = made.pdfData

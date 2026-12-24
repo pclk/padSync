@@ -17,7 +17,7 @@ import type { ArtifactGeometry } from "./artifact-geometry";
 // device takes what a line holds out of when it opens in the page (src/lib/page-opening.ts).
 //
 // Only in the Mac app: a browser tab has no way to make a vector PDF of a page, so in a tab this does
-// nothing and the iPad makes its own (stated in docs/developer/06-ios.md).
+// nothing. An iPad or iPhone makes the ones it opens that no device has (ios/PadSync/Render/PageMaker.swift).
 
 interface MakerHandler { postMessage(message: unknown): Promise<unknown> }
 const maker = (): MakerHandler | undefined =>

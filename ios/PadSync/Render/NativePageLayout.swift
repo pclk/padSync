@@ -8,8 +8,8 @@ import UIKit
 /// page before an artifact exists, this layout becomes it (PrintedContent.adopt).
 ///
 /// The web's look, not its exact lines: an artifact from the Mac replaces this the moment one exists
-/// and the page has no ink, so a difference here never moves ink. HTML pages are laid out on the Mac;
-/// until then their text shows here, plainly.
+/// and the page has no ink, so a difference here never moves ink. An HTML page is laid out by
+/// PageMaker; until it has been, its text shows here, plainly.
 @MainActor
 enum NativePageLayout {
     static let producer = "native-ios:1"
@@ -292,7 +292,7 @@ enum NativePageLayout {
         for (e, c) in [("&amp;", "&"), ("&lt;", "<"), ("&gt;", ">"), ("&quot;", "\""), ("&#39;", "'"), ("&nbsp;", " ")] { text = text.replacingOccurrences(of: e, with: c) }
         text = text.replacingOccurrences(of: "\n{3,}", with: "\n\n", options: .regularExpression).trimmingCharacters(in: .whitespacesAndNewlines)
         return VStack(alignment: .leading, spacing: 12) {
-            Text("This page is laid out on your Mac. Open padSync there to draw it exactly; its text meanwhile:")
+            Text("Laying this page out. Its text meanwhile:")
                 .font(.system(size: 14)).foregroundStyle(.secondary)
             RichText(markdown: text, fontSize: 18)
         }

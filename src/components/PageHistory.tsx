@@ -4,6 +4,9 @@ import { strokeBox } from "@/ink/geometry";
 import { paintStroke, strokePath } from "@/ink/render";
 import { db } from "@/lib/db";
 import { listSectionHistory, previewSnapshotAt, restorableAt, restoreVersions, unrestore, type SectionHistory, type Version } from "@/lib/history";
+import { pageInkOf } from "@/lib/page-ink";
+import type { PageOpening } from "@/lib/page-opening";
+import { showLine } from "./page-lines";
 import { PAGE_WIDTH, type SectionEntity, type StrokeEntity } from "@/lib/types";
 import { Dialog } from "./Dialog";
 
@@ -14,9 +17,9 @@ import { Dialog } from "./Dialog";
 const PREVIEW_W = 340;
 const when = (ms: number) => new Date(ms).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "medium" });
 
-function Preview({ history, at, selected }: { history: SectionHistory; at: number; selected: ReadonlySet<string> }) {
+function Preview({ history, at, opening, selected }: { history: SectionHistory; at: number; opening: PageOpening | null; selected: ReadonlySet<string> }) {
   const canvas = useRef<HTMLCanvasElement>(null);
-  const snap = useMemo(() => previewSnapshotAt(history, at), [history, at]);
+  const snap = useMemo(() => previewSnapshotAt(history, at, opening), [history, at, opening]);
   const height = useMemo(() => {
     const ink = snap.strokes.map((s) => strokeBox(s as unknown as StrokeEntity).maxY);
     const notes = snap.textboxes.map((t) => t.data.y + 24 * (t.data.text.split("\n").length + 1));
@@ -56,12 +59,16 @@ export function PageHistory({ notebookId, section, undo, onClose }: { notebookId
   const [index, setIndex] = useState(0);
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
   const [status, setStatus] = useState("");
+  /** How the page opens its drop-downs, for what was written on what they hold. */
+  const [opening, setOpening] = useState<PageOpening | null>(null);
   const [reload, setReload] = useState(0);
 
   useEffect(() => {
     let live = true;
     void listSectionHistory(notebookId, section.id).then((h) => {
       if (!live) return;
+      const page = document.querySelector(`[data-section-id="${CSS.escape(section.id)}"]`);
+      setOpening((page && pageInkOf(page)?.opening) ?? null);
       setHistory(h);
       // Start one step back from now: the latest moment is the page as it is.
       setIndex(Math.max(0, h.moments.length - 2));
@@ -71,12 +78,14 @@ export function PageHistory({ notebookId, section, undo, onClose }: { notebookId
   }, [notebookId, section.id, reload]);
 
   const at = history?.moments[index] ?? 0;
-  const items = useMemo(() => (history ? restorableAt(history, at) : []), [history, at]);
+  const items = useMemo(() => (history ? restorableAt(history, at, opening) : []), [history, at, opening]);
 
   const restore = async (versions: Version[], what: string) => {
     const { restored, before } = await restoreVersions(versions);
     const ids = restored.map((r) => r.id);
     undo?.push({ label: "restore", undo: () => unrestore(before, ids), redo: async () => { await restoreVersions(versions); } });
+    // Behind a closed line, it wouldn't be seen to come back.
+    for (const parent of new Set(restored.map((r) => r.parentId))) showLine(section.id, parent);
     setStatus(`Restored ${what}. Undo takes it back.`);
     setReload((n) => n + 1);
   };
@@ -95,7 +104,7 @@ export function PageHistory({ notebookId, section, undo, onClose }: { notebookId
             <input type="range" min={0} max={history.moments.length - 1} value={index} onChange={(e) => { setIndex(Number(e.target.value)); setChosen(new Set()); }} className="w-full" aria-valuetext={when(at)} aria-label="Moment" />
           </label>
           <div className="mt-3 grid gap-3 sm:grid-cols-[auto_1fr]">
-            <Preview history={history} at={at} selected={chosen} />
+            <Preview history={history} at={at} opening={opening} selected={chosen} />
             <div>
               <p role="status" className="text-sm text-slate-600">
                 {items.length ? `${items.length} ${items.length === 1 ? "thing was" : "things were"} different then` : "The page was the same then as now."}
@@ -105,7 +114,7 @@ export function PageHistory({ notebookId, section, undo, onClose }: { notebookId
                   <li key={i.id}>
                     <label className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-sm hover:bg-slate-50" data-history-item={i.kind}>
                       <input type="checkbox" checked={chosen.has(i.id)} onChange={() => toggle(i.id)} />
-                      <span className="flex-1">{i.label}</span>
+                      <span className="flex-1">{i.label}{i.line && <span className="block text-xs text-slate-500">on “{i.line}”</span>}</span>
                       <span className="text-xs text-slate-500">{i.change === "deleted" ? (i.kind === "stroke" ? "erased since" : "deleted since") : "changed since"}</span>
                     </label>
                   </li>

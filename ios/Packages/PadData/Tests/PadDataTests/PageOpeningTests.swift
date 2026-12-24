@@ -78,6 +78,13 @@ struct PageOpeningTests {
                 PageOpening.InkBox(id: b["id"]!.string!, x0: b["x0"]!.double!, y0: b["y0"]!.double!, x1: b["x1"]!.double!, y1: b["y1"]!.double!, start: b["start"]!.double!)
             }
             let written = Set(input["written"]!.array!.compactMap(\.string))
+            for (n, key) in PageOpening.keys(sheet.actions.map { $0.data["text"]?.string ?? "" }).enumerated() {
+                let id = FoldRow.id(section: "s", key: key), only = o.showing([id], section: "s"), want = out["showing"]!.array![n].array!
+                #expect(o.nextToOpen(id).map(Int64.init) == out["next"]!.array![n].int, "\(name) next \(n)")
+                #expect(o.title(of: id) == out["titles"]!.array![n].string, "\(name) title \(n)")
+                same(only.grown, want[0], "\(name) showing \(n)"); same(only.place(id, 12.5), want[1], "\(name) shown \(n)")
+                #expect(only.lines().filter(\.open).count == Int(want[2].int!))
+            }
             for (n, v) in out["toggled"]!.array!.enumerated() {
                 let row = try #require(o.toggled(n, section: "s", ink: ink, column: 757))
                 #expect(row.key == v["key"]?.string && row.open == v["open"]?.bool, "\(name) toggled \(n)")

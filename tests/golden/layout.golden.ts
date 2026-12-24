@@ -23,6 +23,9 @@ it("writes layout goldens", async () => {
     { name: "book", data: { ...base, chapter: "ch1", part: 2, blocks: [{ type: "markdown", text: "Prose." }] }, index: 4 },
     { name: "numbers", data: { ...base, blocks: [{ type: "space", size: 120 }, { type: "image", src: "data:x", width: 0.35, alt: "" }, { type: "space", size: "md" } as never] }, index: 0 },
     { name: "study-blocks", data: { ...base, title: "Steps", sources: [{ attachmentId: "a", name: "L1.pdf", pages: [1, 2] }] as never, objectives: ["Know $x$"], blocks: [{ type: "steps", steps: [{ text: "A", reason: "because" }] } as never, { type: "cloze", text: "The {{c1::answer}}" } as never] }, index: 1 },
+    { name: "matrix-fractions", data: { ...base, blocks: [], html: { body: "<p>\\[\\begin{bmatrix} 1 & \\tfrac72 \\\\ 0 & 1 \\end{bmatrix}\\]</p>", width: 0.55 } as never }, index: 0 },
+    { name: "matrix-fraction-outside", data: { ...base, blocks: [], html: { body: "<p>\\(\\begin{pmatrix} 1 \\\\ 2 \\end{pmatrix} = \\frac12\\), \\begin{cases} \\frac12 \\end{cases}</p>", width: 0.55 } as never }, index: 0 },
+    { name: "matrix-fractions-in-blocks", data: { ...base, blocks: [{ type: "steps", steps: [{ text: "$$\\left(\\begin{array}{cc|c} 1 & \\dfrac{1}{2} & 0 \\end{array}\\right)$$" }] } as never] }, index: 0 },
     { name: "nested-null", data: { ...base, blocks: [{ type: "glossary", terms: [{ term: "x", definition: null }] } as never] }, index: 0 },
   ];
   const cases = [];

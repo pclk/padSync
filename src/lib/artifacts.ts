@@ -53,9 +53,6 @@ export function loadArtifact(revision: string): Promise<Artifact | null> {
   return task;
 }
 
-/** Whether a page's artifact may be asked for again now (one that wasn't there is left alone for a while). */
-export const askAgain = (revision: string) => void missingUntil.delete(revision);
-
 /** The most pixels an artifact is drawn at in the browser: 256 MB while it draws. */
 const MAX_IMAGE_PIXELS = 64_000_000;
 

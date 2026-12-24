@@ -358,7 +358,8 @@ preferences that belong to the optional writing editor.
   by page type. `renderPdfPage` and `renderSectionPng` return images. Browser
   tabs can use the PDF.js worker and bitmap cache in `src/lib/pdf.ts`.
 - **Printed layouts.** `mac/PadSyncMac/Web/ArtifactMaker.swift` runs the bundled
-  renderer at canonical width in two dedicated offscreen web views. Native
+  renderer at canonical width in two dedicated offscreen web views, through the `PageRenderer.swift` it
+  shares with the iPad. Native
   callers use the vector PDF bytes and geometry directly. Web callers receive
   base64 via `padsyncMacArtifact`. WebKit splits a page over 14,400 units into
   several, so taller ones are printed in strips and joined into one. See [The iOS app](#md-the-ios-app).

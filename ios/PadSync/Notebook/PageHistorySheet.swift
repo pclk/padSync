@@ -8,6 +8,8 @@ struct PageHistorySheet: View {
     let notebookId: String
     let sectionId: String
     let database: AppDatabase
+    /// How the page opens its drop-downs, for what was written on what they hold.
+    var opening: PageOpening?
     /// Restores the versions (writes, syncs, registers undo); returns how many came back.
     let onRestore: ([HistoryVersion]) -> Int
     let onDone: () -> Void
@@ -46,6 +48,7 @@ struct PageHistorySheet: View {
                                 Toggle(isOn: Binding(get: { chosen.contains(item.id) }, set: { on in if on { chosen.insert(item.id) } else { chosen.remove(item.id) } })) {
                                     VStack(alignment: .leading) {
                                         Text(item.label)
+                                        if let line = opening?.title(of: item.version.parentId) { Text("on “\(line)”").font(.caption).foregroundStyle(.secondary) }
                                         Text(item.change == .deleted ? (item.version.kind == .stroke ? "Erased since" : "Deleted since") : "Changed since")
                                             .font(.caption).foregroundStyle(.secondary)
                                     }
@@ -103,7 +106,7 @@ struct PageHistorySheet: View {
 
     /// The page then: its ink drawn with the same codec as the canvas, notes as text, chosen items outlined.
     @ViewBuilder private func preview(_ h: PageHistory) -> some View {
-        let live = h.live(at: at)
+        let live = h.shown(at: at, opening: opening)
         let strokes = live.filter { $0.kind == .stroke }.compactMap { v in StrokeCodec.stroke(id: v.id, data: v.data).map { (v.id, $0) } }
         let drawing = PKDrawing(strokes: strokes.map(\.1))
         let height = max(800, strokes.map { $0.1.renderBounds.maxY }.max() ?? 0) + 20

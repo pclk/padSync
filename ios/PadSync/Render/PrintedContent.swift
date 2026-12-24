@@ -5,10 +5,12 @@ import UIKit
 ///
 /// 1. the revision's **canonical artifact** if there is one, here or on the Worker: the vector PDF
 ///    of the layout every device with ink on this revision draws;
-/// 2. otherwise this device's own layout (NativePageLayout), and, once the page has ink, that
-///    layout becomes the revision's artifact:
-///    made here and offered to the Worker (kept and offered later when offline). If another
-///    producer's arrived first, the page draws theirs.
+/// 2. otherwise, for a page of HTML, the one this device makes with the same renderer as the Mac
+///    (`make`, PageMaker), offered to the Worker (kept and offered later when offline);
+/// 3. otherwise this device's own layout (NativePageLayout), and, once the page has ink, that
+///    layout becomes the revision's artifact in the same way.
+///
+/// If another producer's arrived first, the page draws theirs.
 @MainActor
 enum PrintedContent {
     /// By row stamp and place: a revision is a SHA-256 of canonical JSON, too much to redo for every
@@ -52,6 +54,28 @@ enum PrintedContent {
         return await LayoutArtifacts.load(rev, transport: HTTPTransport())
     }
 
+    /// Whether this device lays the page out as the Mac would (PageMaker): a page of HTML.
+    static func makesHere(_ section: Entity) -> Bool { section.data["html"]?["body"]?.string != nil }
+
+    /// The page as laid out here with the Mac's renderer, or with `sheet` what its drop-downs hold: another
+    /// device's if there is one after all. Drawn from now on, and offered to the others.
+    /// `urgent`: it's being looked at, so before what's made ahead.
+    static func make(_ section: Entity, index: Int, sheet: Bool = false, urgent: Bool = false) async -> LayoutArtifact? {
+        guard makesHere(section) else { return nil }
+        let page = revision(section, index: index), rev = sheet ? FoldSheet.revision(of: page) : page
+        if urgent { PageMaker.shared.hurry(rev) }
+        if let task = making[rev] { return await task.value }
+        let task = Task<LayoutArtifact?, Never> {
+            if let existing = await artifact(rev) { return existing }
+            guard let made = await PageMaker.shared.make(section, index: index, rev: rev, sheet: sheet) else { return nil }
+            return await Task.detached(priority: .userInitiated) { try? LayoutArtifacts.storePending(rev, pdf: made.pdf, geometry: made.geometry) }.value
+        }
+        making[rev] = task
+        let out = await task.value
+        making[rev] = nil
+        if LayoutArtifacts.isPending(rev) { Task { await sendPending() } }
+        return out
+    }
 
     /// This device's own layout of the page, as an artifact (PDF and geometry), kept as its own.
     static func ownLayout(_ section: Entity, index: Int, rev: String) async -> (pdf: Data, geometry: ArtifactGeometry)? {
@@ -78,6 +102,8 @@ enum PrintedContent {
 
     static func adopt(_ section: Entity, index: Int, rev: String) async -> LayoutArtifact? {
         guard !adoptionPaused else { return nil }
+        // Never its bare text, which stands in until it's laid out.
+        if makesHere(section) { return await make(section, index: index, urgent: true) }
         if let task = making[rev] { return await task.value }
         let task = Task<LayoutArtifact?, Never> {
             if let existing = await artifact(rev) { return existing }
@@ -102,10 +128,18 @@ enum PrintedContent {
     /// Offers what was made offline (on foreground and after a sync). Pages drawing a revision that
     /// another producer's artifact replaced are told, to draw that one.
     static func sendPending() async {
-        guard !LayoutArtifacts.pendingRevisions().isEmpty, await Server.signedIn() else { return }
-        let replaced = await LayoutArtifacts.sendPending(transport: HTTPTransport())
-        if !replaced.isEmpty { NotificationCenter.default.post(name: replaced_, object: nil, userInfo: ["revisions": replaced]) }
+        // One at a time: sent twice at once, the second would find the first and give ours up.
+        if sending { sendAgain = true; return }
+        sending = true
+        defer { sending = false }
+        repeat {
+            sendAgain = false
+            guard !LayoutArtifacts.pendingRevisions().isEmpty, await Server.signedIn() else { return }
+            let replaced = await LayoutArtifacts.sendPending(transport: HTTPTransport())
+            if !replaced.isEmpty { NotificationCenter.default.post(name: replaced_, object: nil, userInfo: ["revisions": replaced]) }
+        } while sendAgain
     }
+    private static var sending = false, sendAgain = false
 
     /// Content heights of artifacts seen, by revision, so unmounted sections lay out at their real
     /// height without reading files.

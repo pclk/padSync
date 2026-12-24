@@ -249,9 +249,14 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
         NotificationCenter.default.addObserver(forName: PrintedContent.replaced_, object: nil, queue: .main) { [weak self] note in
             let revs = note.userInfo?["revisions"] as? [String] ?? []
             MainActor.assumeIsolated {
-                guard let self, let rev = self.page?.revision, revs.contains(rev) else { return }
-                self.dropArtifact()
-                self.renderBlocks()
+                guard let self, let rev = self.page?.revision else { return }
+                if revs.contains(rev) {
+                    self.dropArtifact()
+                    self.renderBlocks()
+                } else if revs.contains(FoldSheet.revision(of: rev)) {
+                    self.takeSheet()
+                    self.turn(now: false)
+                }
             }
         }
         marksView.isUserInteractionEnabled = false
@@ -419,7 +424,7 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
         if page != nil, page?.revision != rev { dropArtifact() }
         // Kept on this device: drawn at once, before any await, so a page never flashes.
         if let here = LayoutArtifacts.cached(rev), show(here) { return }
-        // The native layout (no WebKit): this device's own, drawn now, until a canonical one exists.
+        // The native layout: this device's own, drawn now, until a canonical one exists.
         if page?.revision != rev, let own = PrintedContent.nativeOwn(section, index: index, rev: rev) {
             show(own, own: true)
         }
@@ -429,6 +434,10 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
                 // A page already written on in this device's own layout keeps it; adopting offers it.
                 if !self.showingOwn || !self.hasInk, self.show(fetched) { return }
             }
+            // No device has laid it out yet: this one does.
+            guard !Task.isCancelled, let made = await PrintedContent.make(section, index: index, urgent: true) else { return }
+            guard let self, !Task.isCancelled, self.showingOwn || self.page == nil else { return }
+            self.show(made)
         }
     }
 
@@ -515,7 +524,8 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
         try context.save(rows.map(stored)).map { shown($0) ?? $0 }
     }
 
-    /// The page's fold sheet: kept here, or fetched.
+    /// The page's fold sheet: kept here, or fetched. One no device has made is made here, ahead of the first
+    /// tap once the page has been stopped at, so a line opens at once.
     private func takeSheet() {
         sheetTask?.cancel()
         guard let page, !showingOwn, FoldSheet.needed(page.geometry) else { sheet = nil; return }
@@ -523,8 +533,17 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
         let rev = FoldSheet.revision(of: page.revision)
         sheet = LayoutArtifacts.cached(rev)
         guard sheet == nil else { return }
+        let section = section, index = index, open = foldRows.contains(where: \.open)
         sheetTask = Task { [weak self] in
-            let got = await PrintedContent.artifact(rev)
+            var got = await PrintedContent.artifact(rev)
+            if got == nil {
+                if !open {
+                    if !Task.isCancelled { self?.blocksSettled = true }
+                    try? await Task.sleep(for: .milliseconds(1500))
+                }
+                guard !Task.isCancelled else { return }
+                got = await PrintedContent.make(section, index: index, sheet: true, urgent: open)
+            }
             guard let self, !Task.isCancelled, self.page?.revision == page.revision else { return }
             self.sheet = got
             if got == nil { self.blocksSettled = true } else { self.turn(now: false) }
@@ -654,10 +673,21 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
         return true
     }
 
-    /// A line tapped before what it holds is here: fetched, then opened.
+    /// Opens the lines that what's kept under a `fold` row is behind, outermost first (page history).
+    func open(row: String) {
+        guard row != section.id else { return }
+        Task { [weak self] in
+            for _ in 0..<8 {
+                guard let self, let n = self.opening?.nextToOpen(row), self.toggle(n) else { return }
+                for _ in 0..<100 where self.opening?.nextToOpen(row) == n { try? await Task.sleep(for: .milliseconds(30)) }
+            }
+        }
+    }
+
+    /// A line tapped before what it holds is here: fetched or laid out, then opened.
     private func fetch(line n: Int) {
         guard let page else { return }
-        let rev = FoldSheet.revision(of: page.revision)
+        let rev = FoldSheet.revision(of: page.revision), section = section, index = index
         sheetTask?.cancel()
         sheetTask = Task { [weak self] in
             // Said only when there's a wait to explain, and gone once the line is open.
@@ -665,11 +695,11 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
                 try? await Task.sleep(for: .milliseconds(400))
                 if !Task.isCancelled { self?.context.onNote("Getting what this line holds\u{2026}") }
             }
-            LayoutArtifacts.forgetMissing(rev)
-            let got = await PrintedContent.artifact(rev)
+            var got = await PrintedContent.artifact(rev)
+            if got == nil { got = await PrintedContent.make(section, index: index, sheet: true, urgent: true) }
             waiting.cancel()
             guard let self, !Task.isCancelled, self.page?.revision == page.revision else { return }
-            guard let got else { return self.context.onNote("This line isn\u{2019}t here yet. It opens once your Mac has prepared the page.") }
+            guard let got else { return self.context.onNote("This line couldn\u{2019}t be opened. Try again.") }
             self.context.onNote("")
             self.sheet = got
             self.turn(now: true)
@@ -848,7 +878,7 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
             let art = await PrintedContent.adopt(section, index: index, rev: rev)
             guard let self else { return }
             self.adoptTask = nil
-            guard let art, PrintedContent.revision(self.section, index: self.index) == rev else { return }
+            guard let art, self.drawsOwnLayout, PrintedContent.revision(self.section, index: self.index) == rev else { return }
             self.show(art)
         }
     }

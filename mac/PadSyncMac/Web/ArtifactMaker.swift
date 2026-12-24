@@ -1,28 +1,22 @@
 import AppKit
-import CryptoKit
 import PadData
 import PadModel
 import WebKit
 
 /// Makes canonical layout artifacts (native app plan §6.2, step 4.3) for the page: an
-/// offscreen WKWebView pool loads the same renderer the iPad app bundles (ios/renderer, built into
-/// ios/PadSync/Renderer and copied into this app), lays a section out at the page's width, measures
-/// it (src/lib/artifact-geometry.ts) and prints it to a vector PDF. The page asks on the
+/// offscreen WKWebView pool loads the same renderer the iPad app bundles, lays a section out at the
+/// page's width, measures it and prints it to a vector PDF (PageRenderer.swift). The page asks on the
 /// `padsyncMacArtifact` handler and gets `{pdf: base64, geometry}` back (src/lib/artifact-producer.ts).
 @MainActor
 final class ArtifactMaker: NSObject, WKScriptMessageHandlerWithReply {
     static let handlerName = "padsyncMacArtifact"
-    static let pageWidth: CGFloat = 1376
-    /// The tallest PDF page WebKit makes; past it a section is taken in strips.
-    static let tallestPage: CGFloat = 14_400
-    static let stripHeight: CGFloat = 8_000
     private static let poolSize = 2
 
     private var slots: [Slot] = []
     private var waiters: [CheckedContinuation<Slot, Error>] = []
     private static var producerTask: Task<String, Never>?
 
-    /// The engine and the renderer bundle's digest (the iPad's is "webkit-ios:" with the same digest).
+    /// The engine and the renderer bundle's digest.
     static var producer: String {
         if let cached = cachedProducer { return cached }
         let val = computeProducerSync()
@@ -32,7 +26,7 @@ final class ArtifactMaker: NSObject, WKScriptMessageHandlerWithReply {
     private static var cachedProducer: String?
 
     private nonisolated static func computeProducerSync() -> String {
-        "webkit-mac:2-\(Bundle.main.url(forResource: "Renderer", withExtension: nil).map(resourceDigest(in:)) ?? "missing")"
+        PageRenderer.producer("webkit-mac")
     }
 
     private static func producerAsync() async -> String {
@@ -43,25 +37,6 @@ final class ArtifactMaker: NSObject, WKScriptMessageHandlerWithReply {
         let val = await task.value
         cachedProducer = val
         return val
-    }
-
-    /// As BlockRenderer.resourceDigest in the iPad app: every file's relative path and bytes.
-    nonisolated static func resourceDigest(in directory: URL) -> String {
-        let root = directory.standardizedFileURL.path
-        var files: [(String, URL)] = []
-        let walk = FileManager.default.enumerator(at: directory, includingPropertiesForKeys: [.isRegularFileKey])
-        while let url = walk?.nextObject() as? URL {
-            guard (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else { continue }
-            let path = url.standardizedFileURL.path
-            files.append((path.hasPrefix(root) ? String(path.dropFirst(root.count)) : path, url))
-        }
-        var hasher = SHA256()
-        for (relative, url) in files.sorted(by: { $0.0 < $1.0 }) {
-            hasher.update(data: Data(relative.utf8) + Data([0]))
-            if let bytes = try? Data(contentsOf: url, options: .mappedIfSafe) { hasher.update(data: bytes) }
-            hasher.update(data: Data([0]))
-        }
-        return hasher.finalize().prefix(16).map { String(format: "%02x", $0) }.joined()
     }
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) async -> (Any?, String?) {
@@ -76,14 +51,7 @@ final class ArtifactMaker: NSObject, WKScriptMessageHandlerWithReply {
         return (["pdf": made.pdf, "geometry": geometry], nil)
     }
 
-    struct Made: Sendable {
-        /// Raw PDF bytes (avoids base64 encode→decode round-trip for native callers).
-        let pdfData: Data
-        /// Base64 of the vector PDF (for WebKit JS bridge callers).
-        var pdf: String { pdfData.base64EncodedString() }
-        /// The geometry's JSON text.
-        let geometry: String
-    }
+    typealias Made = PageRenderer.Made
 
     /// The page's artifact, or with `sheet` its fold sheet: the page with every drop-down open, which its
     /// lines open out of (PadData.PageOpening).
@@ -154,24 +122,11 @@ final class ArtifactMaker: NSObject, WKScriptMessageHandlerWithReply {
             }
             defer { timeout.cancel() }
             let web = try await prepare()
-            let result = try await web.callAsyncJavaScript("return await padsyncRender(JSON.parse(entity), index)",
-                                                            arguments: ["entity": sectionJSON, "index": index], in: nil, contentWorld: .page)
-            guard let dict = result as? [String: Any], var snap = (dict["snapshotHeight"] as? NSNumber)?.doubleValue else { throw CocoaError(.coderReadCorrupt) }
-            if sheet {
-                let open = try await web.callAsyncJavaScript("return await padsyncSheet()", in: nil, contentWorld: .page) as? [String: Any]
-                guard let tall = (open?["height"] as? NSNumber)?.doubleValue else { throw CocoaError(.coderValueNotFound) }
-                snap = tall.rounded(.up)
+            let made = try await PageRenderer.render(sectionJSON, index: index, sheet: sheet, producer: producer, in: web) {
+                web.setFrameSize(NSSize(width: PageRenderer.width, height: $0))
             }
-            let height = max(1, CGFloat(snap))
-            web.setFrameSize(NSSize(width: ArtifactMaker.pageWidth, height: height))
-            // Single animation frame after resize is enough for WebKit layout/paint commit.
-            _ = try? await web.callAsyncJavaScript("await new Promise(r => requestAnimationFrame(r))", in: nil, contentWorld: .page)
-            let geometry = try await web.callAsyncJavaScript("return JSON.stringify(\(sheet ? "padsyncSheetGeometry(producer)" : "padsyncGeometry(producer, snap)"))",
-                                                              arguments: ["producer": producer, "snap": snap], in: nil, contentWorld: .page)
-            guard let text = geometry as? String else { throw CocoaError(.coderReadCorrupt) }
-            let pdf = try await onePage(web, height: height)
             guard self.web === web else { throw URLError(.timedOut) }
-            return Made(pdfData: pdf, geometry: text)
+            return made
         }
 
         func openedBody(sectionJSON: String) async throws -> String? {
@@ -179,46 +134,14 @@ final class ArtifactMaker: NSObject, WKScriptMessageHandlerWithReply {
             return try await web.callAsyncJavaScript("return padsyncOpened(JSON.parse(entity))", arguments: ["entity": sectionJSON], in: nil, contentWorld: .page) as? String
         }
 
-        /// The web view as a PDF of one page, however tall. WebKit starts a second page at 14,400
-        /// units, and every reader of an artifact draws its first: a chapter's slides on one section
-        /// would end there. It also leaves out the top of a picture that crosses that line, so a tall
-        /// section is taken in strips and the strips are drawn under one another.
-        private func onePage(_ web: WKWebView, height: CGFloat) async throws -> Data {
-            let width = ArtifactMaker.pageWidth
-            func strip(_ y: CGFloat, _ h: CGFloat) async throws -> Data {
-                let config = WKPDFConfiguration()
-                config.rect = CGRect(x: 0, y: y, width: width, height: h)
-                return try await web.pdf(configuration: config)
-            }
-            guard height > ArtifactMaker.tallestPage else { return try await strip(0, height) }
-            let out = NSMutableData()
-            var box = CGRect(x: 0, y: 0, width: width, height: height)
-            guard let consumer = CGDataConsumer(data: out), let ctx = CGContext(consumer: consumer, mediaBox: &box, nil) else { throw CocoaError(.fileWriteUnknown) }
-            ctx.beginPDFPage(nil)
-            var y: CGFloat = 0
-            while y < height {
-                let h = min(ArtifactMaker.stripHeight, height - y)
-                let part = try await strip(y, h)
-                guard let provider = CGDataProvider(data: part as CFData), let page = CGPDFDocument(provider)?.page(at: 1) else { throw CocoaError(.coderReadCorrupt) }
-                ctx.saveGState()
-                ctx.translateBy(x: 0, y: height - y - h)
-                ctx.drawPDFPage(page)
-                ctx.restoreGState()
-                y += h
-            }
-            ctx.endPDFPage()
-            ctx.closePDF()
-            return out as Data
-        }
-
         private func prepare() async throws -> WKWebView {
             if let web, ready { return web }
             let config = WKWebViewConfiguration()
             config.websiteDataStore = .nonPersistent()
-            let web = WKWebView(frame: NSRect(x: 0, y: 0, width: ArtifactMaker.pageWidth, height: 1000), configuration: config)
+            let web = WKWebView(frame: NSRect(x: 0, y: 0, width: PageRenderer.width, height: 1000), configuration: config)
             web.navigationDelegate = self
             web.setValue(false, forKey: "drawsBackground")
-            let window = NSWindow(contentRect: NSRect(x: -10_000, y: -10_000, width: ArtifactMaker.pageWidth, height: 1000), styleMask: [.borderless], backing: .buffered, defer: false)
+            let window = NSWindow(contentRect: NSRect(x: -10_000, y: -10_000, width: PageRenderer.width, height: 1000), styleMask: [.borderless], backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
             window.contentView = web
             window.appearance = NSAppearance(named: .aqua)
@@ -231,7 +154,7 @@ final class ArtifactMaker: NSObject, WKScriptMessageHandlerWithReply {
             Occlusion.turnOff(web)
             self.web = web
             self.window = window
-            guard let dir = Bundle.main.url(forResource: "Renderer", withExtension: nil) else { throw CocoaError(.fileNoSuchFile) }
+            guard let dir = PageRenderer.folder else { throw CocoaError(.fileNoSuchFile) }
             try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
                 loaded = c
                 web.loadFileURL(dir.appendingPathComponent("index.html"), allowingReadAccessTo: dir)

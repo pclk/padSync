@@ -166,6 +166,11 @@ public enum LayoutArtifacts {
     public static func load(_ rev: String, transport: SyncTransport) async -> LayoutArtifact? {
         if let here = cached(rev) { return here }
         guard validRevision(rev), !recentlyMissing(rev) else { return nil }
+        return await fetch(rev, transport: transport)
+    }
+
+    /// The Worker's copy, kept here in place of any this device has.
+    private static func fetch(_ rev: String, transport: SyncTransport) async -> LayoutArtifact? {
         do {
             let (geometryData, status) = try await transport.get("/api/artifacts/\(rev)", timeout: 20)
             if status == 404 { lock.withLock { missing[rev] = Date() } }
@@ -200,8 +205,10 @@ public enum LayoutArtifacts {
                 return .stored
             case 409:
                 forgetMissing(rev)
-                let producer = (try? JSONValue.parse(data))?["producer"]?.string ?? "another device"
-                return .existing(producer: producer)
+                let reply = try? JSONValue.parse(data)
+                // Another device is sending its own right now: theirs, or ours if that fails, next time.
+                if reply?["status"]?.string == "busy" { return .failed("another device is sending it") }
+                return .existing(producer: reply?["producer"]?.string ?? "another device")
             default:
                 return .failed("HTTP \(status)")
             }
@@ -256,7 +263,7 @@ public enum LayoutArtifacts {
 
     public static func isPending(_ rev: String) -> Bool { FileManager.default.fileExists(atPath: pendingURL(rev).path) }
 
-    /// Drops this device's copy (another producer's came first): the next `load` fetches theirs.
+    /// Drops this device's copy: the next `load` fetches the Worker's.
     public static func discard(_ rev: String) {
         lock.withLock { _ = parsed.removeValue(forKey: rev) }
         for url in [pendingURL(rev), pdfURL(rev), geometryURL(rev)] { try? FileManager.default.removeItem(at: url) }
@@ -279,9 +286,10 @@ public enum LayoutArtifacts {
             switch await upload(rev, pdf: pdf, geometry: mine.geometry, transport: transport) {
             case .stored: try? FileManager.default.removeItem(at: pendingURL(rev))
             case .existing:
-                discard(rev)
+                // Ours is drawn until theirs is here.
+                guard await fetch(rev, transport: transport) != nil else { continue }
+                try? FileManager.default.removeItem(at: pendingURL(rev))
                 replaced.append(rev)
-                _ = await load(rev, transport: transport)
             case .failed: return replaced
             }
         }

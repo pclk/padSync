@@ -168,6 +168,7 @@ public struct PageOpening: Sendable {
     public let sheet: ArtifactGeometry
     /// How much taller the page is than closed.
     public private(set) var grown = 0.0
+    private let rows: [FoldRow]
     private var nodes: [Node] = []
     private var top: [Int] = []
     private var byRow: [String: Int] = [:]
@@ -194,6 +195,7 @@ public struct PageOpening: Sendable {
     public init(closed: ArtifactGeometry, sheet: ArtifactGeometry, rows: [FoldRow]) {
         self.closed = closed
         self.sheet = sheet
+        self.rows = rows
         closedFolds = closed.actions.filter { $0.kind == "fold" }
         sheetFolds = sheet.actions.filter { $0.kind == "fold" }
         let byKey = Dictionary(rows.map { ($0.key, $0) }, uniquingKeysWith: { _, b in b })
@@ -246,6 +248,31 @@ public struct PageOpening: Sendable {
 
     /// Whether any line is open.
     public var isOpen: Bool { top.contains { nodes[$0].open } }
+
+    /// The drop-down whose contents a `fold` row's are, and the ones it's inside, outermost first.
+    private func around(_ row: String) -> [Node] {
+        var out: [Node] = []
+        var next = nodes.first { row.hasSuffix("-\($0.fold.key)") }
+        while let c = next {
+            out.insert(c, at: 0)
+            next = c.fold.up.flatMap { up in nodes.first { $0.n == up } }
+        }
+        return out
+    }
+
+    /// The page with only these open: what's kept under these `fold` rows shows (page history's preview).
+    public func showing(_ parents: some Sequence<String>, section: String) -> PageOpening {
+        let open = Set(parents.flatMap { around($0).map(\.fold.key) })
+        var next = rows.map { r in var r = r; r.open = open.contains(r.key); return r }
+        for key in open.sorted() where !next.contains(where: { $0.key == key }) { next.append(FoldRow(id: FoldRow.id(section: section, key: key), key: key, open: true)) }
+        return PageOpening(closed: closed, sheet: sheet, rows: next)
+    }
+
+    /// The line to open first for what's kept under a `fold` row to show; nil when it shows, or its line is gone.
+    public func nextToOpen(_ row: String) -> Int? { around(row).first { !$0.open }?.n }
+
+    /// The title of the line a `fold` row is for.
+    public func title(of row: String) -> String? { around(row).last.map { Self.title(sheetFolds[$0.n]) } }
 
     /// A y on the sheet, in the space of what holds it: without what the drop-downs above it there hold.
     private func own(_ up: Int?, _ list: [Int], _ y: Double) -> Double {
