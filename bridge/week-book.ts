@@ -10,12 +10,13 @@ import { join } from "node:path";
 import { keptWriting, type KeptWriting } from "./kept.ts";
 import { protectedSource } from "./source-library.ts";
 import { pairKey } from "./pairs.ts";
-import { clipPages, FOLDED_PICTURE, MIME, type PictureKind, type SentPicture } from "./pictures.ts";
+import { checkCuttings, cuttingsKey, type Checked } from "./book-check.ts";
+import { clipPages, partSheets, ruledPages, FOLDED_PICTURE, MIME, type PictureKind, type SentPicture } from "./pictures.ts";
 import type { BookPages, BookPart } from "./pages.ts";
 import { cleanText, runExtract, type AgentTask, type PipelineSource, type StepOutcome } from "./pipeline.ts";
 import {
   BOOK_FOLDER, bookName, bookSections, partBoxes, isBook, matchSections, maybeBook, pickFromBook, printedNumbers, titleMatch,
-  type Book, type BookConcept, type BookSection, type BookPick, type Box, type Outline, type PageLayout, type Rect, type SectionMatch, type Span,
+  type Book, type BookConcept, type BookSection, type BookPick, type Box, type Line, type Outline, type PageLayout, type Rect, type SectionMatch, type Span,
 } from "./textbook.ts";
 
 /** Reading a book's file (bridge/extract.py outline, booktext, lines, clips). */
@@ -24,6 +25,9 @@ export interface BookTools {
   text: (file: string) => Promise<string[]>;
   lines: (file: string, pages: number[]) => Promise<Record<string, PageLayout>>;
   clips: (file: string, specs: string[], o: { kind: PictureKind; width: number; quality: number }) => Promise<Uint8Array[]>;
+  /** What a model sees to look over the cuttings (bridge/book-check.ts); absent: they are shown as code cut them. */
+  sheets?: ReturnType<typeof partSheets>;
+  ruled?: ReturnType<typeof ruledPages>;
 }
 
 /** A long scan without a text layer is read by OCR once, about half a second a page. */
@@ -36,6 +40,8 @@ export function bookTools(uvBin = "uv", signal?: AbortSignal): BookTools {
     text: async (file) => (await run<{ pages: string[] }>(["booktext", file], BOOK_TEXT_MS)).pages.map(cleanText),
     lines: (file, pages) => run<Record<string, PageLayout>>(["lines", file, ...pages.map(String)]),
     clips: clipPages(uvBin, signal),
+    sheets: partSheets(uvBin, signal),
+    ruled: ruledPages(uvBin, signal),
   };
 }
 
@@ -218,12 +224,18 @@ export class CourseBooks {
       // Every picture in one go: opening a 280 MB scan is most of the time a clip takes.
       const open: string[] = [];
       const folded: string[] = pageNumbers.map(String);
-      const specs = (spans: Span[] | undefined, hidden: boolean) => partBoxes(spans ?? [], lines, drawings).map((b) => {
+      const specs = (boxes: Box[], hidden: boolean) => boxes.map((b) => {
         const spec = specOf(b);
         (hidden ? folded : open).push(spec);
         return { spec, hidden };
       });
-      const planned = picks.map((p) => ({ p, images: specs(p.from, p.kind === "proof" || p.kind === "extra"), answers: specs(p.answers, true) }));
+      const cut = await this.#checked(found, picks.map((pick) => ({ pick, images: partBoxes(pick.from, lines, drawings), answers: partBoxes(pick.answers ?? [], lines, drawings) })), lines, saved, o);
+      const planned = picks.flatMap((p, i) => {
+        const { images, answers, beyond, left } = cut[i];
+        // Its pages are under "Book pages": better there, whole, than here in pieces.
+        if (left) { this.#warn(`${o.label} · ${p.concept} · source note · “${p.title}” from the textbook (${printed(book, p.from.map((x) => x.page))}) is only under Book pages: ${left}`); return []; }
+        return [{ p, beyond, images: specs(images, p.kind === "proof" || p.kind === "extra" || !!beyond), answers: specs(answers, true) }];
+      });
       o.progress?.(`${o.label}: textbook pictures`);
       const pictures = new Map([
         ...(await this.#clips(found, open, LINES_OPEN)).map(([k, v]) => [`o${k}`, o.add(v, MIME[LINES_OPEN.kind])] as const),
@@ -231,14 +243,14 @@ export class CourseBooks {
       ]);
       const src = (x: { spec: string; hidden: boolean }) => pictures.get(`${x.hidden ? "f" : "o"}${x.spec}`);
       const shown = (list: { spec: string; hidden: boolean }[]) => list.map(src).filter((v): v is string => !!v);
-      for (const { p, images, answers } of planned) {
+      for (const { p, beyond, images, answers } of planned) {
         const made = shown(images);
         if (!made.length) continue;
         const back = shown(answers);
         const list = out.parts.get(p.concept) ?? [];
         list.push({
           id: `book-${createHash("sha256").update(JSON.stringify([s.id, p.from])).digest("hex").slice(0, 12)}`,
-          kind: p.kind, title: p.title, ...(p.why ? { why: p.why } : {}), cite: `${bookName(book.name)}${/^\d/.test(p.section) ? `, §${p.section}` : ""}, ${printed(book, p.from.map((x) => x.page))}`,
+          kind: p.kind, title: p.title, ...(beyond ? { beyond } : {}), ...(p.why ? { why: p.why } : {}), cite: `${bookName(book.name)}${/^\d/.test(p.section) ? `, §${p.section}` : ""}, ${printed(book, p.from.map((x) => x.page))}`,
           where: printed(book, p.from.map((x) => x.page)), page: p.from[0].page, sourceId: s.id, images: made,
           ...(back.length ? { answers: { images: back, where: `${bookName(book.name)}, ${printed(book, p.answers!.map((x) => x.page))}` } } : {}),
         });
@@ -267,6 +279,30 @@ export class CourseBooks {
       out.used.push({ id: s.id, name: bookName(book.name), sections: matches.map((m) => sectionLabel(m.section)), pages: seen.size, parts: planned.length });
     }
     return out.used.length ? out : undefined;
+  }
+
+  /** The cuttings as a model that looked at them left them; as code cut them, if none could. */
+  async #checked(f: Found, parts: { pick: BookPick; images: Box[]; answers: Box[] }[], lines: Map<number, Line[]>, saved: KeptWriting,
+    o: { label: string; concepts: BookConcept[]; agent: AgentTask; cacheOnly?: boolean; progress?: (s: string) => void; outcome?: StepOutcome }): Promise<Checked[]> {
+    const { sheets, ruled } = this.#tools;
+    if (!parts.length || !sheets || !ruled) return parts;
+    const file = join(this.#work, "books", "cuttings", `${cuttingsKey(f.source.fingerprint, parts)}.json`);
+    const have = await saved.read<{ parts: Checked[] }>(file);
+    if (have?.parts.length === parts.length) return have.parts;
+    if (o.cacheOnly) return parts;
+    try {
+      const checked = await checkCuttings({
+        parts, concepts: o.concepts, lines, agent: o.agent, label: o.label, progress: o.progress, outcome: o.outcome,
+        tools: { sheets, ruled: (pages) => ruled(f.file, pages),
+          pictures: async (boxes) => { const made = new Map(await this.#clips(f, boxes.map(specOf), LINES_OPEN)); return boxes.map((b) => made.get(specOf(b))!); } },
+      });
+      await saved.write(file, { parts: checked });
+      return checked;
+    } catch (e) {
+      if ((e as Error).message === "cancelled") throw e;
+      this.#warn(`${o.label}: the textbook's cuttings weren't looked over (${(e as Error).message}), so some may be untidy`);
+      return parts;
+    }
   }
 
   async #layouts(f: Found, pages: number[]) {

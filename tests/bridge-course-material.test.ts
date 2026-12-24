@@ -274,6 +274,10 @@ describe("the week's writing", () => {
   });
 
   it("starts a new list when the marker kind changes", () => {
+    // An answer that is a number, and a list that goes on from an earlier one or skips, keep their numbers.
+    expect(markdown("2. The `\\` operator means \"divided into\".")).toBe('<p>2. The <code>\\</code> operator means &quot;divided into&quot;.</p>');
+    expect(markdown("5. Cover the top row.\n6. Work upward.")).toBe('<ol start="5"><li>Cover the top row.</li><li>Work upward.</li></ol>');
+    expect(markdown("1. One\n3. Three\n4. Four")).toBe('<ol><li>One</li><li value="3">Three</li><li>Four</li></ol>');
     expect(markdown("1. A\n2. B\n- C")).toBe("<ol><li>A</li><li>B</li></ol><ul><li>C</li></ul>");
     expect(markdown("- A\n* B\n1. C\n2) D")).toBe("<ul><li>A</li><li>B</li></ul><ol><li>C</li><li>D</li></ol>");
     expect(markdown("1. First item\n   wraps here\n  - bullet")).toBe("<ol><li>First item wraps here</li></ol><ul><li>bullet</li></ul>");

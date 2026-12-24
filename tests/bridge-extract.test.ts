@@ -187,6 +187,24 @@ it.skipIf(!hasUv)("trims the blank over and under a clip but not its width, a sc
   expect(got).toBe("(400, 88) (40, 80)");
 }, 120_000);
 
+it.skipIf(!hasUv)("whites out a neighbour's sliver at a clip's edge, and names each part's pictures on its sheet", () => {
+  const got = python([
+    "import json, tempfile, os",
+    "from extract import without_slivers, sheets",
+    "im = Image.new('RGB', (400, 300), 'white')",
+    "im.paste((0, 0, 0), (100, 0, 200, 4))", // the last pixels of the line above
+    "im.paste((0, 0, 0), (100, 40, 300, 60))",
+    "im.paste((0, 0, 0), (50, 200, 54, 300))", // a bracket that runs on past the edge
+    "out = without_slivers(im, 12)",
+    "print(out.getpixel((150, 1)), out.getpixel((150, 50)), out.getpixel((52, 299)))",
+    "d = tempfile.mkdtemp(); im.save(os.path.join(d, 'a'), 'PNG'); plan = os.path.join(d, 'plan.json')",
+    "open(plan, 'w').write(json.dumps([{'label': 'p1', 'pictures': [{'label': n, 'file': os.path.join(d, 'a')} for n in ['1', '2', 'A1']]}]))",
+    "sheets(d, plan)",
+    "print(Image.open(os.path.join(d, '0.jpg')).size)",
+  ]);
+  expect(got).toBe("(255, 255, 255) (0, 0, 0) (0, 0, 0)\n(1840, 1452)");
+}, 120_000);
+
 // Exercise 13(c) on p. 222 of Anton & Busby: the scan's text ends the matrix above its last row.
 it.skipIf(!hasUv)("lets the rest of a matrix into a clip whose edge would slice it, but not a neighbour", () => {
   const got = python([

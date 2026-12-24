@@ -77,6 +77,8 @@ export interface BookPart {
   images: string[];
   /** Practice: the answers printed at the back. */
   answers?: { images: string[]; where: string };
+  /** Practice on something the lesson doesn't teach: folded, and named as extra. */
+  beyond?: true;
 }
 
 /** Whole pages of the book, behind one drop-down. */
@@ -235,11 +237,19 @@ function blocks(text: string, heading: (html: string) => string) {
       const same = ordered ? ORDERED : UNORDERED;
       const other = ordered ? UNORDERED : ORDERED;
       const items: string[] = [];
+      // The numbers as written: a list can go on from step 5, or count exercises 1, 3, 5.
+      const numbers: number[] = [];
       for (; i < lines.length && (same.test(lines[i]) || (lines[i].trim() && /^\s{2,}/.test(lines[i]) && !other.test(lines[i]))); i++) {
-        if (same.test(lines[i])) items.push(lines[i].replace(same, ""));
+        if (same.test(lines[i])) {
+          items.push(lines[i].replace(same, ""));
+          numbers.push(Number(lines[i].match(/\d+/)?.[0]));
+        }
         else items[items.length - 1] += ` ${lines[i].trim()}`;
       }
-      out.push(`<${ordered ? "ol" : "ul"}>${items.map((x) => `<li>${inline(x)}</li>`).join("")}</${ordered ? "ol" : "ul"}>`);
+      // "2. The operator means …" on its own is an answer with its explanation, not the second of a list.
+      if (ordered && items.length === 1 && numbers[0] !== 1) out.push(`<p>${inline(`${line.match(/\d+[.)]/)![0]} ${items[0]}`)}</p>`);
+      else if (ordered) out.push(`<ol${numbers[0] === 1 ? "" : ` start="${numbers[0]}"`}>${items.map((x, k) => `<li${k && numbers[k] !== numbers[k - 1] + 1 ? ` value="${numbers[k]}"` : ""}>${inline(x)}</li>`).join("")}</ol>`);
+      else out.push(`<ul>${items.map((x) => `<li>${inline(x)}</li>`).join("")}</ul>`);
       continue;
     }
     const para: string[] = [];
@@ -626,7 +636,7 @@ const BOOK_LABEL: Record<BookPartKind, string> = {
 
 /** A piece of the book in its own block: its lines as printed, and a practice set's answers folded under it. */
 function bookPart(p: BookPart): PageNode {
-  const folded = p.kind === "proof" || p.kind === "extra";
+  const folded = p.kind === "proof" || p.kind === "extra" || !!p.beyond;
   const pics = (images: string[], alt: string, hidden: boolean) => joined(images.map((src) => image(src, alt, hidden)), "\n");
   const answers = p.answers?.images.length
     ? mark(h("details", { class: "solution" }, h("summary", null, "Answers"), pics(p.answers.images, `Answers: ${p.title}`, true), h("p", { class: "cite" }, esc(p.answers.where))),
@@ -638,7 +648,7 @@ function bookPart(p: BookPart): PageNode {
   const sem = { k: "figure" as const, unit: p.id, source: p.sourceId, cite: p.cite, caption: `From the book · ${p.title}${p.why ? `. ${p.why}` : ""}` };
   const attrs: Attrs = { class: "book", "data-source": p.sourceId, "data-unit": p.id, "data-source-page": p.page };
   if (folded) {
-    const summary = `${BOOK_LABEL[p.kind]} · ${p.title} (${p.where})`;
+    const summary = `${p.beyond ? `${BOOK_LABEL.extra} · ` : ""}${BOOK_LABEL[p.kind]} · ${p.title} (${p.where})`;
     return mark(h("aside", attrs, mark(h("details", null, h("summary", null, inline(summary)), "\n", joined(inside, "\n")), { k: "disclosure", role: "source", summary, open: false })), sem);
   }
   return mark(h("aside", attrs, "\n", label(BOOK_LABEL[p.kind]), h("p", { class: "qtitle" }, inline(p.title)), "\n", joined(inside, "\n"), "\n"), sem);

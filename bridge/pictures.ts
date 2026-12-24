@@ -165,6 +165,25 @@ async function filesFrom(make: (dir: string) => Promise<unknown>, names: string[
 export const shrinkPictures = (uvBin?: string, signal?: AbortSignal): NonNullable<PictureTools["shrink"]> => (files, o) =>
   filesFrom((dir) => runExtract(["shrink", dir, o.kind, String(o.width), String(o.quality), ...files], uvBin || "uv", signal), files.map((_, i) => `${i}.${o.kind}`));
 
+/** Each part's pictures on one sheet, named, for a model to look over (bridge/book-check.ts). */
+export const partSheets = (uvBin?: string, signal?: AbortSignal) => (parts: { label: string; pictures: { label: string; data: Uint8Array }[] }[]) =>
+  filesFrom(async (dir) => {
+    const plan = await Promise.all(parts.map(async (p, i) => ({ label: p.label, pictures: await Promise.all(p.pictures.map(async ({ label, data }, k) => {
+      const file = join(dir, `in-${i}-${k}`);
+      await writeFile(file, data);
+      return { label, file };
+    })) })));
+    await writeFile(join(dir, "plan.json"), JSON.stringify(plan));
+    await runExtract(["sheets", dir, join(dir, "plan.json")], uvBin || "uv", signal);
+  }, parts.map((_, i) => `${i}.jpg`));
+
+/** Whole pages with rulers, and the boxes cut from them so far. */
+export const ruledPages = (uvBin?: string, signal?: AbortSignal) => (file: string, pages: { page: number; boxes: { label: string; box: number[] }[] }[]) =>
+  filesFrom(async (dir) => {
+    await writeFile(join(dir, "plan.json"), JSON.stringify(pages));
+    await runExtract(["ruled", file, dir, join(dir, "plan.json")], uvBin || "uv", signal);
+  }, pages.map((_, i) => `${i}.jpg`));
+
 /** Pages of a PDF, or boxes on them ("36:0.1:0.2:0.9:0.5"), as pictures in the order asked. */
 export const clipPages = (uvBin?: string, signal?: AbortSignal) => (file: string, specs: string[], o: { kind: PictureKind; width: number; quality: number }) =>
   filesFrom((dir) => runExtract(["clips", file, dir, o.kind, String(o.width), String(o.quality), ...specs], uvBin || "uv", signal), specs.map((_, i) => `${i}.${o.kind}`));

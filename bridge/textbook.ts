@@ -520,6 +520,31 @@ const holds = (b: Rect, r: Rect) => r.y0 >= b.y0 - 0.006 && r.y1 <= b.y1 + 0.006
 /** Figures the text names that aren't on its page: more than this would bury it. */
 const MOST_NAMED = 2;
 
+/** Two boxes over the same part of a page, or one right under the other with nothing else between them. */
+function together(a: Box, b: Box, others: Line[]) {
+  if (a.page !== b.page || Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0) < 0.6 * Math.min(a.x1 - a.x0, b.x1 - b.x0)) return false;
+  const [up, down] = a.y0 <= b.y0 ? [a, b] : [b, a];
+  if (down.y0 <= up.y1) return true;
+  return down.y0 - up.y1 < 0.04 && !others.some((l) => meets(l, union(a, b)) && l.y1 > up.y1 + 0.002 && l.y0 < down.y0 - 0.002 && /[A-Za-z0-9]/.test(l.t));
+}
+
+/** A part's boxes without repeats: pieces of one stretch of a page are one picture, in reading order. */
+function joinBoxes(boxes: Box[], others: (page: number) => Line[]): Box[] {
+  const out: Box[] = [];
+  for (const b of boxes) {
+    let box = b, at = out.length;
+    for (let k; (k = out.findIndex((o) => together(o, box, others(box.page)))) >= 0; ) {
+      at = Math.min(at, k);
+      box = { page: box.page, ...union(out.splice(k, 1)[0], box) };
+    }
+    out.splice(Math.min(at, out.length), 0, box);
+  }
+  const column = (b: Box) => (b.x0 >= 0.45 ? 1 : 0);
+  // Pages in the order they were given; on each, down the left column and then the right one.
+  const pages = [...new Set(out.map((b) => b.page))];
+  return pages.flatMap((page) => out.filter((b) => b.page === page).sort((a, b) => column(a) - column(b) || a.y0 - b.y0));
+}
+
 /**
  * The boxes of a whole part, in order. Where it runs on from one page to the next, everything between
  * the two belongs to it, even what the scan's text doesn't have (an equation, a drawing). A drawing
@@ -527,60 +552,74 @@ const MOST_NAMED = 2;
  */
 export function partBoxes(spans: Span[], lines: Map<number, Line[]>, drawings: Map<number, Rect[]> = new Map()): Box[] {
   const figures = new Map([...drawings].map(([page, d]) => [page, figuresOf({ lines: lines.get(page) ?? [], drawings: d })]));
-  const boxes = spans.map((x, i) => boxesFor(x, lines.get(x.page) ?? [], { from: spans[i - 1]?.page === x.page - 1, on: spans[i + 1]?.page === x.page + 1 }));
-  const all = () => boxes.flat();
-  const has = (page: number, f: Figure) => f.rects.every((r) => all().some((b) => b.page === page && b.x0 < r.x1 && r.x0 < b.x1 && (holds(b, r) || b.also?.includes(r))));
+  const asked = new Map<number, Set<Line>>();
+  for (const x of spans) for (const l of (lines.get(x.page) ?? []).slice(x.a, x.b + 1)) (asked.get(x.page) ?? asked.set(x.page, new Set()).get(x.page)!).add(l);
+  const others = (page: number) => (lines.get(page) ?? []).filter((l) => !asked.get(page)?.has(l));
+  const boxes = joinBoxes(spans.flatMap((x, i) => boxesFor(x, lines.get(x.page) ?? [], { from: spans[i - 1]?.page === x.page - 1, on: spans[i + 1]?.page === x.page + 1 }, asked.get(x.page))), others);
+  const has = (page: number, f: Figure) => f.rects.every((r) => boxes.some((b) => b.page === page && b.x0 < r.x1 && r.x0 < b.x1 && (holds(b, r) || b.also?.includes(r))));
   const add = (b: Box, f: Figure) => { const more = f.rects.filter((r) => !holds(b, r) && !b.also?.includes(r)); if (more.length) b.also = [...(b.also ?? []), ...more]; };
-  for (const [i, x] of spans.entries()) {
-    const chosen = (lines.get(x.page) ?? []).slice(x.a, x.b + 1);
+  for (const b of boxes) {
+    const chosen = [...asked.get(b.page)!];
     const spoken = named(chosen);
-    for (const b of boxes[i]) for (const f of figures.get(x.page) ?? []) {
+    for (const f of figures.get(b.page) ?? []) {
       const inside = (r: Rect) => Math.min(b.y1, r.y1) - Math.max(b.y0, r.y0);
       const here = f.rects.filter((r) => Math.min(b.x1, r.x1) - Math.max(b.x0, r.x0) > (r.x1 - r.x0) / 2);
       if (!here.some((r) => inside(r) > 0.004) || here.every((r) => holds(b, r))) continue;
       const all = f.rects.reduce(union);
-      const theirs = f.n && !spoken.has(f.n) && inside(all) < (all.y1 - all.y0) * 0.4 &&
+      // Without a number, one that hangs down into the box is the answer's or paragraph's above it.
+      const theirs = (f.n ? !spoken.has(f.n) : all.y0 < b.y0 - 0.02) && inside(all) < (all.y1 - all.y0) * 0.4 &&
         !chosen.some((l) => WORDED.test(l.t) && !captionOf(l) && meets(l, all) && l.y0 < all.y1 && l.y1 > all.y0);
       if (theirs) b.without = [...(b.without ?? []), ...f.rects];
       else add(b, f);
     }
   }
   let away = 0;
-  for (const [i, x] of spans.entries()) for (const n of named((lines.get(x.page) ?? []).slice(x.a, x.b + 1))) {
+  for (const x of spans) for (const n of named((lines.get(x.page) ?? []).slice(x.a, x.b + 1))) {
     const pages = [...figures.keys()].filter((p) => figures.get(p)!.some((f) => f.n === n)).sort((a, b) => Math.abs(a - x.page) - Math.abs(b - x.page));
     const page = n.startsWith("Ex") ? pages.find((p) => Math.abs(p - x.page) < 2) : pages[0];
     const f = page && figures.get(page)!.find((f) => f.n === n);
     if (!f || has(page, f)) continue;
-    const at = page === x.page && boxes[i].find((b) => f.rects.every((r) => b.x0 < r.x1 && r.x0 < b.x1));
+    const at = page === x.page && boxes.find((b) => b.page === page && f.rects.every((r) => b.x0 < r.x1 && r.x0 < b.x1));
     if (at) add(at, f);
     else if (away++ < MOST_NAMED) {
       const r = f.rects.reduce(union);
-      boxes[i].push({ page, x0: Math.max(0, r.x0 - 0.012), y0: Math.max(0, r.y0 - 0.006), x1: Math.min(1, r.x1 + 0.012), y1: Math.min(1, r.y1 + 0.006) });
+      const after = boxes.findLastIndex((b) => b.page === x.page) + 1;
+      boxes.splice(after || boxes.length, 0, { page, x0: Math.max(0, r.x0 - 0.012), y0: Math.max(0, r.y0 - 0.006), x1: Math.min(1, r.x1 + 0.012), y1: Math.min(1, r.y1 + 0.006) });
     }
   }
-  return all();
+  return boxes;
 }
+
+/** Words of their own, or the next exercise: what a crop beside them has to stop at. */
+const talks = (l: Line) => (WORDED.test(l.t) && l.x1 - l.x0 > 0.12) || /^\d{1,3}\s?\.\s/.test(l.t);
 
 /**
  * The boxes to crop for lines a..b: the full width of the text (a margin figure beside it comes
- * too), or its own column on a page set in two; from halfway to the line above to halfway to the
+ * too), or its own column where the page is set in two there, without the words beside it that
+ * weren't asked for (`asked`: every line of the part on this page); from halfway to the line above to halfway to the
  * line below, so no line is cut and none of its neighbours shows. Lines that come `from` the page
  * before or run `on` to the next (or to the next column) reach the page's edge when no other words
  * are in between, and a figure's caption brings the drawing over it: neither may be in the lines at
  * all. The blank that leaves is trimmed off the picture (bridge/extract.py clips).
  */
-export function boxesFor(span: Span, lines: Line[], runs: { from?: boolean; on?: boolean } = {}): Box[] {
+export function boxesFor(span: Span, lines: Line[], runs: { from?: boolean; on?: boolean } = {}, asked?: Set<Line>): Box[] {
   const all = lines.filter((l) => l.x1 > l.x0);
   const chosen = lines.slice(span.a, span.b + 1).filter((l) => l.x1 > l.x0);
   if (!chosen.length) return [];
   const left = (l: Line) => l.x1 <= 0.53;
   const right = (l: Line) => l.x0 >= 0.47;
   const twoColumns = all.filter((l) => left(l) && l.x1 - l.x0 > 0.25).length >= 6 && all.filter((l) => right(l) && l.x1 - l.x0 > 0.25).length >= 6;
-  const groups = twoColumns && chosen.every((l) => left(l) || right(l)) ? [chosen.filter(left), chosen.filter((l) => !left(l))] : [chosen];
-  return groups.filter((g) => g.length).map((g) => {
-    const column = groups.length > 1 ? all.filter(left(g[0]) ? left : right) : all;
-    const x0 = Math.max(0, Math.min(...column.map((l) => l.x0)) - 0.012);
-    const x1 = Math.min(1, Math.max(...column.map((l) => l.x1)) + 0.012);
+  // A page can be set in two only around here: exercises under the text's last paragraph. A page of
+  // matrices has few lines of words to tell by, but none that runs across.
+  const near = all.filter((l) => l.y1 > Math.min(...chosen.map((c) => c.y0)) - 0.02 && l.y0 < Math.max(...chosen.map((c) => c.y1)) + 0.02);
+  const splitHere = !near.some((l) => l.x0 < 0.44 && l.x1 > 0.56) && near.some((l) => left(l) && talks(l)) && near.some((l) => right(l) && talks(l));
+  const groups = (twoColumns || splitHere) && chosen.every((l) => left(l) || right(l)) ? [chosen.filter(left), chosen.filter((l) => !left(l))] : [chosen];
+  // A drawing's stray letter from the other column is no piece of the part.
+  const pieces = groups.filter((g) => g.some((l) => l.x1 - l.x0 > 0.05)).length;
+  return groups.filter((g) => g.length && (!pieces || g.some((l) => l.x1 - l.x0 > 0.05))).map((g) => {
+    const column = groups.length > 1 ? (twoColumns ? all : near).filter(left(g[0]) ? left : right) : all;
+    let x0 = Math.max(0, Math.min(...column.map((l) => l.x0)) - 0.012);
+    let x1 = Math.min(1, Math.max(...column.map((l) => l.x1)) + 0.012);
     const top = Math.min(...g.map((l) => l.y0));
     const bottom = Math.max(...g.map((l) => l.y1));
     const others = column.filter((l) => !g.includes(l));
@@ -602,7 +641,14 @@ export function boxesFor(span: Span, lines: Line[], runs: { from?: boolean; on?:
     if (on && !under.some((l) => !isFooter(l) && inWay(l) && WORDED.test(l.t))) y1 = Math.max(y1, Math.min(1, ...under.filter(isFooter).map((l) => l.y0 - CLEAR)));
     // Text or an equation over the drawing is the page's, a letter or two is on the drawing.
     if (g.some((l) => l.y0 <= top + 0.01 && CAPTION.test(l.t))) y0 = Math.min(y0, Math.max(0, ...over.filter((l) => isHeader(l) || (across(x0, x1)(l) && (WORDED.test(l.t) || l.t.includes("=")))).map((l) => l.y1 + CLEAR)));
-    return { page: span.page, x0, y0, x1, y1 };
+    // Beside it, a margin's heading or figure is its own, and other words aren't: the text next to a box
+    // of history, the exercise to the right.
+    const from0 = Math.min(...g.map((l) => l.x0)), to1 = Math.max(...g.map((l) => l.x1));
+    const beside = unasked.filter((l) => !asked?.has(l) && talks(l) && l.y1 > y0 + 0.003 && l.y0 < y1 - 0.003);
+    const margin = (l: Line) => from0 >= 0.22 && l.x1 <= 0.3 && l.x1 - l.x0 < 0.24;
+    x1 = Math.max(to1 + 0.004, Math.min(x1, ...beside.filter((l) => l.x0 >= to1 - 0.01).map((l) => l.x0 - 0.008)));
+    x0 = Math.min(from0 - 0.004, Math.max(x0, ...beside.filter((l) => l.x1 <= from0 + 0.01 && !margin(l)).map((l) => l.x1 + 0.008)));
+    return { page: span.page, x0: Math.max(0, x0), y0, x1: Math.min(1, x1), y1 };
   });
 }
 

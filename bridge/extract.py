@@ -351,6 +351,22 @@ def clear_of_ink(page, top, bottom, left, right):
     return max(0, settle(top - 1, -1) + 1), min(page.height, settle(bottom, 1))
 
 
+def without_slivers(image, reach):
+    """White out a neighbour's last or first pixels at a clip's edge: print that touches the edge and
+    ends at a blank gap within `reach` rows. What runs on further is the clip's own."""
+    dark = image.convert("L").point(lambda v: 1 if v < 128 else 0)
+    width, data = dark.width, dark.tobytes()
+    inked = lambda y: data.count(1, y * width, (y + 1) * width) > 1
+    image = image.copy()
+    for rows in (range(image.height), range(image.height - 1, -1, -1)):
+        if not image.height or not inked(rows[0]):
+            continue
+        end = next((n for n, y in enumerate(rows) if n + 1 < len(rows) and not inked(y) and not inked(rows[n + 1])), None)
+        if end is not None and end <= reach:
+            image.paste("white", (0, min(rows[0], rows[end]), width, max(rows[0], rows[end]) + 1))
+    return image
+
+
 def trim_blank_rows(image):
     """Drop the blank over and under what's printed, a scan's specks not counted as print."""
     small = image.convert("L").reduce(8)
@@ -585,6 +601,8 @@ def with_drawings(page, box, drawings):
         return image
 
     clip = page.crop(box)
+    if not drawings:
+        clip = without_slivers(clip, round(page.height * 0.008))
     stack = [clip]
     if bands[True]:
         stack[:0] = [band(bands[True])] + ([gap] if max(p[3] for p in bands[True]) < top else [])
@@ -641,6 +659,74 @@ def clips(path, out, kind, width, quality, specs):
     doc.close()
 
 
+def _label(draw, at, text, size):
+    from PIL import ImageFont
+    font = ImageFont.load_default(size=size)
+    left, top, right, bottom = draw.textbbox(at, text, font=font)
+    draw.rectangle((left - 4, top - 3, right + 4, bottom + 3), fill="#c00000")
+    draw.text(at, text, font=font, fill="white")
+
+
+def sheets(out, plan):
+    """Each part's pictures on one sheet, named, for a model to look over: [{"label", "pictures": [{"label", "file"}]}]."""
+    from pathlib import Path
+    from PIL import Image, ImageDraw
+    WIDTH, HEAD, TALL = 900, 34, 1900
+    for i, part in enumerate(json.loads(Path(plan).read_text())):
+        columns, y = [[]], 0
+        for p in part["pictures"]:
+            with Image.open(p["file"]) as source:
+                image = source.convert("RGB")
+            image = image.resize((WIDTH, max(1, round(image.height * WIDTH / image.width))), Image.LANCZOS)
+            if y and y + image.height > TALL:
+                columns.append([])
+                y = 0
+            columns[-1].append((p["label"], image))
+            y += image.height + HEAD
+        height = HEAD + max(sum(im.height + HEAD for _, im in c) for c in columns)
+        sheet = Image.new("RGB", (len(columns) * (WIDTH + 20), height), "#dddddd")
+        draw = ImageDraw.Draw(sheet)
+        _label(draw, (8, 6), part["label"], 20)
+        for k, column in enumerate(columns):
+            y = HEAD
+            for name, image in column:
+                _label(draw, (k * (WIDTH + 20) + 8, y + 6), name, 20)
+                sheet.paste(image, (k * (WIDTH + 20), y + HEAD))
+                y += image.height + HEAD
+        sheet.thumbnail((2000, 2000))
+        sheet.save(Path(out) / f"{i}.jpg", "JPEG", quality=72, optimize=True)
+
+
+def ruled(path, out, plan):
+    """Whole pages with rulers in fractions of the page and the boxes cut from them so far, for a
+    model to say where to cut instead: [{"page", "boxes": [{"label", "box"}]}]."""
+    import pypdfium2
+    from pathlib import Path
+    from PIL import Image, ImageDraw
+    doc = pypdfium2.PdfDocument(path)
+    for i, item in enumerate(json.loads(Path(plan).read_text())):
+        page = doc[item["page"] - 1]
+        image = page.render(scale=1300 / page.get_width()).to_pil().convert("RGB")
+        page.close()
+        edge = 60
+        sheet = Image.new("RGB", (image.width + edge, image.height + edge), "white")
+        sheet.paste(image, (edge, edge))
+        draw = ImageDraw.Draw(sheet)
+        for n in range(21):
+            x, y = edge + round(image.width * n / 20), edge + round(image.height * n / 20)
+            draw.line((x, edge - 10, x, sheet.height), fill="#9ec5ff", width=1)
+            draw.line((edge - 10, y, sheet.width, y), fill="#9ec5ff", width=1)
+            if n < 20:
+                draw.text((x + 2, 24), f"{n / 20:.2f}", fill="#0044aa", font_size=18)
+            draw.text((6, y - 9 if n else y), f"{n / 20:.2f}", fill="#0044aa", font_size=18)
+        for b in item["boxes"]:
+            x0, y0, x1, y1 = (edge + round(v * size) for v, size in zip(b["box"], (image.width, image.height) * 2))
+            draw.rectangle((x0, y0, x1, y1), outline="#c00000", width=3)
+            _label(draw, (x0 + 6, y0 + 4), b["label"], 18)
+        sheet.save(Path(out) / f"{i}.jpg", "JPEG", quality=72, optimize=True)
+    doc.close()
+
+
 def shrink(out, kind, width, quality, files):
     from PIL import Image
     for i, file in enumerate(files):
@@ -660,6 +746,10 @@ def main(argv):
         return lines_of(argv[2], [int(n) for n in argv[3:]])
     if argv[1] == "clips":
         return clips(argv[2], argv[3], argv[4], int(argv[5]), int(argv[6]), argv[7:])
+    if argv[1] == "sheets":
+        return sheets(argv[2], argv[3])
+    if argv[1] == "ruled":
+        return ruled(argv[2], argv[3], argv[4])
     if argv[1] == "shrink":
         return shrink(argv[2], argv[3], int(argv[4]), int(argv[5]), argv[6:])
     if argv[1] == "layouts":

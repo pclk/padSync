@@ -1129,9 +1129,22 @@ folder. Nobody files it under a week or types a page range (`bridge/week-book.ts
    without the text beside it. If only its edge reaches in and the chosen lines never name it, it is
    left out. A figure the lines do name ("Figure 1.2.6", or an exercise's "accompanying figure")
    comes along from elsewhere on the page. Up to two come from the matched sections' other pages.
+   Pieces of one stretch of a page are joined into one picture (`joinBoxes`), so nothing shows twice.
+   A crop stops at words beside it that weren't chosen: the other column, or the text next to a box
+   of history. A page of matrices counts as two columns where no line runs across it.
+7. **Looking them over.** A scan's text can't say what a picture looks like, so a model that sees
+   pictures checks every cutting (`bridge/book-check.ts`). It gets one sheet per part and reports what
+   is cut through, missing, repeated, out of order or from something else. For a faulty part it then
+   gets the whole pages, with rulers and the old boxes drawn on them, and says where to cut instead.
+   The new cutting is looked at again, twice at most. A part that still isn't whole is left out with
+   a source note, because its pages are under **Book pages** anyway. The answer is kept by the chosen
+   lines' boxes, so making the pages again asks nothing. If no model can look, the page shows the
+   cuttings as code made them and the run says so.
 
 They go under **From the book**, in amber blocks apart from the course's material. Definitions,
-explanations, examples and practice are in sight. Proofs and extras are folded, and so are the full
+explanations, examples and practice are in sight. Proofs and extras are folded. So is practice on
+something the lesson doesn't teach, such as traffic flow after a lecture on row reduction: the look-over
+marks it, and it is titled **Beyond your slides · Practice**. Also folded are the full
 pages of the matched sections, up to 12 to a drop-down. These pictures are part of the notebook, so
 the page never opens the book's own file, on any device.
 

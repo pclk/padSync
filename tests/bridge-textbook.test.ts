@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { PipelineSource } from "../bridge/pipeline";
 import { bookName, bookSections, boxesFor, checkPicks, figuresOf, isBook, matchSections, maybeBook, partBoxes, printedNumbers, type Line, type Outline, type Rect } from "../bridge/textbook";
 import { keptWriting } from "../bridge/kept";
+import { referencePage } from "../bridge/pages";
 import { CourseBooks, type BookTools } from "../bridge/week-book";
 
 // A course's textbook beside its weekly files (bridge/textbook.ts, bridge/week-book.ts): found and
@@ -178,6 +179,35 @@ describe("a part that runs over a page break", () => {
 });
 
 // Page 21 (PDF 33) of Anton & Busby: the scan's text has no caption for the cube, and one label on it.
+describe("pieces of one page", () => {
+  const boxes = (page: Line[], ...spans: [number, number][]) => partBoxes(spans.map(([a, b]) => ({ page: 7, a, b })), new Map([[7, page]]));
+
+  // Cauchy–Schwarz on p. 24 of Anton & Busby: the margin's captions and the proof beside them.
+  it("are one picture when they overlap or adjoin, and never come twice", () => {
+    const page = [line("Figure 1.2.9", 0.4, 0.07, 0.15), line("The proof begins with a triangle.", 0.1, 0.28), line("It ends with a square root.", 0.7, 0.28), line("Something else follows it here.", 0.75, 0.28)];
+    expect(boxes(page, [0, 0], [1, 2])).toEqual([expect.objectContaining({ page: 7 })]);
+    const [b] = boxes(page, [0, 0], [1, 2]);
+    expect(b.x0).toBeLessThan(0.07);
+    expect(b.y0).toBeLessThan(0.1);
+    expect(b.y1).toBeLessThan(0.75);
+    // With another question between them they stay two, in the order of the page.
+    expect(boxes(page, [3, 3], [1, 1]).map((x) => x.y0 < 0.2)).toEqual([true, false]);
+  });
+
+  it("stop at the words beside them: the text next to a sidebar, and the other column of a page of matrices", () => {
+    const side = [line("A history box with its own words", 0.3, 0.06, 0.35), line("The text that runs beside the box here", 0.3, 0.38, 0.95)];
+    expect(boxes(side, [0, 0])[0].x1).toBeLessThan(0.38);
+    // p. 59: too few lines of words to tell by the page, but nothing here runs across it.
+    const matrices = [line("A sentence over the whole width of the page.", 0.1, 0.1, 0.95), line("In Exercises 5 and 6, decide the form.", 0.5, 0.07, 0.47), line("[1 0", 0.56, 0.1, 0.2), line("In Exercises 9 and 10, solve the system.", 0.5, 0.54, 0.93), line("9. [1", 0.56, 0.53, 0.6), line("0 -3]", 0.56, 0.7, 0.76)];
+    const [right] = boxes(matrices, [3, 5]);
+    expect(right.x0).toBeGreaterThan(0.5);
+    expect(boxes(matrices, [1, 5]).map((b) => b.x0 > 0.5)).toEqual([false, true]);
+    // The heading in the margin is the text's own.
+    const margin = [line("VECTOR EQUATIONS OF LINES", 0.2, 0.07, 0.26), line("Recall that a line has an equation of its own.", 0.2, 0.29, 0.95)];
+    expect(boxes(margin, [1, 1])[0].x0).toBeLessThan(0.07);
+  });
+});
+
 describe("a drawing a box would cut", () => {
   const cube: Rect = { x0: 0.357, y0: 0.626, x1: 0.557, y1: 0.785 };
   const axes: Rect = { x0: 0.69, y0: 0.598, x1: 0.887, y1: 0.783 };
@@ -227,7 +257,8 @@ describe("a drawing a box would cut", () => {
     expect(own.page).toBe(40);
     expect(figure.page).toBe(33);
     expect(figure.y0).toBeLessThan(axes.y0);
-    expect(more.map((b) => b.page)).toEqual([40]);
+    // The two lines are one picture.
+    expect(more).toEqual([]);
   });
 });
 
@@ -359,6 +390,41 @@ describe("the book's part of a week", () => {
     t.tools.outline.mockResolvedValue(outline);
     await not.find(sources.map((s) => (s.id === "book" ? { ...s, book: false } : s)), { fileOf: async () => file, pageCount: async () => 200 });
     expect(not.has("book")).toBe(false);
+  });
+
+  it("shows the cuttings as they were left by the look-over, asks once, and says what it left out", async () => {
+    let bad = true;
+    const t = await setup(async () => picked);
+    const looks: string[] = [];
+    Object.assign(t.tools, { sheets: async (p: unknown[]) => p.map(() => Buffer.from("s")), ruled: async (_: string, p: unknown[]) => p.map(() => Buffer.from("r")) });
+    t.run.mockImplementation((async (task: { outFile: string }) => {
+      if (task.outFile === "book.json") return picked;
+      looks.push(task.outFile);
+      if (task.outFile === "recut.json") return { parts: {}, reject: [{ key: "p1", why: "the proof isn't here" }] };
+      return { parts: { p1: bad ? { problems: [{ picture: "1", kind: "cut", what: "half a proof" }] } : {}, p2: { beyond: true } }, reject: [] };
+    }) as never);
+    const got = (await t.get(await t.open()))!;
+    expect(got.parts.get("C1")!.map((p) => [p.title, p.beyond])).toEqual([["Angles", true]]);
+    expect(got.parts.get("C1")![0].images[0]).toMatch(/^image\/webp/);
+    expect(t.warnings).toEqual([expect.stringMatching(/^Week 1 · C1 · source note · “Proof of Cauchy–Schwarz” from the textbook \(p\. 6\) is only under Book pages: the proof isn't here$/)]);
+    expect(looks).toEqual(["looked.json", "recut.json"]);
+    bad = false;
+    await t.get(await t.open(), { cacheOnly: true });
+    expect(looks).toHaveLength(2);
+    // No model for it: the page still has them, as code cut them.
+    const none = await setup(async () => picked);
+    Object.assign(none.tools, { sheets: async () => { throw new Error("no pictures"); }, ruled: async () => [] });
+    expect((await none.get(await none.open()))!.parts.get("C1")).toHaveLength(2);
+    expect(none.warnings.join()).toContain("weren't looked over (no pictures)");
+  });
+
+  it("folds practice on something the lesson doesn't teach, and names it as extra", () => {
+    const part = (id: string, more = {}) => ({ id, kind: "practice" as const, title: id, cite: "Anton, p. 75", where: "p. 75", page: 87, sourceId: "book", images: ["data:image/jpeg;base64,AA"], ...more });
+    const concepts = [{ id: "C1", label: "Row reduction" }];
+    const { html } = referencePage({ week: 1, course: "LinAlg", doc: "linalg/w01/reference", concepts, tree: new Map(concepts.map((c) => [c.id, c])), units: new Map(),
+      book: { parts: new Map([["C1", [part("Systems"), part("Traffic", { beyond: true })]]]), pages: new Map(), rest: [] } });
+    expect(html).toContain("<summary>Beyond your slides · Practice · Traffic (p. 75)</summary>");
+    expect(html).not.toMatch(/<summary>[^<]*Systems/);
   });
 
   it("keeps a book you set aside off the page, and reads books as files when there's nothing else", async () => {
