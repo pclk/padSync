@@ -4,7 +4,7 @@ import { checkCourseRequests, courseModels, editCourseModels, preserveCourseMode
 import { changeControls, pipelineCommand, readWorkspace } from "./pipeline-workspace";
 import { reviseLesson } from "./lesson-changes";
 import { needsProcessing } from "./supplementary";
-import { handwritingSettings, learningSettings, inLectureGroup, qualityControls, courseWeeks, defaultPlan, editPlan, estimateFiles, pickerWeeks, scopeWeeks, selectedTopics, sourceSelection, type PlanEdit } from "./source-plan";
+import { handwritingSettings, learningSettings, inLectureGroup, qualityControls, courseWeeks, defaultPlan, editPlan, estimateFiles, pickerWeeks, refusedFiles, scopeWeeks, selectedTopics, sourceSelection, type PlanEdit } from "./source-plan";
 import { DEFAULT_PROCESSING, processingFor, PRESETS, type Preset } from "./course-processing";
 import { db } from "./db";
 import { approveConcepts, type PipelineResult } from "./pipeline";
@@ -245,7 +245,7 @@ export async function macMaterials(request: Request) {
       ...processingReview(catalog, prefs, estimateFiles(estimate), selectedTopics(concepts,estimate.scope), runs, plan.teaching==="faithful", route.config),
       orchestration: {config:read(keys.workflow,defaultWorkflow), models,
         defaults:roles.map(id => ({id,...roleDefaults[id],label:taskLabels[id]})), pending:read(keys.readingPlan,null), report},
-      inspection:{rows, label, ...learningSettings(plan), requireAll: !!plan.requireAll, ...handwritingSettings(plan), inkRetries:plan.inkRetries, inkBudget:plan.inkBudget, quality:qualityControls(plan), choices:plan.quality ?? {}, groups:estimate.groups, lectureGroup:plan.lectureGroup ?? 0, autoAssign:!!plan.autoAssign, candidates:candidates.length, ready:!!available.length, count:files.length, available:pickerWeeks(course,all,plan), mode:plan.mode, week:plan.week, lectures:plan.lectures},
+      inspection:{rows, refused:refusedFiles(all,plan,course,processingFor(prefs).excludeBookPdfs), label, ...learningSettings(plan), requireAll: !!plan.requireAll, ...handwritingSettings(plan), inkRetries:plan.inkRetries, inkBudget:plan.inkBudget, quality:qualityControls(plan), choices:plan.quality ?? {}, groups:estimate.groups, lectureGroup:plan.lectureGroup ?? 0, autoAssign:!!plan.autoAssign, candidates:candidates.length, ready:!!available.length, count:files.length, available:pickerWeeks(course,all,plan), mode:plan.mode, week:plan.week, lectures:plan.lectures},
       topics: concepts.length, weeks, topicWeeks: topicWeeks(folder, all), pending: pending.map(s => s.id),
       proposal: proposal && { id: saved?.jobId, concepts: proposal.concepts, added: proposal.added,
         ...(proposal.reorganised ? { week: proposal.reorganised.week, missing: proposal.reorganised.missing, weekTopics: proposal.reorganised.topics.map(t => ({ id: t.id, label: t.label, covers: t.covers,

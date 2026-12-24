@@ -47,6 +47,8 @@ struct SourceInspectionData: Decodable {
     let candidates: Int?
     let available: [Int]
     let rows: [Row]
+    /// Files a direct run refuses, by id, with why (`refusedFiles` in src/lib/source-plan.ts).
+    var refused: [String: String]?
 }
 
 struct MacScopePicker: View {

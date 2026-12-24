@@ -352,6 +352,16 @@ export function sourceSelection(
 }
 
 export type SelectionRow = ReturnType<typeof sourceSelection>["rows"][number];
+
+/**
+ * The files a direct run refuses, with why: held, another lecture group's, a copy. One of them stops the
+ * whole run, so Select all leaves them out. Of two copies, the one already read is kept.
+ */
+export function refusedFiles(sources: SourceEntity[], plan: SourcePlan, course: CourseData, excludeBooks = false) {
+  const all = [...sources].sort((a, b) => Number(b.data.state === "processed") - Number(a.data.state === "processed"));
+  const { rows } = sourceSelection(all, plan, course, all.map((s) => s.id), excludeBooks, true);
+  return Object.fromEntries(rows.flatMap((r) => (r.reason ? [[r.id, r.reason]] : []))) as Record<string, string>;
+}
 export type PlanEdit = Partial<Omit<SourcePlan, "files" | "matches">> & {
   id?: string;
   fingerprint?: string;

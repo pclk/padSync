@@ -41,10 +41,13 @@ private struct PadInput: ViewModifier {
 struct PadToggleStyle: ToggleStyle {
     var isSwitch = false
     var iconOnly = false
+    /// Some of what a Select all box covers is ticked, but not all of it.
+    var mixed = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeBody(configuration: Configuration) -> some View {
         let on = configuration.isOn
+        let filled = on || mixed
         Button { configuration.isOn.toggle() } label: {
             HStack(spacing: 9) {
                 if isSwitch {
@@ -56,10 +59,10 @@ struct PadToggleStyle: ToggleStyle {
                         .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: on)
                 } else {
                     RoundedRectangle(cornerRadius: 6)
-                        .fill(on ? Pad.accent : Pad.surface)
-                        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(on ? Pad.accent : Pad.slate400))
+                        .fill(filled ? Pad.accent : Pad.surface)
+                        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(filled ? Pad.accent : Pad.slate400))
                         .overlay {
-                            if on { Image(systemName: "checkmark").font(Pad.font(12, .bold)).foregroundStyle(Pad.onAccent) }
+                            if filled { Image(systemName: on ? "checkmark" : "minus").font(Pad.font(12, .bold)).foregroundStyle(Pad.onAccent) }
                         }
                         .frame(width: 20, height: 20)
                 }
@@ -70,7 +73,7 @@ struct PadToggleStyle: ToggleStyle {
         }
         .buttonStyle(PadRowStyle())
         .accessibilityLabel { _ in configuration.label }
-        .accessibilityValue(on ? "On" : "Off")
+        .accessibilityValue(on ? "On" : mixed ? "Mixed" : "Off")
         .accessibilityAddTraits(.isToggle)
     }
 }

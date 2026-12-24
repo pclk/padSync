@@ -7,6 +7,7 @@ import {
   inferWeek,
   isTextbook,
   pickerWeeks,
+  refusedFiles,
   skippedBooks,
   sourceSelection,
   syllabusKey,
@@ -181,6 +182,19 @@ describe("Source review", () => {
         .rows.find((r) => r.video)
         ?.warnings.join(),
     ).toMatch(/slides/);
+  });
+  it("names the files a direct run refuses, so Select all in a week can leave them out", () => {
+    const read = row("read", "Week 02/Slides.pdf", "same");
+    read.data.state = "processed";
+    const all = [row("copy", "Week 02/Slides (1).pdf", "same"), read, row("held", "Week 02/Notes.pdf"),
+      row("other", "L2/Week 02/Quiz.pdf"), row("quiz", "L1/Week 02/Quiz.pdf"), row("loose", "Formulas.pdf")];
+    const p: SourcePlan = { ...plan, lectureGroup: 1, files: { held: { fingerprint: "held", role: "hold" } } };
+    // The scheduled week (1) refuses nothing here: you picked these yourself. The file already read is kept over its copy.
+    const refused = refusedFiles(all, p, course);
+    expect(refused).toEqual({ copy: "Duplicate of Week 02/Slides.pdf", held: "On hold", other: "Outside selected lecture group · L2" });
+    const rest = all.map((s) => s.id).filter((id) => !refused[id]);
+    const run = sourceSelection(all, p, course, rest, false, true);
+    expect(run.files.map((f) => f.id)).toEqual(["read", "quiz", "loose"]);
   });
   it("reads assigned chapters once and never silently expands the range after a file change", () => {
     const p = editPlan(plan, { id: "d", fingerprint: "d", choice: { week: 1, pages: "7, 4–6" } }, files);
