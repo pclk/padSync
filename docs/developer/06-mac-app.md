@@ -225,6 +225,8 @@ device's work. See `mac/PadSyncMacTests/NotebookEditingTests.swift`.
   directly. ⌘K → **Sources** returns to the last
   course. The amber number beside a course counts its new, changed and failed files
   (`MacSourcesModel.pendingFiles`). A spinner replaces it while a job runs.
+  When a published Lesson includes runnable exercises, **Code practice** on the course
+  overview lists them by week. Checked Lesson previews also open the player.
   In **Sources**, choose a week to open its published **Overview** or **Lesson**.
   Right-click either page to move just that notebook and its annotations to
   **Recently Deleted** after confirmation. A week with a lesson shows three actions,

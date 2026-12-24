@@ -28,6 +28,7 @@ import { useMarquee, type MarqueeMode } from "./useMarquee";
 import { FidelityPreviewDialog } from "./FidelityPreviewDialog";
 import type { ConversionReport } from "@/lib/fidelity";
 import { downloadFile } from "@/lib/download";
+import { CodePracticeList } from "./CodePracticeList";
 import { jobLabels, useCourseJobs } from "@/lib/course-jobs";
 import { ARCHIVE, BOOKS, CourseBanner, FOLDER_KEY, LibrarySidebar, sourcesHref } from "./LibraryNav";
 import { ArchiveList } from "./ArchiveList";
@@ -1123,6 +1124,7 @@ export default function Library() {
           )
         ) : (
           <>
+            {!searching && path.at(-1)?.data.course && <CodePracticeList courseId={current} />}
             {/* In the grid, each group has a heading; the counts line is for the list and searches. */}
             <div className={view === "grid" && !searching ? "sr-only" : "mb-3 mt-6 flex items-center gap-3"}>
               {view === "list" && (

@@ -256,7 +256,7 @@ export const SectionView = memo(function SectionView(p: Props) {
         <InkTile key={t.top} top={t.top} height={t.h} strokes={t.strokes} zoom={p.zoom} hidden={p.draggingIds} controller={controller} />
       ))}
 
-      {section.data.html?.tool && <CourseTool floating code={section.data.html.tool} title={section.data.title ?? "Course activity"} />}
+      {section.data.html?.tool && <CourseTool floating notebookId={section.notebookId} concept={section.data.html.concept} code={section.data.html.tool} title={section.data.title ?? "Course activity"} />}
       <div
         ref={surfaceRef}
         className="ink-surface absolute inset-0"

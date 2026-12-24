@@ -779,7 +779,11 @@ struct MacPipelineWorkspace: View {
                 HStack {
                     PadSelect(selection: Binding(get: { part.rowID }, set: { section = $0 }),
                         options: current.rows("sections").map { ($0.rowID, $0.rowID + " · " + String($0.str("text").prefix(48))) }, small: true, expands: true, menuWidth: 340)
-                    if !part.str("tool").isEmpty { Button("Activity") { detail = part; sheet = .activity } }
+                    if !part.str("tool").isEmpty {
+                        Button(part.str("tool").hasPrefix("<!--padsync-practice-v1:") ? "Code practice" : "Activity") {
+                            detail = part; sheet = .activity
+                        }
+                    }
                     PadMenu("Actions") {
                         if current.str("state") == "ready" {
                             Button("Review this version") { perform("revision") }
@@ -1055,7 +1059,12 @@ struct MacPipelineWorkspace: View {
             case .inputs:
                 ScrollView { Text(detail.str("text")).font(.system(.caption, design: .monospaced)).textSelection(.enabled) }
             case .activity:
-                MacStudyPreview(markup: detail.str("tool"), activity: true).frame(minWidth: 650, minHeight: 465)
+                if let practice = CodePractice(detail.str("tool"), concept: detail.rowID) {
+                    CodePracticeView(practice: practice, courseId: course, database: app.store.database, sync: app.store.sync)
+                        .frame(minWidth: 780, idealWidth: 1000, minHeight: 550, idealHeight: 700)
+                } else {
+                    MacStudyPreview(markup: detail.str("tool"), activity: true).frame(minWidth: 650, minHeight: 465)
+                }
             case .file: fileDetails
             case .revise, .scratch, .rebuild: lessonChange(item)
             default: editor(item)
@@ -1230,6 +1239,8 @@ private extension MacPipelineWorkspace {
                         .font(Pad.sm).foregroundStyle(Pad.textMuted).lineLimit(2)
                 }
             }
+            Text("When a lesson calls for writing or debugging code, the AI adds practice and checks the test cases.")
+                .font(Pad.sm).foregroundStyle(Pad.textMuted)
             if let n = selectedWeek?.id {
                 HStack(spacing: 10) { pageLinks(n) }
                 if let pending = data.rows("queue").first(where: { $0.rows("weeks").contains(.int(Int64(n))) }) {

@@ -405,6 +405,8 @@ export type StudyPhase = "survey" | "recite" | "review" | "problem";
 
 /** A course concept's study record (src/lib/study.ts): notebookId is the course folder, id study-<course>-<concept>. */
 export interface StudyData {
+  /** Versioned answers for the current runnable activity, separate from conversations. */
+  codePractice?: string;
   concept: string;
   /** Your questions, open until answered in a dialogue (or ticked off). */
   questions: { id: string; text: string; at: number; phase: StudyPhase; closedAt?: number }[];

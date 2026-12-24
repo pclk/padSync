@@ -29,10 +29,18 @@ targets:
       - path: ChatReader
         type: folder
         buildPhase: resources
+      - path: ../src/code-practice
+        type: folder
+        buildPhase: resources
+      - path: ../node_modules/@micropython/micropython-webassembly-pyscript/micropython.mjs
+        buildPhase: resources
+      - path: ../node_modules/@micropython/micropython-webassembly-pyscript/micropython.wasm
+        buildPhase: resources
       - path: ../src/notebook/Notebook.xcassets
       - path: PadSyncMac
       - path: ../ios/PadSync/Chat/ChatAnswer.swift
       - path: ../ios/PadSync/Library/HandwritingReview.swift
+      - path: ../ios/PadSync/Library/CodePractice.swift
       - path: ../ios/PadSync/Settings/NotebookConnection.swift
       - path: ../docs/developer
         type: folder

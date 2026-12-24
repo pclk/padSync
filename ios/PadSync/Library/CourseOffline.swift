@@ -46,6 +46,7 @@ final class CourseOffline: Identifiable {
         let id: String
         let title: String
         let code: String
+        let practice: CodePractice?
     }
 
     struct Notebook: Identifiable, Sendable, Equatable {
@@ -196,12 +197,13 @@ final class CourseOffline: Identifiable {
         let titles = Dictionary(c.notebooks.map { ($0.id, $0.title) }, uniquingKeysWith: { a, _ in a })
         activities = (try? await database.writer.read { db in
             try Row.fetchAll(db, sql: """
-                SELECT id, notebookId, json_extract(data, '$.title') AS title, json_extract(data, '$.html.tool') AS code
+                SELECT id, notebookId, json_extract(data, '$.title') AS title, json_extract(data, '$.html.concept') AS concept, json_extract(data, '$.html.tool') AS code
                 FROM entity WHERE kind = 'section' AND deleted = 0 AND json_extract(data, '$.html.tool') IS NOT NULL
                 AND json_extract(data, '$.orphaned') IS NULL ORDER BY notebookId, json_extract(data, '$.order')
                 """).compactMap { row -> Activity? in
                     guard let book = titles[row["notebookId"] as String], let code = row["code"] as String? else { return nil }
-                    return Activity(id: row["id"], title: book + " · " + ((row["title"] as String?) ?? "Activity"), code: code)
+                    return Activity(id: row["id"], title: book + " · " + ((row["title"] as String?) ?? "Activity"), code: code,
+                                    practice: CodePractice(code, concept: (row["concept"] as String?) ?? ""))
                 }
         }) ?? []
         let pdfs = c.pdfs.map { MissingPdf(documentId: $0.documentId, name: $0.name, notebookId: $0.notebookId, notebookTitle: titles[$0.notebookId] ?? "Untitled") }
@@ -422,12 +424,21 @@ struct CourseBar: View {
                             .accessibilityIdentifier("course-choose")
                     }
                 }
-                if !course.activities.isEmpty {
+                let coding = course.activities.filter { $0.practice != nil }.sorted { ($0.practice?.week ?? 0) < ($1.practice?.week ?? 0) }
+                if !coding.isEmpty {
                     Menu {
-                        ForEach(course.activities) { item in
+                        ForEach(coding) { item in
+                            Button(item.practice?.label ?? item.title) { activity = item }
+                        }
+                    } label: { Label("Code practice (\(coding.count))", systemImage: "chevron.left.forwardslash.chevron.right") }
+                }
+                let ordinary = course.activities.filter { $0.practice == nil }
+                if !ordinary.isEmpty {
+                    Menu {
+                        ForEach(ordinary) { item in
                             Button(item.title) { activity = item }
                         }
-                    } label: { Label("Study activities (\(course.activities.count))", systemImage: "slider.horizontal.3") }
+                    } label: { Label("Study activities (\(ordinary.count))", systemImage: "slider.horizontal.3") }
                 }
                 if let pipeline = course.jobs.first(where: { $0.kind == "pipeline" }) {
                     Button("Preview study pages", systemImage: "doc.text.magnifyingglass") { previewJob = pipeline }
@@ -445,8 +456,14 @@ struct CourseBar: View {
         .background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: 16))
         .sheet(item: $activity) { item in
             NavigationStack {
-                CourseDraftView(html: item.code, activity: true)
-                    .navigationTitle(item.title)
+                Group {
+                    if let practice = item.practice, let course {
+                        CodePracticeView(practice: practice, courseId: courseId, database: course.database, sync: model.sync)
+                    } else {
+                        CourseDraftView(html: item.code, activity: true)
+                    }
+                }
+                    .navigationTitle(item.practice?.title ?? item.title)
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar { Button("Done") { activity = nil } }
             }

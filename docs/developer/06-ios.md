@@ -225,6 +225,9 @@ opens without the Mac. **Remove download** frees the space.
 **Download notebooks** is separate. It gets the PDFs the course's notebooks are
 drawn on and their page layouts.
 
+After a Lesson with programming exercises syncs, open **Code practice** on the course.
+The player and interpreters come with the app. You can work offline and sync answers later.
+
 `ios/PadSync/Library/CourseOffline.swift` keeps the choice in this device's meta
 and compares it with the files it holds. A chosen file that fails, or that the
 Mac has since replaced, is listed as missing. Cancelling keeps completed

@@ -38,6 +38,8 @@ it's worked out from the study records and cards on hand each turn; the iPad bui
 `src/lib/study.ts`, `src/components/StudyPanel.tsx`. There is one `study` [[entity]] per course
 concept (`study-<course>-<concept>`, truncated to 100 characters). It syncs these fields across devices.
 
+- **codePractice** keeps the open question, draft answers and passed steps for the current
+  coding exercise. The exercise ID prevents an old draft from filling a changed question.
 - **questions**: what you asked in the Survey (or added by hand), open until answered in a dialogue
   or ticked off;
 - **gaps**: what you couldn't explain, left out, or got wrong (a **misconception**), open until you

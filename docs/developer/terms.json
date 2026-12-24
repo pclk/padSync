@@ -356,6 +356,10 @@
     "term": "RPC",
     "tip": "Remote procedure call: calling a function that runs somewhere else (here, inside the user's Durable Object) as if it were local."
   },
+  "micropython": {
+    "term": "MicroPython",
+    "tip": "A small Python interpreter bundled with padSync. It runs exercises locally and supports a subset of Python’s standard library."
+  },
   "sandbox": {
     "term": "Sandbox",
     "tip": "A restricted environment that limits what a program can touch, such as which folders it can write to or whether it can use the network.",

@@ -25,6 +25,7 @@
     "check:ported": "node scripts/check-ported.mjs"
   },
   "dependencies": {
+    "@micropython/micropython-webassembly-pyscript": "1.29.0-6",
     "dexie": "^4.4.7",
     "dexie-react-hooks": "^4.4.0",
     "dompurify": "^3.5.0",

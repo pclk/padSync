@@ -138,6 +138,7 @@ export function PipelineWorkspace(props: Props) {
           course.data.course?.concepts?.length ? (
             <><button onClick={props.processing}>{selection.label} · {selection.files.length} {selection.files.length === 1 ? "file" : "files"}…</button>
             {pendingPlan ? <button onClick={props.processing}>Review source plan</button> : <button
+              title="When a lesson calls for writing or debugging code, the AI adds practice and checks the test cases."
               disabled={!selection.files.length}
               onClick={() => {
                 const only = props.picked;
@@ -806,6 +807,7 @@ function Run({ course, sources, run, live, queued, output, ...board }: Props & {
                   (s, i) =>
                     s.html && (
                       <PreviewSection
+                        courseId={course.id}
                         key={s.html.concept ?? i}
                         html={{
                           ...s.html,
@@ -1268,7 +1270,7 @@ function PublishedVersion({ id, close }: { id: string; close(): void }) {
       </header>
       <div className="min-h-0 flex-1 overflow-auto p-3">
         {sections?.map((s) => (
-          <PreviewSection key={s.id} html={s.data.html!} select={() => {}} show={() => {}} />
+          <PreviewSection notebookId={id} key={s.id} html={s.data.html!} select={() => {}} show={() => {}} />
         ))}
       </div>
     </div>
@@ -1276,10 +1278,12 @@ function PublishedVersion({ id, close }: { id: string; close(): void }) {
 }
 
 function PreviewSection({
-  html,
+  courseId, notebookId, html,
   select,
   show,
 }: {
+  courseId?: string;
+  notebookId?: string;
   html: Parameters<typeof htmlPx>[0];
   select(v: string): void;
   show(v: HTMLElement): void;
@@ -1304,7 +1308,7 @@ function PreviewSection({
       }}
     >
       <div style={{ zoom: scale }}>
-        {html.tool && <CourseTool code={html.tool} title={html.concept ?? "Study activity"} />}
+        {html.tool && <CourseTool courseId={courseId} notebookId={notebookId} concept={html.concept} code={html.tool} title={html.concept ?? "Study activity"} />}
         <HtmlColumn html={html} />
       </div>
     </div>

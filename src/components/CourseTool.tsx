@@ -1,7 +1,39 @@
-import { useRef, useState } from "react";
+import { lazy, Suspense, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
-export function CourseTool({ code, title, floating = false }: { code: string; title: string; floating?: boolean }) {
+const Player = lazy(() => import("./CodePractice"));
+
+export interface Practice {
+  payload: string;
+  title: string;
+  language: string;
+  concept: string;
+  id: string;
+  week: number;
+}
+
+export function practiceData(code: string, concept?: string): Practice | undefined {
+  const payload = code.length < 120000 && /^<!--padsync-practice-v1:([A-Za-z0-9+/=]+)-->/.exec(code)?.[1];
+  if (!payload || !concept) return;
+  try {
+    const data = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(payload), c => c.charCodeAt(0))));
+    if (data.concept !== concept || !/^[a-f0-9]{32}$/.test(data.id) || typeof data.title !== "string" ||
+      !["python", "matlab", "shell"].includes(data.language) || !Array.isArray(data.questions) ||
+      !Array.isArray(data.sources) || !Number.isInteger(data.week)) return;
+    return { payload, title: data.title, language: data.language, concept, id: data.id, week: data.week };
+  } catch { return; }
+}
+
+export function CourseTool({ code, title, floating = false, concept, notebookId, courseId, label }: {
+  code: string;
+  title: string;
+  floating?: boolean;
+  concept?: string;
+  notebookId?: string;
+  courseId?: string;
+  label?: string;
+}) {
+  const practice = useMemo(() => practiceData(code, concept), [code, concept]);
   const [open, setOpen] = useState(false);
   const [version, reset] = useState(0);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -19,7 +51,7 @@ export function CourseTool({ code, title, floating = false }: { code: string; ti
           dialog.current?.showModal();
         }}
       >
-        Open activity
+        {label ?? (practice ? "Code practice" : "Open activity")}
       </button>
       {createPortal(
         <dialog
@@ -30,10 +62,15 @@ export function CourseTool({ code, title, floating = false }: { code: string; ti
         >
           <div className="flex items-center gap-3 pb-3">
             <strong className="flex-1 truncate">{title}</strong>
-            <button onClick={() => reset((v) => v + 1)}>Reset</button>
+            {!practice && <button onClick={() => reset((v) => v + 1)}>Reset</button>}
             <button onClick={() => dialog.current?.close()}>Close</button>
           </div>
-          {open && (
+          {open && practice && (
+            <Suspense fallback={<p>Opening code practice…</p>}>
+              <Player key={practice.id} practice={practice} courseId={courseId} notebookId={notebookId} />
+            </Suspense>
+          )}
+          {open && !practice && (
             <iframe
               key={version}
               sandbox="allow-scripts"

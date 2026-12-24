@@ -72,7 +72,7 @@ export const MAX_FILES = 1000;
 export const MAX_SKIPPED = 50;
 
 const VIDEO = /\.(mp4|m4v|mov|mkv|webm|avi|m4a|mp3|wav|aac)$/i;
-const INTERACTIVE = /\.(ipynb|py|java|c|cc|cpp|h|hs|js|ts|r|rmd|sql|scala|go|rs|zip)$/i;
+const INTERACTIVE = /\.(ipynb|py|m|sh|bash|java|c|cc|cpp|h|hs|js|ts|r|rmd|sql|scala|go|rs|zip)$/i;
 // Folder or file names; the first that matches wins, checked admin first (a "Midterm rubric" is admin).
 const ADMIN = /(syllabus|admin|announcement|schedule|timetable|rubric|scope|outline|handbook|module.?info|grading|calendar)/i;
 const PROBLEM = /(tut(orial)?s?\b|tut\d|\blabs?\b|lab\d|problem|pset|assignment|homework|\bhw\d*|past.?year|\bpyp\b|exam|midterm|final|quiz|practice|exercise|worksheet)/i;

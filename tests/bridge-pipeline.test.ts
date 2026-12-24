@@ -9,7 +9,8 @@ import { explain, pullPanopto } from "../bridge/panopto";
 import { exportRecording } from "../bridge/lectern-export";
 import { readable, renderReference, type PageUnit } from "../bridge/pages";
 import { VERIFY_RECIPE } from "../bridge/compose";
-import { CONCEPTS_RECIPE, TRANSCRIBE_BATCH, checkConcepts, checkEvents, checkUnits, chunkPages, conceptWeek, resultSummary, runGroup, runPipeline, sortConcepts, type AgentTask, type Concept, type PipelineRequest } from "../bridge/pipeline";
+import { classify } from "../bridge/sources";
+import { extractPages, CONCEPTS_RECIPE, TRANSCRIBE_BATCH, checkConcepts, checkEvents, checkUnits, chunkPages, conceptWeek, resultSummary, runGroup, runPipeline, sortConcepts, type AgentTask, type Concept, type PipelineRequest } from "../bridge/pipeline";
 
 // The source pipeline on the Mac (bridge/pipeline.ts, pages.ts, calendar.ts, canvas.ts), with a
 // fake agent: the AI picks passages, code checks they are in the file and lays out the pages.
@@ -885,6 +886,51 @@ describe("runPipeline", () => {
     });
     expect(r.pages.map(p => p.week)).toEqual([6,6,5,5]);
     expect([...new Set(feedback)]).toEqual(["Use examples"]);
+  });
+
+  it.each(["vectors.m", "logs.sh", "logs.bash"])("reads %s as course text without executing it", async name => {
+    const path = join(root, name);
+    await writeFile(path, "example code");
+    expect(classify(name)).toBe("interactive");
+    expect((await extractPages(path)).pages).toEqual(["example code"]);
+  });
+
+  it("publishes and reuses only source-backed, reviewed code practice on a single Lesson", async () => {
+    const extra: string[] = [];
+    const run = (approved: boolean) => runPipeline(request(), {
+      root, extract, progress: () => {},
+      agent: async task => {
+        if (task.outFile === "practice.json") {
+          extra.push(task.outFile);
+          expect(JSON.parse(String(task.files["lesson.json"])).sources[0].quote).toContain("relation");
+          return { title: "Test a relation", questions: [
+            { kind: "write", title: "Remainder", task: "Store x mod 3 in y.", hint: "Use %.", explanation: "The remainder gives the class.",
+              output: "value", tests: [{input: 8, expected: 2}, {input: 0, expected: 0}], grader: "untrusted" },
+          ] };
+        }
+        if (task.outFile === "review.json") {
+          extra.push(task.outFile);
+          return { approved };
+        }
+        const data = await agent(task) as Record<string, {body: {cite: string[]}[]; codePractice?: unknown}>;
+        if (task.outFile === "composed.json" && data["C5.1"]) {
+          data["C5.1"].codePractice = {language: "python", reason: "Run a check.", cite: data["C5.1"].body[0].cite};
+        }
+        return data;
+      },
+    });
+    const rejected = await run(false);
+    expect(rejected.pages).toHaveLength(2);
+    expect(rejected.pages.some(p => p.tools)).toBe(false);
+    expect(rejected.warnings.join(" ")).toContain("code practice omitted");
+    const ready = await run(true);
+    const tool = ready.pages.find(p => p.kind === "reference")!.tools!["C5.1"];
+    expect(ready.pages.find(p => p.kind === "overview")?.tools).toBeUndefined();
+    const payload = JSON.parse(Buffer.from(tool.match(/^<!--padsync-practice-v1:(.*?)-->/)![1], "base64").toString());
+    expect(payload).toMatchObject({concept:"C5.1", language:"python", reason:"Run a check.", week:5});
+    expect(payload.questions[0].grader).toBeUndefined();
+    expect((await run(true)).pages.find(p=>p.kind==="reference")?.tools?.["C5.1"]).toBe(tool);
+    expect(extra).toEqual(["practice.json", "review.json", "practice.json", "review.json"]);
   });
 
   it("creates an isolated tool, rejects invented citations and targets one section without writing other weeks", async () => {

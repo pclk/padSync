@@ -147,7 +147,7 @@ file limit are not evidence of deletion.
 
 **Classes** come from the file's extension and folder names: *video* (`.mp4`, `.mov`, `.m4a`…),
 *admin* (syllabus, schedule, rubric…), *problem* (tutorial, lab, assignment, past year, exam, quiz…),
-*interactive* (`.ipynb`, `.py`, `.java`…) and *readable* (everything else). Admin files are read
+*interactive* (`.ipynb`, `.py`, `.m`, `.sh`, `.bash`, `.java`…) and *readable* (everything else). Admin files are read
 for dates and the concept tree; problem files for problems and solutions.
 
 ### The Sources page
@@ -1303,7 +1303,33 @@ and Mac use **Open activity**. On iPad choose **Study activities** on the course
 The synced section stores both the printed notes and the self-contained activity.
 The web viewer uses a scripts-only sandbox. The iPad uses an isolated ephemeral
 web view with external navigation disabled. Activities must work without network
-requests or external libraries. Closing an activity resets its working state.
+requests or external libraries. Closing a studio activity resets its working state.
+
+### Code practice from a Lesson
+
+When the AI writes a Lesson, it decides whether the student needs to run or debug code.
+For example, learning to filter a log can call for a short exercise. Reading an example
+of how a log works can stay in the Lesson. This choice also works for a single week.
+In **AI activity**, look for the reason in the writing step and the separate check of the tests.
+A cached Lesson from before this feature needs a rewrite to get a new decision.
+
+The writer cites the relevant sources. `bridge/code-practice.ts` takes the first supported
+request for the week, asks for questions and test cases and has a reviewer trace them.
+It reuses an approved set for unchanged inputs. If the review fails, the Lesson can still
+publish with a warning. The bridge stores question data with the Lesson section. It never
+runs a submission or a course file.
+
+Open **Code practice** on the course. A first exercise can ask you to predict output,
+edit a line, put lines in order and finally write the code yourself. **Run** tries the
+example. **Check answer** runs every case and shows the expected and actual results.
+Choose **Next question**, pick any step from the list or turn on **Auto-next**.
+
+The player in `src/code-practice/player.html` runs each submission in a fresh [[sandbox]]
+on the device with a three-second limit. Python uses [[micropython]]. The MATLAB subset
+supports numeric row vectors. The shell subset runs text pipelines against a supplied
+`app.log`. Both use small local interpreters in `src/code-practice/runner.js`.
+The player sends only progress to the app. Drafts and completed steps sync in the
+concept's [[study record|study-record]]. Changing the questions starts a new attempt.
 
 ![Two jobs in one course run sequentially but each pending revision keeps its own job id. Applying one leaves the other available for review.](figures/revision-jobs.svg)
 

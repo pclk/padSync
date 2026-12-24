@@ -281,6 +281,8 @@ struct MacLibraryView: View {
             navigationBar(first: order.first)
             if let course {
                 CourseHeader(app: app, course: course, width: width) { sortMenu }.padding(.horizontal, inset)
+                CoursePracticeMenu(course: course.id, database: app.store.database, sync: app.store.sync)
+                    .padding(.horizontal, inset)
             }
             if let error {
                 PadInlineError(message: error, fixTitle: "Dismiss") { self.error = nil }.padding(.horizontal, inset)

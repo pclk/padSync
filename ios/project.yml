@@ -32,6 +32,13 @@ targets:
       - path: ChatReader
         type: folder
         buildPhase: resources
+      - path: ../src/code-practice
+        type: folder
+        buildPhase: resources
+      - path: ../node_modules/@micropython/micropython-webassembly-pyscript/micropython.mjs
+        buildPhase: resources
+      - path: ../node_modules/@micropython/micropython-webassembly-pyscript/micropython.wasm
+        buildPhase: resources
       - path: ../src/notebook/Notebook.xcassets
       - path: Shared
       - path: PadSync

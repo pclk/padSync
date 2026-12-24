@@ -342,8 +342,11 @@ export async function planPage(courseId: string, page: PipelineResult["pages"][n
     .map((s) => ({
       ...s,
       // What the HTML was made from (plan 4.7), so the AI and the app read the pieces, not the markup.
-      ...(page.semantic?.[s.html!.concept!] ? { html: { ...s.html!, semantic: page.semantic[s.html!.concept!] } } : {}),
-      ...(Object.hasOwn(page.tools ?? {},s.html!.concept!) ? {html:{...s.html!,tool:page.tools![s.html!.concept!]}} : {}),
+      html: {
+        ...s.html!,
+        ...(page.semantic?.[s.html!.concept!] ? { semantic: page.semantic[s.html!.concept!] } : {}),
+        ...(Object.hasOwn(page.tools ?? {}, s.html!.concept!) ? { tool: page.tools![s.html!.concept!] } : {}),
+      },
       sources: quotedSources(s.html!.body).map((id) => ({ attachmentId: id })),
       ...(page.solutions[s.html!.concept!] ? { solution: page.solutions[s.html!.concept!] } : {}),
     }));

@@ -203,6 +203,16 @@ export async function run(roomArg) {
     await api("/api/bridge/jobs/" + job.id + "/pictures", {
       claimId: job.claimId, pictures: [{ id: picture, mime: "image/png", data: gif }],
     }, token);
+    const task = {hint: "Try adding x twice.", explanation: "Two copies of x give twice its value."};
+    const practice = "<!--padsync-practice-v1:" + Buffer.from(JSON.stringify({
+      id: "a".repeat(32), concept: "C2", week: 1, title: "Doubling", language: "python",
+      reason: "Use expressions.", sources: [{ file: "Lab", quote: "Double the input" }],
+      questions: [
+        {...task, kind: "predict", title: "Trace", task: "What prints?", starter: "print(2 + 2)", choices: ["2","4","22"], answer: 1},
+        {...task, kind: "write", title: "Apply", task: "Set y to twice x.", starter: "", output: "value",
+          tests: [{input: 4, expected: 8}, {input: -3, expected: -6}]},
+      ],
+    })).toString("base64") + "-->";
     const send = (state, provisional = false) =>
       api(
         "/api/bridge/jobs/" + job.id + "/workspace",
@@ -215,8 +225,8 @@ export async function run(roomArg) {
             page: {
               ...page,
               provisional,
-              tools: { C1: '<button onclick="this.textContent=1+1">Calculate</button>' },
-              html: `<section data-concept="C1"><p>Proof ${state}</p><img src="#picture-${picture}" alt="Slide 5"></section>`,
+              tools: { C1: '<button onclick="this.textContent=1+1">Calculate</button>', C2: practice },
+              html: `<section data-concept="C1"><p>Proof ${state}</p><img src="#picture-${picture}" alt="Slide 5"></section><section data-concept="C2"><p>Double a number</p></section>`,
             },
           }),
         },
@@ -320,6 +330,26 @@ export async function run(roomArg) {
     await frame.getByRole("button", { name: "Calculate" }).click({ timeout: 10000 });
     await frame.getByRole("button", { name: "2" }).waitFor({ timeout: 10000 });
     assert.equal(await ipad.page.locator("dialog iframe").getAttribute("sandbox"), "allow-scripts");
+    await ipad.page.locator("dialog[open]").getByText("Close", {exact:true}).click();
+    await ipad.page.getByRole("button", { name: "Code practice", exact:true }).click({ timeout: 15000 });
+    const player = ipad.page.frameLocator("dialog[open] iframe");
+    await player.getByRole("button", { name: "4", exact:true }).click();
+    await player.getByText("Check answer").click();
+    await player.getByText("Next question").click();
+    await player.getByLabel("Your code").fill("y = 8");
+    await player.getByText("Check answer").click();
+    await player.getByText("1 / 2 tests passed").waitFor({timeout:8000});
+    await player.getByLabel("Your code").fill("y = 2 * x");
+    await player.getByText("Check answer").click();
+    await player.getByText("Practice complete").waitFor({timeout:8000});
+    await ipad.page.locator("dialog[open]").getByText("Close", {exact:true}).click();
+    assert.ok(await until(async () => (await rows(mac.page, id, "study")).some(s =>
+      s.data.concept === "C2" && JSON.parse(s.data.codePractice || "{}").answers?.[1]?.done), 25000));
+    await ipad.page.getByRole("button", { name: "Code practice", exact:true }).click();
+    await player.getByText("Practice complete").waitFor({timeout:8000});
+    assert.equal(await player.getByLabel("Your code").inputValue(), "y = 2 * x");
+    await ipad.page.locator("dialog[open]").getByText("Close", {exact:true}).click();
+    console.log("✓ Python runs inside the sandbox, extra cases catch a constant answer and progress syncs and resumes");
     await mac.page.getByRole("button", { name: /^Pages ·/ }).click();
     await mac.page.getByLabel("Published notebooks").selectOption(notebook);
     await mac.page.getByRole("button", { name: "Inspector & chat" }).click();

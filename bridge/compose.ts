@@ -6,6 +6,7 @@
 // its inputs, so a week renders again without the model. Erasable TypeScript only (see lib.ts).
 
 import { createHash } from "node:crypto";
+import { practiceBrief, practiceChoice, type PracticeBrief } from "./code-practice.ts";
 import { basename, join } from "node:path";
 import type { TeachingMode } from "./course-workflow.ts";
 import type { InkRun } from "./handwriting.ts";
@@ -60,6 +61,8 @@ export interface WriteReport {
 }
 
 export interface Composed {
+  codePractice?: PracticeBrief;
+  lessonOnly?: string;
   /** Display headings inside this stable notebook anchor, in the lecture writer's order. */
   readings?: Reading[];
   coveredBy?: { title: string; owner: string }[];
@@ -244,6 +247,7 @@ export function composePrompt(file: string, mode?: TeachingMode, summary=false, 
     "",
     "Page format",
     PAGE_FORMAT,
+    practiceChoice,
     "Optional fields include recall and the order of supplied problems. The Overview shows preview, prequestion.q and watch before class. Keep the hidden answer out of the visible fields and heading. Overview and recall require direct source support.",
     ...(lecture ? [] : ["For update return only new blocks and recall. The app retains existing paragraphs."]),
     ...(summary ? ['Include a top-level "week" object with summary, why and oneIdea, each {"text":"…","cite":["C1"]}. Cite concept IDs with previews only. Summarize only what those previews say.'] : []),
@@ -435,8 +439,11 @@ export function checkComposed(raw: unknown, concept: string, ev: Evidence, dropp
   const watch = said(r.watch, 500);
   const preQ = questionText(pre.q, 400);
   const preA = said({ text: pre.a, cite: pre.cite, uncertain:pre.uncertain });
+  const brief = practiceBrief(r.codePractice, ev.ids);
+  const lessonOnly = text(r.lessonOnly, 300);
   return {
     concept, body, recall, problems,
+    ...(brief ? { codePractice: brief } : lessonOnly ? { lessonOnly } : {}),
     ...(Object.keys(hints).length ? { hints } : {}),
     ...(preview ? { preview } : {}),
     ...(preQ && preA ? { prequestion: { q: preQ, ...preA } } : {}),
@@ -688,6 +695,7 @@ function updateSection(ev: Evidence, prior: SavedSection, stamps: Record<string,
   if (old.preview?.cite.every(stable)) keep.preview = old.preview;
   if (old.prequestion?.cite.every(stable)) keep.prequestion = old.prequestion;
   if (old.watch?.cite.every(stable)) keep.watch = old.watch;
+  if (old.codePractice?.cite.every(stable)) keep.codePractice = old.codePractice;
   const guesses = old.guesses?.filter(g => g.cite.every(stable));
   if (guesses?.length) keep.guesses = guesses;
   if (old.parts) keep.parts = old.parts;
@@ -728,6 +736,7 @@ export function appendBlocks(keep: Composed | undefined, fresh: Composed): Compo
   const lacks = [...new Set([...(keep.report?.lacks ?? []), ...(fresh.report?.lacks ?? [])])];
   const [prequestion, ...guesses] = spread(asked.filter((g, i) => asked.findIndex(x => x.q === g.q) === i), 3);
   return { concept: keep.concept, body: [...keep.body, ...fresh.body], problems: keep.problems.filter(id => !shown.has(id)),
+    ...(fresh.codePractice || keep.codePractice ? { codePractice: fresh.codePractice ?? keep.codePractice } : {}),
     recall: [...keep.recall, ...fresh.recall],
     ...(keep.hints || fresh.hints ? { hints: { ...keep.hints, ...fresh.hints } } : {}),
     ...(report ? { report: { ...report, ...(lacks.length ? { lacks } : {}) } } : {}),
@@ -1660,7 +1669,9 @@ function blockLine(c: Composed) {
   const n = (t: Block["t"]) => c.body.filter((b) => b.t === t).length;
   const parts = ([["show", "shown"], ["say", "said"], ["compare", "compared"], ["pitfall", "pitfall"], ["example", "worked example"]] as const)
     .filter(([t]) => n(t)).map(([t, l]) => `${n(t)} ${l}`);
-  return `${parts.join(", ") || "no blocks"} · ${c.recall.length} recall`;
+  const decision = c.codePractice ? " · Code practice requested — " + c.codePractice.reason
+    : c.lessonOnly ? " · Lesson only — " + c.lessonOnly : "";
+  return `${parts.join(", ") || "no blocks"} · ${c.recall.length} recall` + decision;
 }
 
 function conceptRows(concepts: Concept[], composed: Map<string, Composed>, evs: Map<string, Evidence>, why: Map<string, string>, cachedIds: Set<string>): ConceptWriting[] {

@@ -1,0 +1,922 @@
+<!doctype html>
+<meta charset="utf-8" />
+<meta
+  http-equiv="Content-Security-Policy"
+  content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; worker-src blob:; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'"
+/>
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Code practice</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --ink: light-dark(#192139, #eef0fa);
+    --muted: light-dark(#556079, #b6bdd2);
+    --line: light-dark(#dfe4ee, #393d4c);
+    --soft: light-dark(#f4f6fb, #1e2230);
+    --tint: light-dark(#e9edff, #2b345e);
+    --blue: light-dark(#3947ba, #b9c2ff);
+    --ok: light-dark(#05745b, #69e1bd);
+    --error: light-dark(#ae3d35, #ffaca8);
+  }
+  * {
+    box-sizing: border-box;
+  }
+  body {
+    margin: 0 auto;
+    max-width: 1220px;
+    color: var(--ink);
+    background: light-dark(white, #131620);
+    font:
+      15px/1.48 system-ui,
+      sans-serif;
+    padding: clamp(10px, 2vw, 24px);
+  }
+  header,
+  .row,
+  nav,
+  footer,
+  .controls,
+  .pick,
+  .badge,
+  #keys {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  header {
+    justify-content: space-between;
+    gap: 12px;
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--line);
+  }
+  h1,
+  h2,
+  p {
+    margin: 0;
+  }
+  h1 {
+    font-size: 21px;
+    line-height: 1.2;
+    letter-spacing: -0.5px;
+  }
+  h2 {
+    font-size: 22px;
+    letter-spacing: -0.55px;
+    line-height: 1.25;
+    margin: 9px 0;
+  }
+  small,
+  .meta,
+  footer {
+    font-size: 13px;
+    color: var(--muted);
+  }
+  .meta {
+    color: var(--blue);
+    font-weight: 550;
+  }
+  button,
+  textarea,
+  input {
+    font: inherit;
+    color: inherit;
+  }
+  button,
+  summary {
+    font-weight: 545;
+    cursor: pointer;
+    font-size: 13px;
+  }
+  button {
+    border: 1px solid var(--line);
+    background: transparent;
+    padding: 8px 12px;
+    border-radius: 8px;
+    min-height: 37px;
+  }
+  button:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+  button[aria-current],
+  button[aria-pressed="true"],
+  button:hover:not(:disabled) {
+    background: var(--tint);
+    color: var(--blue);
+    border-color: transparent;
+  }
+  #check {
+    background: #4857d7;
+    color: white;
+    border-color: transparent;
+    min-width: 123px;
+  }
+  #check.passed {
+    background: #087b63;
+  }
+  nav {
+    padding: 12px 0;
+    gap: 5px;
+  }
+  nav button {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    border-color: transparent;
+    padding: 6px 9px;
+    color: var(--muted);
+  }
+  nav span {
+    border: 1px solid var(--line);
+    border-radius: 50%;
+    min-width: 21px;
+    line-height: 19px;
+    text-align: center;
+    font-size: 12px;
+  }
+  nav [aria-current] span {
+    background: #4958d4;
+    color: white;
+    border-color: transparent;
+  }
+  nav .done span,
+  #message.success {
+    color: var(--ok);
+  }
+  nav .done span {
+    background: light-dark(#dcf5ed, #1c493f);
+    border: 0;
+  }
+  progress {
+    display: block;
+    height: 6px;
+    margin-top: 4px;
+    width: 130px;
+    accent-color: #4857d7;
+  }
+  main {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr);
+    gap: clamp(16px, 3vw, 34px);
+    align-items: start;
+  }
+  section,
+  article {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  #goal,
+  #reading {
+    white-space: pre-wrap;
+  }
+  #example,
+  .field,
+  #reading,
+  details {
+    border: 1px solid var(--line);
+    border-radius: 11px;
+    overflow: hidden;
+    margin-top: 14px;
+  }
+  pre,
+  textarea,
+  code {
+    font:
+      14px/1.6 ui-monospace,
+      SFMono-Regular,
+      Consolas,
+      monospace;
+  }
+  pre {
+    margin: 0;
+    overflow: auto;
+    max-height: 245px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    tab-size: 4;
+  }
+  .field {
+    background: light-dark(#f9faff, #10121a);
+    margin: 0;
+  }
+  #visual {
+    padding: 12px 14px;
+  }
+  #visual:empty,
+  .row:empty,
+  [hidden] {
+    display: none !important;
+  }
+  #visual:has(svg) {
+    padding: 0;
+    background: #141c34;
+  }
+  svg {
+    display: block;
+    width: 100%;
+    max-height: 290px;
+  }
+  .row {
+    padding: 10px 13px;
+    font-size: 13px;
+    color: var(--muted);
+    justify-content: space-between;
+  }
+  .row pre {
+    color: var(--ink);
+    flex: 1 1 70%;
+    min-width: 0;
+  }
+  .row b {
+    font-weight: 580;
+  }
+  #example .row + .row,
+  #visual:not(:empty) + .row,
+  details {
+    border-top: 1px solid var(--line);
+  }
+  .field .row,
+  details,
+  #reading,
+  #hintText {
+    background: var(--soft);
+  }
+  #editor {
+    padding: 12px 14px;
+    min-height: 154px;
+    resize: vertical;
+    width: 100%;
+    display: block;
+    outline-offset: -2px;
+    border: none;
+    tab-size: 4;
+    white-space: pre;
+    background: transparent;
+  }
+  #keys {
+    gap: 5px;
+    padding: 0 9px 8px;
+  }
+  #keys button {
+    font:
+      14px ui-monospace,
+      monospace;
+    min-height: 29px;
+    padding: 3px 10px;
+  }
+  .controls {
+    margin-top: 11px;
+  }
+  #run {
+    margin-left: auto;
+  }
+  #reset,
+  #hint,
+  #skip {
+    border-color: transparent;
+    padding: 6px;
+    color: var(--muted);
+  }
+  #message,
+  #hintText {
+    margin-top: 12px;
+    font-size: 14px;
+    white-space: pre-wrap;
+  }
+  #hintText {
+    padding: 10px;
+    border-radius: 7px;
+  }
+  #message.error {
+    color: var(--error);
+  }
+  details {
+    padding: 10px 13px;
+  }
+  summary {
+    color: var(--blue);
+  }
+  details p,
+  #reading p {
+    margin: 8px 0;
+    font-size: 14px;
+  }
+  #reading {
+    margin: 0 0 16px;
+    padding: 14px;
+  }
+  #reading summary {
+    font-size: 14px;
+  }
+  #reading blockquote {
+    border-left: 3px solid var(--line);
+    margin: 8px 0;
+    padding: 0 10px;
+    font-size: 14px;
+    max-height: 220px;
+    overflow: auto;
+  }
+  .pick {
+    padding: 10px;
+    align-items: stretch;
+  }
+  .pick button {
+    white-space: pre-wrap;
+    text-align: left;
+    min-width: 0;
+  }
+  #arranged {
+    min-height: 80px;
+    border-top: 1px solid var(--line);
+    flex-direction: column;
+  }
+  #arranged button {
+    border: none;
+    background: var(--tint);
+    padding: 5px 10px;
+  }
+  footer {
+    margin-top: 16px;
+    padding-top: 9px;
+    border-top: 1px solid var(--line);
+    justify-content: space-between;
+  }
+  footer label {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  input {
+    accent-color: #4857d7;
+  }
+  #results pre {
+    padding-bottom: 6px;
+  }
+  #results b {
+    color: var(--ok);
+  }
+  #results b.fail {
+    color: var(--error);
+  }
+  #saveState {
+    font-size: 12px;
+    color: var(--muted);
+  }
+  #visual .series {
+    display: flex;
+    align-items: end;
+    gap: 4px;
+    height: 108px;
+    overflow: auto;
+  }
+  .series i {
+    flex: 1;
+    min-width: 15px;
+    background: var(--tint);
+    border-top: 3px solid #7986e8;
+    text-align: center;
+    font: 11px/16px monospace;
+    color: var(--ink);
+  }
+  table {
+    border-collapse: collapse;
+    font:
+      13px/1.5 ui-monospace,
+      monospace;
+  }
+  td {
+    padding: 4px 9px;
+    border: 1px solid var(--line);
+  }
+  #visual {
+    overflow: auto;
+  }
+  #visual pre {
+    font-size: 16px;
+    color: var(--blue);
+  }
+  @media (max-width: 735px) {
+    main {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    #editor {
+      min-height: 120px;
+    }
+    h1 {
+      font-size: 18px;
+    }
+    h2 {
+      font-size: 20px;
+    }
+    nav button {
+      font-size: 12px;
+      padding: 5px;
+    }
+    #visual svg {
+      max-height: 195px;
+    }
+    #keys {
+      gap: 4px;
+    }
+    #keys button {
+      padding: 2px 7px;
+    }
+  }
+  @media (max-width: 445px) {
+    .controls {
+      gap: 4px;
+    }
+    #check {
+      min-width: 99px;
+    }
+    button {
+      padding: 7px 8px;
+    }
+    nav {
+      gap: 3px;
+    }
+    #reading {
+      padding: 10px;
+    }
+    progress {
+      width: 100px;
+    }
+  }
+</style>
+<header>
+  <div>
+    <div class="meta" id="meta"></div>
+    <h1 id="title"></h1>
+  </div>
+  <div><small id="score"></small><progress aria-label="Completed steps" id="progress"></progress></div>
+</header>
+<nav id="steps" aria-label="Questions"></nav>
+<details id="reading"><summary>Lesson &amp; sources</summary></details>
+<main>
+  <section>
+    <small class="meta" id="position"></small>
+    <h2 id="question"></h2>
+    <p id="goal"></p>
+    <div id="example">
+      <div class="row" id="input"></div>
+      <div id="visual"></div>
+      <div class="row" id="actual"></div>
+      <div class="row" id="expected"></div>
+    </div>
+  </section>
+  <article>
+    <div class="field">
+      <div class="row"><b id="language"></b><span id="mode"></span></div>
+      <div id="answer"></div>
+    </div>
+    <div class="controls">
+      <button id="hint">Hint</button><button id="reset">Reset</button>
+      <button id="run" title="Shift + Enter">▷ Run</button>
+      <button id="check" title="⌘ or Ctrl + Enter">Check answer</button>
+    </div>
+    <div id="hintText" hidden></div>
+    <div id="message" role="status"></div>
+    <details id="results" hidden></details>
+    <footer>
+      <button id="skip"></button><label><input type="checkbox" id="auto" /> Auto-next</label>
+    </footer>
+    <span id="saveState" role="status"></span>
+  </article>
+</main>
+<script id="runner" type="text/plain">
+  __RUNNER__
+</script>
+<script>
+  "use strict";
+  const byId = (id) => document.getElementById(id);
+  const bytes = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+  const decode = (s) => new TextDecoder().decode(bytes(s));
+  const lesson = JSON.parse(decode("__LESSON__"));
+  const names = {
+    python: "Python · MicroPython",
+    matlab: "MATLAB · Vector subset",
+    shell: "Terminal · Pipeline subset",
+  };
+  const qlist = lesson.questions;
+  const blank = (q) => ({ code: q.starter, order: [], choice: -1, done: false });
+  let saved;
+  try {
+    saved = JSON.parse(decode("__STATE__"));
+  } catch {
+    saved = null;
+  }
+  const valid = saved?.id === lesson.id && Array.isArray(saved.answers) && saved.answers.length === qlist.length;
+  const state = valid ? saved : { id: lesson.id, at: 0, auto: false, answers: qlist.map(blank) };
+  const el = (name, text, cls) => {
+    const e = document.createElement(name);
+    if (text != null) e.textContent = text;
+    if (cls) e.className = cls;
+    return e;
+  };
+  function button(text, fn, cls) {
+    const e = el("button", text, cls);
+    e.onclick = fn;
+    return e;
+  }
+  function save() {
+    const json = JSON.stringify(state);
+    if (window.webkit?.messageHandlers?.codeProgress) window.webkit.messageHandlers.codeProgress.postMessage(json);
+    else parent.postMessage({ kind: "codeProgress", json }, "*");
+  }
+  const format = (x) => (typeof x === "string" ? x : JSON.stringify(x));
+  const same = (a, b) =>
+    typeof a === "number" && typeof b === "number"
+      ? Math.abs(a - b) <= 1e-7 * Math.max(1, Math.abs(b))
+      : Array.isArray(a) && Array.isArray(b)
+        ? a.length === b.length && a.every((v, i) => same(v, b[i]))
+        : a === b;
+  const language = lesson.language;
+  byId("title").textContent = lesson.title;
+  byId("meta").textContent = "Week " + lesson.week + " · Code practice";
+  byId("language").textContent = names[language];
+  byId("reading").append(el("p", lesson.reason));
+  for (const source of lesson.sources) {
+    byId("reading").append(
+      el("b", source.file + (source.page ? " · p. " + source.page : "")),
+      el("blockquote", source.quote),
+    );
+  }
+  byId("auto").checked = !!state.auto;
+  let q,
+    answer,
+    serial = 0,
+    worker,
+    autoTimer,
+    timeout,
+    engine;
+  function stop() {
+    serial++;
+    clearTimeout(timeout);
+    clearTimeout(autoTimer);
+    worker?.terminate();
+    worker = null;
+    byId("run").disabled = byId("check").disabled = false;
+  }
+  function feedback(text = "", cls = "") {
+    byId("message").textContent = text;
+    byId("message").className = cls;
+  }
+  function row(id, label, value) {
+    byId(id).replaceChildren(...(value === undefined ? [] : [el("b", label), el("pre", format(value))]));
+  }
+  function renderOutput(result) {
+    const first = q.tests?.[0],
+      v = result?.value,
+      target = first?.expected;
+    const box = byId("visual");
+    box.replaceChildren();
+    row("input", language === "shell" ? "app.log" : "x", first?.input === "" ? undefined : first?.input);
+    row("expected", q.output === "rover" ? "Flag" : "Expected", target);
+    row("actual", "Your output", v);
+    if (q.output === "rover") return drawBoard(box, target, result?.path);
+    const seen = v ?? first?.input;
+    if (Array.isArray(seen) && seen.length && seen.every(Number.isFinite) && seen.length <= 24) {
+      const plot = el("div", null, "series"),
+        max = Math.max(...seen.map(Math.abs), 1);
+      for (const n of seen) {
+        const bar = el("i", String(n));
+        bar.style.height = 20 + (Math.abs(n) * 76) / max + "px";
+        if (n < 0) bar.style.borderColor = "#dd7958";
+        plot.append(bar);
+      }
+      box.append(el("small", v === undefined ? "Input · magnitude" : "Output · magnitude"), plot);
+    } else if (Array.isArray(seen) && seen.length && seen.every(Array.isArray)) {
+      const table = el("table");
+      for (const r of seen) {
+        const tr = el("tr");
+        for (const cell of r) tr.append(el("td", format(cell)));
+        table.append(tr);
+      }
+      box.append(table);
+    } else if (typeof v === "string" && v.includes("\n")) {
+      box.append(el("pre", v));
+    }
+    if (result?.log) box.append(el("small", "Console"), el("pre", result.log));
+  }
+
+  const roverDefs = `<defs>
+ <linearGradient id="panelFace" x2="0" y2="1"><stop stop-color="#293252"/><stop offset="1" stop-color="#202943"/></linearGradient>
+ <linearGradient id="visited" x2="0" y2="1"><stop stop-color="#38457b"/><stop offset="1" stop-color="#303765"/></linearGradient>
+ <linearGradient id="cab" x2=".25" y2="1"><stop stop-color="#ffffff"/><stop offset=".68" stop-color="#eaedff"/><stop offset="1" stop-color="#abb7ea"/></linearGradient>
+ <linearGradient id="gem" x2=".5" y2="1"><stop stop-color="#c8bcff"/><stop offset=".5" stop-color="#9880ff"/><stop offset="1" stop-color="#604aba"/></linearGradient>
+ <radialGradient id="shine"><stop stop-color="#8794ff" stop-opacity=".55"/><stop offset="1" stop-color="#6068f6" stop-opacity="0"/></radialGradient>
+ <g id="bot">
+  <circle r="43" fill="url(#shine)"/>
+  <ellipse rx="27" ry="7" cy="20" fill="#0c102a96"/>
+  <g fill="#11182f" stroke="#61709d" stroke-width="1.3"><rect x="-24" y="-7" width="12" height="17" rx="4"/><rect x="12" y="-7" width="12" height="17" rx="4"/><rect x="-24" y="8" width="12" height="16" rx="4"/><rect x="12" y="8" width="12" height="16" rx="4"/></g>
+  <path d="M-23-1h6m0 4h-6m0 11h6m0 4h-6M23-1h-6m0 4h6m0 11h-6m0 4h6" stroke="#444c70" stroke-width="2"/>
+  <rect x="-18" y="1" width="36" height="19" rx="6" fill="#737bea"/><rect x="-17" y="3" width="34" height="13" rx="5" fill="url(#cab)"/>
+  <rect x="-10" y="11" width="20" height="5" rx="2" fill="#6665e4"/><path d="M-6 13h7" stroke="#abfeff" stroke-width="2"/>
+  <path d="M-3-11v-12" stroke="#c8cfff" stroke-width="2.6"/><circle cx="-3" cy="-25" r="4" fill="#feb660"/><circle cx="-4" cy="-26" r="1.7" fill="#ffe6ae"/>
+  <rect x="-19" y="-17" width="38" height="26" rx="10" fill="#949de9"/><rect x="-19" y="-19" width="38" height="26" rx="10" fill="url(#cab)"/>
+  <rect x="-15" y="-15" width="30" height="18" rx="7" fill="#141c38"/>
+  <path d="M-10-12h11" stroke="#465278" stroke-width="2" stroke-linecap="round"/>
+  <path d="M-6-8v4m12-4v4" stroke="#68f6fa" stroke-width="4.2" stroke-linecap="round"/>
+ </g>
+ <g id="goal"><ellipse rx="16" ry="5" cy="15" fill="#5fe6b5" opacity=".2"/><path d="M-6 16V-19" stroke="#dcfff1" stroke-width="3" stroke-linecap="round"/><path fill="#50e7ba" d="M-5-18l24 8L-5 0z"/><circle cx="-6" cy="-20" r="2" fill="#e8fff5"/></g>
+</defs>`;
+
+  function drawBoard(box, goal, path = [[0, 0]]) {
+    let html = roverDefs;
+    for (let y = 0; y < 5; y++)
+      for (let x = 0; x < 7; x++) {
+        const hit = path.some((p) => same(p, [x, y]));
+        html += `<g transform="translate(${34 + 60 * x} ${34 + 60 * y})"><rect x="-28" y="-28" width="56" height="56" rx="10" fill="url(#${hit ? "visited" : "panelFace"})"/>`;
+        if (same([x, y], goal)) html += '<use href="#goal"/>';
+        if (same([x, y], path.at(-1))) html += '<use href="#bot"/>';
+        else if (hit) html += '<circle r="4" fill="#91abee"/>';
+        html += "</g>";
+      }
+    // Only the fixed grid coordinates and the app's icons enter the SVG.
+    box.innerHTML = '<svg viewBox="0 0 428 308" role="img" aria-label="Rover path">' + html + "</svg>";
+  }
+  function next() {
+    const i = state.at;
+    if (i + 1 < qlist.length) return i + 1;
+    return state.answers.findIndex((a) => !a.done);
+  }
+  function progress() {
+    const done = state.answers.filter((a) => a.done).length;
+    byId("score").textContent =
+      done === qlist.length ? "Practice complete" : done + " of " + qlist.length + " complete";
+    byId("progress").max = qlist.length;
+    byId("progress").value = done;
+    byId("steps").replaceChildren(
+      ...qlist.map((v, i) => {
+        const b = button(v.title, () => go(i), state.answers[i].done ? "done" : "");
+        b.prepend(el("span", state.answers[i].done ? "✓" : String(i + 1)));
+        if (state.at === i) b.setAttribute("aria-current", "step");
+        return b;
+      }),
+    );
+    const more = next() >= 0;
+    byId("check").className = answer.done ? "passed" : "";
+    byId("check").textContent = answer.done ? (more ? "Next question →" : "Completed ✓") : "Check answer";
+    byId("check").disabled = answer.done && !more;
+    byId("skip").hidden = answer.done || !more || next() === state.at;
+    byId("skip").textContent = "Skip for now →";
+  }
+  function go(i) {
+    if (i < 0) return;
+    state.at = i;
+    show();
+    save();
+    window.scrollTo(0, 0);
+  }
+  function changed() {
+    stop();
+    answer.done = false;
+    progress();
+    feedback();
+    byId("results").hidden = true;
+    if (q.kind !== "predict") renderOutput();
+    save();
+  }
+  function ordered() {
+    const pool = el("div", null, "pick"),
+      lines = el("div", null, "pick");
+    lines.id = "arranged";
+    q.parts.forEach((part, i) => {
+      const b = button("", () => {
+        answer.order.push(i);
+        changed();
+        ordered();
+      });
+      b.append(el("code", part));
+      b.disabled = answer.order.includes(i);
+      pool.append(b);
+    });
+    if (!answer.order.length) lines.append(el("small", "Tap lines in order. Tap again below to remove."));
+    answer.order.forEach((idx, i) => {
+      const b = button("", () => {
+        answer.order.splice(i, 1);
+        changed();
+        ordered();
+      });
+      b.append(el("code", q.parts[idx]));
+      lines.append(b);
+    });
+    byId("answer").replaceChildren(pool, lines);
+  }
+  function edit(box) {
+    const e = el("textarea"),
+      keys = el("div");
+    e.id = "editor";
+    keys.id = "keys";
+    e.setAttribute("aria-label", "Your code");
+    e.setAttribute("autocapitalize", "off");
+    e.setAttribute("autocorrect", "off");
+    e.spellcheck = false;
+    e.maxLength = 4000;
+    e.wrap = "off";
+    e.value = answer.code;
+    e.placeholder =
+      language === "shell"
+        ? "Type a pipeline using app.log"
+        : q.output === "print"
+          ? "Print your result here"
+          : q.output === "rover"
+            ? "Type a movement command"
+            : "Assign your result to y";
+    e.oninput = () => {
+      answer.code = e.value;
+      changed();
+    };
+    const insert = (s) => {
+      if (e.value.length + s.length - (e.selectionEnd - e.selectionStart) > 4000) return;
+      e.setRangeText(s, e.selectionStart, e.selectionEnd, "end");
+      e.oninput();
+      e.focus();
+    };
+    e.onkeydown = (event) => {
+      if (event.isComposing) return;
+      if (event.key === "Tab" && !event.shiftKey) {
+        event.preventDefault();
+        insert("    ");
+      }
+      if (event.key !== "Enter") return;
+      event.preventDefault();
+      if (event.metaKey || event.ctrlKey) byId("check").click();
+      else if (event.shiftKey) run(false);
+      else {
+        const last = e.value.slice(0, e.selectionStart).split("\n").pop();
+        insert("\n" + last.match(/^\s*/)[0] + (language === "python" && last.trimEnd().endsWith(":") ? "    " : ""));
+      }
+    };
+    for (const key of language === "shell"
+      ? ["|", "-", "'", '"', "^", "$"]
+      : ["⇥", "(", ")", "[", "]", ":", "=", "_", "'"]) {
+      const b = button(key, () => insert(key === "⇥" ? "    " : key));
+      b.onpointerdown = (ev) => ev.preventDefault();
+      keys.append(b);
+    }
+    box.append(e, keys);
+  }
+  function show() {
+    stop();
+    q = qlist[state.at];
+    answer = state.answers[state.at];
+    byId("position").textContent = "Question " + (state.at + 1) + " / " + qlist.length;
+    byId("question").textContent = q.title;
+    byId("goal").textContent = q.task;
+    byId("mode").textContent = {
+      predict: "Predict",
+      edit: "Edit the code",
+      arrange: "Arrange the lines",
+      write: "Write your own",
+    }[q.kind];
+    byId("hintText").textContent = q.hint;
+    byId("hintText").hidden = true;
+    byId("hint").textContent = "Hint";
+    byId("results").hidden = true;
+    byId("reading").open = false;
+    const box = byId("answer");
+    box.replaceChildren();
+    byId("run").hidden = q.kind === "predict";
+    renderOutput();
+    progress();
+    feedback(answer.done ? "Correct. " + q.explanation : "", answer.done ? "success" : "");
+    if (q.kind === "predict") {
+      row("input", "Code", q.starter);
+      const choices = el("div", null, "pick");
+      q.choices.forEach((s, i) => {
+        const b = button(s, () => {
+          answer.choice = i;
+          changed();
+          Array.from(choices.children).forEach((c, j) => c.setAttribute("aria-pressed", String(i === j)));
+        });
+        b.setAttribute("aria-pressed", String(i === answer.choice));
+        choices.append(b);
+      });
+      box.append(choices);
+    } else if (q.kind === "arrange") ordered();
+    else edit(box);
+  }
+  function pass() {
+    answer.done = true;
+    progress();
+    save();
+    feedback("Correct. " + q.explanation, "success");
+    if (state.auto && next() >= 0) autoTimer = setTimeout(() => go(next()), 1100);
+  }
+
+  // Adapt the pinned Emscripten loader for a blob worker without a network or filesystem.
+  // Send bytes to the worker. Some embedded browsers cannot clone compiled modules.
+  async function runtime() {
+    let py = "",
+      mod;
+    if (language === "python") {
+      py =
+        "(async()=>{" +
+        decode("__PYTHON__")
+          .replace(
+            "let Module={locateFile:",
+            "let Module={instantiateWasm:async(info,receive)=>{receive(await WebAssembly.instantiate(self.mpModule,info))},locateFile:",
+          )
+          .replace("export default _createMicroPythonModule;export async function load", "async function load")
+          .replaceAll("import.meta.url", "self.location.href") +
+        "})();\n";
+      mod = bytes("__WASM__");
+    }
+    return {
+      url: URL.createObjectURL(new Blob([py, decode(byId("runner").textContent.trim())], { type: "text/javascript" })),
+      mod,
+    };
+  }
+  async function run(check) {
+    stop();
+    byId("results").hidden = true;
+    if (q.kind === "predict") {
+      if (answer.choice === q.answer) pass();
+      else feedback(answer.choice < 0 ? "Choose an answer." : "Try again. Trace each line, or open the hint.", "error");
+      return;
+    }
+    const code = q.kind === "arrange" ? answer.order.map((i) => q.parts[i]).join("\n") : answer.code;
+    if (q.kind === "arrange" && answer.order.length !== q.parts.length)
+      return feedback("Place every line first.", "error");
+    if (!code.trim()) return feedback("Write a line of code to try it.", "error");
+    const attempt = serial,
+      tests = check ? q.tests : q.tests.slice(0, 1);
+    const fail = (message) => {
+      if (attempt === serial) {
+        stop();
+        progress();
+        feedback(message, "error");
+      }
+    };
+    renderOutput();
+    feedback("Running…");
+    byId("run").disabled = byId("check").disabled = true;
+    try {
+      const { url, mod } = await (engine ??= runtime());
+      if (attempt !== serial) return;
+      worker = new Worker(url);
+      timeout = setTimeout(() => fail("Time limit reached. Check for a loop that never stops."), 3000);
+      worker.onerror = () => fail("The runner stopped. Check your code and try again.");
+      worker.onmessage = ({ data }) => {
+        if (attempt !== serial) return;
+        if (data.error) return fail(data.error);
+        if (data.results?.length !== tests.length) return fail("No result returned.");
+        stop();
+        progress();
+        renderOutput(data.results[0]);
+        if (!check) return feedback("Example ran. Check your answer to test all cases.");
+        const matches = tests.map((t, i) => same(data.results[i].value, t.expected));
+        const ok = matches.filter(Boolean).length;
+        const details = byId("results");
+        details.hidden = false;
+        details.open = ok !== tests.length;
+        details.replaceChildren(el("summary", ok + " / " + tests.length + " tests passed"));
+        tests.forEach((t, i) => {
+          details.append(
+            el("b", "Case " + (i + 1) + (matches[i] ? " ✓" : " · Try again"), matches[i] ? "" : "fail"),
+            el(
+              "pre",
+              "Input    " +
+                format(t.input) +
+                "\nExpected " +
+                format(t.expected) +
+                "\nGot      " +
+                format(data.results[i].value),
+            ),
+          );
+        });
+        if (ok === tests.length) pass();
+        else feedback("Look at the first difference below. The hint can help.", "error");
+      };
+      worker.postMessage({ mod, inputs: tests.map((t) => t.input), code, language, output: q.output });
+    } catch (e) {
+      fail("Couldn’t load the runner. " + e.message);
+    }
+  }
+  byId("hint").onclick = () => {
+    clearTimeout(autoTimer);
+    const h = byId("hintText");
+    h.hidden = !h.hidden;
+    byId("hint").textContent = h.hidden ? "Hint" : "Hide hint";
+  };
+  byId("reset").onclick = () => {
+    state.answers[state.at] = blank(q);
+    show();
+    save();
+  };
+  byId("auto").onchange = (e) => {
+    clearTimeout(autoTimer);
+    state.auto = e.target.checked;
+    save();
+  };
+  byId("skip").onclick = () => go(next());
+  byId("run").onclick = () => run(false);
+  byId("check").onclick = () => (answer.done ? go(next()) : run(true));
+  window.addEventListener("pagehide", stop);
+  window.addEventListener("message", (e) => {
+    if (e.source === parent && e.data === "saveFailed") byId("saveState").textContent = "Couldn’t save this attempt.";
+  });
+  show();
+</script>

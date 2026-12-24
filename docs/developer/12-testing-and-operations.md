@@ -140,7 +140,8 @@ browsers. Scenarios with screenshot support write to `SHOTS=<dir>`.
 | `course-offline`, `capture`, `problem-sheet`, `study-questions`, `handwriting` | Downloaded material, captures, problems, questions and corrections to recognised handwriting |
 
 Live publication has its own check outside the suite. Run the verifier with
-`--run --only dev:pipeline-workspace`. When adding a scenario, use
+`--run --only dev:pipeline-workspace`. It also checks that a Python exercise runs
+locally, catches a failing extra case and syncs the corrected attempt. When adding a scenario, use
 `devices()` in `scripts/two-device/devices.mjs` to drive a real action on one
 client and assert on the other. See `scripts/two-device/README.md` for
 configuration and failure diagnostics.

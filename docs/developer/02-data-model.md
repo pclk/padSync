@@ -62,7 +62,7 @@ or `1` in place of `true`/`false`. Only the client stores `dirty`.
 | `cardstate` | `CardStateData`: the [[FSRS|fsrs]] scheduling state, when it is due, first and last answered | card | The schedule of one prompt of a card. |
 | `source` | `SourceData`: path, size, modification time, [[SHA-256|sha256]] fingerprint, class, state | — | One file in a course folder on the Mac. Its `notebookId` is the course folder. |
 | `mathreview` | `ReviewData` with question options, cropped image, readings, checks and a review decision | solution source | One handwritten region in a course. The decision takes effect when the week is rendered. |
-| `study` | `StudyData`: questions, gaps, satisfied, summary, links, the conversations it came from | — | What you understand about one concept of a course: the [[study record|study-record]]. |
+| `study` | `StudyData`: questions, gaps, satisfied, summary, links, conversations and code practice progress | — | What you understand about one concept of a course: the [[study record|study-record]]. |
 
 The [[last writer wins|lww]] rule applies per entity. Separate rows let a phone grade
 a card during a Mac wording edit and let devices draw independent strokes.
