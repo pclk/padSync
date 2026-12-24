@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_PROCESSING, PRESETS, processingFor } from "@/lib/course-processing";
-import { describeEstimate, estimateRun } from "@/lib/pipeline-estimate";
+import { describeEstimate, estimateRun, topicEstimate } from "@/lib/pipeline-estimate";
 import type { CourseConcept, SourceEntity } from "@/lib/types";
 
 // What a Process run will take, before it starts (src/lib/pipeline-estimate.ts).
@@ -10,6 +10,15 @@ const src = (path: string, size: number, cls = "lecture"): SourceEntity => ({
   data: { name: path.split("/").pop()!, path, class: cls, origin: "folder", fingerprint: "f", size, modifiedAt: 0, state: "new", addedAt: 0, seenAt: 0 },
 } as SourceEntity);
 const concepts: CourseConcept[] = [{ id: "C5", label: "Relations", week: 5 }, { id: "C5.1", label: "Equivalence", parent: "C5", week: 5 }, { id: "C6", label: "Functions", week: 6 }];
+
+it("never estimates proposal tokens from incomplete, ambiguous or fallback reports", () => {
+  const usage = { input: 5000, output: 240, reported: 2, calls: 2, phases: {} };
+  const inputs = { eligible: 1, key: "same-scope" };
+  for (const change of [{ reported: 1 }, { cacheAmbiguous: true }, { fallbackModels: ["other"] }, { calls: 0, reported: 0 }]) {
+    expect(topicEstimate(inputs, [{ kind: "concepts", jobId: "j", at: 10, topicKey: inputs.key,
+      tokenUsage: { ...usage, ...change } }]).previous).toBeUndefined();
+  }
+});
 
 describe("estimateRun", () => {
   it("removes excluded books from reading, writing and maths before estimating", () => {

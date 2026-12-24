@@ -6,6 +6,11 @@ struct MacWeekPrice {
     let label: String
     let detail: String
 
+    init(label: String, detail: String) {
+        self.label = label
+        self.detail = detail
+    }
+
     init(_ value: JSONValue?) {
         if let value, !value.str("label").isEmpty {
             label = value.str("label")
@@ -75,5 +80,52 @@ struct MacWeekAction: View {
         .padding(10).background(hovering ? Pad.current : .clear, in: RoundedRectangle(cornerRadius: 11))
         .padding(.horizontal, -10)
         .onHover { hovering = $0 }
+    }
+}
+
+/// The queue can hold several weeks or just changes to source records.
+struct MacReviewImpact {
+    static func pending(_ queue: [JSONValue], week: Int?) -> JSONValue? {
+        if let week, let match = queue.first(where: { $0.rows("weeks").contains(.int(Int64(week))) }) { return match }
+        return queue.first
+    }
+
+    static func scope(_ proposal: JSONValue) -> String {
+        let weeks = proposal.rows("weeks").compactMap(\.int).filter { $0 > 0 }.sorted()
+        guard let first = weeks.first else { return "Course" }
+        if weeks.count == 1 { return "Week \(first)" }
+        return "Weeks " + weeks.map(String.init).joined(separator: ", ")
+    }
+
+    private static let labels = [
+        ("add", "added"), ("update", "updated"), ("personal", "For you updated"),
+        ("orphan", "moved to the orphan tray"), ("delete", "removed"), ("unchanged", "unchanged")
+    ]
+
+    static func label(_ section: JSONValue) -> String {
+        let action = section.str("action")
+        let value = labels.first(where: { $0.0 == action })?.1 ?? action
+        return value.prefix(1).uppercased() + value.dropFirst()
+    }
+
+    static func summary(_ page: JSONValue) -> String {
+        if page["change"]?.yes("created") == true { return "New page · " + plural(page.rows("sections").count, "section") }
+        let groups = Dictionary(grouping: page.rows("sections")) { $0.str("action") }
+        return labels.compactMap { key, label in
+            guard let count = groups[key]?.count else { return nil }
+            return "\(count) \(label)"
+        }.joined(separator: " · ")
+    }
+
+    static func attention(_ plan: JSONValue) -> [String] {
+        let sections = plan.rows("pages").flatMap { $0.rows("sections") }
+        let moved = sections.filter { $0.str("action") == "orphan" }.count
+        let removed = sections.filter { $0.str("action") == "delete" }.count
+        let failed = plan.rows("sources").filter { $0.str("state") == "failed" }.count
+        return [
+            moved > 0 ? plural(moved, "section") + " will move to the orphan tray with any handwriting and notes." : nil,
+            removed > 0 ? plural(removed, "section") + " without handwriting or notes will be removed." : nil,
+            failed > 0 ? plural(failed, "file") + " failed to process." : nil
+        ].compactMap { $0 }
     }
 }

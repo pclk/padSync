@@ -5,7 +5,7 @@ import { courseWarnings } from "./course-warnings";
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { defaultPlan, handwritingSettings, isTextbook, learningSettings, inLectureGroup, selectedTopics, skippedBooks, sourceSelection, syllabusKey } from "./source-plan";
 import { DEFAULT_PROCESSING, processingFor, type Processing } from "./course-processing";
-import { describeEstimate, estimateRun, lessonUsage, type LessonUsage } from "./pipeline-estimate";
+import { describeEstimate, estimateRun, lessonUsage, topicInputs, type LessonUsage } from "./pipeline-estimate";
 import { effectiveModels, modelChoiceFor, refreshPipelineModels, savePipelineModels, singleModel, taskSettings, validateModels,
   type CourseModelOption, type CourseSelection, type ModelEdit } from "./course-models";
 import { sourceStatus } from "./supplementary";
@@ -244,6 +244,8 @@ export interface RunRecord {
   tokenUsage?: PipelineResult["tokenUsage"];
   change?: CourseJob["change"];
   revision?: { week: number; topic: string };
+  /** Only first proposals. Asking again includes extra feedback and the previous proposal. */
+  topicKey?: string;
 }
 
 export const MAX_RUNS = 6;
@@ -603,15 +605,19 @@ export async function startPipeline(folder: FolderEntity, step: PipelineStep, ex
     return submitRequested(opts.request, job, body);
   }
   const week = extra.weeksToRender?.[0];
-  add(job, extra.revise && week !== undefined ? { week, topic: extra.revise.concepts?.[0] ?? "" } : undefined);
+  add(job, {
+    ...(extra.revise && week !== undefined ? { revision: { week, topic: extra.revise.concepts?.[0] ?? "" } } : {}),
+    ...(step === "concepts" && !extra.note && !extra.previous ?
+      { topicKey: topicInputs(folder.data.course!, sources, processing.models, extra.reorganise).key } : {}),
+  });
   return id;
 }
 
-function add(job: CourseJob, revision?: RunRecord["revision"]) {
+function add(job: CourseJob, scope: Pick<RunRecord, "revision" | "topicKey"> = {}) {
   writeValue(courseKeys(job.courseId).notes, null);
   if (job.kind !== "scan") {
     const key = courseKeys(job.courseId).runs;
-    writeValue<RunRecord[]>(key, [{ jobId: job.id, kind: job.kind, at: job.at, model: job.processing?.model, ...(job.change ? { change: job.change } : {}), ...(revision ? { revision } : {}) }, ...read<RunRecord[]>(key, []).filter((r) => r.jobId !== job.id)].slice(0, MAX_RUNS));
+    writeValue<RunRecord[]>(key, [{ jobId: job.id, kind: job.kind, at: job.at, model: job.processing?.model, ...(job.change ? { change: job.change } : {}), ...scope }, ...read<RunRecord[]>(key, []).filter((r) => r.jobId !== job.id)].slice(0, MAX_RUNS));
   }
   setJobs([...jobs().filter((j) => j.id !== job.id), job]);
   setProgress(job.id, { status: "queued" });

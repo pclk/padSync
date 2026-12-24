@@ -11,7 +11,8 @@ import { approveConcepts, type PipelineResult } from "./pipeline";
 import { liveModels, configureProcessing, processingCatalog, processingReview, type ProcessingChange } from "./mac-processing";
 import { courseSources } from "./sources";
 import { courseWarnings } from "./course-warnings";
-import { approveWaitingWeek, proposedTopics, startWeekTopics, topicWeeks } from "./week-topics";
+import { approveWaitingWeek, proposedTopics, startWeekTopics, weekTopicFiles, topicWeeks } from "./week-topics";
+import { proposalUsage, topicEstimate, topicInputs } from "./pipeline-estimate";
 import type { FolderEntity } from "./types";
 
 type Request = ({ action: "courseRequests" } | {
@@ -240,14 +241,20 @@ export async function macMaterials(request: Request) {
     const {rows,files,label,candidates} = sourceSelection(all,plan,course,request.picked,processingFor(prefs).excludeBookPdfs);
     const route = courseModels(courseId);
     const pipeline = pipelineModels();
+    const topicOptions = topicWeeks(folder, all);
     return {
       courseModels: { ...route, summary: modelSummary(route.config, models), pipelineSummary: modelSummary(pipeline, models) },
       ...processingReview(catalog, prefs, estimateFiles(estimate), selectedTopics(concepts,estimate.scope), runs, plan.teaching==="faithful", route.config),
       orchestration: {config:read(keys.workflow,defaultWorkflow), models,
         defaults:roles.map(id => ({id,...roleDefaults[id],label:taskLabels[id]})), pending:read(keys.readingPlan,null), report},
       inspection:{rows, refused:refusedFiles(all,plan,course,processingFor(prefs).excludeBookPdfs), label, ...learningSettings(plan), requireAll: !!plan.requireAll, ...handwritingSettings(plan), inkRetries:plan.inkRetries, inkBudget:plan.inkBudget, quality:qualityControls(plan), choices:plan.quality ?? {}, groups:estimate.groups, lectureGroup:plan.lectureGroup ?? 0, autoAssign:!!plan.autoAssign, candidates:candidates.length, ready:!!available.length, count:files.length, available:pickerWeeks(course,all,plan), mode:plan.mode, week:plan.week, lectures:plan.lectures},
-      topics: concepts.length, weeks, topicWeeks: topicWeeks(folder, all), pending: pending.map(s => s.id),
-      proposal: proposal && { id: saved?.jobId, concepts: proposal.concepts, added: proposal.added,
+      topics: concepts.length, weeks, topicWeeks: topicOptions, pending: pending.map(s => s.id),
+      courseProposal: topicEstimate(topicInputs(course, all, route.config), runs),
+      weekProposals: topicOptions.map(week => {
+        const sources = weekTopicFiles(all, estimate.fileWeeks, week, plan.teaching === "faithful").map(s => s.id);
+        return { week, ...topicEstimate(topicInputs(course, all, route.config, { week, sources }), runs) };
+      }),
+      proposal: proposal && { id: saved?.jobId, concepts: proposal.concepts, added: proposal.added, usage: proposalUsage(saved?.result.tokenUsage),
         ...(proposal.reorganised ? { week: proposal.reorganised.week, missing: proposal.reorganised.missing, weekTopics: proposal.reorganised.topics.map(t => ({ id: t.id, label: t.label, covers: t.covers,
           from: t.from.map(id => concepts.find(c => c.id === id)?.label ?? id) })) } : {}) },
       refresh, notes, warningSummary: notes ? courseWarnings(notes.split("\n")) : undefined,
