@@ -46,7 +46,7 @@ const FidelityPreviewDialog = lazy(() => import("./FidelityPreviewDialog").then(
 
 interface Props {
   desktop?: boolean;
-  /** Where the panel starts: under the desktop's bar, or at the window's top while that is out of sight. */
+  /** Where the panel starts: under the desktop's bar. */
   top?: number;
   shown?: boolean;
   openPanel?(): void;

@@ -154,7 +154,7 @@ function Editor({ notebookId, navigate, undoMove }: {
   const [follow, setFollow] = useStoredState("padsync.follow", !isIpad);
   // The Mac's tool sidebar; the iPad keeps its floating rail.
   const variant = toolbarVariant(kind);
-  // With a mouse the bar and tools stay out of sight, so a docked sidebar lasts only this visit.
+  // With a mouse the tools stay out of sight, so a docked sidebar lasts only this visit.
   const [quiet] = useState(() => !isIpad && quietControls());
   const [storedSidebar, setStoredSidebar] = useStoredState("padsync.toolSidebar", isIpad);
   const [quietSidebar, setQuietSidebar] = useState(false);
@@ -1534,7 +1534,7 @@ function Editor({ notebookId, navigate, undoMove }: {
         </div>
       )}
       {!isIpad && <NotebookNavigation
-        nav={nav} zoom={zoom} onZoom={resetZoom} quiet={quiet}
+        nav={nav} zoom={zoom} onZoom={resetZoom}
         panelOpen={showPanel} onTogglePanel={togglePanel}
         follow={<FollowHeader follow={follow} setFollow={setFollow} ipad={ipadNow} notebookId={notebookId}
           otherNotebook={otherNotebook?.id === otherId ? otherNotebook : null} sections={sections} packMap={packMap} />}

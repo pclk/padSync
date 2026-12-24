@@ -73,10 +73,10 @@ describe("toolbar per device", () => {
     expect(overlayInsets({ kind: "desktop", sidebarOpen: false, panelWidth: 0 }).left).toBe(SIDEBAR_W.collapsed);
   });
 
-  it("gives the page the whole window beside the panel while the bar and tools are out of sight", () => {
-    expect(overlayInsets({ kind: "desktop", sidebarOpen: false, quiet: true, panelWidth: 500 })).toEqual({ top: 0, right: 500, bottom: 0, left: 0 });
+  it("gives the page the left edge while the tools are out of sight, and keeps the bar's row", () => {
+    expect(overlayInsets({ kind: "desktop", sidebarOpen: false, quiet: true, panelWidth: 500 })).toEqual({ top: DESKTOP_BAR_H, right: 500, bottom: 0, left: 0 });
     // Tools docked on purpose keep their place.
-    expect(overlayInsets({ kind: "desktop", sidebarOpen: true, quiet: true, panelWidth: 0 })).toEqual({ top: 0, right: 0, bottom: 0, left: SIDEBAR_W.expanded });
+    expect(overlayInsets({ kind: "desktop", sidebarOpen: true, quiet: true, panelWidth: 0 })).toEqual({ top: DESKTOP_BAR_H, right: 0, bottom: 0, left: SIDEBAR_W.expanded });
     expect(sidebarWidth(false, true)).toBe(0);
     expect(sidebarWidth(false)).toBe(SIDEBAR_W.collapsed);
   });
@@ -309,21 +309,15 @@ describe("toolbar markup per device", () => {
     for (const label of ["Pen", "Highlighter", "Eraser", "Lasso", "Text", "Undo", "Redo"]) expect(closed).toContain(`aria-label="${label}"`);
   });
 
-  it("puts the collapsed tools and the bar past the window's edges for a mouse, and docks open tools", async () => {
+  it("puts the collapsed tools past the window's left edge for a mouse, under the bar, and docks open tools", async () => {
     const closed = await render({ variant: "sidebar", sidebarOpen: false, quiet: true });
     expect(closed).toContain("edge-left");
-    expect(closed).toContain("top:0");
+    expect(closed).toContain(`top:${DESKTOP_BAR_H}px`);
     const open = await render({ variant: "sidebar", sidebarOpen: true, quiet: true });
     expect(open).not.toContain("edge-left");
     // Every tool is there when they come, whichever is in use.
     for (const label of ["Pen", "Highlighter", "Eraser", "Lasso", "Text", "Undo", "Redo"]) expect(closed).toContain(`aria-label="${label}"`);
     expect(await render({ variant: "sidebar", sidebarOpen: false })).not.toContain("edge-left");
-
-    const { NotebookNavigation } = await import("@/components/NotebookNavigation");
-    const nav = { title: "t", sections: [], current: 0, label: () => "", jump() {} };
-    const bar = (quiet: boolean) => renderToStaticMarkup(createElement(NotebookNavigation, { nav, zoom: 1, onZoom() {}, panelOpen: true, onTogglePanel() {}, follow: null, quiet }));
-    expect(bar(true)).toContain("edge-top");
-    expect(bar(false)).not.toContain("edge-top");
   });
 
   it("prioritises an exact page number and keeps same-named headings reachable", async () => {

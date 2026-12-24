@@ -490,7 +490,7 @@ function ToolSidebar({ tool, colors, color, sizes, size, showColors, showSizes, 
   return (
     <aside
       className={`tool-sidebar ${quiet && !open ? "edge-left" : "transition-[width] duration-150 motion-reduce:transition-none"} fixed bottom-0 left-0 z-30 flex flex-col gap-3 overflow-y-auto overflow-x-hidden bg-[var(--chrome-bg)] p-1.5 in-[body:has([data-guest-banner])]:pb-14 backdrop-blur-md`}
-      style={{ top: quiet ? 0 : DESKTOP_BAR_H, width: open ? SIDEBAR_W.expanded : SIDEBAR_W.collapsed }}
+      style={{ top: DESKTOP_BAR_H, width: open ? SIDEBAR_W.expanded : SIDEBAR_W.collapsed }}
       data-state={open ? "expanded" : "collapsed"}
       aria-label="Drawing tools"
     >

@@ -77,8 +77,6 @@ struct MacNotebookCanvas: NSViewRepresentable {
     func makeNSView(context: Context) -> NSScrollView {
         let scroll = NSScrollView()
         scroll.contentView = NotebookClipView()
-        // The page runs to the top of the window: no room is kept for the title bar over it.
-        scroll.automaticallyAdjustsContentInsets = false
         scroll.hasVerticalScroller = true
         scroll.hasHorizontalScroller = true
         scroll.allowsMagnification = true

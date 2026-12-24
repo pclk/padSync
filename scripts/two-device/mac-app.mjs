@@ -287,17 +287,17 @@ async function nativeShell(notebook, bridge) {
 
   // Open Notebook (with native Chat panel), Settings, and Course Sources — WebKit must remain unloaded!
   await act("open", { path: `/notebook?id=${notebook}` });
-  // A sidebar once pinned a 1,052 pt minimum across every later screen. The page and the chat are the only panes.
+  // A sidebar once pinned a 1,052 pt minimum across every later screen. The page and the chat are the only panes, under the 56 pt bar.
   const initialLayout = await act("notebookLayout");
   try {
     for (const [width, panes, chat] of [[1280, 2, true], [940, 2, true], [760, 2, true], [940, 1, false], [1280, 2, true]]) {
       let layout = await act("notebookLayout", { width, chat });
       const fits = await until(async () => {
         layout = await act("notebookLayout");
-        return layout.width === width && layout.panes === panes && layout.left === 0 && layout.right === width && layout.documentFits && layout.canvasWidth >= 320 && layout.canvasTop === 0;
+        return layout.width === width && layout.panes === panes && layout.left === 0 && layout.right === width && layout.documentFits && layout.canvasWidth >= 320 && layout.canvasTop === 56;
       }, 5000, 25);
       await snapshot(`notebook-${width}${chat ? "" : "-without-chat"}`);
-      check(!!fits, `Native notebook fits ${panes} panes at ${width} pt, from the top of the window`, JSON.stringify(layout));
+      check(!!fits, `Native notebook fits ${panes} panes at ${width} pt, under the bar`, JSON.stringify(layout));
     }
   } finally {
     await act("notebookLayout", { width: initialLayout.width, chat: true });

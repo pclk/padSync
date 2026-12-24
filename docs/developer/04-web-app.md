@@ -195,10 +195,8 @@ quarters. `panelWidth` reserves room for the notebook and accounts for the left
 toolbar. On a narrow window the editor can pan. The native Mac reader has its
 own resizable chat pane.
 
-With a mouse, the panel starts at the top of the window. Rest the pointer on the top edge for the
-bar with page navigation, zoom, following and the button that hides the panel (chapter 5).
-
-The desktop bar shows **Server** when the live connection is open.
+The bar above the page and the panel has page navigation, zoom, following and the button that hides
+the panel. It shows **Server** when the live connection is open.
 Click it for timing settings. Only the native iPad and Mac apps can connect
 directly on the local network.
 
