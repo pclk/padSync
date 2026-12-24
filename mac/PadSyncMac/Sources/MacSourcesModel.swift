@@ -29,6 +29,8 @@ final class MacSourcesModel {
         /// What it shows as, and is filtered by (`sourceStatus` in src/lib/supplementary.ts).
         var status: String { state != "deleted" && (supplementary || textbook) ? "supplementary" : state }
         var needsProcessing: Bool { ["new", "changed", "failed"].contains(status) }
+        /// Can be ticked: to process, or to read again.
+        var selectable: Bool { needsProcessing || status == "processed" }
         var statusLabel: String {
             if status == "supplementary" { return textbook ? "Textbook" : "Supplementary" }
             return noMatches ? "No matches" : state == "deleted" ? "Missing" : state.capitalized
@@ -481,6 +483,12 @@ struct MacSourceSelection: Equatable {
             requested[item.id] = selected ? item.fingerprint : nil
             if selected { excluded.remove(item.id) } else { excluded.insert(item.id) }
         }
+    }
+
+    /// Select all, for the files shown: pending and processed alike. One refused file stops a whole run,
+    /// so those are left unticked.
+    mutating func set(_ items: [Item], selected: Bool, refused: [String: String]) {
+        for item in items where item.selectable { set(item, selected: selected && refused[item.id] == nil) }
     }
 
     mutating func reconcile(_ files: [Item]) {

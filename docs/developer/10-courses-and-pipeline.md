@@ -154,7 +154,9 @@ for dates and the concept tree; problem files for problems and solutions.
 
 On the Mac, **Sources** shows course files and processing controls together.
 Choose **Inspect with study page** from the file’s **…** menu to compare it with a page. The checkboxes control which files to process independently of
-the open preview. Choose **Course model** beside the processing controls. On Mac, **Processing & estimate**
+the open preview. The checkbox above the list ticks every file shown, in the week you picked or
+the whole course, including processed files, which are read again. It leaves out files a run
+refuses (held, another lecture group's, a copy) and their rows say why. Choose **Course model** beside the processing controls. On Mac, **Processing & estimate**
 sets reading depth. In the browser, use **Study pages** for setup and processing.
 The panel also has the inspector, run controls, plan, chat and orphan tray.
 

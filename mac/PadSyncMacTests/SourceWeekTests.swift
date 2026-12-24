@@ -115,6 +115,35 @@ final class SourceWeekTests: XCTestCase {
         XCTAssertTrue(selection.reprocess.isEmpty)
     }
 
+    /// Select all in a week: the processed files are ticked with the pending ones, and what a run
+    /// refuses (here a copy) isn't, so the batch it makes can start.
+    func testSelectAllInAWeekTakesProcessedFilesAndLeavesRefusedOnes() {
+        func item(_ id: String, _ state: String, _ data: [String: JSONValue] = [:]) -> MacSourcesModel.SourceItem {
+            let row = Entity(id: id, kind: .source, notebookId: "course", parentId: "",
+                             data: .object(data.merging(["fingerprint": .string("f-" + id)]) { a, _ in a }), hlc: "", deleted: false, dirty: false)
+            return .init(id: id, courseId: "course", name: id, path: id, state: state, sourceClass: "readable", sizeBytes: 1, raw: row)
+        }
+        func row(_ id: String) -> SourceInspectionData.Row {
+            .init(id: id, path: id, fingerprint: "f-" + id, reason: "", size: 1, week: 1, inferred: 1, assignment: nil,
+                  choice: .init(week: nil, role: nil, pages: nil), warnings: [], pdf: true, duplicate: false)
+        }
+        let done = [item("slides", "processed"), item("notes", "processed")]
+        var selection = MacSourceSelection()
+        selection.set(done, selected: true, refused: [:])
+        XCTAssertTrue(done.allSatisfy(selection.includes))
+        XCTAssertEqual(selection.batch(done.map { row($0.id) }, browsing: 1).map(\.id), ["slides", "notes"])
+        selection.set(done, selected: false, refused: [:])
+        XCTAssertEqual(selection, MacSourceSelection())
+
+        let week = done + [item("quiz", "new"), item("copy", "new"), item("sheet", "processed", ["supplementary": .bool(true)]), item("gone", "deleted")]
+        selection.set(week, selected: true, refused: ["copy": "Duplicate of slides"])
+        XCTAssertEqual(week.filter(selection.includes).map(\.id), ["slides", "notes", "quiz"])
+        // The review leaves out a missing file and gives a supplementary one a reason: neither joins a batch.
+        XCTAssertEqual(selection.batch(week.filter(\.selectable).map { row($0.id) }, browsing: 1).map(\.id), ["slides", "notes", "quiz"])
+        selection.set(week, selected: false, refused: [:])
+        XCTAssertTrue(week.filter(selection.includes).isEmpty)
+    }
+
     func testBatchIncludesExplicitUnscheduledPickAndRespectsTheWeekBeingViewed() {
         func row(_ id: String, _ fingerprint: String, _ week: Int) -> SourceInspectionData.Row {
             .init(id: id, path: id, fingerprint: fingerprint, reason: week == 0 ? "Assign a week" : "",

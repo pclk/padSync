@@ -292,8 +292,10 @@ struct MacSourcesView: View {
         let assignments = fileWeeks
         let shown = model.filteredSources.filter { selectedWeek == nil || assignments[$0.id] == selectedWeek }
         let rows = Dictionary((materials?.inspection?.rows ?? []).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        let eligible = shown.filter(\.needsProcessing)
-        let all = eligible.allSatisfy { selection.checked($0, row: rows[$0.id]) }
+        let refused = materials?.inspection?.refused ?? [:]
+        let selectable = shown.filter { $0.selectable && refused[$0.id] == nil }
+        let ticked = selectable.filter { selection.checked($0, row: rows[$0.id]) }.count
+        let all = ticked > 0 && ticked == selectable.count
         return VStack(alignment: .leading, spacing: 18) {
             HStack {
                 Text("Source files").font(Pad.font(20, .semibold))
@@ -310,10 +312,11 @@ struct MacSourcesView: View {
                 PadSelect(selection: $model.stateFilter, options: filters.map { ($0.value, $0.label) }, small: true)
             }
             HStack(spacing: 12) {
-                Toggle("Select visible pending files", isOn: Binding(get: { all && !eligible.isEmpty }, set: { selected in
-                    for item in eligible { selection.set(item, selected: selected) }
-                })).toggleStyle(PadToggleStyle(iconOnly: true))
-                    .disabled(eligible.isEmpty || processingFiles).help("Toggle visible pending files")
+                Toggle("Select all files shown", isOn: Binding(get: { all }, set: { selected in
+                    selection.set(shown, selected: selected, refused: refused)
+                })).toggleStyle(PadToggleStyle(iconOnly: true, mixed: ticked > 0 && !all))
+                    .disabled(selectable.isEmpty || model.runningJob(courseId: model.selectedCourseId) != nil)
+                    .help(all ? "Deselect all files shown" : "Select all files shown. Processed files will be read again.")
                 Text("File").frame(maxWidth: .infinity, alignment: .leading)
                 Text("Status").frame(width: 106, alignment: .leading)
                 Color.clear.frame(width: 32, height: 1)
@@ -368,8 +371,8 @@ struct MacSourcesView: View {
                         .frame(width: 38, height: 48).background(Pad.current, in: RoundedRectangle(cornerRadius: 5))
                     VStack(alignment: .leading, spacing: 6) {
                         Text(item.name).font(Pad.font(14, .medium)).lineLimit(1).truncationMode(.middle)
-                        let reason = row?.reason == "Assign a week" || row?.reason == "Check uncertain week match"
-                            ? "Outside the automatic update. Process this file directly." : row?.reason ?? ""
+                        let reason = materials?.inspection?.refused?[item.id] ?? (row?.reason == "Assign a week" || row?.reason == "Check uncertain week match"
+                            ? "Outside the automatic update. Process this file directly." : row?.reason ?? "")
                         let detail = !reason.isEmpty && reason != "Not selected" && !checked ? reason : item.readingIssue ?? ByteCountFormatter.string(fromByteCount: item.sizeBytes, countStyle: .file)
                         Text(detail).font(Pad.xs).foregroundStyle(Pad.textMuted).lineLimit(2).help(detail)
                     }
