@@ -36,8 +36,15 @@ struct PageMakerTests {
         defer { for r in [rev, FoldSheet.revision(of: rev)] { LayoutArtifacts.removeAll(r) } }
         let (vc, window, _) = try open([section, written])
         defer { vc.stop(); window.isHidden = true }
-        for _ in 0..<1000 where vc.views[section.id]?.artifact == nil || vc.views[section.id]?.drawsOwnLayout == true { try await Task.sleep(for: .milliseconds(20)) }
-        let v = try #require(vc.views[section.id]), art = try #require(v.artifact)
+        // Its skeleton meanwhile, in the page's own column: its words at another width would move.
+        for _ in 0..<150 where vc.views[section.id] == nil { try await Task.sleep(for: .milliseconds(20)) }
+        let v = try #require(vc.views[section.id]), guess = v.height
+        #expect(v.showsSkeleton && v.artifact == nil)
+        var words = false
+        for _ in 0..<1000 where v.artifact == nil { words = words || v.drawsOwnLayout; try await Task.sleep(for: .milliseconds(20)) }
+        let art = try #require(v.artifact)
+        #expect(!words && !v.drawsOwnLayout && !v.showsSkeleton)
+        #expect(abs(v.height - guess) < 60)
         #expect(art.geometry.producer.hasPrefix("webkit-ios:"))
         #expect(LayoutArtifacts.isPending(rev))
         #expect(v.lines.map(\.title) == ["Slide 3"])

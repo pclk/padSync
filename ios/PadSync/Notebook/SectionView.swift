@@ -115,6 +115,11 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
     private(set) var artifact: LayoutArtifact?
     /// The layout revision's own artifact, its drop-downs closed.
     private(set) var page: LayoutArtifact?
+    /// Stands in for a page of HTML until its layout is fetched or made (`showSkeleton`).
+    private var skeleton: PageSkeleton?
+    private var wordsTask: Task<Void, Never>?
+    /// How long before a page still waiting shows its bare words instead.
+    private static let wordsAfter: Duration = .seconds(8)
     private var adoptTask: Task<Void, Never>?
     /// The revision this device's layout was offered for (once per revision).
     private var adoptedRevision: String?
@@ -319,6 +324,7 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
         observation?.cancel()
         pdfTask?.cancel()
         blocksTask?.cancel()
+        wordsTask?.cancel()
         sheetTask?.cancel()
         turnTask?.cancel()
         tileCheck?.cancel()
@@ -401,21 +407,22 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
     }
 
     /// The section's height before ink: its minimum, or the rendered content + 80 (SectionView.tsx).
-    /// Before the first render, room for the title.
+    /// Before the first render, about what a page of HTML will take, or room for the title.
     static func baseHeight(_ section: Entity, index: Int) -> CGFloat {
         let content = PrintedContent.hasContent(section)
-            ? PrintedContent.cachedContentHeight(section, index: index).map { $0 + 80 } ?? 136
+            ? (PrintedContent.cachedContentHeight(section, index: index) ?? PrintedContent.outline(section, index: index).map { CGFloat($0.height) }).map { $0 + 80 } ?? 136
             : 136
         return CGFloat(max(section.data["minHeight"]?.double ?? 0, content))
     }
 
-    /// Renders the header and blocks behind the canvas. The plain title label stands in until the
-    /// first render, and stays if the renderer fails.
+    /// Renders the header and blocks behind the canvas. A page of HTML shows its skeleton until its
+    /// layout is here; for any other the plain title label stands in, and stays if the renderer fails.
     private func renderBlocks() {
         blocksTask?.cancel()
         guard PrintedContent.hasContent(section) else {
             blocksView.image = nil
             dropArtifact()
+            endSkeleton()
             contentHeight = 0
             blocksSettled = true
             return
@@ -430,9 +437,14 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
         if page != nil, page?.revision != rev { dropArtifact() }
         // Kept on this device: drawn at once, before any await, so a page never flashes.
         if let here = LayoutArtifacts.cached(rev), show(here) { return }
-        // The native layout: this device's own, drawn now, until a canonical one exists.
-        if page?.revision != rev, let own = PrintedContent.nativeOwn(section, index: index, rev: rev) {
-            show(own, own: true)
+        let html = PrintedContent.makesHere(section)
+        if page?.revision != rev {
+            if html {
+                showSkeleton(rev)
+            } else if let own = PrintedContent.nativeOwn(section, index: index, rev: rev) {
+                // The native layout: this device's own, drawn now, until a canonical one exists.
+                show(own, own: true)
+            }
         }
         blocksTask = Task { [weak self] in
             if let fetched = await PrintedContent.artifact(rev) {
@@ -440,12 +452,51 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
                 // A page already written on in this device's own layout keeps it; adopting offers it.
                 if !self.showingOwn || !self.hasInk, self.show(fetched) { return }
             }
-            // No device has laid it out yet: this one does.
-            guard !Task.isCancelled, let made = await PrintedContent.make(section, index: index, urgent: true) else { return }
-            guard let self, !Task.isCancelled, self.showingOwn || self.page == nil else { return }
+            // No device has laid it out yet: this one does, and tries once more if it couldn't (the app
+            // may have no window yet).
+            guard html, !Task.isCancelled else { return }
+            var made = await PrintedContent.make(section, index: index, urgent: true)
+            if made == nil {
+                try? await Task.sleep(for: .milliseconds(500))
+                guard !Task.isCancelled else { return }
+                made = await PrintedContent.make(section, index: index, urgent: true)
+            }
+            guard let self, !Task.isCancelled else { return }
+            guard let made else { return self.showWords(rev) }
+            guard self.showingOwn || self.page == nil else { return }
             self.show(made)
         }
     }
+
+    /// The page's shape, where the page will be, while its layout is on its way.
+    private func showSkeleton(_ rev: String) {
+        titleLabel.isHidden = true
+        blocksSettled = false
+        guard skeleton?.revision != rev, let outline = PrintedContent.outline(section, index: index) else { return }
+        endSkeleton()
+        let shape = PageSkeleton(outline, revision: rev)
+        insertSubview(shape, aboveSubview: blocksView)
+        skeleton = shape
+        wordsTask = Task { [weak self] in
+            try? await Task.sleep(for: Self.wordsAfter)
+            if !Task.isCancelled { self?.showWords(rev) }
+        }
+    }
+
+    private func endSkeleton() {
+        wordsTask?.cancel()
+        skeleton?.leave(fading: isOnScreen)
+        skeleton = nil
+    }
+
+    /// The words of a page whose layout can't be made, or is long in coming, so it can be read.
+    private func showWords(_ rev: String) {
+        guard skeleton?.revision == rev, page == nil, let own = PrintedContent.nativeOwn(section, index: index, rev: rev) else { return }
+        show(own, own: true)
+    }
+
+    /// Whether the page's skeleton shows (tests).
+    var showsSkeleton: Bool { skeleton != nil }
 
     /// Draws the revision's canonical artifact in place of this device's own layout.
     @discardableResult
@@ -456,7 +507,8 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
         blocksView.image = nil
         titleLabel.isHidden = true
         takeSheet()
-        turn(now: true)
+        // Over its skeleton, what's on screen is drawn first, so the page comes in whole.
+        turn(now: skeleton == nil || !isOnScreen)
         return true
     }
 
@@ -479,6 +531,7 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
         artifactView?.removeFromSuperview()
         artifactView = ArtifactView(url: art.pdf, size: size, cover: cover)
         if let artifactView { insertSubview(artifactView, aboveSubview: blocksView) }
+        endSkeleton()
         artifact = art
         contentHeight = art.geometry.contentHeight
         if let page { PrintedContent.note(height: contentHeight, for: page.revision) }
@@ -582,6 +635,7 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
         if now || (plan.drawn && !isOnScreen) { apply(next, drawn: plan.page) }
         guard !now || !plan.drawn else { return }
         guard isOnScreen || !plan.drawn else { return }
+        if artifactView == nil { blocksSettled = false }
         let sheet = sheet
         // What's on screen comes ready drawn, so the words don't blur while the tiles catch up.
         let area = isOnScreen ? inView.map { CGRect(x: 0, y: max(0, $0.top), width: Self.pageWidth, height: min($0.bottom, plan.page.geometry.snapshotHeight) - max(0, $0.top)) } : nil
@@ -2056,6 +2110,8 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
         while Date.now < end, !(strokesLoaded && blocksSettled && pdfSettled && imagesLoaded) {
             try? await Task.sleep(for: .milliseconds(50))
         }
+        // A picture of the page has its words, if its layout still isn't here.
+        if let skeleton, !isOnScreen { showWords(skeleton.revision) }
     }
 
     /// The section as shown (paper, PDF, blocks, text boxes and ink, no selection box) at `scale`
@@ -2069,8 +2125,10 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
         let hidden = selectionView.isHidden
         selectionView.isHidden = true
         canvas.isHidden = true
+        skeleton?.isHidden = true
         defer {
             canvas.isHidden = false
+            skeleton?.isHidden = false
             selectionView.isHidden = hidden
         }
         let ink = canvas.drawing.image(from: shown, scale: scale)
