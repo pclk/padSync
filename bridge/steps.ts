@@ -96,12 +96,14 @@ export class StepLog {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private sending: Promise<void> | null = null;
   private n = 0;
+  private closed = false;
   private off = false;
   private readonly post: (steps: RunStep[]) => Promise<unknown>;
   private readonly log: (s: string) => void;
   private readonly model: StepModel;
 
-  constructor(o: { post: (steps: RunStep[]) => Promise<unknown>; log: (s: string) => void; model: StepModel }) {
+  constructor(o: { post: (steps: RunStep[]) => Promise<unknown>; log: (s: string) => void; model: StepModel; lastStep?: number }) {
+    this.n = o.lastStep ?? 0;
     this.post = o.post;
     this.log = o.log;
     this.model = o.model;
@@ -166,6 +168,7 @@ export class StepLog {
 
   /** Sends what's left; call before the job's final update. */
   async close() {
+    this.closed = true;
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
     await this.sending;
@@ -180,7 +183,7 @@ export class StepLog {
   }
 
   private touch(id: string, now: boolean) {
-    if (this.off) return;
+    if (this.off || this.closed) return;
     this.dirty.add(id);
     if (this.timer && !now) return;
     if (this.timer) clearTimeout(this.timer);
@@ -207,6 +210,10 @@ export class StepLog {
           await this.post(batch);
         } catch (e) {
           const status = (e as { status?: number }).status;
+          if (status === 401 || status === 409) {
+            this.off = true; // The token or this run's lease is no longer valid.
+            return;
+          }
           if (status === 404 || status === 400) {
             // An older padSync: no steps this run (the progress lines still go).
             this.off = true;

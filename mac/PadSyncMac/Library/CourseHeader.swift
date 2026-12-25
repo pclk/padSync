@@ -52,7 +52,6 @@ struct LibraryBar<Crumb: View, Actions: View>: View {
 struct CourseHeader<Actions: View>: View {
     let app: MacAppModel
     let course: LibraryFolder
-    let width: CGFloat
     var selection = "Overview"
     var week: MacTeachingWeek?
     var onSelect: ((String) -> Void)?
@@ -75,14 +74,13 @@ struct CourseHeader<Actions: View>: View {
                         if week.label != "Week \(week.id)" { Text(week.label).font(Pad.smMedium).foregroundStyle(Pad.text) }
                         Text(week.dates).font(Pad.sm).foregroundStyle(Pad.textMuted)
                     }
-                } else if width > 1030 {
-                    SourceWave().frame(height: 32).layoutPriority(-1)
                 }
                 Spacer(minLength: 0)
                 actions
             }
-            .lineLimit(1).frame(height: 32).frame(maxWidth: LibraryGridMetrics.maxWidth, alignment: .leading)
+            .lineLimit(1).frame(height: 32)
         }
+        .frame(maxWidth: LibraryGridMetrics.maxWidth, alignment: .leading)
         .frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, 14)
     }
 }
@@ -94,29 +92,36 @@ struct CourseNavigation: View {
     var selection = "Overview"
     var onSelect: ((String) -> Void)?
 
+    /// The tab a page opens from, for the pages without a tab of their own. The tab leads back from them.
+    static func tab(of panel: String) -> String {
+        switch panel {
+        case "Review", "Inspector": "Pipeline"
+        case "Run log": "Activity"
+        case "Topics": "Study"
+        default: panel
+        }
+    }
+
     private func choose(_ panel: String) {
         app.showCourse(course, panel: panel)
         onSelect?(panel)
     }
 
     var body: some View {
-        let tools = ["Topics", "Inspector", "Run log", "Settings"]
+        // Only when an edit to pages you already have waits for you. Sources leads with it.
         let reviews = app.sources.reviewCounts[course] ?? 0
         HStack(spacing: 10) {
-            PadSegmented(selection: Binding(get: { selection }, set: choose), items: [
+            PadSegmented(selection: Binding(get: { Self.tab(of: selection) }, set: choose), items: [
                 .init(value: "Overview", label: "Overview", icon: "square.grid.2x2", help: "Course notebooks and folders"),
-                .init(value: "Pipeline", label: "Sources", icon: "doc.on.doc", help: "Files and course updates"),
+                .init(value: "Pipeline", label: reviews > 0 ? "Sources (\(reviews))" : "Sources", icon: "doc.on.doc",
+                      help: reviews > 0 ? "\(plural(reviews, "proposed change")) to preview" : "Files and course updates"),
                 .init(value: "Activity", label: app.sources.liveRun(courseId: course) ? "Live activity" : "AI activity", icon: "waveform", help: "Processing history"),
-                .init(value: "Review", label: reviews > 0 ? "Review (\(reviews))" : "Review", icon: "checklist", help: "Review proposed changes"),
-                .init(value: "Study", label: "Study", icon: "book", help: "Practice, print and offline tools")
+                .init(value: "Study", label: "Study", icon: "book", help: "Practice, topics, print and offline")
             ])
-            PadMenu {
-                ForEach(tools, id: \.self) { panel in
-                    Button(panel == "Inspector" ? "Page and original inspector" : panel) { choose(panel) }
-                }
-            } label: {
-                Label(tools.contains(selection) ? selection : "Tools", systemImage: "slider.horizontal.3")
-            }.fixedSize().foregroundStyle(tools.contains(selection) ? Pad.brand700 : Pad.textBody)
+            Spacer(minLength: 0)
+            Button { choose("Settings") } label: { Image(systemName: "gearshape") }
+                .buttonStyle(.padIcon(size: 28, active: selection == "Settings"))
+                .help("Course settings").accessibilityLabel("Course settings")
         }.lineLimit(1)
     }
 }

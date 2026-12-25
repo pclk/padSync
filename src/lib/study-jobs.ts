@@ -1,9 +1,11 @@
-import { InvalidJobResult, readJob } from "./ask-job";
+import { InvalidJobResult, readJob, type Submit } from "./ask-job";
 import { parseDiagnostic } from "./diagnostics";
 import { createExamNotebook, parseExam } from "./exams";
 import { saveFollowUpProblem } from "./follow-ups";
 import { savePractice } from "./inferred-practice";
-import { saveTransferProblem } from "./transfer-practice";
+import { getStudy } from "./study";
+import { practiceTarget } from "./study-file";
+import { findPracticeProblem, requestTransferProblem, saveTransferProblem, type PracticePage } from "./transfer-practice";
 import type { FolderEntity } from "./types";
 
 const files = {
@@ -14,7 +16,7 @@ const files = {
   practice: "practice.json",
 };
 
-export type StudyJob = { jobId: string; kind: keyof typeof files; concept: string; checkId?: string; mode?: "practice" | "timed-mock" };
+export type StudyJob = { jobId: string; kind: keyof typeof files; concept: string; checkId?: string; /** The gap a transfer problem is written for. */ gapId?: string; mode?: "practice" | "timed-mock" };
 export type ToolJob = StudyJob & { kind: Exclude<StudyJob["kind"], "practice"> };
 const key = (id: string) => "padsync.studytools." + id;
 const practiceKey = (id: string) => "padsync.practice.job." + id;
@@ -36,6 +38,25 @@ export function removeStudyJob(id: string, job: StudyJob) {
   if (job.kind === "practice") {
     if (pendingPractice(id) === job.jobId) localStorage.removeItem(practiceKey(id));
   } else localStorage.setItem(key(id), JSON.stringify(pendingTools(id).filter(p => p.jobId !== job.jobId)));
+}
+
+/**
+ * A problem on a concept, aimed at `gapId` or else the misconception noticed last. One already
+ * written for that gap and not tried yet is returned to open; otherwise the Mac is asked, once while
+ * it writes, and the job is kept here (null).
+ */
+export async function requestPractice(courseId: string, concept: string, o: { examMode?: boolean; gapId?: string; submit?: Submit } = {}): Promise<PracticePage | null> {
+  const target = practiceTarget((await getStudy(courseId, concept))?.data, o.gapId);
+  if (o.gapId && !target) throw new Error("That's resolved on your study record: there's nothing to practise.");
+  const gapId = target?.id;
+  if (gapId) {
+    const page = await findPracticeProblem(courseId, concept, { gapId });
+    if (page) return page;
+    if (pendingTools(courseId).some((p) => p.kind === "transfer" && p.concept === concept && p.gapId === gapId)) return null;
+  }
+  const jobId = await requestTransferProblem(courseId, concept, o.submit, { examMode: o.examMode, gapId });
+  addStudyJob(courseId, { kind: "transfer", jobId, concept, ...(gapId ? { gapId } : {}) });
+  return null;
 }
 
 // A diagnostic stays pending until its dialog closes. For generated notebooks,
@@ -70,7 +91,7 @@ async function finish(course: FolderEntity, job: StudyJob) {
     notebookId = await createExamNotebook(course, paper, job.mode ?? "practice");
     label = paper.title;
   } else if (job.kind === "transfer") {
-    notebookId = await saveTransferProblem(course, job.concept, text);
+    notebookId = await saveTransferProblem(course, job.concept, text, job.gapId);
     label = job.concept + " in a new setting";
   } else {
     notebookId = (await saveFollowUpProblem(course, job.concept, job.checkId!, text)).notebookId;

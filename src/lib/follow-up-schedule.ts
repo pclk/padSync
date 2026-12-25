@@ -10,6 +10,9 @@ export const FIRST_CHECK_DAYS = 3;
 export const CONFIRM_DAYS = 14;
 const ACTIVE = new Set<MisconceptionCheck["status"]>(["scheduled", "ready"]);
 
+/** Whether a check still waits for its attempt: a recorded or dismissed one is over. */
+export const isActive = (c: Pick<MisconceptionCheck, "status"> | undefined): c is MisconceptionCheck => !!c && ACTIVE.has(c.status);
+
 export const checkId = (gapId: string, correctedAt: number) => `fu-${gapId}-${correctedAt}`;
 
 /** The record after a write, with checks scheduled for misconceptions just corrected and dismissed for ones reopened. */

@@ -13,7 +13,6 @@ struct MacSidebar: View {
     let onNewFolder: () -> Void
     @State private var dropTarget: String?
     @State private var showActivity = false
-    @State private var todayOpen = false
     @State private var hidden = HiddenEdges()
     /// Below this height, pinned routes would leave the tree fewer than about three rows.
     private static let pinnedRoutesHeight: CGFloat = 640
@@ -41,9 +40,6 @@ struct MacSidebar: View {
                 } action: { _, edges in hidden = edges }
                 .overlay(alignment: .top) { fade(from: .top).opacity(hidden.top ? 1 : 0) }
                 .overlay(alignment: .bottom) { fade(from: .bottom).opacity(hidden.bottom ? 1 : 0) }
-                if app.today.loaded && !app.today.activities.isEmpty {
-                    todayShortcut.padding(.horizontal, 12).padding(.vertical, 4)
-                }
                 SyncBadge(store: app.store).padding(.horizontal, 10)
                 VStack(spacing: 2) {
                     if !model.snapshot.archived.isEmpty || app.route == .archive {
@@ -110,7 +106,7 @@ struct MacSidebar: View {
                 // With a session left on it, this row resumes it (its page), so the home
                 // strip needn't show the notebook again (H-095).
                 row(nb.title, icon: "ipad.landscape", here: isNotebook(nb.id), hint: "On your iPad") {
-                    guard app.today.remote?["notebookId"]?.string == nb.id else { return app.openNotebook(nb.id) }
+                    guard app.handoff.notebookId == nb.id else { return app.openNotebook(nb.id) }
                     app.resumeSession()
                 }
             }
@@ -147,27 +143,6 @@ struct MacSidebar: View {
         LinearGradient(colors: [Pad.rail, Pad.rail.opacity(0)], startPoint: edge, endPoint: edge == .top ? .bottom : .top)
             .frame(height: 24)
             .allowsHitTesting(false)
-    }
-
-    private var todayShortcut: some View {
-        let remaining = app.today.left.count
-        return Button { todayOpen = true } label: {
-            HStack(spacing: 10) {
-                Image(systemName: remaining == 0 ? "checkmark.circle" : "sun.max")
-                Text("Today").font(Pad.smMedium)
-                Spacer()
-                if remaining > 0 { Text(String(remaining)).font(Pad.xs) }
-                Image(systemName: "chevron.right").font(.caption)
-            }.foregroundStyle(Pad.textBody).padding(10).contentShape(Rectangle())
-        }
-        .buttonStyle(.plain).help("Today's study session")
-        .popover(isPresented: $todayOpen, arrowEdge: .trailing) {
-            DailySessionCard(today: app.today) { activity in
-                todayOpen = false
-                if activity.kind == "onboarding", activity.route == "/" { onNewCourse() }
-                else { app.navigate(to: activity.route) }
-            }.frame(width: 420).padding(5)
-        }
     }
 
     private func groupTitle(_ title: String) -> some View {

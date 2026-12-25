@@ -31,49 +31,44 @@ enum CardReminders {
         }
     }
 
-    /// What each card asks, as in src/lib/cards.ts promptsOf: once for a basic card, once per cloze number.
-    nonisolated static func prompts(front: String, cloze: Bool) -> [Int] {
-        guard cloze, let re = try? NSRegularExpression(pattern: #"\{\{c(\d+)::"#) else { return [0] }
-        let ns = Set(re.matches(in: front, range: NSRange(front.startIndex..., in: front)).compactMap { m in
-            Range(m.range(at: 1), in: front).flatMap { Int(front[$0]) }
-        }.filter { $0 > 0 })
-        return ns.isEmpty ? [0] : ns.sorted()
+    /// Due dates come only from scheduled prompts. A first answer still uses today's allowance
+    /// when its card is later suspended or edited, just as in CardsModel.queue.
+    struct Prompts: Sendable {
+        var due: [Int64] = []
+        var unseen = 0
+        var first: [Int64] = []
+        var count: Int { due.count + unseen }
     }
 
-    /// One thing a card asks: when it's due and when it was first answered (both nil if never).
-    struct Prompt: Equatable, Sendable {
-        var due: Date?
-        var first: Date?
-    }
-
-    /// Every prompt of the live cards. Suspended and deleted cards are left out, and so are cards
-    /// still waiting in the approval queue or excluded there (`status`, src/lib/cards.ts buildQueue).
-    nonisolated static func prompts(cards: [Entity], states: [String: Entity]) -> [Prompt] {
-        cards.filter { card in
-            let status = card.data["status"]?.string
-            return !card.deleted && card.data["suspended"]?.bool != true && (status == nil || status == "approved")
-        }.flatMap { card in
-            prompts(front: card.data["front"]?.string ?? "", cloze: card.data["type"]?.string == "cloze").map { n -> Prompt in
-                guard let s = states["\(card.id):\(n)"], !s.deleted, (s.data["reps"]?.double ?? 0) > 0,
-                      let due = s.data["due"]?.double else { return Prompt() }
-                let date = { (ms: Double?) in ms.map { Date(timeIntervalSince1970: $0 / 1000) } }
-                return Prompt(due: date(due), first: date(s.data["firstAt"]?.double))
+    nonisolated static func prompts(cards: [Entity], states: [String: Entity]) -> Prompts {
+        let schedules = states.compactMapValues { $0.deleted ? nil : CardSchedule(json: $0.data) }
+        var prompts = Prompts()
+        prompts.first = schedules.values.compactMap { $0.reps > 0 ? $0.firstAt : nil }
+        for row in cards where !row.deleted {
+            let card = ReviewCard(id: row.id, notebookId: row.notebookId, sectionId: row.parentId, data: row.data)
+            guard card.scheduled else { continue }
+            for n in Cards.prompts(card) {
+                if let state = schedules[Cards.stateId(card.id, n)], state.reps > 0 {
+                    prompts.due.append(state.due)
+                } else {
+                    prompts.unseen += 1
+                }
             }
         }
+        return prompts
     }
 
-    /// How many are waiting at `date`: due by then, plus that day's new cards (today's allowance
-    /// less those already introduced today).
-    nonisolated static func waiting(_ prompts: [Prompt], at date: Date, now: Date, calendar: Calendar = .current, newPerDay: Int = defaultNewPerDay) -> Int {
-        let due = prompts.count { $0.due.map { $0 <= date } ?? false }
-        let unseen = prompts.count { $0.due == nil }
-        let today = calendar.isDate(date, inSameDayAs: now)
-        let introduced = today ? prompts.count { $0.first.map { calendar.isDate($0, inSameDayAs: now) } ?? false } : 0
-        return due + min(max(0, newPerDay - introduced), unseen)
+    /// Forecasts after midnight get the full daily allowance again.
+    nonisolated static func waiting(_ prompts: Prompts, at date: Date, now: Date, calendar: Calendar = .current, newPerDay: Int = defaultNewPerDay) -> Int {
+        let at = Int64(date.timeIntervalSince1970 * 1000)
+        let due = prompts.due.count { $0 <= at }
+        let start = Cards.dayStart(Int64(now.timeIntervalSince1970 * 1000), in: calendar.timeZone)
+        let introduced = calendar.isDate(date, inSameDayAs: now) ? prompts.first.count { $0 >= start } : 0
+        return due + min(max(0, newPerDay - introduced), prompts.unseen)
     }
 
     /// The reminders ahead of `now`: (id, when, count), only for days with something waiting.
-    nonisolated static func plan(_ prompts: [Prompt], now: Date, calendar: Calendar = .current, newPerDay: Int = defaultNewPerDay) -> [(id: String, at: Date, count: Int)] {
+    nonisolated static func plan(_ prompts: Prompts, now: Date, calendar: Calendar = .current, newPerDay: Int = defaultNewPerDay) -> [(id: String, at: Date, count: Int)] {
         (0..<days).compactMap { d in
             guard let day = calendar.date(byAdding: .day, value: d, to: calendar.startOfDay(for: now)),
                   let at = calendar.date(bySettingHour: hour, minute: 0, second: 0, of: day), at > now else { return nil }
@@ -115,11 +110,11 @@ enum CardReminders {
     }
 
     /// The Review widget's snapshot (plan 10.5): the count now and each hour of the next day.
-    static func publishSnapshot(_ list: [Prompt], now: Date, newPerDay: Int) {
+    static func publishSnapshot(_ list: Prompts, now: Date, newPerDay: Int) {
         guard AppGroup.folder != nil else { return }
         let points = (0...24).map { h -> ReviewSnapshot.Point in
             let at = now.addingTimeInterval(Double(h) * 3600)
-            return .init(at: at, count: list.isEmpty ? 0 : waiting(list, at: at, now: now, newPerDay: newPerDay))
+            return .init(at: at, count: waiting(list, at: at, now: now, newPerDay: newPerDay))
         }
         let snap = ReviewSnapshot(made: now, points: points)
         guard snap != ReviewSnapshot.load() else { return }
@@ -158,7 +153,7 @@ enum CardReminders {
         let limit = newPerDay ?? storedNewPerDay
         let ours = await center.pendingIds().filter { $0.hasPrefix(prefix) }
         if cards.isEmpty {
-            publishSnapshot([], now: now, newPerDay: limit)
+            publishSnapshot(Prompts(), now: now, newPerDay: limit)
             center.removePending(ours)
             let allowed = await center.isAuthorized()
             if !ours.isEmpty || allowed { try? await center.setBadge(0) }

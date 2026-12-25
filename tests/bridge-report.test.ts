@@ -55,8 +55,8 @@ describe("the report", () => {
     expect(m.rejectRate).toBe(0.143);
   });
 
+  const ev = (r: GenerationReport, calls = 2): EvalMetrics => ({ step: "pages", at: "", metrics: metricsOf(r), report: r, calls: Array.from({ length: calls }, () => ({ label: "x", seconds: 60 })) });
   it("compares two evaluations and names the concepts that got worse", () => {
-    const ev = (r: GenerationReport, calls = 2): EvalMetrics => ({ step: "pages", at: "", metrics: metricsOf(r), report: r, calls: Array.from({ length: calls }, () => ({ label: "x", seconds: 60 })) });
     const same = compareMetrics(ev(report()), ev(report()));
     expect(same.worse).toEqual([]);
     expect(same.lines.every((l) => l.startsWith(" "))).toBe(true);
@@ -68,6 +68,56 @@ describe("the report", () => {
     ]);
     expect(worse.lines.find((l) => l.includes("with an intuition"))).toMatch(/^− /);
     expect(worse.lines.find((l) => l.includes("model calls"))).toMatch(/^\+ /);
+  });
+
+  it("flags an omitted written concept even when a new one replaces it, ordered by struggle", () => {
+    const a = report(), b = report({ roles: ["definition"] });
+    const c = a.weeks[0].concepts[0];
+    a.weeks[0].concepts.push({ ...c, concept: "C2", label: "Sets" });
+    b.weeks[0].concepts.push({ ...c, concept: "C3", label: "Functions" });
+    b.weeks[0].concepts[0].uncited.push("References missing");
+    const diff = compareMetrics(ev(a), ev(b), { C2: 4 });
+    expect(diff.worse).toEqual([
+      "C2 Sets: missing from candidate (previously written) [struggle 4]",
+      "C1 Relations: lost an intuition",
+      "C1 Relations: uncited sentences 0 → 1",
+    ]);
+    expect(diff.lines).toContain("  Added C3 Functions");
+  });
+
+  it("distinguishes intentional scope changes from an entire week failing to render", () => {
+    const a = report();
+    a.weeks.push({ week: 2, concepts: [{ ...a.weeks[0].concepts[0], concept: "C2", label: "Sets" }], rejected: [] });
+    const both = { ...ev(a), weeksToRender: [2, 1] };
+    const one = { ...ev(report()), weeksToRender: [1] };
+    const different = compareMetrics(both, one);
+    expect(different.worse).toEqual([]);
+    expect(different.issues.join(" ")).toContain("--weeks 1");
+    expect(compareMetrics(both, one, undefined, [1])).toMatchObject({ issues: [], worse: [], baseline: { metrics: { written: 1 } } });
+    expect(compareMetrics(both, { ...one, weeksToRender: [1, 2], deferredWeeks: [2] }).worse)
+      .toEqual(["C2 Sets: missing from candidate (previously written)"]);
+    expect(() => compareMetrics({ ...one, course: "A" }, { ...one, course: "B" })).toThrow("Different courses");
+    expect(() => compareMetrics(both, { ...both, step: "process" })).toThrow("Different steps");
+    expect(() => compareMetrics(both, one, undefined, [2])).toThrow("Shared weeks");
+  });
+
+  it("separates elapsed time from concurrent calls and never treats partial measurements as savings", () => {
+    const r = report();
+    r.sources[0].fresh = false;
+    r.weeks[0].rejected.push({ text: "Overview", why: "unfounded" });
+    const tokenUsage = { input: 700, output: 200, cached: 100, calls: 2, reported: 2, phases: {} };
+    const a = { ...ev(r), tokenUsage, elapsedMs: 63000 };
+    const b = { ...ev(r, 1), tokenUsage: { ...tokenUsage, reported: 1 } };
+    const diff = compareMetrics(a, b);
+    expect(diff.baseline.metrics).toMatchObject({ rejected: 1, rejectRate: 0, dropRate: null });
+    expect(diff.baseline.usage).toEqual({ elapsedSeconds: 63, modelSeconds: 120, calls: 2, reported: 2, tokens: 900 });
+    expect(diff.candidate.usage).toEqual({ elapsedSeconds: null, modelSeconds: null, calls: 2, reported: 1, tokens: null });
+    expect(compareMetrics(a, { ...a, tokenUsage: { ...tokenUsage, cacheAmbiguous: true } }).candidate.usage.tokens).toBeNull();
+    const bridge = { ...a, calls: undefined, tokenUsage: { ...tokenUsage, phaseMs: { write: 7250 },
+      phases: { write: { input: 700, output: 200, calls: 2 } } } };
+    expect(compareMetrics(a, bridge).candidate.usage.modelSeconds).toBe(7.3);
+    bridge.tokenUsage.phases.write.calls = 1;
+    expect(compareMetrics(a, bridge).candidate.usage.modelSeconds).toBeNull();
   });
 });
 

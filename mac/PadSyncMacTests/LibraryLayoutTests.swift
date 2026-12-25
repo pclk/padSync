@@ -3,11 +3,16 @@ import XCTest
 @testable import padSync
 
 final class LibraryLayoutTests: XCTestCase {
-    func testGalleryFitsFoldersAndSmallCollections() {
-        XCTAssertEqual(LibraryGridMetrics.columns(width: 500, count: 8), 1)
-        XCTAssertEqual(LibraryGridMetrics.columns(width: 1200, count: 4), 2)
-        XCTAssertEqual(LibraryGridMetrics.columns(width: 1200, count: 6), 3)
-        XCTAssertLessThanOrEqual(LibraryGridMetrics.thumbnail(600), 240)
+    /// Courses, folders and notebooks keep the same columns, however many of each there are.
+    func testTheGalleryIsOneGrid() {
+        XCTAssertEqual(LibraryGridMetrics.sections(width: 1200, counts: [3, 1, 4], inset: 32).map(\.columns), [3, 3, 3])
+        XCTAssertEqual(LibraryGridMetrics.sections(width: 800, counts: [3, 1, 4], inset: 32).map(\.columns), [2, 2, 2])
+        XCTAssertEqual(LibraryGridMetrics.sections(width: 500, counts: [3, 1, 4], inset: 32).map(\.columns), [1, 1, 1])
+    }
+
+    func testACardShowsAWholeSlideUntilItWouldFillTheWindow() {
+        XCTAssertEqual(LibraryGridMetrics.thumbnail(400), 300)
+        XCTAssertEqual(LibraryGridMetrics.thumbnail(900), 330)
     }
 
     func testRetention() {

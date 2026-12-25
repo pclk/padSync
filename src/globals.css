@@ -319,6 +319,9 @@ pre,
    (fold-sheet.ts), marked by a rule beside it, and the page goes on below. The box keeps its margins
    in, so it's as tall wherever the page is laid out. A book's pages take the page's whole width, two
    across. */
+/* A For-you item settled since the page was written (src/lib/your-questions.ts markSettled): paint only, so no line moves. */
+.html-page .for-you li[data-settled] { text-decoration: line-through; opacity: 0.6; }
+.html-page .for-you[data-settled] { opacity: 0.6; }
 .html-page [data-fold-body] { --rule: #2f6fdf; display: flow-root; margin: 0 0 0 -10px; padding: 2px 0 16px 10px; background: linear-gradient(var(--rule), var(--rule)) 0 0 / 2px calc(100% - 16px) no-repeat; }
 .html-page [data-fold-body][data-gold] { --rule: #d99a2b; }
 .html-page .book [data-fold-body]:not([data-wide]) { --rule: transparent; }
@@ -1296,17 +1299,6 @@ code .doc-term, .doc-term code { text-decoration: inherit; }
   border: 1px solid color-mix(in srgb, var(--color-brand-500) 18%, transparent);
   border-radius: 1rem;
   box-shadow: 0 2px 5px var(--shadow-color-soft);
-}
-.study-contours {
-  position: absolute;
-  inset: 0 0 0 auto;
-  height: 100%;
-  width: min(46%, 25rem);
-  mask-image: linear-gradient(to right, transparent, black 50%);
-  color: var(--color-brand-500);
-  opacity: 0.38;
-  pointer-events: none;
-  border-radius: inherit;
 }
 .library-tools { background: color-mix(in srgb, var(--chrome-bg) 94%, transparent); backdrop-filter: blur(16px); }
 .library-tools .field { border-color: var(--border); box-shadow: 0 1px 2px var(--shadow-color-soft); }

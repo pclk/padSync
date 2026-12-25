@@ -12,7 +12,7 @@
         "ios/Packages/PadModel/Sources/PadModel/Cards.swift",
         "ios/Packages/PadModel/Sources/PadModel/FSRS.swift"
       ],
-      "sha256": "397915675b6eadf9d20602d35f80dade6c51f9b2d036fe8dc9a26df0c5346306"
+      "sha256": "a88f4f11a5988a8ed2a74bbae93db19d352b60938354c2bf66c7a0cf36e9e07e"
     },
     {
       "ts": "src/lib/library.ts",
@@ -28,19 +28,14 @@
       "sha256": "718f8d1f9bd7a9493cdd4388bcd1a041bcee2f6ef86701f95f861d61c08e8cf0"
     },
     {
-      "ts": "src/lib/daily-session.ts",
-      "swift": "ios/Packages/PadModel/Sources/PadModel/Today.swift",
-      "sha256": "7cadcdb266b8bdf98605e5d80e0e60780f41dca58c3f8145c9cb0ca2822264d1"
-    },
-    {
       "ts": "src/lib/study-session.ts",
-      "swift": "ios/Packages/PadModel/Sources/PadModel/Today.swift",
-      "sha256": "241d49dbeb31ed0b3e0168f3f8c438073516c2e8ea2978001f2616d41cb66ead"
+      "swift": "ios/Packages/PadModel/Sources/PadModel/StudySession.swift",
+      "sha256": "6d086adad828266e74173d1a62a8be6f979519d47a2a1ed09e28a2ae3aa0630f"
     },
     {
       "ts": "src/lib/follow-ups.ts",
-      "swift": "ios/Packages/PadModel/Sources/PadModel/Today.swift",
-      "sha256": "0fe85f8a488db05aaa51077c8ebab3aa76378fb09763fa6e970a00efa8de0921"
+      "swift": "ios/Packages/PadModel/Sources/PadModel/StudySession.swift",
+      "sha256": "84ed3abfcbc7ca909a40bdf442a3a3041029685f8d9527a21fdae7076a6c8bb5"
     },
     {
       "ts": "src/lib/epub.ts",
@@ -113,7 +108,7 @@
     {
       "ts": "src/lib/study-file.ts",
       "swift": "ios/Packages/PadModel/Sources/PadModel/AskBundle.swift",
-      "sha256": "5e0685813d92a5216f268965dfe8e045c68aa2f3734aca3d3927216bf317bed0"
+      "sha256": "e6bda3ab0a142b0ba010601a6b38bd36d973b732278eb7b4dcb23eb7cba9f08d"
     },
     {
       "ts": "src/lib/html-page.ts",
@@ -148,7 +143,7 @@
     {
       "ts": "src/lib/concept-context.ts",
       "swift": "ios/Packages/PadModel/Sources/PadModel/ConceptContext.swift",
-      "sha256": "3710d8bea4efaf1d4301230b9bfa395eddc4e529f69c06af36d392f674279684"
+      "sha256": "a248b6e07c371513e652619a66922ab645bebe13dce8451b930da9361f9f162a"
     },
     {
       "ts": "src/lib/priority.ts",

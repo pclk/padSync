@@ -32,6 +32,26 @@ export const hasRunPictures = (html: string) => html.includes('src="#picture-');
 /** The page to show before its pictures are here, or when they can't be had. */
 export const withoutPictures = (html: string) => html.replace(REF, `src="${BLANK}"`);
 
+/** A temporary transfer failure. The completed run can still be reviewed
+ * once the connection recovers. Missing or expired pictures are separate. */
+export class PictureTransferError extends Error {}
+
+async function loadPictures(url: string, signal?: AbortSignal) {
+  const res = await fetch(url, { signal }).catch(e => {
+    if (signal?.aborted) throw e;
+    throw new PictureTransferError("Couldn't reach padSync to load this page's pictures.");
+  });
+  if (!res.ok) {
+    const message = `Couldn't load this page's pictures (HTTP ${res.status}).`;
+    if (res.status === 408 || res.status === 429 || res.status >= 500) throw new PictureTransferError(message);
+    throw new Error(message);
+  }
+  return await res.json().catch(e => {
+    if (signal?.aborted) throw e;
+    throw new PictureTransferError("The download of this page's pictures was interrupted.");
+  }) as { pictures: Record<string, { mime: string; data: string }> };
+}
+
 /** The page with every picture in it; an error if any of them can't be had, never a page missing some. */
 export async function withPictures(jobId: string, html: string, signal?: AbortSignal): Promise<string> {
   const ids = idsIn(html);
@@ -39,9 +59,7 @@ export async function withPictures(jobId: string, html: string, signal?: AbortSi
   const have = new Map(ids.flatMap((id) => (kept.has(id) ? [[id, kept.get(id)!] as const] : [])));
   let missing = ids.filter((id) => !have.has(id));
   while (missing.length) {
-    const res = await fetch(`/api/jobs/${encodeURIComponent(jobId)}/pictures?ids=${missing.slice(0, MAX_IDS).join(",")}`, { signal });
-    if (!res.ok) throw new Error(`Couldn't load this page's pictures (HTTP ${res.status}).`);
-    const { pictures } = (await res.json()) as { pictures: Record<string, { mime: string; data: string }> };
+    const { pictures } = await loadPictures(`/api/jobs/${encodeURIComponent(jobId)}/pictures?ids=${missing.slice(0, MAX_IDS).join(",")}`, signal);
     // One answer holds as many as fit; the rest are asked for again.
     for (const [id, p] of Object.entries(pictures)) {
       const url = `data:${p.mime};base64,${p.data}`;

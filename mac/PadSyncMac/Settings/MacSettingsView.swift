@@ -13,7 +13,6 @@ struct MacSettingsView: View {
     @AppStorage("padsync.library.view") private var libraryView = "grid"
     @AppStorage("padsync.library.sort") private var librarySort = LibrarySort.recent.rawValue
     @AppStorage("padsync.books.sort") private var bookSort = "recent"
-    @AppStorage("padsync.today.open") private var todayOpen = true
     @AppStorage("padsync.mac.followIdleSeconds") private var followIdle = 5
     @AppStorage("padsync.mac.showChat") private var showChat = true
     @AppStorage("padsync.mac.copyButton") private var copyButton = false
@@ -31,7 +30,7 @@ struct MacSettingsView: View {
     static let settings: [String: [String]] = [
         "account": ["Sync", "Manage devices", "Sync recovery"],
         "appearance": ["Theme"],
-        "library": ["Library layout", "Sort notebooks", "Sort books", "Expand today’s session"],
+        "library": ["Library layout", "Sort notebooks", "Sort books"],
         "notebook": ["Return to iPad view after", "Open new notebooks with chat", "Show Copy Page as Image in the notebook’s bar"],
         "writing": ["Touch gestures", "Lasso"],
         "ai": ["New chats", "Course pipeline", "Study record", "Account usage"],
@@ -71,7 +70,7 @@ struct MacSettingsView: View {
     static let sections: [Section] = [
         Section(id: "account", title: "Account and sync", icon: "person.crop.circle", keywords: "sign in github sign out sync now"),
         Section(id: "appearance", title: "Appearance", icon: "circle.lefthalf.filled", keywords: "theme dark light system paper"),
-        Section(id: "library", title: "Library and books", icon: "books.vertical", keywords: "grid list sort title author today session recent progress"),
+        Section(id: "library", title: "Library and books", icon: "books.vertical", keywords: "grid list sort title author recent progress"),
         Section(id: "notebook", title: "Notebook", icon: "book.closed", keywords: "follow ipad return delay scroll copy image chat panel"),
         Section(id: "writing", title: "Writing and gestures", icon: "pencil.tip", keywords: "touch lasso selection pencil actions web"),
         Section(id: "keyboard", title: "Keyboard", icon: "keyboard", keywords: "shortcut shortcuts command palette global hotkey search"),
@@ -202,8 +201,6 @@ struct MacSettingsView: View {
             row("Sort books") {
                 PadSelect(selection: $bookSort, options: [("recent", "Recently read"), ("title", "Title A–Z"), ("author", "Author A–Z"), ("progress", "Furthest read")], width: 170)
             }
-            divider
-            toggle("Expand today’s session", $todayOpen)
         case "notebook":
             row("Return to iPad view after", detail: "Scrolling here pauses following. Turning off Follow iPad keeps it off until you resume.") {
                 PadSelect(selection: $followIdle, options: [(1, "1 second"), (2, "2 seconds"), (3, "3 seconds"), (5, "5 seconds"), (10, "10 seconds"), (15, "15 seconds"), (30, "30 seconds"), (0, "Manual")], width: 140)

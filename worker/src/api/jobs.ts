@@ -201,6 +201,8 @@ export interface Job {
 export interface ClaimedJob extends Job {
   /** This run's lease: a reclaim (after the job went stale) hands out a new one, and the old run's calls are refused. */
   claimId: string;
+  /** Continue the numbering of saved pipeline steps after a reclaim. */
+  lastStep?: number;
   context: string;
   image: string | null;
   files: JobFile[];
@@ -686,13 +688,21 @@ export const jobs: Area = {
     addPictures(room: RoomContext, a: { id: string; deviceId: string; claimId?: string; pictures: RunPicture[] }) {
       const job = room.sql.exec<JobRow>("select claimed_by, claim_id, status from jobs where id = ? and kind = 'pipeline'", a.id).toArray()[0];
       if (!job || job.claimed_by !== a.deviceId || job.claim_id !== a.claimId || job.status !== "running") return null;
-      let size = room.sql.exec<{ n: number }>("select coalesce(sum(size),0) n from pipeline_pictures where job_id=?", a.id).toArray()[0].n;
-      for (const p of a.pictures) {
-        size += p.data.length;
-        if (size > MAX_RUN_PICTURE_CHARS) return null;
-        // Named by its content: the same picture sent again is the same row.
-        room.sql.exec("insert or ignore into pipeline_pictures values(?,?,?,?,?)", a.id, p.id, p.mime, p.data, p.data.length);
-      }
+      // A reply can be lost after the whole batch was saved. Charge only new
+      // content, and check the whole batch before writing any of it.
+      const fresh = new Map<string, RunPicture>();
+      for (const p of a.pictures) if (!fresh.has(p.id)) fresh.set(p.id, p);
+      const existing = room.sql.exec<{ id: string }>(
+        "select id from pipeline_pictures where job_id=? and id in (select value from json_each(?))",
+        a.id, JSON.stringify([...fresh.keys()])).toArray();
+      for (const row of existing) fresh.delete(row.id);
+      if (!fresh.size) return { ok: true };
+      const size = room.sql.exec<{ n: number }>("select coalesce(sum(size),0) n from pipeline_pictures where job_id=?", a.id).toArray()[0].n;
+      if ([...fresh.values()].reduce((n, p) => n + p.data.length, size) > MAX_RUN_PICTURE_CHARS) return null;
+      room.transaction(() => {
+        for (const p of fresh.values())
+          room.sql.exec("insert into pipeline_pictures values(?,?,?,?,?)", a.id, p.id, p.mime, p.data, p.data.length);
+      });
       return { ok: true };
     },
     /** The app's half: as many of the asked-for pictures as fit one answer; it asks again for the rest. */
@@ -891,7 +901,21 @@ export const jobs: Area = {
       // A chat turn's files live once, in chat_files (worker/src/api/chat.ts createTurn).
       const job: ClaimedJob = { ...toJob(r), claimId, context: r.context ?? "", image: r.image ?? null, files: parse(r.files ?? (r.kind === "chat" ? r.chat_files : null), []) };
       // A course pipeline step may lead sub-agents too (bridge/pipeline.ts recipes).
-      if (r.kind === "pipeline") return { ...job, subagents: subagentPrefs(room) };
+      if (r.kind === "pipeline") {
+        if (pick.status === "running") {
+          // Step cards and their call artifacts travel separately. Either can
+          // arrive before the Mac sleeps, so preserve both sets of ids.
+          job.lastStep = room.sql.exec<{ n: number }>(
+            `select coalesce(max(n),0) n from (
+              select cast(substr(id,2) as integer) n from job_subtasks where job_id=? and id glob 'a[0-9]*'
+              union all
+              select cast(substr(key,7) as integer) n from pipeline_artifacts where job_id=? and key glob 'call/a[0-9]*'
+            )`, r.id, r.id).toArray()[0].n;
+          room.sql.exec(`update job_subtasks set data=json_set(data,'$.status','cancelled','$.endedAt',?), updated_at=?
+            where job_id=? and json_extract(data,'$.status') in ('queued','running')`, now, now, r.id);
+        }
+        return { ...job, subagents: subagentPrefs(room) };
+      }
       if (r.kind !== "chat" || !r.thread_id) return job;
       // A chat turn also carries the thread's agent session and its earlier answers.
       const thread = room.sql.exec<{ agent: string; agent_session: string | null }>("select agent, agent_session from chat_threads where id = ?", r.thread_id).toArray()[0];

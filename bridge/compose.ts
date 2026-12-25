@@ -6,7 +6,7 @@
 // its inputs, so a week renders again without the model. Erasable TypeScript only (see lib.ts).
 
 import { createHash } from "node:crypto";
-import { practiceBrief, practiceChoice, type PracticeBrief } from "./code-practice.ts";
+import { activityBrief, practiceBrief, practiceChoice, type ActivityBrief, type PracticeBrief } from "./code-practice.ts";
 import { basename, join } from "node:path";
 import type { TeachingMode } from "./course-workflow.ts";
 import type { InkRun } from "./handwriting.ts";
@@ -62,6 +62,7 @@ export interface WriteReport {
 
 export interface Composed {
   codePractice?: PracticeBrief;
+  activity?: ActivityBrief;
   lessonOnly?: string;
   /** Display headings inside this stable notebook anchor, in the lecture writer's order. */
   readings?: Reading[];
@@ -253,6 +254,7 @@ export function composePrompt(file: string, mode?: TeachingMode, summary=false, 
     "Page format",
     PAGE_FORMAT,
     practiceChoice,
+    'For non-coding skills where interaction materially helps, add "activity":{"reason":"specific offline exercise and useful feedback","cite":["s1"]} to each relevant section. Combine related steps in the same exercise. Omit activities when reading or recall is enough. Never request both formats for one section.',
     "Optional fields include recall and the order of supplied problems. The Overview shows preview, prequestion.q and watch before class. Keep the hidden answer out of the visible fields and heading. Overview and recall require direct source support.",
     ...(lecture ? [] : ["For update return only new blocks and recall. The app retains existing paragraphs."]),
     ...(summary ? ['Include a top-level "week" object with summary, why and oneIdea, each {"text":"…","cite":["C1"]}. Cite concept IDs with previews only. Summarize only what those previews say.'] : []),
@@ -447,10 +449,11 @@ export function checkComposed(raw: unknown, concept: string, ev: Evidence, dropp
   const preQ = questionText(pre.q, 400);
   const preA = said({ text: pre.a, cite: pre.cite, uncertain:pre.uncertain });
   const brief = practiceBrief(r.codePractice, ev.ids);
+  const activity = activityBrief(r.activity, ev.ids);
   const lessonOnly = text(r.lessonOnly, 300);
   return {
     concept, body, recall, problems,
-    ...(brief ? { codePractice: brief } : lessonOnly ? { lessonOnly } : {}),
+    ...(brief ? { codePractice: brief } : activity ? { activity } : lessonOnly ? { lessonOnly } : {}),
     ...(Object.keys(hints).length ? { hints } : {}),
     ...(preview ? { preview } : {}),
     ...(preQ && preA ? { prequestion: { q: preQ, ...preA } } : {}),
@@ -704,6 +707,7 @@ function updateSection(ev: Evidence, prior: SavedSection, stamps: Record<string,
   if (old.prequestion?.cite.every(stable)) keep.prequestion = old.prequestion;
   if (old.watch?.cite.every(stable)) keep.watch = old.watch;
   if (old.codePractice?.cite.every(stable)) keep.codePractice = old.codePractice;
+  if (old.activity?.cite.every(stable)) keep.activity = old.activity;
   const guesses = old.guesses?.filter(g => g.cite.every(stable));
   if (guesses?.length) keep.guesses = guesses;
   if (old.parts) keep.parts = old.parts;
@@ -744,7 +748,8 @@ export function appendBlocks(keep: Composed | undefined, fresh: Composed): Compo
   const lacks = [...new Set([...(keep.report?.lacks ?? []), ...(fresh.report?.lacks ?? [])])];
   const [prequestion, ...guesses] = spread(asked.filter((g, i) => asked.findIndex(x => x.q === g.q) === i), 3);
   return { concept: keep.concept, body: [...keep.body, ...fresh.body], problems: keep.problems.filter(id => !shown.has(id)),
-    ...(fresh.codePractice || keep.codePractice ? { codePractice: fresh.codePractice ?? keep.codePractice } : {}),
+    ...(fresh.codePractice || keep.codePractice ? { codePractice: fresh.codePractice ?? keep.codePractice }
+      : fresh.activity || keep.activity ? { activity: fresh.activity ?? keep.activity } : {}),
     recall: [...keep.recall, ...fresh.recall],
     ...(keep.hints || fresh.hints ? { hints: { ...keep.hints, ...fresh.hints } } : {}),
     ...(report ? { report: { ...report, ...(lacks.length ? { lacks } : {}) } } : {}),
@@ -857,8 +862,12 @@ async function packPages(o: Pages, tasks: { ev: Evidence }[], slides?: (readonly
 
 type Check = { agent: AgentTask; cacheDir: string; teaching?: TeachingMode; reviewer?: string; inspect?: Inspect; label: string; warnings: string[]; progress: (s: string) => void };
 
-/** The independent check of these claims, into `verdicts`; returns the keys it couldn't look at (rejected too). */
-async function reviewAll(o: Check, label: string, review: Claim[], byId: Map<string,PageUnit>, verdicts: Map<string,string>) {
+/**
+ * The independent check of these claims, into `verdicts`; returns the keys it couldn't look at. New
+ * writing nobody could check is withheld with the rejected. `saved` text was on the page already, so
+ * a reviewer that is out of usage doesn't take it away.
+ */
+async function reviewAll(o: Check, label: string, review: Claim[], byId: Map<string,PageUnit>, verdicts: Map<string,string>, saved: (c: Claim) => boolean = () => false) {
   const unread: string[] = [];
   const visuals = new Map([...byId.values()].filter(u=>u.visual).map(u=>[imageName(u),u]));
   // A missing or unsupported image should not take down text-only checks.
@@ -871,11 +880,11 @@ async function reviewAll(o: Check, label: string, review: Claim[], byId: Map<str
       for (const [key,why] of checked) verdicts.set(key,why);
     } catch (e) {
       if (!o.teaching) throw e;
-      for (const c of batch) {
-        verdicts.set(c.key,"Independent review unavailable.");
-        unread.push(c.key);
-      }
-      o.warnings.push(o.label+": omitted flagged claims because review failed ("+(e as Error).message+")");
+      const fresh = batch.filter(c => !saved(c)), kept = batch.length - fresh.length;
+      for (const c of fresh) verdicts.set(c.key,"Independent review unavailable.");
+      unread.push(...batch.map(c => c.key));
+      if (fresh.length) o.warnings.push(o.label+": omitted flagged claims because review failed ("+(e as Error).message+")");
+      if (kept) o.warnings.push(`${o.label}: left ${kept} saved explanation${kept === 1 ? "" : "s"} as ${kept === 1 ? "it was" : "they were"}, to check on the next run, because review failed (${(e as Error).message})`);
     }
   }
   return unread;
@@ -1590,9 +1599,9 @@ export async function writeWeek(o: {
       if(review.length) o.progress(`${o.label}: checking ${review.length} written claims ${checks}`);
       const label = `${o.label}: check ${review.length} written claim${review.length === 1 ? "" : "s"} ${checks}`;
       try {
-        if (review.length) {
-          for (const key of await reviewAll(o, label, review, byId, verdicts)) incomplete.add(key.split("/")[0]);
-        }
+        const unread = review.length ? await reviewAll(o, label, review, byId, verdicts, c => recheck.has(c.key.split("/")[0])) : [];
+        for (const key of unread) incomplete.add(key.split("/")[0]);
+        const withheld = unread.filter(key => verdicts.has(key)).length, kept = unread.length - withheld;
         // Weekly summaries cite stable topics, while review keys address individual headings.
         const unsupported = new Set(pending.flatMap(job=>job.readings.flatMap(r=>
           verdicts.has(r.concept+"/preview") ? r.topics : [])));
@@ -1613,11 +1622,14 @@ export async function writeWeek(o: {
             if (c) (c.report ??= { uncited: [], rejected: [] }).rejected.push(item);
           }
         }
-        const n = applyVerdict(toCheck, weekFresh ? week : {}, new Set(verdicts.keys()));
-        if (n) o.warnings.push(`${o.label}: ${n} written claim${n === 1 ? "" : "s"} failed the check ${checks} and ${n === 1 ? "was" : "were"} left out`);
-        o.outcome?.(label, verdicts.size
-          ? [`**Rejected** ${verdicts.size} of ${claims.length} claim${claims.length === 1 ? "" : "s"}; they are left out of the pages:`, ...[...verdicts].map(([key, why]) => `- **${key.split("/")[0]}** “${(textOf.get(key) ?? "").replace(/\s+/g, " ").slice(0, 160)}” — ${why}`)].join("\n")
-          : `**Passed** all ${review.length} claim${review.length === 1 ? "" : "s"} checked ${checks}.`);
+        const failed = verdicts.size > withheld;
+        const n = applyVerdict(toCheck, weekFresh ? week : {}, new Set(verdicts.keys())) - withheld;
+        if (failed && n > 0) o.warnings.push(`${o.label}: ${n} written claim${n === 1 ? "" : "s"} failed the check ${checks} and ${n === 1 ? "was" : "were"} left out`);
+        o.outcome?.(label, [
+          ...(verdicts.size ? [`**Rejected** ${verdicts.size} of ${claims.length} claim${claims.length === 1 ? "" : "s"}; they are left out of the pages:`, ...[...verdicts].map(([key, why]) => `- **${key.split("/")[0]}** “${(textOf.get(key) ?? "").replace(/\s+/g, " ").slice(0, 160)}” — ${why}`)] : []),
+          ...(kept ? [`**Not checked** ${kept} saved claim${kept === 1 ? "" : "s"}. The page keeps the saved text, and the next run checks it.`] : []),
+          ...(verdicts.size || kept ? [] : [`**Passed** all ${review.length} claim${review.length === 1 ? "" : "s"} checked ${checks}.`]),
+        ].join("\n"));
       } catch (e) {
         // Unchecked writing isn't shown or cached: the sources are shown as they are instead.
         o.warnings.push(`${o.label}: the written material couldn't be checked (${(e as Error).message}), so it is left out this time`);
@@ -1699,6 +1711,7 @@ function blockLine(c: Composed) {
   const parts = ([["show", "shown"], ["say", "said"], ["compare", "compared"], ["pitfall", "pitfall"], ["example", "worked example"]] as const)
     .filter(([t]) => n(t)).map(([t, l]) => `${n(t)} ${l}`);
   const decision = c.codePractice ? " · Code practice requested — " + c.codePractice.reason
+    : c.activity ? " · Interactive activity requested — " + c.activity.reason
     : c.lessonOnly ? " · Lesson only — " + c.lessonOnly : "";
   return `${parts.join(", ") || "no blocks"} · ${c.recall.length} recall` + decision;
 }

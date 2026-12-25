@@ -228,13 +228,17 @@ export async function deleteWeeklyPage(courseId: string, notebook: NotebookEntit
   });
 }
 
+// A refresh marks even an empty section it soft-deletes. An offline device can still
+// send annotations to that id. A section the learner deleted has no such marker.
+export const retainedSection = (s: SectionEntity) => !s.deleted || !!s.data.orphaned;
+
 async function courseSections(courseId: string) {
   const nbs = await courseNotebooks(courseId);
   const rows = (await Promise.all(nbs.map((nb) => db.entities.where("[notebookId+kind]").equals([nb.id, "section"]).toArray()))).flat() as SectionEntity[];
   // In the library's order of things: by notebook, then page order.
   const titles = new Map(nbs.map((n) => [n.id, n.data.title]));
-  const live = rows.filter((s) => !s.deleted).sort((a, b) => (titles.get(a.notebookId) ?? "").localeCompare(titles.get(b.notebookId) ?? "") || a.notebookId.localeCompare(b.notebookId) || a.data.order - b.data.order);
-  return { nbs, sections: live };
+  const sections = rows.filter(retainedSection).sort((a, b) => (titles.get(a.notebookId) ?? "").localeCompare(titles.get(b.notebookId) ?? "") || a.notebookId.localeCompare(b.notebookId) || a.data.order - b.data.order);
+  return { nbs, sections };
 }
 
 // ── Provenance ───────────────────────────────────────────────────────────────────────────────
@@ -341,18 +345,23 @@ export async function orphans(courseId: string): Promise<Orphan[]> {
   const { nbs, sections } = await courseSections(courseId);
   const titles = new Map(nbs.map((n) => [n.id, n.data.title]));
   const list = sections.filter((s) => s.data.orphaned);
-  return Promise.all(list.map(async (section) => {
+  const tray = await Promise.all(list.map(async (section) => {
     return { section, notebookTitle: titles.get(section.notebookId) ?? "Notebook", ink: await pageCount(section.id, ["stroke", "textbox", "image"]) };
   }));
+  // Empty removals stay out of the tray unless a live annotation arrives later.
+  return tray.filter(({ section, ink }) => !section.deleted || ink > 0);
 }
 
-/** Puts an orphaned section back in its notebook (empty page, ink as it was). */
+/** Puts the original section back in its notebook, with all its annotations. */
 export async function restoreOrphan(section: SectionEntity) {
-  const row = (await db.entities.get(section.id)) as SectionEntity | undefined;
-  if (!row) return;
-  const { orphaned: _gone, ...data } = row.data;
-  void _gone;
-  await putEntities([{ ...row, data }]);
+  await db.transaction("rw", db.entities, db.revisions, async () => {
+    const row = (await db.entities.get(section.id)) as SectionEntity | undefined;
+    if (!row?.data.orphaned || row.hlc !== section.hlc) return;
+    if (row.deleted && !await pageCount(row.id, ["stroke", "textbox", "image"])) return;
+    const { orphaned: _gone, ...data } = row.data;
+    void _gone;
+    await putEntities([{ ...row, deleted: 0, data }]);
+  });
 }
 
 // ── Asking the Mac ───────────────────────────────────────────────────────────────────────────

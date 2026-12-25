@@ -103,7 +103,10 @@ can block processing. Assisted mode produces a plan to approve in Sources.
 
 For a single run, **Process selected files → Choose files** works like the
 desktop’s direct file action. Choose up to 1,000 synced files, including
-previously processed ones. The choice can override a scheduled week filter.
+previously processed ones. The phone leaves textbooks and supplementary
+files out of both lists. The desktop checks their use again when it prepares
+a selection, since you can change a file’s use without changing its contents.
+The choice can override a scheduled week filter.
 The desktop still checks holds, page ranges, duplicate handling and the
 lecture group. It stops the request if any selected version is missing,
 changed or blocked. Existing course evidence can still inform page writing.
@@ -164,13 +167,15 @@ names and page ranges. Previously processed files appear under **Read again**.
 
 Choose **Overview** independently. **Lesson** selects or clears both of its
 children. **Notebooks** updates the written pages. **Activities** lets the AI
-add a coding exercise or interactive practice. Clearing **Activities** keeps
-the exercises on sections that remain in the notebook.
+choose how much coding or interactive practice a week needs. It can propose
+activities for several sections, just one, or none. Related tasks in the same
+section share a multi-step exercise. Clearing **Activities** keeps the exercises
+on sections that remain in the notebook.
 
-For a new exercise on an existing Lesson, leave only **Activities** checked.
+To update practice on an existing Lesson, leave only **Activities** checked.
 Choose a saved Lesson if several weeks are in scope, then click **Update
 Activities**. You can do this with no files selected, even in Saver or Assisted
-mode. Review the change before applying it. The Overview, notebook text,
+mode. Review the proposed activities together before applying them. The Overview, notebook text,
 annotations, cards and file reading status stay as they were. If you have no
 published Lesson for that week, select **Notebooks** to make one first.
 
@@ -711,6 +716,8 @@ with the next enabled choice. Image calls skip Antigravity. With no eligible cho
 even if the list is empty, the job waits for the earliest known reset or retries after
 five minutes for an unknown reset. You can cancel while it waits. Completed model calls
 are checkpointed on the Mac until delivery so the same bridge can resume a reclaimed job.
+The bridge counts a call just before launch. If it stops mid-call, the reserved call still
+counts toward the limit on restart. Raise the limit in **Direct** to allow another attempt.
 
 ## Reading live progress
 
@@ -975,10 +982,13 @@ Each finished lecture is saved on its own, even when another call in the week fa
 to some weeks doesn't write from another week's pages, even those filed under one of its topics. That
 page's own week teaches it.
 
-The writer receives printed result numbers from readable slides. The Lesson also
-shows these labels with the cited source when the writer omits them, including on
-a rebuild of saved writing. The bridge skips OCR text and protected sources when
-extracting numbers.
+The writer receives printed result numbers from readable slides. When the writer
+omits a number, the Lesson adds it with the cited source, including on a rebuild
+of saved writing. Several blocks can cite the same slide. `resultPlaces` in
+`bridge/pages.ts` compares their words with the printed statement and puts the
+number on the closest one. It adds nothing when a block already opens with that
+number, or when no block seems to state the result. The bridge skips OCR text and
+protected sources when extracting numbers.
 
 The weekly summary draws on the assembled previews and asks for a task from each lecture. Other material can share
 a call across up to seven concepts within the evidence budget. A single fresh
@@ -1046,7 +1056,9 @@ batch outside the lecture path can include the summary in the same call.
    separately from required image checks so a text-only reviewer can check
    the maths. Image checks then go to the planner's model, or the writer's if the
    planner can't read images either. A batch with reasoning requires an explicit verdict for every key.
-   A failed check withholds that batch and leaves it eligible for retry. A rejected
+   If the check can't run, the bridge withholds new writing in that batch and
+   retries on the next run. Text from a saved lecture stays on the page until
+   a check rejects it. A rejected
    preview removes summaries that depend on it. Source-faithful requires a
    completed independent check for every new claim. Citation matches alone
    cannot establish correctness.
@@ -1170,8 +1182,10 @@ A week's pictures come to several megabytes, more than the 2 MB one result can c
 **travel apart from the page** (`bridge/pictures.ts`). The page names each picture by its content
 (`src="#picture-…"`). The bridge sends it once to `/api/bridge/jobs/:id/pictures`, and the app puts
 it back through `/api/jobs/:id/pictures` (`src/lib/run-pictures.ts`) before the page is previewed
-or saved. The notebook then holds every picture itself, offline too. If one can't be had, the page
-isn't saved without it: the job reports it and can be tried again.
+or saved. The notebook then holds every picture itself, offline too. A page waits for all its
+pictures. If the connection drops while the app collects a finished run, the result stays
+in **Review** in Sources. Reopen the review once online to apply it without another model run.
+If the pictures have expired, render the week again.
 
 A picture in sight is a JPEG up to 1,100 pixels wide, because the page's printed PDF can keep a
 JPEG as it is. One that starts in a drop-down is a smaller WebP. A section over 2 MB continues in
@@ -1260,7 +1274,8 @@ The submitting client reconciles final results with notebooks published from
 checked snapshots. Holds and manual review can leave new pages pending.
 Calculate impact before modifying existing work.
 
-On the Mac, **Preview changes** opens **Review**. Choose a proposed page to
+On the Mac, **Preview changes** in **Sources** or **AI activity** opens the review, and
+applying or discarding the last proposal returns to **Sources**. Choose a proposed page to
 read it and expand **Section details** for the individual changes. The panel
 calls out sections leaving the page and files that failed. **Apply proposal**
 applies the whole proposal, including pages you are not viewing. If the impact
@@ -1272,7 +1287,10 @@ discarding use the saved result and cost no AI tokens.
   Replace print, title, sources and solution while retaining section id,
   pad and ink. Add sections for new concepts. A removed concept goes to the
   orphan tray if its section has live strokes, text boxes, pictures or pad blocks.
-  It can return if reintroduced. Soft-delete empty sections. Personal pages
+  Soft-delete empty sections with the same `orphaned` marker. If the first
+  stroke arrives later from an offline device, the section appears in the tray.
+  When a concept returns, reuse its section id even if that stroke is still
+  offline. Sections deleted by hand stay deleted. Personal pages
   follow their surviving neighbours or move to the end if their neighbour leaves.
 - **Sources.** Mark successes processed unless a newer scan supersedes them.
   Record failure reasons for **Process** retries. Expand a filename in Sources
@@ -1314,11 +1332,11 @@ On the Mac, open the course's **Sources**. The SwiftUI workspace keeps model out
 above a resizable original and page preview. **Auto** follows citations. **Compare**
 shows the published version alongside the new one. **Run log** lists calls in sequence.
 **Direct** changes instructions and the current call and token limits. Use **Create page** for a
-new brief, **Actions** for section edits and **Review** to check the impact before
-applying a proposal. **Topics** includes study priorities, exports and the orphan tray.
+new brief, **Actions** for section edits and **Preview changes** to check the impact before
+applying a proposal. **Topics**, in **Study**, includes study priorities, exports and the orphan tray.
 **Study** offers diagnostics, practice, exam setup, printable workbooks, reference sheets
 and offline notebook PDF downloads. **Settings** controls future runs, publication and daily scheduling.
-Choose **Tools** to open Topics, the inspector, the run log or settings.
+The gear beside the tabs opens the course settings. The **⋯** in **AI activity** opens the inspector and the run log.
 Return to **Sources** to add files, scan the course folder or process the selection.
 Open a larger preview by clicking a file name.
 
@@ -1342,8 +1360,9 @@ The **Plan** tab shows the call sequence. Its defaults apply to future jobs star
 Mac or browser profile. For multiple weeks, AI planning adds a call to order the available weeks
 using study evidence. The planner's reasoning stays in the run history. Only instructions you
 entered reach the writer as feedback. Planning skips the plain first pass. A bad plan
-falls back to deadline order. The planner may request an additional interactive activity for a week. Each activity
-adds a writing call and a review call. Overview and Lesson keep their citation checks. Use the **Check claims** exception to choose a separate reviewer. The call
+falls back to deadline order. The planner can request additional exercises that
+connect topics on an interactive page for the week. Each new activity set on
+a Lesson section adds a writing call and a review call. Overview and Lesson keep their citation checks. Use the **Check claims** exception to choose a separate reviewer. The call
 limit counts top-level model invocations per job, including fallback attempts. Reaching
 it waits for an increase in **Controls**. Zero removes the limit. A follow-up job has its
 own allowance.
@@ -1390,16 +1409,20 @@ With **Notebooks** and **Activities** enabled, the AI decides whether a Lesson c
 For example, learning to filter a log can call for a short exercise. Reading an example
 of how a log works can stay in the Lesson. This choice also works for a single week.
 In **AI activity**, look for the reason in the writing step and the separate check of the tests.
-For an older Lesson, run **Activities** alone to get a fresh exercise.
-`bridge/lesson-activities.ts` uses excerpts of the published sections and sends
-the exercise for review. The result names the target section and its version.
-A change to that section invalidates the result. Publishing updates just its
-activity. This also works alongside **Overview** for weeks with saved Lessons.
+For an older Lesson, run **Activities** alone to get a fresh assessment.
+`bridge/lesson-activities.ts` gives the AI excerpts from across the week.
+It checks each proposed exercise separately. The proposal lists all the
+sections with checked exercises and records their versions. A change to any
+of those sections invalidates the proposal. Publishing only updates their
+activities. If no new exercises would help, the run explains why and leaves
+the Lesson alone. This also works alongside **Overview** for saved Lessons.
 
-The writer cites the relevant sources. `bridge/code-practice.ts` takes the first supported
-request for the week, asks for questions and test cases and has a reviewer trace them.
-It reuses an approved set for unchanged inputs. If the review fails, the Lesson can still
-publish with a warning. The bridge stores question data with the Lesson section. It never
+The writer cites the relevant sources. For each supported coding request,
+`bridge/code-practice.ts` asks for questions and test cases and has a reviewer
+trace them. Interactive exercises go through the same offline checks as a
+custom page. Regular notebook runs can reuse approved activities for unchanged
+inputs. If a replacement fails review, the previous activity stays on the
+retained section and the other exercises can still publish. The bridge never
 runs a submission or a course file.
 
 Open **Code practice** on the course. A first exercise can ask you to predict output,
@@ -1487,7 +1510,9 @@ in progress as *<step>: problem reported: …*.
   by label. Use unique labels per run, such as `Week 5: write C5.1, C5.2`
   and `Read the maths again, to compare: L09.pdf, pages 3, 4`.
 - **Store.** `POST /api/bridge/jobs/:id/steps` writes to `job_subtasks`
-  alongside chat helper cards. Finished runs retain steps for 30 days.
+  alongside chat helper cards. On reclaim, the Worker marks interrupted calls as cancelled
+  and the bridge continues numbering after the last saved step. Finished runs retain steps
+  for 30 days.
 - **Refresh.** For non-chat updates, claims, progress lines and cancellations,
   `jobHint` in `worker/src/api/jobs.ts` sends `{t: "job", jobId}` over the
   sync socket. Chat uses `{t: "chat"}`. `PipelineRun.tsx` coalesces hints for

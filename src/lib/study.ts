@@ -3,7 +3,7 @@ import { taskModel } from "./task-models";
 import { newEntity, putEntities } from "./store";
 import type { BundleFile } from "./context";
 import { onShelf } from "./reading";
-import { STUDY_PHASES, conceptOf, emptyStudy, open, phaseOf, studyFile, type StudyExtras } from "./study-file";
+import { STUDY_PHASES, conceptOf, emptyStudy, noteGap, open, phaseOf, reopenGap, sameWords, studyFile, type StudyExtras } from "./study-file";
 import type { FolderEntity, NotebookEntity, SectionEntity, StudyData, StudyEntity, StudyPhase } from "./types";
 import { reconcileFollowUps } from "./follow-up-schedule";
 
@@ -106,6 +106,8 @@ export interface StudyUpdate {
   answered?: string[];
   gaps?: { text: string; misconception?: boolean }[];
   resolved?: string[];
+  /** Closed gaps they got wrong again (resolvedGaps in record.json). */
+  recurred?: string[];
   satisfied?: boolean | null;
   interpretation?: string | null;
   summary?: string;
@@ -119,6 +121,7 @@ export const RECORD_PROMPT = [
   '  "answered": ["ids of open questions this conversation answered, e.g. q2"],',
   '  "gaps": [{ "text": "something they couldn\'t explain, left out, or got wrong", "misconception": true }],',
   '  "resolved": ["ids of open gaps they have now explained correctly, e.g. g1"],',
+  '  "recurred": ["ids from resolvedGaps they still got wrong by the end of this conversation, e.g. g3, however they put it; don\'t list it under gaps too"],',
   '  "satisfied": true or false (could they explain it: key ideas named, no open misconception, one problem attempted) or null if the conversation didn\'t get that far,',
   '  "interpretation": "which explanation clicked for them (e.g. the picture of the partition, the lecturer\'s example), or null",',
   '  "summary": "at most 4 sentences: what this student now understands about the concept and what they still don\'t, written to the next study partner",',
@@ -241,6 +244,8 @@ export async function sendRecordJob(course: FolderEntity, section: SectionEntity
     tree: (course.data.course?.concepts ?? []).map((c) => `${c.id} ${c.label}`),
     openQuestions: open(d.questions).map((q) => ({ id: q.id, text: q.text })),
     openGaps: open(d.gaps).map((g) => ({ id: g.id, text: g.text, misconception: !!g.misconception })),
+    // The latest closed ones, so one that comes back in other words opens again instead of a second beside it.
+    resolvedGaps: d.gaps.filter((g) => g.closedAt).sort((a, b) => b.closedAt! - a.closedAt!).slice(0, 12).map((g) => ({ id: g.id, text: g.text })),
     summary: d.summary ?? null,
   };
   const model = taskModel("studyRecord");
@@ -323,6 +328,7 @@ export function parseUpdate(text: string): StudyUpdate {
       return t ? [{ text: t, ...((g as { misconception?: unknown })?.misconception === true ? { misconception: true } : {}) }] : [];
     }).slice(0, 20),
     resolved: strs(raw.resolved, 20),
+    recurred: strs(raw.recurred, 20),
     satisfied: typeof raw.satisfied === "boolean" ? raw.satisfied : null,
     interpretation: str(raw.interpretation, 200) ?? null,
     summary: str(raw.summary, 900),
@@ -331,10 +337,9 @@ export function parseUpdate(text: string): StudyUpdate {
   };
 }
 
-const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 const nextId = (prefix: string, xs: { id: string }[]) => `${prefix}${Math.max(0, ...xs.map((x) => Number(x.id.slice(1)) || 0)) + 1}`;
 
-/** The record after one conversation: new questions and gaps added (no repeats), answered and resolved ones closed. */
+/** The record after one conversation: new questions and gaps added (no repeats), answered and resolved ones closed, ones that came back open again. */
 export function mergeUpdate(d: StudyData, u: StudyUpdate, phase: StudyPhase, turns: StudyJob["turns"], now: number): StudyData {
   const out = structuredClone(d);
   if (out.recorded.some((id) => turns.some((t) => t.jobId === id))) return out; // already applied
@@ -342,18 +347,20 @@ export function mergeUpdate(d: StudyData, u: StudyUpdate, phase: StudyPhase, tur
     const q = out.questions.find((x) => x.id === id && !x.closedAt);
     if (q) q.closedAt = now;
   }
+  const settled = new Set(u.resolved);
   for (const id of u.resolved ?? []) {
     const g = out.gaps.find((x) => x.id === id && !x.closedAt);
     if (g) g.closedAt = now;
   }
+  for (const id of u.recurred ?? []) {
+    const g = out.gaps.find((x) => x.id === id && x.closedAt && !settled.has(id));
+    if (g) reopenGap(g, now);
+  }
   for (const text of u.questions ?? []) {
-    if (out.questions.some((q) => norm(q.text) === norm(text))) continue;
+    if (out.questions.some((q) => sameWords(q.text) === sameWords(text))) continue;
     out.questions.push({ id: nextId("q", out.questions), text, at: now, phase });
   }
-  for (const g of u.gaps ?? []) {
-    if (out.gaps.some((x) => !x.closedAt && norm(x.text) === norm(g.text))) continue;
-    out.gaps.push({ id: nextId("g", out.gaps), text: g.text, at: now, ...(g.misconception ? { misconception: true } : {}) });
-  }
+  for (const g of u.gaps ?? []) noteGap(out.gaps, g, () => nextId("g", out.gaps), now, settled);
   if (u.satisfied !== null && u.satisfied !== undefined && phase !== "survey") out.satisfied = { ...out.satisfied, ai: u.satisfied, aiAt: now };
   if (u.interpretation) out.interpretation = u.interpretation;
   if (u.summary) out.summary = u.summary;
