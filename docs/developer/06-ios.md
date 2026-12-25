@@ -39,7 +39,7 @@ through **one route**, `AppModel.route`: `padsync://notebook/<id>?section=…&of
 | `PadSync/Jobs/` | The signed-in job list, new course requests, progress, recovery and cancellation. |
 | `PadSync/Capture/` | The iPhone's camera and voice capture to a notebook page. |
 | `PadSync/Chat/` | Prompts' outbox and client, the reply viewer, citations. |
-| `PadSync/Render/` | Printed pages: `PrintedContent` (which layout a page draws), `ArtifactView` (an artifact as tiles), `PageMaker` (lays out an HTML page no device has laid out yet) on `PageRenderer` (the part it shares with the Mac's `ArtifactMaker`), `NativePageLayout` (this device's own layout of any other page with no artifact yet), `PageActionsView` (its tap regions); and `RichText`, the flow renderer: Markdown with maths for card faces, replies and solutions. |
+| `PadSync/Render/` | Printed pages: `PrintedContent` (which layout a page draws), `ArtifactView` (an artifact as tiles), `PageMaker` (lays out an HTML page no device has laid out yet) on `PageRenderer` (the part it shares with the Mac's `ArtifactMaker`), `NativePageLayout` (this device's own layout of any other page with no artifact yet), `PageSkeleton` (what an HTML page shows until then), `PageActionsView` (its tap regions); and `RichText`, the flow renderer: Markdown with maths for card faces, replies and solutions. |
 | `PadSync/Settings/` | Account, sync, appearance, writing, gestures, lasso, prompts, cards, reminders. |
 | `PadSync/Store/` | Recovery from legacy WebKit storage. |
 | `PadSync/Sync/` | `HTTPTransport`: PadData's requests with the app's session, and the engine and socket built on it. |
@@ -147,10 +147,17 @@ Markdown, [[KaTeX|katex]] maths, code, study blocks and HTML pages.
   scrolling. `PageActionsView` maps tap regions to controls that pass Pencil
   input through.
 - **Missing HTML page.** `Render/PageMaker.swift` lays the page out on the iPad or iPhone with the Mac's
-  renderer, so a new lesson needs no Mac and no network. Its text shows meanwhile. It makes one page at a
+  renderer, so a new lesson needs no Mac and no network. It makes one page at a
   time in a hidden web view, the page on screen first, and drops the web view after 30 idle seconds.
   The result goes to the Worker, or waits until the device is online. If another device submitted first,
   use its layout.
+- **While an HTML page is on its way.** `Render/PageSkeleton.swift` draws grey shapes where the page's
+  headings, lines, boxes and pictures will be, in the page's own column. PadModel's `PageOutline` works
+  them out from the HTML in one quick pass, along with the page's height (within about 5% on the
+  pipeline's pages), so the notebook below hardly moves when the layout comes in over them. Never show the
+  page's words in another layout first: they'd jump. Only a page that can't be laid out, or is still
+  waiting after 8 seconds, shows its bare words, in that same column. Opening a notebook also fetches its
+  other lessons' layouts ahead (`PrintedContent.warm`), so mostly the first one is waited for.
 - **Any other missing page.** `Render/NativePageLayout.swift` uses the flow renderer
   and SwiftMath. First ink fixes that revision’s layout and submits it in the same way.
 - **Offline.** Store artifacts in Application Support, outside Caches.

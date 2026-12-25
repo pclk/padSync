@@ -8,7 +8,7 @@ import { courseWarnings } from "@/lib/course-warnings";
 import { finishedPages } from "@/lib/pipeline-workspace";
 import { cancelCourseJob, clearNotices, courseKeys, currentNotices, pipelineCompletionNotice, pollCourseJobs, queueReview, startPipeline, startScan, writeValue } from "@/lib/course-jobs";
 import { processButtonLabel } from "@/components/sources/layout";
-import type { PipelineResult } from "@/lib/pipeline";
+import { applyPage, type PipelineResult } from "@/lib/pipeline";
 import { courseNotebooks, courseSources } from "@/lib/sources";
 import { createFolder, newEntity, putEntities } from "@/lib/store";
 import type { FolderEntity, SourceData } from "@/lib/types";
@@ -262,6 +262,27 @@ describe("course jobs", () => {
     expect(posted).toEqual([]);
   });
 
+  it("queues Activities on the Mac with one published week and no file reads or source plan", async () => {
+    const { id: courseId } = await makeCourse("LinAlg");
+    const keys = courseKeys(courseId);
+    writeValue(keys.workflow, { ...defaultWorkflow, mode: "assisted" });
+    const run = () => macMaterials({ courseId, action: "activities", week: 1 });
+    await expect(run()).rejects.toThrow("Publish a Lesson");
+    expect(posted).toHaveLength(0);
+    for (const week of [1, 2]) await applyPage(courseId, {
+      doc: `linalg/w0${week}/reference`, week, kind: "reference", title: "MATLAB", solutions: {},
+      html: `<section data-concept="C${week}"><p>Week ${week} vectors</p></section>`,
+    });
+    await run();
+    expect(posted[0].pipeline).toMatchObject({
+      step: "pages", weekScope: [1], weeksToRender: [1], sources: [],
+      outputs: { lesson: false, overview: false, practice: true },
+      activityLessons: [{ week: 1, sections: [{ concept: "C1", text: "Week 1 vectors" }] }],
+    });
+    expect(posted[0].pipeline?.planning).toBeUndefined();
+    await cancelCourseJob(inFlight()[0].id);
+  });
+
   it("retries the unchanged lecture files directly without including a pending book or changing the schedule", async () => {
     const folder = await makeCourse("LinAlg");
     const courseId = folder.id;
@@ -492,6 +513,33 @@ describe("course jobs", () => {
     expect(posted.at(-1)?.pipeline).toMatchObject({only:[late.id],weekScope:[1]});
     await cancelCourseJob(inFlight()[0].id);
     writeValue(courseKeys(courseId).schedule,"");
+  });
+
+  it("prices a Mac week selection separately from the course scope without editing it or starting a run", async () => {
+    const folder = await makeCourse("LinAlg");
+    const courseId = folder.id;
+    const weeks = [1, 3];
+    const concepts = weeks.map(week => ({ id: "C" + week, label: "Topic " + week, week }));
+    const sources = weeks.map(week => newEntity<"source", SourceData>("source", courseId, "", {
+      path: "Week " + week + "/Notes.txt", name: "Notes.txt", class: "readable", origin: "folder",
+      fingerprint: "f" + week, size: 4000 * week, state: "new", modifiedAt: 1, addedAt: 1, seenAt: 1,
+    }, "s" + week));
+    await putEntities([...sources, { ...folder, data: { ...folder.data, course: { code: "LinAlg", concepts } } }]);
+    const review = { courseId, action: "review" as const };
+    const weekOne = { ...review, draft: { week: 1, explicit: {} } };
+    expect(await macMaterials(weekOne)).toMatchObject({
+      inspection: { label: "All weeks", count: 2 },
+      estimateScope: { label: "Only Week 1", ids: ["s1"] },
+      presets: expect.arrayContaining([expect.objectContaining({ estimate: expect.objectContaining({ sourceTokens: 1000 }) })]),
+    });
+    await macMaterials({ courseId, action: "sourcePlan", edit: { mode: "only", week: 3 } });
+    expect(await macMaterials(weekOne)).toMatchObject({ estimateScope: { ids: [] } });
+    expect(await macMaterials({ ...review, draft: { week: 1, explicit: { s1: "f1" } } })).toMatchObject({
+      estimateScope: { label: "Only Week 1", ids: ["s1"] },
+      inspection: { label: "Only Week 3", count: 1 },
+    });
+    expect(await macMaterials(review)).toMatchObject({ inspection: { label: "Only Week 3", count: 1 } });
+    expect(posted).toEqual([]);
   });
 
   it("prices the selected files and sends the saved Mac login, model, effort and reading options", async () => {

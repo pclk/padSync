@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { activitiesOnly } from "../../bridge/course-workflow";
 import { useLiveQuery } from "dexie-react-hooks";
 import { liveCards } from "@/lib/cards";
 import { macMaterials } from "@/lib/mac-materials";
@@ -11,14 +12,14 @@ export function MacApp() {
   useEffect(() => {
     const host = window as Window & { padsyncMaterials?: typeof macMaterials };
     host.padsyncMaterials = Object.assign(macMaterials, {
-      processFiles: true, courseModels: true, courseRequests: true, courseFileSelection: true,
+      processFiles: true, courseModels: true, courseRequests: true, courseFileSelection: true, lessonActivities: true,
     });
     return () => { delete host.padsyncMaterials; };
   }, []);
   const jobs = useCourseJobs();
   useEffect(() => {
-    postToMac({ type: "courseJobs", jobs: jobs.map(({ id, courseId, kind, change, status, fraction, routing, activity }) => ({
-      id, courseId, kind, change, status, routing, activity, done: fraction?.done, total: fraction?.total, stage: fraction?.stage,
+    postToMac({ type: "courseJobs", jobs: jobs.map(({ id, courseId, kind, change, outputs, status, fraction, routing, activity }) => ({
+      id, courseId, kind, change: activitiesOnly(outputs) ? "activities" : change, status, routing, activity, done: fraction?.done, total: fraction?.total, stage: fraction?.stage,
     })) });
   }, [jobs]);
   const waiting = useLiveQuery(async () => cardsWaiting(await liveCards()), []);

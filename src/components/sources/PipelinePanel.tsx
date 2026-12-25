@@ -2,7 +2,8 @@ import { Assessment, TopicsAgain, WeekProposal } from "./WeekTopics";
 import { CourseModelPicker } from "./CourseModelPicker";
 import { CourseWorkflow } from "./CourseWorkflow";
 import { RunChecklist } from "./RunChecklist";
-import { defaultWorkflow, runOutputs, type RunOutputs } from "../../../bridge/course-workflow";
+import { weeklyPage } from "@/lib/weekly-pages";
+import { activitiesOnly, defaultWorkflow, runOutputs, type RunOutputs } from "../../../bridge/course-workflow";
 import { selectedTopics } from "@/lib/source-plan";
 import { SourceInspection, type SourceReview } from "./SourceInspection";
 import { RefreshPreview } from "./RefreshPreview";
@@ -80,27 +81,43 @@ export function PipelinePanel({ course, sources, onError, review, outputs, chang
   const videos = todo.filter((s) => s.data.class === "video").length;
   const weeks = [...new Set(concepts.map((c) => c.week).filter((w): w is number => w !== undefined))].sort((a, b) => a - b);
   const render = weeks.filter(n=>!review.scope || review.scope.includes(n));
+  const standalone = activitiesOnly(outputs);
+  const [chosenWeek, chooseWeek] = useState<number>();
+  const published = useLiveQuery(async () => (await courseNotebooks(course.id)).flatMap(n => {
+    const page = weeklyPage(n.data.doc);
+    return page?.kind === "reference" ? [page.week] : [];
+  }), [course.id]);
+  const lessonWeeks = [...new Set(published)].filter(n => !review.scope || review.scope.includes(n)).sort((a, b) => a - b);
+  const week = lessonWeeks.length === 1 ? lessonWeeks[0] : lessonWeeks.find(n => n === chosenWeek);
+  const savedLesson = !lessonWeeks.length ? <p className="text-xs text-slate-600">Select Notebooks to publish a Lesson first.</p>
+    : lessonWeeks.length === 1 ? <p className="font-medium">Week {week} Lesson</p>
+    : <select className="input w-full" aria-label="Saved Lesson" value={week ?? ""} onChange={e => chooseWeek(e.target.value === "" ? undefined : Number(e.target.value))}>
+        <option value="">Choose a saved Lesson</option>
+        {lessonWeeks.map(n => <option key={n} value={n}>Week {n} Lesson</option>)}
+      </select>;
   const busy = !!job || submitting;
   const label = workflow.mode === "assisted" ? "Plan update" : review.reprocessing && !job ? `Reprocess ${todo.length} ticked` : processButtonLabel({ todoCount: todo.length, pickedCount: picked.length ? todo.length : 0, job });
 
   return (
     <section className="mb-6 rounded-2xl border border-slate-200 bg-white" aria-label="Study pages">
       {!job && !!concepts.length && !pendingPlan && !proposal && !refresh && (
-        <RunChecklist sources={sources} review={review} outputs={outputs} change={change} pick={pick}>
-          <button className="btn btn-primary w-full justify-between" disabled={busy || !todo.length || (!outputs.lesson && !outputs.overview)}
+        <RunChecklist savedLesson={savedLesson} sources={sources} review={review} outputs={outputs} change={change} pick={pick}>
+          <button className="btn btn-primary w-full justify-between" disabled={busy || (standalone ? week == null : !todo.length || (!outputs.lesson && !outputs.overview))}
             onClick={async () => {
               setSubmitting(true);
               try {
-                const choices = runOutputs({ ...outputs, practice: review.processing.commentary && outputs.practice });
-                const ok = await start("process", { outputs: choices, ...(picked.length ? { only: picked, reusePending: true } : {}) });
+                const choices = runOutputs(outputs);
+                const ok = standalone && week != null
+                  ? await start("pages", { outputs: choices, weeksToRender: [week] })
+                  : await start("process", { outputs: choices, ...(picked.length ? { only: picked, reusePending: true } : {}) });
                 if (ok) onPicked();
               } finally { setSubmitting(false); }
             }}>
-            {submitting ? "Starting…" : !todo.length ? "Select files to start" : label}
+            {submitting ? "Starting…" : standalone ? "Update Activities" : !todo.length ? "Select files to start" : label}
             <Icon name="chevronRight" />
           </button>
           <p className="text-xs text-slate-500">
-            {workflow.mode === "assisted" ? "Review the source plan before processing." : "These choices apply to this run only."}
+            {standalone ? "Notebook text and annotations stay in place." : workflow.mode === "assisted" ? "Review the source plan before processing." : "These choices apply to this run only."}
           </p>
         </RunChecklist>
       )}

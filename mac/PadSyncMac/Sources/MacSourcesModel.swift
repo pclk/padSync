@@ -69,7 +69,7 @@ final class MacSourcesModel {
     struct ActiveJob: Equatable, Sendable {
         let id: String
         let kind: String
-        /// "revise" or "rewrite" when it changes a saved lesson.
+        /// "revise", "rewrite" or "activities" when it changes a saved lesson.
         var change: String?
         var status: String
         var progressDone: Int?
@@ -88,6 +88,7 @@ final class MacSourcesModel {
             case "assign": "Assigning source weeks"
             case "plan": "Planning source reading"
             case "process": "Processing files"
+            case "pages" where change == "activities": "Updating Activities"
             case "pages": change == "revise" ? "Revising the lesson" : change == "rewrite" ? "Rewriting the lesson" : "Updating page layout"
             default: "Working"
             }

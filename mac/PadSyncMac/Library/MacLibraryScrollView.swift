@@ -143,6 +143,8 @@ struct LibraryGridSnapshot: Equatable {
     struct NotebookItem: Equatable {
         let id: String
         let title: String
+        /// What the card says: its title, or the part its heading leaves to say.
+        let name: String
         let meta: String
         let stamp: Int64
         let isBook: Bool
@@ -158,9 +160,20 @@ struct LibraryGridSnapshot: Equatable {
         let activity: String?
     }
 
+    /// Notebooks under one heading, in the order `notebooks` has them.
+    struct Group: Equatable {
+        /// "notebooks", or a teaching week's.
+        let key: String
+        let label: String
+        let topic: String
+        let count: Int
+        var isWeek: Bool { key != "notebooks" }
+    }
+
     let courses: [FolderItem]
     let plainFolders: [FolderItem]
     let notebooks: [NotebookItem]
+    let groups: [Group]
     let order: [String]
     let isListView: Bool
     let showEmptyState: Bool
@@ -175,8 +188,8 @@ struct LibraryGridSnapshot: Equatable {
     let bottomPadding: CGFloat
     let folderID: String
     let isPlainFolder: Bool
-    let hasNewNotebook: Bool
 
+    var byWeek: Bool { groups.contains(where: \.isWeek) }
     /// A course's Overview starts at the same edge as its tabs and title.
     var isCourse: Bool { !folderID.isEmpty && !isPlainFolder }
 }
@@ -449,7 +462,7 @@ final class MacLibraryScrollContainer: NSView {
         guard w > 0 else { return }
 
         // Position header sibling only while onscreen; hide completely once scrolled past!
-        let headerOffscreen = scrollY >= lastHeaderH + 4
+        let headerOffscreen = lastHeaderH <= 0 || scrollY >= lastHeaderH + 4
         if headerHost.isHidden != headerOffscreen {
             headerHost.isHidden = headerOffscreen
         }
@@ -556,6 +569,9 @@ final class LibraryDocumentView: NSView, NSDraggingSource {
         let itemHeight: CGFloat
         let spacing: CGFloat
         let contentX: CGFloat
+        /// Notebooks only: what the week is about, and where the group starts among all of them.
+        var topic = ""
+        var first = 0
         var rowStride: CGFloat { itemHeight + spacing }
         var rowCount: Int { count == 0 ? 0 : (count + cols - 1) / cols }
         var endY: CGFloat {
@@ -596,11 +612,15 @@ final class LibraryDocumentView: NSView, NSDraggingSource {
 
     private var coursesLayout: GridSectionLayout?
     private var foldersLayout: GridSectionLayout?
-    private var notebooksLayout: GridSectionLayout?
+    /// The notebooks: one group, or one for each teaching week.
+    private var notebookLayouts: [GridSectionLayout] = []
 
     private var listOriginY: CGFloat = 0
     private var listRowHeight: CGFloat = 48
     private var listTotalRows: Int = 0
+    /// Where each row starts, below the list's top. A week's heading takes room above its first.
+    private var listRowTops: [CGFloat] = []
+    private var listHeadings: [GroupHeadingNSView] = []
     private var countsRowY: CGFloat = 0
     private var showCountsRow = false
 
@@ -687,7 +707,7 @@ final class LibraryDocumentView: NSView, NSDraggingSource {
         for v in mountedNotebooks.values { v.applyPalette(palette) }
         for v in notebookPool { v.applyPalette(palette) }
         for v in mountedListRows.values { v.refreshAppearance() }
-        for v in mountedHeadings.values { v.refreshAppearance() }
+        for v in Array(mountedHeadings.values) + listHeadings { v.refreshAppearance() }
         countsRowView.refreshAppearance()
     }
 
@@ -751,9 +771,10 @@ final class LibraryDocumentView: NSView, NSDraggingSource {
 
         coursesLayout = nil
         foldersLayout = nil
-        notebooksLayout = nil
+        notebookLayouts = []
         showCountsRow = false
         listTotalRows = 0
+        listRowTops = []
 
         addNotebookButton.isHidden = true
         if snap.showEmptyState {
@@ -787,7 +808,7 @@ final class LibraryDocumentView: NSView, NSDraggingSource {
                 listRowHeight = 68
                 let total = snap.courses.count + snap.plainFolders.count + snap.notebooks.count
                 listTotalRows = total
-                let totalH = CGFloat(total) * listRowHeight
+                let totalH = layoutListRows(snap, width: innerW)
                 listCardContainer.isHidden = total == 0
                 listCardContainer.frame = CGRect(x: contentX, y: listOriginY, width: innerW, height: totalH)
                 cursorY = listOriginY + totalH
@@ -798,7 +819,7 @@ final class LibraryDocumentView: NSView, NSDraggingSource {
                 // Use the available content width, including when the sidebar is hidden.
                 let spacing: CGFloat = 23
                 // Courses, folders and notebooks share one set of columns, so their edges line up.
-                let cols = LibraryGridMetrics.columns(innerW)
+                let cols = LibraryGridMetrics.columns(innerW, weeks: snap.byWeek ? snap.groups.map(\.count) : [])
                 let itemW = ((innerW - CGFloat(cols - 1) * spacing) / CGFloat(cols)).rounded(.down)
                 let headingH: CGFloat = 32
 
@@ -829,20 +850,24 @@ final class LibraryDocumentView: NSView, NSDraggingSource {
                     cursorY = layout.endY
                 }
 
-                if !snap.notebooks.isEmpty {
-                    let topPad: CGFloat = (snap.courses.isEmpty && snap.plainFolders.isEmpty) ? 20 : 32
+                var first = 0
+                for group in snap.groups where group.count > 0 {
+                    let topPad: CGFloat = first == 0 && snap.courses.isEmpty && snap.plainFolders.isEmpty ? 20 : 32
                     let hY = cursorY + topPad
                     let gY = hY + headingH + 12
                     let thumbH = LibraryGridMetrics.thumbnail(itemW)
                     let itemH = thumbH + 1 + 58
                     let layout = GridSectionLayout(
-                        key: "notebooks", label: snap.hasNewNotebook ? "Other notebooks" : "Notebooks", count: snap.notebooks.count,
+                        key: group.key, label: group.label, count: group.count,
                         headingY: hY, gridOriginY: gY, cols: cols,
-                        itemWidth: itemW, itemHeight: itemH, spacing: spacing, contentX: contentX
+                        itemWidth: itemW, itemHeight: itemH, spacing: spacing, contentX: contentX,
+                        topic: group.topic, first: first
                     )
-                    notebooksLayout = layout
+                    notebookLayouts.append(layout)
+                    first += group.count
                     cursorY = layout.endY
-                    if !snap.folderID.isEmpty && layout.count % cols != 0 {
+                    // Not after a week: a new notebook has none yet.
+                    if !group.isWeek && !snap.folderID.isEmpty && layout.count % cols != 0 {
                         var frame = layout.rect(for: layout.count)
                         frame.size.height = thumbH
                         addNotebookButton.frame = frame
@@ -873,7 +898,38 @@ final class LibraryDocumentView: NSView, NSDraggingSource {
         contentCanvas.isHidden = snap.isListView
         contentCanvas.frame = bounds
 
-        syncVisibleViews(visibleRect: visibleRect, forceReconfigure: true)
+        // A shorter page has already scrolled back into range: what shows is no longer what was asked for.
+        syncVisibleViews(visibleRect: enclosingScrollView?.contentView.bounds ?? visibleRect, forceReconfigure: true)
+    }
+
+    /// Places the List's rows and its week headings. Returns the height of them all.
+    private func layoutListRows(_ snap: LibraryGridSnapshot, width: CGFloat) -> CGFloat {
+        var y: CGFloat = 0
+        for _ in 0..<(snap.courses.count + snap.plainFolders.count) { listRowTops.append(y); y += listRowHeight }
+        for v in listHeadings { v.isHidden = true }
+        for (i, group) in snap.groups.enumerated() {
+            if snap.byWeek {
+                if i == listHeadings.count { listHeadings.append(GroupHeadingNSView()); listCardContainer.addSubview(listHeadings[i]) }
+                let heading = listHeadings[i]
+                y += listRowTops.isEmpty ? 4 : 24
+                heading.configure(label: group.label, topic: group.topic, create: nil)
+                heading.frame = CGRect(x: 12, y: y, width: width - 24, height: 32)
+                heading.isHidden = false
+                y += 36
+            }
+            for _ in 0..<group.count { listRowTops.append(y); y += listRowHeight }
+        }
+        return y
+    }
+
+    /// The first row that ends below `y`, in the list's own coordinates.
+    private func listRow(below y: CGFloat) -> Int {
+        var low = 0, high = listRowTops.count
+        while low < high {
+            let mid = (low + high) / 2
+            if listRowTops[mid] + listRowHeight > y { high = mid } else { low = mid + 1 }
+        }
+        return low
     }
 
     // MARK: - Viewport-Windowed Recycling (Runs on Every Scroll Tick — <0.2ms!)
@@ -899,18 +955,24 @@ final class LibraryDocumentView: NSView, NSDraggingSource {
     private func syncGridViews(snap: LibraryGridSnapshot, minY: CGFloat, maxY: CGFloat, forceReconfigure: Bool) {
         // Headings
         var neededHeadings = Set<String>()
-        let headingLayouts = [coursesLayout, foldersLayout, notebooksLayout].compactMap { $0 }
+        let headingLayouts = [coursesLayout, foldersLayout].compactMap { $0 } + notebookLayouts
         for l in headingLayouts {
             if l.headingY + 32 >= minY && l.headingY <= maxY {
                 neededHeadings.insert(l.key)
                 let rect = CGRect(x: l.contentX, y: l.headingY, width: contentW, height: 32)
+                let create: String? = switch l.key {
+                case "courses": "+  New course"
+                case "folders": "+  New folder"
+                case "notebooks": "+  New notebook"
+                default: nil
+                }
                 if let existing = mountedHeadings[l.key] {
                     if existing.frame != rect { existing.frame = rect }
-                    if forceReconfigure { existing.configure(label: l.label, count: l.count) }
+                    if forceReconfigure { existing.configure(label: l.label, topic: l.topic, create: create) }
                 } else {
                     let v = headingPool.popLast() ?? GroupHeadingNSView()
                     v.onCreate = { [weak self] in self?.callbacks?.onCreate(l.key) }
-                    v.configure(label: l.label, count: l.count)
+                    v.configure(label: l.label, topic: l.topic, create: create)
                     v.frame = rect
                     v.isHidden = false
                     if v.superview == nil { contentCanvas.addSubview(v) }
@@ -993,72 +1055,53 @@ final class LibraryDocumentView: NSView, NSDraggingSource {
         }
 
         // Notebooks (the hot path — 100% pure CALayer cards directly in contentCanvas.layer, ZERO NSViews!)
-        if let l = notebooksLayout {
-            let range = l.visibleIndexRange(minY: minY, maxY: maxY)
-            // First recycle out-of-range layers into the pool so newly visible cards reuse them immediately!
-            if !mountedNotebooks.isEmpty {
-                var visibleIds = Set<String>()
-                visibleIds.reserveCapacity(range.count)
-                for idx in range { visibleIds.insert(snap.notebooks[idx].id) }
-                for (id, card) in mountedNotebooks where !visibleIds.contains(id) {
-                    card.isHidden = true
-                    card.resetForReuse()
-                    notebookPool.append(card)
-                    mountedNotebooks.removeValue(forKey: id)
-                }
+        let visible = notebookLayouts.flatMap { l in l.visibleIndexRange(minY: minY, maxY: maxY).map { (index: l.first + $0, rect: l.rect(for: $0)) } }
+        // First recycle out-of-range layers into the pool so newly visible cards reuse them immediately!
+        if !mountedNotebooks.isEmpty {
+            let visibleIds = Set(visible.map { snap.notebooks[$0.index].id })
+            for (id, card) in mountedNotebooks where !visibleIds.contains(id) {
+                card.isHidden = true
+                card.resetForReuse()
+                notebookPool.append(card)
+                mountedNotebooks.removeValue(forKey: id)
             }
+        }
 
-            let canvasLayer = contentCanvas.layer
-            for idx in range {
-                let item = snap.notebooks[idx]
-                let rect = l.rect(for: idx)
-                let isSel = snap.selected.contains(item.id)
-                let isCut = snap.cut.contains(item.id)
-                if let existing = mountedNotebooks[item.id] {
-                    if existing.frame != rect { existing.setCardFrame(rect) }
-                    if forceReconfigure {
-                        existing.configure(item: item, thumbs: thumbs, selected: isSel, selecting: snap.selecting, cut: isCut)
-                    }
-                } else {
-                    let card = notebookPool.popLast() ?? NotebookCardLayer(palette: palette)
-                    if card.frame != rect { card.setCardFrame(rect) }
-                    card.configure(item: item, thumbs: thumbs, selected: isSel, selecting: snap.selecting, cut: isCut)
-                    card.isHidden = false
-                    if card.superlayer == nil { canvasLayer?.addSublayer(card) }
-                    mountedNotebooks[item.id] = card
+        let canvasLayer = contentCanvas.layer
+        for (idx, rect) in visible {
+            let item = snap.notebooks[idx]
+            let isSel = snap.selected.contains(item.id)
+            let isCut = snap.cut.contains(item.id)
+            if let existing = mountedNotebooks[item.id] {
+                if existing.frame != rect { existing.setCardFrame(rect) }
+                if forceReconfigure {
+                    existing.configure(item: item, thumbs: thumbs, selected: isSel, selecting: snap.selecting, cut: isCut)
                 }
+            } else {
+                let card = notebookPool.popLast() ?? NotebookCardLayer(palette: palette)
+                if card.frame != rect { card.setCardFrame(rect) }
+                card.configure(item: item, thumbs: thumbs, selected: isSel, selecting: snap.selecting, cut: isCut)
+                card.isHidden = false
+                if card.superlayer == nil { canvasLayer?.addSublayer(card) }
+                mountedNotebooks[item.id] = card
             }
+        }
 
-            // Prefetch 2 rows ahead & behind into RAM cache on background thread (ZERO main-thread hops).
-            if !range.isEmpty {
-                let preCount = l.cols * prefetchRows
-                let aheadStart = range.upperBound
-                let aheadEnd = min(snap.notebooks.count, aheadStart + preCount)
-                if aheadStart < aheadEnd {
-                    for idx in aheadStart..<aheadEnd {
-                        let nb = snap.notebooks[idx]
-                        if nb.cover == nil { thumbs.prefetch(nb.id, stamp: nb.stamp, kind: .card) }
-                    }
-                }
-                let behindEnd = range.lowerBound
-                let behindStart = max(0, behindEnd - preCount)
-                if behindStart < behindEnd {
-                    for idx in behindStart..<behindEnd {
-                        let nb = snap.notebooks[idx]
-                        if nb.cover == nil { thumbs.prefetch(nb.id, stamp: nb.stamp, kind: .card) }
-                    }
-                }
+        // Prefetch 2 rows ahead & behind into RAM cache on background thread (ZERO main-thread hops).
+        if let first = visible.first?.index, let last = visible.last?.index, let cols = notebookLayouts.first?.cols {
+            let preCount = cols * prefetchRows
+            let ahead = (last + 1)..<max(last + 1, min(snap.notebooks.count, last + 1 + preCount))
+            for idx in [ahead, max(0, first - preCount)..<first].joined() {
+                let nb = snap.notebooks[idx]
+                if nb.cover == nil { thumbs.prefetch(nb.id, stamp: nb.stamp, kind: .card) }
             }
-        } else if !mountedNotebooks.isEmpty {
-            for card in mountedNotebooks.values { card.isHidden = true; card.resetForReuse(); notebookPool.append(card) }
-            mountedNotebooks.removeAll()
         }
     }
 
     private func syncListRows(snap: LibraryGridSnapshot, minY: CGFloat, maxY: CGFloat, forceReconfigure: Bool) {
         guard listTotalRows > 0 else { unmountListViews(); return }
-        let firstIdx = max(0, Int(floor((minY - listOriginY) / listRowHeight)))
-        let lastIdx = min(listTotalRows - 1, Int(floor((maxY - listOriginY) / listRowHeight)))
+        let firstIdx = listRow(below: minY - listOriginY)
+        let lastIdx = min(listTotalRows - 1, listRow(below: maxY - listOriginY))
         guard firstIdx <= lastIdx else { unmountListViews(); return }
 
         let courseCount = snap.courses.count
@@ -1067,8 +1110,7 @@ final class LibraryDocumentView: NSView, NSDraggingSource {
 
         var needed = Set<String>()
         for idx in firstIdx...lastIdx {
-            let localY = CGFloat(idx) * listRowHeight
-            let rect = CGRect(x: 0, y: localY, width: contentW, height: listRowHeight)
+            let rect = CGRect(x: 0, y: listRowTops[idx], width: contentW, height: listRowHeight)
             let isLast = idx == listTotalRows - 1
 
             let rowData: ListRowNSView.RowData
@@ -1080,7 +1122,7 @@ final class LibraryDocumentView: NSView, NSDraggingSource {
                 rowData = .init(id: f.id, name: f.name, meta: f.meta, activity: f.activity, kind: .folder, isFolder: true)
             } else {
                 let nb = snap.notebooks[idx - foldersTotal]
-                rowData = .init(id: nb.id, name: nb.title, meta: nb.meta, activity: nil, kind: nb.isBook ? .book : .notebook, isFolder: false, stamp: nb.stamp, cover: nb.cover, onPad: nb.onPad)
+                rowData = .init(id: nb.id, name: nb.name, title: nb.title, meta: nb.meta, activity: nil, kind: nb.isBook ? .book : .notebook, isFolder: false, stamp: nb.stamp, cover: nb.cover, onPad: nb.onPad)
             }
 
             needed.insert(rowData.id)
@@ -1166,12 +1208,12 @@ final class LibraryDocumentView: NSView, NSDraggingSource {
         guard let snap = snapshot, !snap.showEmptyState else { return nil }
         if snap.isListView {
             guard pt.x >= contentX, pt.x <= contentX + contentW, pt.y >= listOriginY else { return nil }
-            let row = Int((pt.y - listOriginY) / listRowHeight)
-            return row < min(listTotalRows, snap.order.count) ? snap.order[row] : nil
+            let row = listRow(below: pt.y - listOriginY)
+            return row < min(listTotalRows, snap.order.count) && pt.y - listOriginY >= listRowTops[row] ? snap.order[row] : nil
         }
         if let i = coursesLayout?.index(at: pt) { return snap.courses[i].id }
         if let i = foldersLayout?.index(at: pt) { return snap.plainFolders[i].id }
-        if let i = notebooksLayout?.index(at: pt) { return snap.notebooks[i].id }
+        for l in notebookLayouts { if let i = l.index(at: pt) { return snap.notebooks[l.first + i].id } }
         return nil
     }
 
@@ -1179,11 +1221,11 @@ final class LibraryDocumentView: NSView, NSDraggingSource {
     private func frame(of id: String) -> CGRect? {
         guard let snap = snapshot, !snap.showEmptyState else { return nil }
         if snap.isListView {
-            return snap.order.firstIndex(of: id).map { CGRect(x: contentX, y: listOriginY + CGFloat($0) * listRowHeight, width: contentW, height: listRowHeight) }
+            return snap.order.firstIndex(of: id).map { CGRect(x: contentX, y: listOriginY + listRowTops[$0], width: contentW, height: listRowHeight) }
         }
         if let i = snap.courses.firstIndex(where: { $0.id == id }) { return coursesLayout?.rect(for: i) }
         if let i = snap.plainFolders.firstIndex(where: { $0.id == id }) { return foldersLayout?.rect(for: i) }
-        if let i = snap.notebooks.firstIndex(where: { $0.id == id }) { return notebooksLayout?.rect(for: i) }
+        if let i = snap.notebooks.firstIndex(where: { $0.id == id }), let l = notebookLayouts.last(where: { $0.first <= i }) { return l.rect(for: i - l.first) }
         return nil
     }
 
@@ -1354,11 +1396,9 @@ final class LibraryDocumentView: NSView, NSDraggingSource {
             let localMinY = rect.minY - listOriginY
             let localMaxY = rect.maxY - listOriginY
             guard rect.maxX >= contentX, rect.minX <= contentX + contentW, listTotalRows > 0 else { return [] }
-            let first = max(0, Int(floor(localMinY / listRowHeight)))
-            let last = min(listTotalRows - 1, Int(floor(localMaxY / listRowHeight)))
-            guard first <= last else { return [] }
-            for i in first...last {
-                if i < snap.order.count { hits.append(snap.order[i]) }
+            for (id, top) in zip(snap.order, listRowTops).dropFirst(listRow(below: localMinY)) {
+                guard top <= localMaxY else { break }
+                hits.append(id)
             }
             return hits
         }
@@ -1372,9 +1412,9 @@ final class LibraryDocumentView: NSView, NSDraggingSource {
                 hits.append(snap.plainFolders[i].id)
             }
         }
-        if let l = notebooksLayout {
+        for l in notebookLayouts {
             for i in l.visibleIndexRange(minY: rect.minY, maxY: rect.maxY) where l.rect(for: i).intersects(rect) {
-                hits.append(snap.notebooks[i].id)
+                hits.append(snap.notebooks[l.first + i].id)
             }
         }
         return hits
@@ -1468,7 +1508,8 @@ private final class FlippedCanvasNSView: NSView {
 
 @MainActor
 private final class NotebookCardLayer: CALayer, LibraryItemView {
-    var label: String { titleLayer.string as? String ?? "" }
+    /// The full title, also when the card shows only part of it.
+    private(set) var label = ""
     let isFolder = false
     var menuOpen = false { didSet { if menuOpen != oldValue { redrawPointer(animated: false) } } }
     private var itemId: String = ""
@@ -1666,7 +1707,7 @@ private final class NotebookCardLayer: CALayer, LibraryItemView {
     ) {
         // Only a switch between artwork and a page preview changes the crop and title geometry.
         let coverLayoutChanged = (currentCover == nil) != (item.cover == nil)
-        let coverChanged = currentCover != item.cover || (item.cover != nil && titleLayer.string as? String != item.title)
+        let coverChanged = currentCover != item.cover || (item.cover != nil && label != item.title)
         let idChanged = itemId != item.id || currentStamp != item.stamp || coverChanged
         currentCover = item.cover
         coverTitle.isHidden = item.cover == nil
@@ -1675,7 +1716,8 @@ private final class NotebookCardLayer: CALayer, LibraryItemView {
         isSelectedCard = selected
         isSelectingMode = selecting
 
-        titleLayer.string = item.title
+        label = item.title
+        titleLayer.string = item.name
         metaLayer.string = item.onPad ? "On iPad · " + item.meta : item.meta
         let bookChanged = isBookCard != item.isBook
         isBookCard = item.isBook
@@ -1728,13 +1770,15 @@ private final class NotebookCardLayer: CALayer, LibraryItemView {
 
         thumbClipLayer.frame = CGRect(x: 0, y: 0, width: w, height: thumbH)
         let page = CGRect(x: 0, y: 0, width: w, height: thumbH)
-        // A card too wide to show the whole preview keeps its top.
-        thumbLayer.contentsRect = CGRect(x: 0, y: 0, width: 1, height: currentCover == nil ? min(1, thumbH / (w * LibraryGridMetrics.thumbnailShape)) : 1)
+        // A card too wide to show the whole preview keeps the top of the page: a contents rectangle counts up from
+        // the picture's bottom edge.
+        let part = currentCover == nil ? min(1, thumbH / (w * LibraryGridMetrics.thumbnailShape)) : 1
+        thumbLayer.contentsRect = CGRect(x: 0, y: 1 - part, width: 1, height: part)
         if currentCover != nil {
-            // Two lines at most, above the ornament.
+            // Two lines at most, below the tick a selected card shows and above the ornament.
             let size = min(30, thumbH * 0.11)
             coverTitle.fontSize = size
-            coverTitle.frame = CGRect(x: w * 0.08, y: thumbH * 0.09, width: w * 0.84, height: size * 2.5)
+            coverTitle.frame = CGRect(x: w * 0.08, y: max(35, thumbH * 0.09), width: w * 0.84, height: size * 2.5)
         }
         shadowPath = CGPath(roundedRect: page, cornerWidth: 16, cornerHeight: 16, transform: nil)
         thumbLayer.frame = page
@@ -1939,6 +1983,7 @@ private final class LibraryActionButton: NSButton {
 private final class GroupHeadingNSView: NSView {
     override var isFlipped: Bool { true }
     private let titleLabel = NSTextField(labelWithString: "")
+    private let topicLabel = NSTextField(labelWithString: "")
     var onCreate: (() -> Void)?
     private let create = LibraryActionButton(title: "", target: nil, action: nil)
 
@@ -1946,8 +1991,10 @@ private final class GroupHeadingNSView: NSView {
         super.init(frame: frame)
         wantsLayer = true
         titleLabel.font = .systemFont(ofSize: 16, weight: .semibold)
-        titleLabel.textColor = PadNS.text
         addSubview(titleLabel)
+        topicLabel.font = .systemFont(ofSize: 14)
+        topicLabel.lineBreakMode = .byTruncatingTail
+        addSubview(topicLabel)
 
         create.target = self
         create.action = #selector(addItem)
@@ -1961,22 +2008,32 @@ private final class GroupHeadingNSView: NSView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
-    /// A group heading. No count beside it: totals are informational, not waiting for you (P-04).
-    func configure(label: String, count: Int) {
+    /// A group heading, with a week's topic after it. No count beside it: totals are informational, not waiting
+    /// for you (P-04).
+    func configure(label: String, topic: String, create title: String?) {
         titleLabel.stringValue = label
-        create.title = label == "Courses" ? "+  New course" : label == "Folders" ? "+  New folder" : "+  New notebook"
+        topicLabel.stringValue = topic
+        topicLabel.toolTip = topic
+        create.title = title ?? ""
+        create.isHidden = title == nil
         needsLayout = true
     }
 
     @objc private func addItem() { onCreate?() }
-    func refreshAppearance() { titleLabel.textColor = PadNS.text }
+    func refreshAppearance() {
+        titleLabel.textColor = PadNS.text
+        topicLabel.textColor = PadNS.slate500
+    }
     override func layout() {
         super.layout()
         titleLabel.font = .systemFont(ofSize: 19, weight: .semibold)
-        // Both words sit on the grid's edges: a label draws 2 pt inside its frame, the button 10 pt.
-        titleLabel.frame = CGRect(x: -2, y: 4, width: max(1, bounds.width - 140), height: 24)
+        // The words sit on the grid's edges: a label draws 2 pt inside its frame, the button 10 pt.
         let words = (create.title as NSString).size(withAttributes: [.font: create.font ?? NSFont.systemFont(ofSize: 13, weight: .medium)]).width.rounded(.up)
         create.frame = CGRect(x: bounds.width - words - 10, y: 0, width: words + 20, height: 32)
+        let room = max(1, create.isHidden ? bounds.width : create.frame.minX - 10)
+        titleLabel.frame = CGRect(x: -2, y: 4, width: min(room, ceil(titleLabel.intrinsicContentSize.width)), height: 24)
+        let x = titleLabel.frame.maxX + 10
+        topicLabel.frame = CGRect(x: x, y: 8, width: max(0, room - x), height: 18)
     }
 }
 
@@ -2432,6 +2489,8 @@ private final class ListRowNSView: NSView, LibraryItemView {
     struct RowData {
         let id: String
         let name: String
+        /// A notebook's full title, when the row shows only part of it.
+        var title: String?
         let meta: String
         let activity: String?
         let kind: Kind
@@ -2446,7 +2505,7 @@ private final class ListRowNSView: NSView, LibraryItemView {
     weak var docView: LibraryDocumentView?
     weak var thumbs: MacThumbnails?
     private var previewGen = 0
-    var label: String { data?.name ?? "" }
+    var label: String { data?.title ?? data?.name ?? "" }
     var isFolder: Bool { data?.isFolder == true }
     var checkRect: CGRect { checkButton.frame }
     var moreRect: CGRect { moreButton.frame }

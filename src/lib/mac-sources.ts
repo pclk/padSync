@@ -218,7 +218,7 @@ export async function nativeSources(r: NativeRequest) {
               const p = entry.result.pages.find(page => page.doc === doc)!;
               return {
                 title: studyTitle(p),
-                markup: parseHtmlPage(await withPictures(entry.result.picturesFrom ?? entry.jobId, p.html), p.title, MAX_COURSE_PAGE_CHARS)
+                markup: parseHtmlPage(await withPictures(entry.result.picturesFrom ?? entry.jobId, p.activityTarget?.preview ?? p.html), p.title, MAX_COURSE_PAGE_CHARS)
                   .sections.map((s) => (s.html ? display(s.html).markup : ""))
                   .join(""),
               };

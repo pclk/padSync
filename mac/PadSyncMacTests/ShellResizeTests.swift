@@ -121,7 +121,7 @@ final class ShellResizeTests: XCTestCase {
                 let left = sidebarBar == nil ? 0 : try sidebarWidth(), top: CGFloat = sidebarBar == nil ? 36 : 0
                 headers[panel] = try pixels([
                     NSRect(x: left, y: top, width: 200, height: 72), // the path
-                    NSRect(x: left + 520, y: top + 72, width: 100, height: 36), // Tools, after the tabs
+                    NSRect(x: left + 370, y: top + 72, width: 100, height: 36), // Study, the last tab
                     NSRect(x: left, y: top + 108, width: 230, height: 46), // the title and course code
                 ])
             }

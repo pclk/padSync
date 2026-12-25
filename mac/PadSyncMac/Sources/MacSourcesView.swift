@@ -31,6 +31,7 @@ struct MacSourcesView: View {
     @State private var selection = MacSourceSelection()
     @State private var outputs = MacRunOutputs()
     @State private var importing = false
+    @State private var scanning = false
     @State private var startingFile: String?
     @State private var message: String?
     @State private var needsScan = Set<String>()
@@ -73,8 +74,7 @@ struct MacSourcesView: View {
                     header
                     MacPipelineWorkspace(app: app, model: model, web: web, active: active, openNotebook: openNotebook,
                                          original: AnyView(preview), selectedWeek: selectedTeachingWeek,
-                                         sourceFiles: AnyView(sourceTable), updatePlan: AnyView(updatePanel),
-                                         runScope: runScope,
+                                         sourceFiles: AnyView(sourceTable), updatePlan: updatePanel,
                                          showFile: { id in selectFile(id, inspect: false); panel = .preview }) { id, page, time in
                         if model.selectedSourceId != id { model.selectedSourceId = id }
                         if citationPage != page { model.previewedTextContext = nil }
@@ -99,6 +99,9 @@ struct MacSourcesView: View {
             showEstimate = false
             showTopics = false
             showAllPages = false
+        }
+        .onChange(of: materials?.writesExplanations) { _, enabled in
+            if let enabled, outputs.lesson && outputs.overview { outputs.practice = enabled }
         }
         .onChange(of: files) { _, files in selection.reconcile(files) }
         .onChange(of: weeks.map(\.id)) { _, ids in
@@ -186,18 +189,10 @@ struct MacSourcesView: View {
     @State private var showWeeks = false
     @State private var showEstimate = false
 
-    private var runScope: String {
-        let scope = selectedTeachingWeek.map { w in
-            w.label == "Week \(w.id)" ? w.label : "Week \(w.id) · \(w.label)"
-        } ?? materials?.inspection?.label ?? "Course files"
-        let preset = materials?.presets.first { $0.id == materials?.selected }?.label
-        return [scope, preset].compactMap { $0 }.joined(separator: " · ")
-    }
-
-    private var updatePanel: some View {
+    private func updatePanel(manual: Bool?) -> MacMaterialsView {
         MacMaterialsView(model: model, web: web, active: active, showEstimate: $showEstimate,
                          selection: $selection, outputs: $outputs, needsScan: needsScan.contains(model.selectedCourseId),
-                         showFiles: { showFileTools = true },
+                         showSettings: { app.showCourse(model.selectedCourseId, panel: "Settings") }, manual: manual,
                          review: $materials, browsingWeek: selectedWeek)
     }
 
@@ -221,6 +216,7 @@ struct MacSourcesView: View {
 
     private var fileWeeks: [String: Int] {
         var assignments: [String: Int] = [:]
+        for file in materials?.inspection?.runFiles ?? [] { assignments[file.id] = file.week }
         for row in materials?.inspection?.rows ?? [] { assignments[row.id] = row.week }
         for file in files where assignments[file.id] == nil {
             assignments[file.id] = MacTeachingWeek.fileWeek(file.path, lectures: materials?.inspection?.lectures ?? false)
@@ -353,6 +349,12 @@ struct MacSourcesView: View {
                 if let selectedWeek { Text("›  Week \(selectedWeek)") }
                 Spacer()
                 if needsScan.contains(model.selectedCourseId) { Text("Scan needed").foregroundStyle(Pad.amber700) }
+                else if !files.isEmpty {
+                    Button { Task { await scanFolder(model.selectedCourseId) } } label: {
+                        Label("Scan folder", systemImage: "arrow.clockwise")
+                    }.buttonStyle(PadRowStyle(link: true))
+                        .disabled(scanning || importing || model.runningJob(courseId: model.selectedCourseId) != nil)
+                }
             }.font(Pad.xs).foregroundStyle(Pad.textMuted)
         }
     }
@@ -442,15 +444,16 @@ struct MacSourcesView: View {
 
     private func processFile(_ item: MacSourcesModel.SourceItem) {
         guard startingFile == nil, item.courseId == model.selectedCourseId else { return }
-        guard outputs.valid else { message = "Choose a Lesson, an Overview or both in Next run."; return }
-        let requested = outputs.request(commentary: materials?.writesExplanations ?? true)
+        guard outputs.valid else { message = "Choose what to update in Next run."; return }
+        guard !outputs.activitiesOnly else { message = "Use Update Activities in Next run to work from a saved Lesson."; return }
+        let requested = outputs.request()
         startingFile = item.id
         Task {
             defer { startingFile = nil }
             do {
                 _ = try await web.materials(["action": "processFiles", "courseId": item.courseId,
                                              "outputs": requested, "files": [item.id: item.fingerprint]])
-                if item.courseId == model.selectedCourseId { outputs = MacRunOutputs() }
+                if item.courseId == model.selectedCourseId { outputs = MacRunOutputs(practice: materials?.writesExplanations ?? true) }
                 model.materialsRevision += 1
             } catch { message = error.localizedDescription }
         }
@@ -536,12 +539,19 @@ struct MacSourcesView: View {
                 if errors.count < urls.count {
                     needsScan.insert(id)
                     guard model.runningJob(courseId: id) == nil else { return }
-                    do {
-                        _ = try await web.materials(["action": "scan", "courseId": id])
-                        needsScan.remove(id)
-                    } catch { message = error.localizedDescription }
+                    await scanFolder(id)
                 }
             }
+        } catch { message = error.localizedDescription }
+    }
+
+    private func scanFolder(_ id: String) async {
+        guard !scanning else { return }
+        scanning = true
+        defer { scanning = false }
+        do {
+            _ = try await web.materials(["action": "scan", "courseId": id])
+            needsScan.remove(id)
         } catch { message = error.localizedDescription }
     }
 

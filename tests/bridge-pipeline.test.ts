@@ -898,7 +898,7 @@ describe("runPipeline", () => {
   it("limits drafts, ready pages and optional practice to the run checklist", async () => {
     const run = async (lesson: boolean, overview: boolean) => {
       const seen: string[] = [];
-      const result = await runPipeline(request({ outputs: {lesson, overview, practice: !lesson} }), {
+      const result = await runPipeline(request({ outputs: {lesson, overview, practice: false} }), {
         root, extract, progress: () => {},
         snapshot: async (page) => { seen.push(page.kind); },
         agent: async task => {
@@ -916,7 +916,60 @@ describe("runPipeline", () => {
     };
     expect((await run(false, true)).keepPractice).toBeUndefined();
     expect((await run(true, false)).keepPractice).toBe(true);
-    await expect(run(false, false)).rejects.toThrow("Choose a Lesson");
+    await expect(run(false, false)).rejects.toThrow("Choose Overview");
+  });
+
+  it("updates Activities from one published Lesson without reading files, rewriting pages or reusing old exercises", async () => {
+    const lesson = { doc: "cs1231s/w05/reference", week: 5,
+      sections: [{ id: "sec", hlc: "v1", concept: "C5.1", text: "Use Python to calculate remainders.", hasActivity: true }] };
+    const req = request({ step: "pages", outputs: { lesson: false, overview: false, practice: true },
+      commentary: false, weekScope: [5], weeksToRender: [5], activityLessons: [lesson] });
+    const out: string[] = [];
+    const run = (over: Partial<PipelineRequest>, approved = true) => runPipeline({ ...req, ...over }, {
+      root, progress: () => {}, extract: async () => { throw new Error("unexpected read"); },
+      snapshot: async () => { throw new Error("unexpected page draft"); },
+      agent: async task => {
+        out.push(task.outFile);
+        if (task.outFile === "activity.json") return { section: "s1", codePractice: { language: "python", reason: "Find the remainder.", cite: ["s1"] } };
+        if (task.outFile === "practice.json") {
+          expect(String(task.files["lesson.json"])).toContain(lesson.sections[0].text);
+          return { title: "Test a relation", questions: [
+            { kind: "write", title: "Remainder", task: "Store x mod 3 in y.", hint: "Use %.", explanation: "The remainder gives the class.",
+              output: "value", tests: [{ input: 8, expected: 2 }, { input: 0, expected: 0 }] },
+          ] };
+        }
+        if (task.outFile === "review.json") return { approved };
+        throw new Error(task.outFile);
+      },
+    });
+    await expect(run({ activityLessons: [] })).rejects.toThrow("published Lesson");
+    await expect(run({ weekScope: [6] })).rejects.toThrow("published Lesson");
+    expect(out).toEqual([]);
+    const r = await run({});
+    expect(r).toMatchObject({ processed: [], touched: [], failed: [], deferredWeeks: [] });
+    expect(r.pages).toHaveLength(1);
+    expect(r.pages[0]).toMatchObject({ html: "", doc: lesson.doc, onlySection: "C5.1", activityTarget: { id: "sec", hlc: "v1" } });
+    expect(r.pages[0].tools?.["C5.1"]).toContain("padsync-practice-v1");
+    await expect(run({}, false)).rejects.toThrow("No activity was published");
+    expect(out).toEqual(["activity.json", "practice.json", "review.json", "activity.json", "practice.json", "review.json"]);
+  });
+
+  it("attaches a checked interactive tool alongside an Overview without publishing a studio page or changing the Lesson", async () => {
+    const lesson = { doc: "cs1231s/w05/reference", week: 5,
+      sections: [{ id: "sec", hlc: "v1", concept: "C5.1", text: "A relation is reflexive if every element relates to itself.", hasActivity: false }] };
+    const snapshots: string[] = [];
+    const r = await runPipeline(request({ outputs: { lesson: false, overview: true, practice: true }, activityLessons: [lesson] }), {
+      root, extract, progress: () => {}, snapshot: async page => { snapshots.push(page.kind); },
+      agent: async task => {
+        if (task.outFile === "activity.json") return { section: "s1", activity: "Try a reflexivity test." };
+        if (task.outFile === "studio.json") return { sections: [{ id: "C1", heading: "Test", text: "Reflexivity", cite: ["s1"], tool: "<button>Try it</button>" }] };
+        if (task.outFile === "review.json") return { warnings: [] };
+        return agent(task);
+      },
+    });
+    expect(new Set(snapshots)).toEqual(new Set(["overview"]));
+    expect(r.pages.map(p => p.kind)).toEqual(["overview", "reference"]);
+    expect(r.pages[1]).toMatchObject({ activityTarget: { id: "sec" }, tools: { "C5.1": "<button>Try it</button>" } });
   });
 
   it("publishes and reuses only source-backed, reviewed code practice on a single Lesson", async () => {

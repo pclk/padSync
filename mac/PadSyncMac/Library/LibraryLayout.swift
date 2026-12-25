@@ -11,13 +11,17 @@ enum LibraryGridMetrics {
     static func courseInset(_ width: CGFloat) -> CGFloat { width > 960 ? 32 : 14 }
 
     /// How many cards fit side by side in a page's content width. Courses, folders and notebooks all use it, so
-    /// the gallery is one grid however many of each there are.
-    static func columns(_ inner: CGFloat) -> Int { min(3, max(1, Int((inner + 23) / (284 + 23)))) }
+    /// the gallery is one grid however many of each there are. A course's weeks are short, often just an Overview
+    /// and a Lesson: the fullest group (`weeks` has their counts) sets how many columns that page needs.
+    static func columns(_ inner: CGFloat, weeks: [Int] = []) -> Int {
+        let fit = min(3, max(1, Int((inner + 23) / (284 + 23))))
+        return weeks.max().map { min(fit, max(2, $0)) } ?? fit
+    }
 
-    /// How the gallery lays out its courses, folders and notebooks, for the arrow keys.
-    static func sections(width: CGFloat, counts: [Int], inset: CGFloat) -> [(count: Int, columns: Int)] {
-        let columns = columns(min(maxWidth, max(200, width - inset * 2)))
-        return counts.map { ($0, columns) }
+    /// How the gallery lays out its courses, folders and notebooks, and a course's weeks after them, for the arrow keys.
+    static func sections(width: CGFloat, counts: [Int], weeks: [Int] = [], inset: CGFloat) -> [(count: Int, columns: Int)] {
+        let columns = columns(min(maxWidth, max(200, width - inset * 2)), weeks: weeks)
+        return (counts + weeks).map { ($0, columns) }
     }
 
     enum Arrow { case left, right, up, down }
@@ -61,6 +65,42 @@ enum LibraryGridMetrics {
     static func daysRemaining(deletedAt: Int64, now: Int64) -> Int {
         let day: Int64 = 86_400_000
         return max(0, 30 - Int(max(0, now - deletedAt) / day))
+    }
+}
+
+/// A course's notebooks under one heading: a teaching week's, or the ones that belong to none.
+struct LibraryWeek: Equatable, Identifiable {
+    /// The week's number. Nil for the other notebooks.
+    let number: Int?
+    /// What the week is about, from the titles the pipeline gave its pages.
+    var topic = ""
+    var notebooks: [LibraryNotebook] = []
+
+    var id: String { number.map { "week-\($0)" } ?? "notebooks" }
+    var label: String { number.map { "Week \($0)" } ?? "Other notebooks" }
+
+    /// How a course lists its notebooks (its Sort by menu), beside the Library's own orders.
+    static let sort = "week"
+
+    /// The latest week first. In a week, its Overview, its Lesson, then your own notebooks in the order given.
+    /// Empty when no notebook has a week: there is nothing to separate.
+    static func groups(_ notebooks: [LibraryNotebook], weeks: [String: Int], pages: [String: MacWeekPage]) -> [Self] {
+        var byWeek: [Int: Self] = [:]
+        var others = Self(number: nil)
+        for nb in notebooks {
+            guard let n = weeks[nb.id] else { others.notebooks.append(nb); continue }
+            byWeek[n, default: Self(number: n)].notebooks.append(nb)
+        }
+        guard !byWeek.isEmpty else { return [] }
+        func rank(_ nb: LibraryNotebook) -> Int { pages[nb.id].flatMap { MacWeekPage.Kind.allCases.firstIndex(of: $0.kind) } ?? .max }
+        let weeks = byWeek.values.sorted { ($0.number ?? 0) > ($1.number ?? 0) }.map { week in
+            var week = week
+            // By place as well, which keeps the order given between equals.
+            week.notebooks = week.notebooks.enumerated().sorted { (rank($0.element), $0.offset) < (rank($1.element), $1.offset) }.map(\.element)
+            week.topic = week.notebooks.lazy.compactMap { pages[$0.id]?.topic(in: $0.title) }.first { !$0.isEmpty } ?? ""
+            return week
+        }
+        return weeks + (others.notebooks.isEmpty ? [] : [others])
     }
 }
 
