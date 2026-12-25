@@ -240,6 +240,7 @@ export const parseAssessment = (text: string): TransferAssessment | null => {
 
 export const ASSESS_QUESTION = [
   "`attempt.png` is the student's handwritten attempt at the problem in `problem.md`; `solution.md` is the reference solution and `criteria.json` the checkpoints of carrying the concept over.",
+  "Return exactly one result per checkpoint. Copy its text verbatim from `criteria.json` into `criterion`.",
   "Judge each checkpoint met or not. `transferred`: \"full\" if the concept was carried over (an arithmetic slip doesn't change that), \"partial\" if mapped but not followed through, \"none\" if the student never brought the concept to bear. Say which in `feedback`, separating a failure to map the setting to the concept from a calculation slip. `newGaps`: what the student showed they don't yet see (empty if none).",
   'Write `out/assessment.json`: { "transferred", "criteriaResults": [{ "criterion", "met", "note" }], "feedback", "newGaps": [] }.',
 ].join("\n");
@@ -257,14 +258,28 @@ export async function assessTransferAttempt(section: SectionEntity, attemptPngBa
   ], submit);
 }
 
+/** A missing checkpoint cannot count as a pass, even if the overall verdict is full.
+ * Match by text so a reordered list is fine, but repeating one result cannot cover another. */
+export function isIncompletePass(section: SectionEntity, a: TransferAssessment): boolean {
+  if (a.transferred !== "full") return false;
+  const expected = section.data.transferMeta?.transferCriteria ?? [];
+  if (!expected.length || a.criteriaResults.length !== expected.length) return true;
+  const key = (text: string) => text.trim().replace(/\s+/g, " ");
+  const remaining = new Set(expected.map(key));
+  if (remaining.has("")) return true;
+  for (const result of a.criteriaResults) if (!remaining.delete(key(result.criterion))) return true;
+  return remaining.size > 0;
+}
+
 /**
  * Records the verdict. Carried over with every checkpoint met closes the gaps the problem was written
  * for (a misconception gets its delayed check, and Reopen in the Study tab undoes it); otherwise what
  * wasn't carried over becomes gaps on the concept (not repeated). Returns what it closed.
  */
 export async function applyTransferAssessment(courseId: string, section: SectionEntity, a: TransferAssessment, now = Date.now()): Promise<string[]> {
+  if (isIncompletePass(section, a)) return [];
   const concept = section.data.transferMeta!.conceptId;
-  const passed = a.transferred === "full" && a.criteriaResults.length > 0 && a.criteriaResults.every((c) => c.met);
+  const passed = a.transferred === "full" && a.criteriaResults.every((c) => c.met);
   // An attempt closes them once: checked again after one opened again, it shows nothing new.
   const before = passed && (await db.events.where("[sectionId+type]").equals([section.id, "transfer_assessed"]).toArray()).some((e) => (e.data.resolved as unknown[] | undefined)?.length);
   let closed: string[] = [];
