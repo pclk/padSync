@@ -85,6 +85,18 @@ final class MacNotebookModel {
     }
     private(set) var request: ViewRequest?
     func ask(_ kind: ViewRequest.Kind) { request = ViewRequest(kind: kind) }
+
+    func typeInChat(_ text: String) {
+        if !editor.isEditing, let view = store.latestRemoteView,
+           view.notebookId == notebookId, view.deviceKind == "ipad" {
+            ask(.follow)
+        }
+        showChatPanel = true
+        chat.beginNotebookDraft()
+        chat.draft += text
+        chat.focusRequested = true
+    }
+
     /// How far into a page the window's top is, for opening the same place on the iPad.
     func innerOffset(_ section: String) -> Double {
         guard let column, let top = column.yOffset(for: section, innerOffsetY: 0) else { return 0 }

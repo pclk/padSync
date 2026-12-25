@@ -7,7 +7,7 @@ struct MacShortcutsSheet: View {
         ("Anywhere", (GlobalPalette.Keys.saved == .off ? [] : [(GlobalPalette.Keys.saved.title, "⌘K from any app")]) + [("⌘K", "Go to or do anything"), ("⌘1", "Library"), ("⌘2", "Cards"), ("⌘3", "To approve"), ("⌘,", "Settings"), ("⌘[ / ⌘]", "Back and forward"), ("⌘/", "This sheet")]),
         ("In ⌘K", [("Tab", "Search inside the row"), ("→", "What else it can do"), ("⌘Return", "Ask the AI what you typed"), ("⌥↑ / ⌥↓", "Previous or next group"), ("Esc", "Back, then close")]),
         ("Library", [("Return", "Open the selection"), ("⌘↑", "Go to the folder above"), ("⌘N / ⇧⌘N", "New notebook, new folder"), ("⌘-click", "Add to or take from the selection"), ("⇧-click", "Select a range"), ("⌘A", "Select all"), ("F2", "Rename"), ("⌘X / ⌘V", "Cut and paste to move"), ("Delete", "Move to Recently deleted"), ("⌘Z", "Undo")]),
-        ("Notebook", [("⌘+ / ⌘−", "Zoom"), ("⌘0", "Actual size")]),
+        ("Notebook", [("A–Z / 0–9", "Follow iPad and type in chat"), ("⌥1–4", "Page, above, below, screen"), ("⌘+ / ⌘−", "Zoom"), ("⌘0", "Actual size")]),
         ("Commands", MacCommand.allCases.compactMap { command in command.shortcut.map { ($0, command.title) } }),
         ("Chat", [("⌘Return", "Send"), ("Return", "New line"), ("Esc", "Stop the reply")]),
         ("Cards", [("Space", "Show the answer"), ("1–4", "Again, Hard, Good, Easy"), ("A or D", "Approve"), ("X or Q", "Exclude"), ("E / W", "Edit / request change"), ("⌘Z", "Undo decision")]),

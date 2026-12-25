@@ -176,12 +176,23 @@ final class TestControlServer {
                 return (400, ["error": "no window"])
             }
             if let chat = body["chat"] as? Bool { app.appModel.currentNotebook?.showChatPanel = chat }
+            if body["pauseFollow"] as? Bool == true, let book = app.appModel.currentNotebook {
+                book.followIPad = false
+                window.makeFirstResponder(book.column)
+            }
             if let width = (body["width"] as? NSNumber)?.doubleValue {
                 let height = (body["height"] as? NSNumber)?.doubleValue ?? content.bounds.height
                 window.setContentSize(NSSize(width: width, height: height))
             }
             content.layoutSubtreeIfNeeded()
             var result: [String: Any] = ["width": content.bounds.width, "height": content.bounds.height]
+            if let book = app.appModel.currentNotebook {
+                result["following"] = book.remoteFollowTarget != nil
+                result["ipadHere"] = app.store.latestRemoteView?.notebookId == book.notebookId
+                result["draft"] = book.chat.draft
+                result["model"] = book.chat.selectedModel
+                result["account"] = book.chat.selectedAccount
+            }
             let column = app.appModel.currentNotebook?.column
             if let column, let scroll = column.enclosingScrollView {
                 if let y = (body["scrollTo"] as? NSNumber)?.doubleValue {
@@ -336,12 +347,21 @@ final class TestControlServer {
                 try? await Task.sleep(for: .milliseconds(150))
             }
             if let query = body["query"] as? String { m.palette.query = query }
-            let codes: [String: UInt16] = ["return": 36, "tab": 48, "space": 49, "backspace": 51, "esc": 53, "left": 123, "right": 124, "down": 125, "up": 126]
+            let codes: [String: UInt16] = ["a": 0, "7": 26, "return": 36, "tab": 48, "space": 49, "backspace": 51, "esc": 53, "left": 123, "right": 124, "down": 125, "up": 126]
             for name in body["keys"] as? [String] ?? [] {
                 let parts = name.split(separator: "+").map(String.init)
                 guard let code = codes[parts.last ?? ""] else { return (400, ["error": "no key \(name)"]) }
                 let held: NSEvent.ModifierFlags = parts.contains("cmd") ? .command : parts.contains("opt") ? .option : parts.contains("shift") ? .shift : []
-                let text = code == 36 ? "\r" : code == 48 ? "\t" : code == 49 ? " " : code == 51 ? "\u{7f}" : code == 53 ? "\u{1b}" : ""
+                let text: String = switch code {
+                case 0: held.contains(.shift) ? "A" : "a"
+                case 26: "7"
+                case 36: "\r"
+                case 48: "\t"
+                case 49: " "
+                case 51: "\u{7f}"
+                case 53: "\u{1b}"
+                default: ""
+                }
                 for kind in [NSEvent.EventType.keyDown, .keyUp] {
                     if let event = NSEvent.keyEvent(with: kind, location: .zero, modifierFlags: held, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: (GlobalPalette.shared.shown ?? window).windowNumber,
                                                     context: nil, characters: text, charactersIgnoringModifiers: text, isARepeat: false, keyCode: code) { NSApp.postEvent(event, atStart: false) }

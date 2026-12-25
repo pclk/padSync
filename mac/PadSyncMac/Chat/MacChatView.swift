@@ -165,9 +165,7 @@ struct MacChatView: View {
                     heading: index == 0 ? agent.capitalized : nil,
                     selected: choice.agent == model.selectedAgent && choice.model == model.selectedModel
                         && choice.account == model.selectedAccount) {
-                    model.selectedAgent = choice.agent
-                    model.selectedModel = choice.model
-                    model.selectedAccount = choice.account
+                    model.choose(choice)
                     model.selectedEffort = nil
                 }
             }
@@ -417,8 +415,25 @@ struct MacChatView: View {
                         if model.draft.isEmpty {
                             Text("Ask anything…").font(.system(size: CGFloat(readingSize))).foregroundStyle(Pad.textMuted).padding(.horizontal, 5).padding(.vertical, 8).allowsHitTesting(false)
                         }
-                        TextEditor(text: $model.draft)
+                        TextEditor(text: Binding(get: { model.draft }, set: { next in
+                            if notebook != nil, !next.isEmpty { model.beginNotebookDraft() }
+                            model.draft = next
+                        }))
                             .focused($writing)
+                            .onChange(of: model.focusRequested, initial: true) {
+                                guard model.focusRequested else { return }
+                                model.focusRequested = false
+                                writing = true
+                                // Set the insertion point once, after SwiftUI has focused the
+                                // editor. A bound TextSelection can restore the previous caret
+                                // when the editor grows or the model picker updates.
+                                DispatchQueue.main.async {
+                                    let window = notebook?.column?.window ?? NSApp.keyWindow
+                                    guard writing, let editor = window?.firstResponder as? NSTextView,
+                                          editor.isEditable, !editor.hasMarkedText(), editor.string == model.draft else { return }
+                                    editor.setSelectedRange(NSRange(location: editor.string.utf16.count, length: 0))
+                                }
+                            }
                             .onPasteCommand(of: [.image, .pdf, .fileURL]) { _ in model.pasteFiles() }
                             .font(.system(size: CGFloat(readingSize)))
                             .foregroundStyle(Pad.text)
