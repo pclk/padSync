@@ -30,14 +30,11 @@ extension PaletteModel {
         }
     }
 
-    /// Today's next activity with its chat beside it, or the last lesson when nothing is planned.
+    /// The last lesson with its chat beside it.
     private func studyItem() -> PaletteItem? {
         let app = app
-        let next = app.today.left.first { $0.kind != "onboarding" }
-        let fallback = app.library.continueNotebooks(limit: 1).first
-        guard next != nil || fallback != nil else { return nil }
-        let subtitle = next.map { "\($0.title) · \(app.today.minutesLeft) min left today" } ?? fallback.map { "Continue “\($0.title)”" }
-        return PaletteItem("routine-study", "Start studying", subtitle: subtitle, icon: "play.circle", group: .routines, words: "today session begin lesson continue routine", weight: 10, effect: .run { app.startStudying() })
+        guard let last = app.library.continueNotebooks(limit: 1).first else { return nil }
+        return PaletteItem("routine-study", "Start studying", subtitle: "Continue “\(last.title)”", icon: "play.circle", group: .routines, words: "session begin lesson continue routine", weight: 10, effect: .run { app.startStudying() })
     }
 
     private func actions(for routine: PaletteRoutine) -> [PaletteItem] {
@@ -105,15 +102,9 @@ extension PaletteModel {
 }
 
 extension MacAppModel {
-    /// Opens what today's session says is next, with the chat beside it. Cards that are due come after.
+    /// Opens the last lesson with the chat beside it. Cards that are due come after.
     func startStudying() {
-        let next = today.left.first { $0.kind != "onboarding" }
-        if let next {
-            today.mark(next, "active")
-            navigate(to: next.route)
-        } else if let book = library.continueNotebooks(limit: 1).first {
-            openNotebook(book.id)
-        }
+        if let book = library.continueNotebooks(limit: 1).first { openNotebook(book.id) }
         guard let notebook = currentNotebook else { return }
         notebook.showChatPanel = true
         let course = library.course(around: library.item(notebook.notebookId).map(library.parentOf) ?? "")

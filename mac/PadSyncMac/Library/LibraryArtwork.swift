@@ -70,7 +70,6 @@ struct LibraryCover: View {
     let title: String
     let subtitle: String
     let style: Int
-    var landscape = false
 
     // Gallery cells reuse the eight backgrounds. The title is a separate text layer
     // so recycling a card never requires rasterizing a whole new cover.
@@ -78,9 +77,7 @@ struct LibraryCover: View {
 
     @MainActor static func galleryBackground(style: Int) -> CGImage? {
         if let hit = backgrounds[style] { return hit }
-        let art = LibraryCover(title: "", subtitle: "padSync", style: style, landscape: true)
-            .frame(width: 400, height: 208)
-        let renderer = ImageRenderer(content: art)
+        let renderer = ImageRenderer(content: LibraryCoverBackground(style: style).frame(width: 400, height: 400 * LibraryGridMetrics.thumbnailShape))
         renderer.scale = 2
         backgrounds[style] = renderer.cgImage
         return backgrounds[style]
@@ -99,23 +96,20 @@ struct LibraryCover: View {
             let unit = min(size.width, size.height * 0.8)
             ZStack(alignment: .topLeading) {
                 LibraryStyle.color(style)
-                ornament
-                    .frame(width: landscape ? size.width * 0.55 : size.width, height: size.height * (landscape ? 0.88 : 0.51))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                LibraryOrnament(style: style)
+                    .frame(height: size.height * 0.51)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                 VStack(alignment: .leading, spacing: unit * 0.09) {
                     Text(subtitle.uppercased()).font(.system(size: max(6, unit * 0.05), weight: .medium))
                         .tracking(unit * 0.005).lineLimit(2)
-                    if !landscape || !title.isEmpty {
-                        Text(title.isEmpty ? "Untitled notebook" : title)
-                            .font(.system(size: unit * (landscape ? 0.19 : 0.136), weight: .medium, design: .serif))
-                            .tracking(-unit * 0.004).lineLimit(3).minimumScaleFactor(0.65)
-                    }
+                    Text(title.isEmpty ? "Untitled notebook" : title)
+                        .font(.system(size: unit * 0.136, weight: .medium, design: .serif))
+                        .tracking(-unit * 0.004).lineLimit(3).minimumScaleFactor(0.65)
                 }
                 .foregroundStyle(ink)
-                .frame(width: size.width * (landscape ? 0.48 : 0.8), alignment: .leading)
+                .frame(width: size.width * 0.8, alignment: .leading)
                 .padding(.leading, unit * 0.13).padding(.top, unit * 0.11)
-                LinearGradient(colors: [.black.opacity(0.32), .white.opacity(0.12), .black.opacity(0.16), .clear],
-                               startPoint: .leading, endPoint: .trailing).frame(width: unit * 0.085)
+                LibrarySpine().frame(width: unit * 0.085)
             }
             .frame(width: size.width, height: size.height)
             .clipShape(RoundedRectangle(cornerRadius: unit * 0.043))
@@ -123,12 +117,47 @@ struct LibraryCover: View {
         }
         .accessibilityLabel(title)
     }
+}
 
-    private var ornament: some View {
-        let color = ink
+/// A gallery card's cover without its words: the colour, the spine, and the drawing along the bottom, clear of
+/// the title above it.
+private struct LibraryCoverBackground: View {
+    let style: Int
+    /// The waves run from one side to the other. Every other drawing is whole in a box of its own shape.
+    private var waves: Bool { style == 3 || style == 5 }
+    var body: some View {
+        GeometryReader { proxy in
+            let height = proxy.size.height * 0.6
+            ZStack(alignment: .leading) {
+                LibraryStyle.color(style)
+                LibraryOrnament(style: style)
+                    .frame(width: waves ? proxy.size.width : height * LibraryOrnament.box.width / LibraryOrnament.box.height, height: height)
+                    .padding(.trailing, waves ? 0 : proxy.size.width * 0.05)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                LibrarySpine().frame(width: proxy.size.width * 0.05)
+            }
+        }
+    }
+}
+
+/// The fold down a cover's left side.
+private struct LibrarySpine: View {
+    var body: some View {
+        LinearGradient(colors: [.black.opacity(0.32), .white.opacity(0.12), .black.opacity(0.16), .clear],
+                       startPoint: .leading, endPoint: .trailing)
+    }
+}
+
+private struct LibraryOrnament: View {
+    let style: Int
+    static let box = CGSize(width: 220, height: 164)
+
+    var body: some View {
+        let color = Color(nsColor: LibraryCover.inkColor(style))
         let pattern = style
         return Canvas { context, size in
-            context.scaleBy(x: size.width / 220, y: size.height / 164)
+            let x = size.width / Self.box.width, y = size.height / Self.box.height
+            context.scaleBy(x: x, y: y)
             var lines = Path()
             for n in 0..<19 {
                 let i = CGFloat(n)
@@ -158,7 +187,9 @@ struct LibraryCover: View {
             context.stroke(lines, with: .color(color.opacity(0.86)), lineWidth: 1.05)
             if [0, 3, 5].contains(pattern) {
                 let center = pattern == 0 ? CGPoint(x: 110, y: 104) : CGPoint(x: 77, y: 38)
-                context.fill(Path(ellipseIn: CGRect(x: center.x - 18, y: center.y - 18, width: 36, height: 36)), with: .color(color))
+                // Round, also where the lines around it are stretched.
+                let r = 18 * min(x, y)
+                context.fill(Path(ellipseIn: CGRect(x: center.x - r / x, y: center.y - r / y, width: 2 * r / x, height: 2 * r / y)), with: .color(color))
             }
         }
     }

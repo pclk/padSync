@@ -42,7 +42,7 @@ public struct LibraryFolder: Sendable, Hashable, Identifiable {
     public var folderId: String?
     /// The course code, when the folder is a course.
     public var courseCode: String?
-    /// When it was archived: it and everything inside are out of the library, search and Today.
+    /// When it was archived: it and everything inside are out of the library and search.
     public var archivedAt: Int64?
 
     public init(id: String, name: String, folderId: String?, courseCode: String? = nil, archivedAt: Int64? = nil) {

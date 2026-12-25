@@ -326,34 +326,10 @@ The following modules implement practice and assessment.
 - **Offline course downloads** (`course-offline.ts`, `CourseOffline.tsx`): a course's notebooks, pages,
   cards and PDFs kept on this device, with anything missing listed by name.
 
-### Planning
+### Exports
 
-`daily-session.ts` builds the **Daily session** offline from local courses,
-notebooks, assessment dates, study records and card data. Priority is importance ×
-urgency × (1 − mastery). Mastery blends recall and dialogue evidence. Unknown
-mastery counts as zero for ranking. Archived courses are left out. Their cards
-stay due in **Cards**.
-
-1. List due misconception checks.
-2. Pick at most one diagnostic across courses. Take the highest-priority concept
-   with unknown mastery or mastery below 0.65, at least two open gaps and no
-   diagnostic in the last seven days.
-3. List due and new cards by course.
-4. In each course, pick the remaining concept with the most open gaps. Reopened
-   records also qualify, even with no open gaps.
-5. Pick up to two practice concepts by priority across courses, or one if more
-   than 30 cards are due. Skip diagnostic and gap selections. Require mastery
-   ≥ 0.65 or AI satisfaction, plus at least one of these conditions — no study
-   record, a record over four days old or no check due.
-6. For each course with an assessment in the next 14 days, use exam-style
-   practice and add preparation for the earliest assessment.
-
-**Start** in `DailySession.tsx` opens diagnostics or practice through
-`StudyTools.tsx` (`?tool=…`). On iPad, practice opens the untried problem page
-directly. The native planner lives in `PadModel/Today.swift`. Its golden tests
-use `tests/fixtures/daily-tutor.ts`. Done and skipped items persist for the day.
-- **Study exports** (`workbook-export.ts`, `reference-sheet.ts`): printable worksheets with a separate
-  answer key, and formula or reference sheets capped to a number of pages, as allowed in many exams.
+`workbook-export.ts` and `reference-sheet.ts` make printable worksheets with a separate answer key, and
+formula or reference sheets capped to a number of pages, as allowed in many exams.
 
 ### Tracing a review
 

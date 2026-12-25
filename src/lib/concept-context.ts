@@ -3,7 +3,7 @@ import type { CourseConcept, StudyData } from "./types";
 // What the study partner should know about a student before it speaks (study.md's "Concept
 // Context"): how well they hold the concept now, which of its prerequisites are shaky, and what's
 // still open. Pure and database-free, so the iPad's Swift port (PadModel/Priority.swift) builds the
-// same block from its own store, and src/lib/priority.ts and daily-session.ts share the mastery rules.
+// same block from its own store, and src/lib/priority.ts shares the mastery rules.
 //
 // Read-only for the model: it decides where to start (a quick check of the foundations, or straight
 // into the student's own explanation); nothing here is a state machine.
