@@ -10,6 +10,8 @@ final class LiveInk {
     private let context: EditorContext
     private let sectionId: String
     private var id = ""
+    /// A late save must never finish the next stroke's preview.
+    var previewID: String { id }
     private var pts: [Double] = []
     private var style: [String: Any] = [:]
     private var started: TimeInterval = 0
@@ -34,7 +36,8 @@ final class LiveInk {
     func began(_ touch: UITouch, in view: UIView) {
         end(as: nil)
         let tool = context.tool
-        guard interval > 0 || context.sync.socket?.nearby?.connected == true, tool.kind == .pen || tool.kind == .highlighter else { return }
+        guard let socket = context.sync.socket, interval > 0 || socket.nearby?.connected == true,
+              tool.kind == .pen || tool.kind == .highlighter else { return }
         let hl = tool.kind == .highlighter
         id = newId()
         pts.removeAll(keepingCapacity: true)
@@ -49,6 +52,8 @@ final class LiveInk {
         guard active else { return }
         add(touches, in: view)
     }
+
+    var erasing: Bool { context.tool.kind == .eraser }
 
     /// The Pencil lifted (or the touch was cancelled): wait briefly for the canvas to save it.
     func lifted(cancelled: Bool) {
@@ -170,7 +175,7 @@ final class LiveInkWatcher: UIGestureRecognizer, UIGestureRecognizerDelegate {
             LatencyProbe.shared.touchBegan(t, in: view)
             #endif
             ink?.began(t, in: view)
-            if let onPencil { onPencil([t.location(in: view)]) }
+            if ink?.erasing == true { onPencil?([t.location(in: view)]) }
         }
     }
 
@@ -179,7 +184,7 @@ final class LiveInkWatcher: UIGestureRecognizer, UIGestureRecognizerDelegate {
         let all = event.coalescedTouches(for: t) ?? [t]
         MainActor.assumeIsolated {
             ink?.moved(all, in: view)
-            if let onPencil { onPencil(all.map { $0.location(in: view) }) }
+            if ink?.erasing == true { onPencil?(all.map { $0.location(in: view) }) }
         }
     }
 

@@ -58,6 +58,7 @@ final class AppModel {
                 // What "resume" reopens: the notebook last open on this iPad, not on any device.
                 try? database.writer.write { try AppDatabase.setMeta($0, AppDatabase.lastOpenKey, .string(id)) }
             }
+            if !isPhone { library.setCovered(openNotebook != nil) }
             sync.active = openNotebook != nil
             if openNotebook != nil { sync.wake(reason: "notebook opened") }
             updateSocket()
@@ -332,7 +333,7 @@ final class AppModel {
         guard !isPhone, isStorageDurable, !PadSyncApp.isRunningUnitTests else { return }
         let database = database
         openRequests = Task { [weak self] in
-            let rows = ValueObservation.tracking { db in
+            let rows = ValueObservation.trackingConstantRegion { db in
                 try Entity.fetchAll(db, sql: """
                     SELECT r.* FROM entity r JOIN entity n ON n.id = r.notebookId AND n.kind = 'notebook' AND n.deleted = 0
                     WHERE r.kind = 'presence' AND r.deleted = 0 AND r.id LIKE 'ipadopen-%'
@@ -645,6 +646,7 @@ final class AppModel {
             backgroundedAt = nil
             handwriting?.update()
         case .background:
+            NotebookViewController.finishWriting()
             foreground = false
             notebookConnection.active = false
             updateJobs()

@@ -61,12 +61,19 @@ enum HandwritingReader {
         }
     }
 
+    /// Without the parent index SQLite can walk every stroke in the library for the
+    /// two parent ranges (the page itself and its drop-downs). Same for PageVersions.
+    static func rows(_ db: Database, sectionId: String) throws -> [Entity] {
+        try Entity.fetchAll(db, sql: """
+            SELECT * FROM entity INDEXED BY entity_parent
+            WHERE \(FoldRow.onPage) AND kind = 'stroke' AND deleted = 0
+            """, arguments: StatementArguments(FoldRow.onPage(sectionId)))
+    }
+
     /// A section's live ink, rebuilt from the store: the page's, then what's written on each of its
     /// drop-downs, open or not, one under the other.
     static func drawing(_ db: Database, sectionId: String) throws -> PKDrawing {
-        let rows = try Entity
-            .filter(sql: "\(FoldRow.onPage) AND kind = 'stroke' AND deleted = 0", arguments: StatementArguments(FoldRow.onPage(sectionId)))
-            .fetchAll(db)
+        let rows = try rows(db, sectionId: sectionId)
         let on = Dictionary(grouping: rows, by: \.parentId)
         var out = PKDrawing()
         for parent in on.keys.sorted(by: { ($0 == sectionId ? 0 : 1, $0) < ($1 == sectionId ? 0 : 1, $1) }) {
@@ -147,7 +154,7 @@ final class HandwritingIndex {
             SELECT * FROM (
                 SELECT s.id, s.notebookId, t.stamp AS done,
                        max(coalesce((SELECT max(e.hlc) FROM entity e WHERE e.parentId = s.id AND e.kind = 'stroke'), ''),
-                           coalesce((SELECT max(e.hlc) FROM entity e WHERE e.parentId > 'fold-' || s.id || '-' AND e.parentId < 'fold-' || s.id || '.' AND e.kind = 'stroke'), '')) AS newest
+                           coalesce((SELECT max(e.hlc) FROM entity e INDEXED BY entity_parent_kind_hlc WHERE e.parentId > 'fold-' || s.id || '-' AND e.parentId < 'fold-' || s.id || '.' AND e.kind = 'stroke'), '')) AS newest
                 FROM entity s LEFT JOIN inkText t ON t.sectionId = s.id
                 WHERE s.kind = 'section' AND s.deleted = 0
             ) WHERE done IS NULL OR done != newest

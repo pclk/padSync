@@ -344,7 +344,13 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
         if Self.onScreen === self { Self.onScreen = nil }
     }
 
+    /// Include the very last stroke in the push before suspension.
+    static func finishWriting() {
+        onScreen?.views.values.forEach { $0.finishWriting() }
+    }
+
     func stop() {
+        views.values.forEach { $0.finishWriting() }
         #if DEBUG
         PencilOutcomeRecorder.shared.editorClosed(database: context.database)
         LatencyProbe.shared.write()
@@ -369,12 +375,20 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
     private func observeSections() {
         let id = context.notebookId, writer = context.database.writer
         observation = Task { [weak self] in
-            // The same pages the library's summary counts: orphaned ones stay in their tray.
-            let values = ValueObservation.tracking { db in
-                try AppDatabase.liveSections(db, notebookId: id)
-            }.removeDuplicates().values(in: writer)
+            // Writing a stroke touches the same table as every page in the notebook.
+            // Only decode and sort the printed pages when a page itself changed.
+            let versions = ValueObservation.trackingConstantRegion { db in
+                let rows = try Row.fetchCursor(db, sql: """
+                    SELECT id, hlc FROM entity WHERE notebookId = ? AND kind = 'section' AND deleted = 0
+                    """, arguments: [id])
+                var stamps: [String: String] = [:]
+                while let row = try rows.next() { stamps[row["id"]] = row["hlc"] as String }
+                return stamps
+            }.removeDuplicates().values(in: writer, bufferingPolicy: .bufferingNewest(1))
             do {
-                for try await rows in values {
+                for try await _ in versions {
+                    let rows = try await writer.read { try AppDatabase.liveSections($0, notebookId: id) }
+                    guard !Task.isCancelled else { return }
                     self?.update(sections: rows)
                 }
             } catch {}
@@ -2871,7 +2885,7 @@ extension NotebookViewController {
         socket?.onDialogue = { [weak self] msg in self?.applyDialogueFrame(msg) }
         socket?.onCallout = { [weak self] msg in self?.showPageCallout(msg) }
         dialogueObservation = Task { [weak self] in
-            let values = ValueObservation.tracking { db in
+            let values = ValueObservation.trackingConstantRegion { db in
                 // The Mac's chat focus too: its dialogue runs in that chat.
                 try Entity.filter(sql: "notebookId = ? AND kind = 'presence' AND deleted = 0 AND (id LIKE 'dialogue-%' OR id LIKE 'chatfocus-%')", arguments: [id]).fetchAll(db)
             }.removeDuplicates().values(in: writer)
@@ -3099,7 +3113,7 @@ extension NotebookViewController {
     fileprivate func observeLayers() {
         let id = context.notebookId, writer = context.database.writer
         layerObservation = Task { [weak self] in
-            let values = ValueObservation.tracking { db in
+            let values = ValueObservation.trackingConstantRegion { db in
                 try Entity.fetchOne(db, key: id)?.data["layers"]
             }.removeDuplicates().values(in: writer)
             do {
@@ -3118,6 +3132,9 @@ extension NotebookViewController {
     func setLayerView(_ view: InkLayers.View, persist: Bool = true) {
         let layered = inkLayers.count > 1
         let normalized = InkLayers.normalize(view.json, layers: inkLayers)
+        if normalized.activeLayerId != context.layers.activeLayerId || layered != context.layered {
+            views.values.forEach { $0.finishWriting() }
+        }
         if persist { try? context.database.setLayerView(normalized, notebookId: context.notebookId) }
         guard normalized != context.layers || layered != context.layered else { return }
         // A selection on the old layer is let go.

@@ -1,6 +1,7 @@
 import Foundation
 import GRDB
 import PencilKit
+import Synchronization
 import Testing
 import UIKit
 @testable import padSync
@@ -54,9 +55,19 @@ struct StorageRecoveryTests {
 /// PS-039 and PS-049: a failed write keeps the ink and the text, and a retry stores them.
 @MainActor
 struct SaveFailureTests {
-    final class Gate {
-        var failing = false
-        var attempted: [[Entity]] = []
+    final class Gate: Sendable {
+        private let state = Mutex((failing: false, attempts: [[Entity]]()))
+        var failing: Bool {
+            get { state.withLock { $0.failing } }
+            set { state.withLock { $0.failing = newValue } }
+        }
+        var attempted: [[Entity]] { state.withLock { $0.attempts } }
+        func attempt(_ writes: [Entity]) throws {
+            try state.withLock {
+                $0.attempts.append(writes)
+                if $0.failing { throw DiskFull() }
+            }
+        }
     }
 
     private func host(_ rows: [Entity]) throws -> (AppDatabase, EditorContext, NotebookViewController, UIWindow, Gate) {
@@ -68,8 +79,7 @@ struct SaveFailureTests {
         let context = EditorContext(notebookId: "n", database: db, sync: SyncEngine(db: db))
         let gate = Gate()
         context.save = { [gate] writes in
-            gate.attempted.append(writes)
-            if gate.failing { throw DiskFull() }
+            try gate.attempt(writes)
             return try db.save(writes)
         }
         let vc = NotebookViewController(context: context)

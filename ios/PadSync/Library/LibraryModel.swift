@@ -46,24 +46,37 @@ final class LibraryModel {
     init(database: AppDatabase, sync: SyncEngine) {
         self.database = database
         self.sync = sync
+        setCovered(false)
+    }
+
+    /// The iPad editor covers the entire library. Stop computing "recently edited"
+    /// for each letter. Starting a new observation reads the latest snapshot on return.
+    func setCovered(_ covered: Bool) {
+        if covered {
+            observation?.cancel()
+            observation = nil
+            return
+        }
+        guard observation == nil else { return }
         observation = Task { [weak self, database] in
             // Gate on non-presence/cardstate writes and coalesce rapid ink saves (at most ~2.5 Hz)
             // so continuous Apple Pencil writing doesn't rebuild the Library snapshot on every stroke.
-            let stamps = ValueObservation.tracking { db -> String in
+            let stamps = ValueObservation.trackingConstantRegion { db -> String in
                 let row = try Row.fetchOne(db, sql: """
                     SELECT count(*) AS c, coalesce(max(hlc), '') AS m FROM entity
                     WHERE kind NOT IN ('presence', 'cardstate')
                     """)
                 return "\(row?["c"] as Int? ?? 0)|\(row?["m"] as String? ?? "")"
-            }.removeDuplicates().values(in: database.writer)
+            }.removeDuplicates().values(in: database.writer, bufferingPolicy: .bufferingNewest(1))
             do {
                 var last = ContinuousClock.now - .seconds(10)
                 for try await _ in stamps {
                     let since = ContinuousClock.now - last
                     if since < .milliseconds(400) { try? await Task.sleep(for: .milliseconds(400) - since) }
+                    guard !Task.isCancelled else { return }
                     last = ContinuousClock.now
                     let value = try await database.writer.read { try Self.read($0) }
-                    guard let self else { break }
+                    guard let self, !Task.isCancelled else { break }
                     if value != self.snapshot { self.snapshot = value }
                     LaunchTimer.libraryLoaded(notebooks: value.notebooks.count)
                 }

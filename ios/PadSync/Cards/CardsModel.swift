@@ -72,13 +72,13 @@ final class CardsModel {
         observation = Task { [weak self, database] in
             // Gate on a lightweight stamp query so Apple Pencil strokes & presence heartbeats
             // never trigger full card/cardstate table reads + JSON decoding.
-            let stamps = ValueObservation.tracking { db -> String in
+            let stamps = ValueObservation.trackingConstantRegion { db -> String in
                 let row = try Row.fetchOne(db, sql: """
                     SELECT count(*) AS c, coalesce(max(hlc), '') AS m FROM entity
                     WHERE kind IN ('card', 'cardstate')
                     """)
                 return "\(row?["c"] as Int? ?? 0)|\(row?["m"] as String? ?? "")"
-            }.removeDuplicates().values(in: database.writer)
+            }.removeDuplicates().values(in: database.writer, bufferingPolicy: .bufferingNewest(1))
             do {
                 for try await _ in stamps {
                     let value = try await database.writer.read { try Self.read($0) }

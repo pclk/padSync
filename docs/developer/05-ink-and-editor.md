@@ -206,7 +206,8 @@ What the first real iPad recordings showed, and what was changed because of it:
 
 Use `npm run test:pencil` to check replay, baselines and outcomes. A web fixture
 exercises the browser controller. To investigate a native-only failure, follow
-`ios/PadSync/Notebook/SectionView.swift` through `saveInk` and `InkMerge.swift`.
+`ios/PadSync/Notebook/SectionView.swift` through `InkWrites.swift` for new
+Pencil strokes, `saveInk` for edits and `InkMerge.swift` for incoming changes.
 Check whether a save was pending when the remote change arrived, whether the
 stroke belongs to the active layer and whether it reappears after reopening.
 The native harness exercises concurrent lasso edits, undo and offline recovery.

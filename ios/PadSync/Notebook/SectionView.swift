@@ -44,7 +44,7 @@ final class EditorContext {
     var layered = false
 
     /// Every write the editor makes (ink, text boxes) goes through here; tests make it fail.
-    var save: ([Entity]) throws -> [Entity]
+    var save: @Sendable ([Entity]) throws -> [Entity]
 
     init(notebookId: String, database: AppDatabase, sync: SyncEngine, tool: ToolState = ToolState(), readOnly: Bool = false) {
         self.notebookId = notebookId
@@ -131,6 +131,11 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
     private var underStrokes: [Entity] = []
     /// Every live stroke's clock on this page, all layers (the canvas holds only the active one's).
     private var seenStrokes: [String: String] = [:]
+    private lazy var inkWrites = InkWrites()
+    private var writingKeys = Set<StrokeCodec.Key>()
+    private var penGesture = false
+    /// Last drawing accounted for, including inserts still on the writer.
+    private var trackedStrokes: [PKStroke] = []
     /// The stroke being drawn, sent live to other devices (LiveInk).
     private let liveWatcher = LiveInkWatcher(target: nil, action: nil)
     let selectionView = SelectionBoxView()
@@ -310,6 +315,7 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
 
     /// Stops observing; the notebook calls this before dropping an off-screen section.
     func teardown() {
+        finishWriting()
         observation?.cancel()
         pdfTask?.cancel()
         blocksTask?.cancel()
@@ -521,7 +527,11 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
 
     /// Every write of what's on this page: kept where it belongs, and given back as it shows.
     private func save(_ rows: [Entity]) throws -> [Entity] {
-        try context.save(rows.map(stored)).map { shown($0) ?? $0 }
+        let saved = try context.save(rows.map(stored))
+        for row in saved where row.kind == .stroke {
+            seenStrokes[row.id] = row.deleted ? nil : row.hlc
+        }
+        return saved.map { shown($0) ?? $0 }
     }
 
     /// The page's fold sheet: kept here, or fetched. One no device has made is made here, ahead of the first
@@ -1208,49 +1218,61 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
     private func observe() {
         let id = section.id, writer = context.database.writer
         observation = Task { [weak self] in
-            // Track only ids and clocks; whole rows are read when something actually changed.
-            let versions = ValueObservation.tracking { db in
-                try Row.fetchAll(db, sql: "SELECT id, hlc, kind FROM entity WHERE \(FoldRow.onPage) AND deleted = 0 AND kind IN ('stroke', 'textbox', 'image', 'fold')", arguments: StatementArguments(FoldRow.onPage(id)))
-                    .map { VersionRow(id: $0["id"], hlc: $0["hlc"], kind: $0["kind"]) }
-            }.removeDuplicates().values(in: writer)
+            // Each update is a complete snapshot. GRDB can coalesce them on a pool reader
+            // instead of running a query per mounted page inside every stroke commit.
+            let versions = ValueObservation.trackingConstantRegion { db in
+                try PageVersions(db, section: id)
+            }.removeDuplicates().values(in: writer, bufferingPolicy: .bufferingNewest(1))
             do {
                 for try await rows in versions {
                     guard let self else { return }
                     // An iPhone capture that wasn't here when the page loaded: marked where it lands.
                     let known = Set(self.keptImages.map(\.id) + self.keptBoxes.map(\.id))
-                    let arrived = self.imagesLoaded ? rows.filter { ($0.id.hasPrefix("capture-img-") || $0.id.hasPrefix("capture-voice-")) && !known.contains($0.id) } : []
-                    let strokes = Dictionary(uniqueKeysWithValues: rows.filter { $0.kind == "stroke" }.map { ($0.id, $0.hlc) })
-                    let boxes = rows.filter { $0.kind == "textbox" }
+                    let arrived = self.imagesLoaded ? (rows.boxes + rows.pictures).filter { ($0.id.hasPrefix("capture-img-") || $0.id.hasPrefix("capture-voice-")) && !known.contains($0.id) } : []
+                    let boxes = rows.boxes
                     if boxes.map(\.hlc) != self.keptBoxes.map(\.hlc) || boxes.map(\.id) != self.keptBoxes.map(\.id) {
                         self.keptBoxes = try await writer.read { db in try Entity.fetchAll(db, keys: boxes.map(\.id)) }
                         self.textboxes = self.keptBoxes.compactMap(self.shown)
                         self.layoutTextboxes()
                     }
-                    let pictures = rows.filter { $0.kind == "image" }
+                    let pictures = rows.pictures
                     if pictures.map(\.hlc) != self.keptImages.map(\.hlc) || pictures.map(\.id) != self.keptImages.map(\.id) {
                         self.keptImages = try await writer.read { db in try Entity.fetchAll(db, keys: pictures.map(\.id)) }
                         self.images = self.keptImages.compactMap(self.shown)
                         self.layoutImages()
                     }
                     // A line opened or closed on another device.
-                    let folds = Dictionary(uniqueKeysWithValues: rows.filter { $0.kind == "fold" }.map { ($0.id, $0.hlc) })
-                    if folds != self.foldStamps ?? [:] {
+                    if rows.folds != self.foldStamps ?? [:] {
                         self.readFolds()
                         self.turn(now: false)
                     }
                     self.imagesLoaded = true
                     for r in arrived { self.markArrival(r.id, photo: r.kind == "image") }
-                    // Nothing new: on the first look at a page without ink that means there's nothing
-                    // to load, so it counts as loaded (an Ask AI snapshot needn't wait it out).
-                    if strokes == self.seenStrokes {
-                        self.strokesLoaded = true
-                        self.placeInk()
+                    // The observation and the save callback race each other. A burst of local
+                    // strokes can also overtake an observation of its first few letters.
+                    if !self.writingKeys.isEmpty {
+                        await self.inkWrites.settle()
+                        self.finishWriting(wait: false)
+                    }
+                    if rows.strokes == self.seenStrokes {
+                        if self.inkOn != rows.parents {
+                            self.inkOn = rows.parents
+                            if !self.lines.isEmpty { self.mark() }
+                        }
+                        if !self.strokesLoaded {
+                            self.strokesLoaded = true
+                            self.placeInk()
+                        }
                         continue
+                    }
+                    if self.strokesLoaded {
+                        let latest = try await writer.read { try PageVersions($0, section: id).strokes }
+                        guard latest == rows.strokes, latest != self.seenStrokes else { continue }
                     }
                     // Held back while the Pencil is down, and while an erase is still provisional
                     // (its reconcile reloads after): a reload then would drop a stroke PencilKit kept.
                     if !self.context.inking.contains(ObjectIdentifier(self.canvas)), self.provisionalErased.isEmpty {
-                        try await self.reload(strokes: strokes)
+                        try await self.reload()
                     } else {
                         self.pendingRemote = true
                     }
@@ -1266,10 +1288,39 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
         let id: String, hlc: String, kind: String
     }
 
+    /// Split the page's small version rows on the reader, before returning to UIKit.
+    private struct PageVersions: Equatable, Sendable {
+        var strokes: [String: String] = [:], folds: [String: String] = [:]
+        var boxes: [VersionRow] = [], pictures: [VersionRow] = []
+        var parents = Set<String>()
+
+        init(_ db: Database, section: String) throws {
+            let rows = try Row.fetchCursor(db, sql: """
+                SELECT id, hlc, kind, parentId FROM entity INDEXED BY entity_parent
+                WHERE \(FoldRow.onPage) AND deleted = 0 AND kind IN ('stroke', 'textbox', 'image', 'fold')
+                """, arguments: StatementArguments(FoldRow.onPage(section)))
+            while let r = try rows.next() {
+                let row = VersionRow(id: r["id"], hlc: r["hlc"], kind: r["kind"])
+                switch row.kind {
+                case "stroke":
+                    strokes[row.id] = row.hlc
+                    parents.insert(r["parentId"])
+                case "textbox": boxes.append(row)
+                case "image": pictures.append(row)
+                default: folds[row.id] = row.hlc
+                }
+            }
+        }
+    }
+
     /// Brings the canvas up to date with the store. New strokes are appended to the drawing, which
     /// keeps PencilKit's undo for this canvas; a removed or changed stroke redraws it, which clears
     /// that undo (InkMerge).
-    private func reload(strokes versions: [String: String]? = nil) async throws {
+    private func reload() async throws {
+        while !writingKeys.isEmpty {
+            await inkWrites.settle()
+            finishWriting(wait: false)
+        }
         // Setting the canvas's drawing while the Pencil is down throws away the stroke being
         // drawn, and an erase still provisional would be undone by the merge: wait for the lift
         // (canvasViewDidEndUsingTool and the erase reconcile reload then). Callers check this
@@ -1293,7 +1344,7 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
             let id = section.id, writer = context.database.writer
             let layered = context.layered, layers = context.layers, opening = opening, turn = turns
             let prepared = try await Task.detached(priority: .userInitiated) { () throws -> (stamps: [String: String], on: Set<String>, rows: [Entity], under: [Entity], strokes: [(String, PKStroke)]) in
-                let kept = try writer.read { db in try Entity.filter(sql: "\(FoldRow.onPage) AND kind = 'stroke' AND deleted = 0", arguments: StatementArguments(FoldRow.onPage(id))).fetchAll(db) }
+                let kept = try writer.read { db in try HandwritingReader.rows(db, sectionId: id) }
                 let all = opening.map { o in kept.compactMap { o.shown($0, section: id) } } ?? kept.filter { $0.parentId == id }
                 let rows = layered ? all.filter { InkLayers.layer(of: $0.data) == layers.activeLayerId } : all
                 let under = layered ? all.filter { InkLayers.role(InkLayers.layer(of: $0.data), in: layers) != .active } : []
@@ -1315,7 +1366,8 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
                 for (id, stroke) in prepared.strokes { track(stroke, id: id) }
                 if !prepared.strokes.isEmpty {
                     applying = true
-                    canvas.drawing = PKDrawing(strokes: prepared.strokes.map(\.1))
+                    trackedStrokes = prepared.strokes.map(\.1)
+                    canvas.drawing = PKDrawing(strokes: trackedStrokes)
                     applying = false
                     watchTiles()
                 }
@@ -1325,6 +1377,13 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
                 mark()
                 relayout()
                 drawUnderLayers()
+                return
+            }
+            // The empty-page read yielded. A stroke may have begun or finished while
+            // it was running, so repeat the same safety checks before merging.
+            guard !context.inking.contains(ObjectIdentifier(canvas)), provisionalErased.isEmpty,
+                  writingKeys.isEmpty, saveInk() else {
+                pendingRemote = true
                 return
             }
         }
@@ -1341,7 +1400,7 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
         let id = section.id
         let writer = context.database.writer
         let kept = try { () throws -> [Entity] in
-            try writer.read { db in try Entity.filter(sql: "\(FoldRow.onPage) AND kind = 'stroke' AND deleted = 0", arguments: StatementArguments(FoldRow.onPage(id))).fetchAll(db) }
+            try writer.read { db in try HandwritingReader.rows(db, sectionId: id) }
         }()
         seenStrokes = Dictionary(uniqueKeysWithValues: kept.map { ($0.id, $0.hlc) })
         inkOn = Set(kept.map(\.parentId))
@@ -1414,6 +1473,7 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
             applying = false
             watchTiles()
         }
+        trackedStrokes = canvas.drawing.strokes
         pendingRemote = false
         strokesLoaded = true
         placeInk()
@@ -1465,6 +1525,7 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
     // MARK: Canvas → store
 
     func canvasViewDidBeginUsingTool(_ canvasView: PKCanvasView) {
+        penGesture = context.tool.kind == .pen || context.tool.kind == .highlighter
         context.inking.insert(ObjectIdentifier(canvasView))
     }
 
@@ -1488,7 +1549,68 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
         PencilOutcomeRecorder.shared.drawingDidChange()
         LatencyProbe.shared.saved()
         #endif
+        defer { penGesture = false }
+        if penGesture || !writingKeys.isEmpty {
+            let strokes = canvasView.drawing.strokes
+            if appendWhileWriting(strokes) { return }
+        }
         saveInk()
+    }
+
+    /// PencilKit can also report an undo, a replaced drawing or a repeated notification.
+    /// Only an unchanged prefix followed by one fresh stroke is safe to queue as an insert.
+    private func appendWhileWriting(_ strokes: [PKStroke]) -> Bool {
+        guard !unsavedInk, provisionalErased.isEmpty,
+              strokes.count == trackedStrokes.count || strokes.count == trackedStrokes.count + 1 else { return false }
+        for (old, new) in zip(trackedStrokes, strokes) {
+            if old as PKStrokeReference === new as PKStrokeReference { continue }
+            guard StrokeCodec.key(old) == StrokeCodec.key(new), old.transform == new.transform,
+                  old.ink.inkType == new.ink.inkType, old.ink.color == new.ink.color else { return false }
+        }
+        guard strokes.count > trackedStrokes.count, let stroke = strokes.last else { return true }
+        let key = StrokeCodec.key(stroke)
+        guard idsByKey[key] == nil, erased[key] == nil, writingKeys.insert(key).inserted else { return false }
+        trackedStrokes = strokes
+        inkWrites.append(stroke, preview: liveWatcher.ink?.previewID, notebook: context.notebookId,
+                         section: section.id, device: context.database.device,
+                         layer: context.layered ? context.layers.activeLayerId : nil,
+                         opening: opening, save: context.save) { [weak self] in
+            self?.finishWriting(wait: false)
+        }
+        return true
+    }
+
+    /// A tool change, a reload, or closing the notebook needs the committed ids.
+    /// Normal writing only takes completed inserts and never waits on SQLite.
+    func finishWriting(wait: Bool = true) {
+        guard !writingKeys.isEmpty else { return }
+        var added = false, grow = false
+        for write in inkWrites.take(wait: wait) {
+            let key = StrokeCodec.key(write.stroke)
+            writingKeys.remove(key)
+            guard let saved = write.saved else {
+                pendingIds[key, default: []].append(write.id)
+                inkSaveFailed()
+                continue
+            }
+            let row = shown(saved) ?? saved
+            track(write.stroke, id: row.id)
+            entities[row.id] = row
+            known[row.id] = row.hlc
+            seenStrokes[row.id] = row.hlc
+            added = true
+            if cachedBottom(row) + 360 > height { grow = true }
+            if write.preview == liveWatcher.ink?.previewID { liveWatcher.ink?.saved(row.id) }
+        }
+        if added {
+            context.sync.requestSync()
+            if grow { relayout() } else { adoptIfAnnotated() }
+        }
+        if pendingRemote, writingKeys.isEmpty, !wait, !unsavedInk, context.inking.isEmpty {
+            Task { [weak self] in
+                if self?.pendingRemote == true { try? await self?.reload() }
+            }
+        }
     }
 
     /// Writes the canvas's changes since the last save: new strokes, erases, undone erases, lasso
@@ -1496,6 +1618,7 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
     /// save is retried whole (new strokes keeping their ids) by the next change or `retryUnsaved`.
     @discardableResult
     func saveInk() -> Bool {
+        finishWriting()
         var unmatched = idsByKey
         var nextKeys: [StrokeCodec.Key: [String]] = [:]
         var nextTransforms = transforms, nextColors = colors, nextErased = erased
@@ -1505,9 +1628,8 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
         var drawn: String?
         // Erased, moved, recoloured or brought back: sent after the "Erase and move" delay, not the send delay.
         var edited = false
-        let device = context.database.device
-
-        for stroke in canvas.drawing.strokes {
+        let strokes = canvas.drawing.strokes
+        for stroke in strokes {
             let key = StrokeCodec.key(stroke)
             if var ids = unmatched[key], !ids.isEmpty {
                 let id = ids.removeFirst()
@@ -1522,13 +1644,14 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
                     edited = true
                 }
                 // Moved with the lasso (or recoloured): same path, new transform or ink.
-                if nextTransforms[id] != stroke.transform || nextColors[id] != stroke.ink.color.hex, var e = entities[id] {
+                let color = stroke.ink.color.hex
+                if nextTransforms[id] != stroke.transform || nextColors[id] != color, var e = entities[id] {
                     e.data = inkData(stroke)
                     writes.append(e)
                     edited = true
                 }
                 nextTransforms[id] = stroke.transform
-                nextColors[id] = stroke.ink.color.hex
+                nextColors[id] = color
             } else if var restored = nextErased.removeValue(forKey: key) {
                 // Undo of an erase: the same entity comes back.
                 restored.deleted = false
@@ -1577,6 +1700,7 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
             return false
         }
         idsByKey = nextKeys
+        trackedStrokes = strokes
         transforms = nextTransforms
         colors = nextColors
         erased = nextErased
@@ -1653,6 +1777,7 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
             eraserAt = nil
             return
         }
+        finishWriting()
         let r = max(CGFloat(context.tool.eraserSize) / 2, 1)
         // The path since the last call, in steps short enough not to jump over a stroke.
         var along: [CGPoint] = []
@@ -1791,6 +1916,7 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
     /// The stored id of each stroke of `drawing`, matching by key the way the canvas was tracked
     /// (nil for a stroke never stored, such as a fresh copy).
     func strokeIds(_ drawing: PKDrawing) -> [String?] {
+        finishWriting()
         var pool = idsByKey
         return drawing.strokes.map { stroke in
             let key = StrokeCodec.key(stroke)
@@ -1884,6 +2010,7 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
             colors[id] = stroke.ink.color.hex
         }
         idsByKey = next
+        trackedStrokes = drawing.strokes
         relayout()
     }
 

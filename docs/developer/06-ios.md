@@ -63,12 +63,19 @@ clock and EPUB import.
 
 1. PencilKit draws in a `PKCanvasView`. `LiveInk` can send independent
    previews over the direct link and cloud relay.
-2. `SectionView.canvasViewDrawingDidChange` calls `saveInk()`. `StrokeCodec`
-   encodes each new `PKStroke` as six-value samples plus `pk` and `pkAt`.
+2. When the Pencil adds a pen or highlighter stroke, `SectionView` queues it
+   in `InkWrites.swift`. Each page saves in drawing order on a background queue
+   so the next letter can start while SQLite is busy. `StrokeCodec` encodes each
+   new `PKStroke` as six-value samples plus `pk` and `pkAt`.
 3. `AppDatabase.save` stamps the rows, marks them dirty and commits to SQLite.
 4. New strokes use `SyncEngine.requestSync()`. Edits such as erasures use
    `requestEditSync()`, which takes the shorter of the edit and send delays.
    The engine exchanges rows over `SyncSocket` or HTTP.
+
+The page checks the returned row clocks against the store's updates so its own
+saves don't reload the drawing. Edits that need the stroke ids, closing the
+notebook and going into the background finish pending writes first. For a
+change to existing ink, `saveInk()` compares the full drawing with the saved rows.
 
 **Opening a page.** PencilKit draws a canvas's ink as 512-point tiles in the background, and it can
 lose one when several canvases draw at once or one changes while it's still drawing. The page then

@@ -1,5 +1,7 @@
 import Foundation
+import GRDB
 import PencilKit
+import Synchronization
 import Testing
 import UIKit
 @testable import padSync
@@ -9,8 +11,8 @@ import UIKit
 @MainActor
 @Suite(.serialized)
 struct InkConvergenceTests {
-    private func host() throws -> (AppDatabase, NotebookViewController, UIWindow) {
-        let db = try AppDatabase.inMemory()
+    private func host(_ database: AppDatabase? = nil) throws -> (AppDatabase, NotebookViewController, UIWindow) {
+        let db = try database ?? AppDatabase.inMemory()
         let section = Entity(id: "s0", kind: .section, notebookId: "n", parentId: "",
                              data: .object(["order": .double(0), "template": .string("lines"), "minHeight": .double(1032)]),
                              hlc: "", deleted: false, dirty: false)
@@ -24,12 +26,12 @@ struct InkConvergenceTests {
         return (db, vc, window)
     }
 
-    private func line(y: CGFloat) -> PKStroke {
+    private func line(y: CGFloat, created: TimeInterval = 1000) -> PKStroke {
         let pts = (0..<10).map { i in
             PKStrokePoint(location: CGPoint(x: 200 + CGFloat(i) * 20, y: y), timeOffset: Double(i) * 0.01,
                           size: CGSize(width: 3, height: 3), opacity: 1, force: 1, azimuth: 0, altitude: .pi / 2)
         }
-        return PKStroke(ink: PKInk(.pen, color: .black), path: PKStrokePath(controlPoints: pts, creationDate: Date(timeIntervalSinceReferenceDate: 1000)))
+        return PKStroke(ink: PKInk(.pen, color: .black), path: PKStrokePath(controlPoints: pts, creationDate: Date(timeIntervalSinceReferenceDate: created)))
     }
 
     private func deleted(_ db: AppDatabase) throws -> [Bool] {
@@ -45,6 +47,140 @@ struct InkConvergenceTests {
         // The editor takes the saved tool as it loads; these tests erase.
         vc.context.tool.kind = .eraser
         return try #require(vc.views["s0"])
+    }
+
+    private func write(_ stroke: PKStroke, on page: SectionView) {
+        page.context.tool.kind = .pen
+        page.canvasViewDidBeginUsingTool(page.canvas)
+        page.canvas.drawing = PKDrawing(strokes: page.canvas.drawing.strokes + [stroke])
+        page.canvasViewDidEndUsingTool(page.canvas)
+        page.canvasViewDrawingDidChange(page.canvas)
+    }
+
+    // A word must be drawable even when the previous letter is waiting for the store.
+    // Hold the actual SQLite writer until all the Pencil callbacks return. A timeout
+    // breaks a deadlock on the old synchronous path, never a target for drawing speed.
+    @Test func aBusyWriterDoesNotStopTheNextLetter() async throws {
+        let (db, vc, window) = try host()
+        defer { vc.stop(); window.isHidden = true }
+        let page = try await sectionView(vc)
+        let release = DispatchSemaphore(value: 0)
+        let (started, ready) = AsyncStream<Void>.makeStream()
+        let writer = Task.detached {
+            try await db.writer.write { _ in
+                ready.yield()
+                return release.wait(timeout: .now() + 2) == .success
+            }
+        }
+        for await _ in started { break }
+        for i in 0..<8 {
+            write(line(y: CGFloat(100 + i * 20), created: Double(i + 1)), on: page)
+        }
+        release.signal()
+        #expect(try await writer.value)
+        #expect(page.canvas.drawing.strokes.count == 8)
+        // The edit immediately after the word must have all eight ids available.
+        let ids = page.strokeIds(page.canvas.drawing).compactMap { $0 }
+        #expect(Set(ids).count == 8)
+        #expect(try deleted(db) == Array(repeating: false, count: 8))
+        page.canvas.drawing = PKDrawing(strokes: page.canvas.drawing.strokes.dropLast())
+        page.canvasViewDrawingDidChange(page.canvas)
+        #expect(try deleted(db).filter { $0 }.count == 1)
+    }
+
+    @Test func localWritingDoesNotReadBackTheDrawingOrScanOtherNotebooks() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let reads = Mutex<[(writer: Bool, sql: String)]>([])
+        var config = Configuration()
+        config.prepareDatabase { db in
+            let writer = !db.configuration.readonly
+            db.trace { event in
+                guard case .statement(let statement) = event else { return }
+                let sql = statement.sql
+                guard sql.hasPrefix("SELECT"), sql.contains("parentId"), sql.contains("'stroke'") else { return }
+                reads.withLock { $0.append((writer, statement.expandedSQL)) }
+            }
+        }
+        let store = try AppDatabase(DatabasePool(path: folder.appendingPathComponent("ink.sqlite").path, configuration: config))
+        let (db, vc, window) = try host(store)
+        defer { vc.stop(); window.isHidden = true }
+        let page = try await sectionView(vc)
+        reads.withLock { $0.removeAll() }
+        for i in 0..<6 {
+            write(line(y: CGFloat(100 + i * 20), created: Double(i + 1)), on: page)
+        }
+        for _ in 0..<100 where try deleted(db).count < 6 { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(try deleted(db).count == 6)
+        // A separate image on the same page is a fence for the observation stream.
+        let image = Entity(id: "photo", kind: .image, notebookId: "n", parentId: "s0",
+                           data: .object([:]), hlc: "", deleted: false, dirty: true)
+        try db.save([image])
+        for _ in 0..<100 where page.images.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(page.images.first?.id == image.id)
+        let local = reads.withLock { $0 }
+        #expect(!local.isEmpty)
+        #expect(!local.contains { $0.writer })
+        #expect(!local.contains { $0.sql.contains("SELECT *") })
+
+        // A real store change still loads, and both the version and full reads stay page-local.
+        let remote = Entity(id: "remote", kind: .stroke, notebookId: "n", parentId: "s0",
+                            data: StrokeCodec.data(for: line(y: 400), device: "mac"), hlc: "", deleted: false, dirty: true)
+        try db.save([remote])
+        for _ in 0..<100 where page.canvas.drawing.strokes.count != 7 { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(page.strokeIds(page.canvas.drawing).compactMap { $0 }.contains(remote.id))
+        let queries = reads.withLock { Set($0.map(\.sql)) }
+        #expect(queries.contains { $0.contains("SELECT *") })
+        for sql in queries {
+            let plan = try await db.writer.read { db in
+                try Row.fetchAll(db, sql: "EXPLAIN QUERY PLAN " + sql).map { $0["detail"] as String }
+            }
+            #expect(plan.contains { $0.contains("parentId=?") }, "\(plan)")
+            #expect(plan.contains { $0.contains("parentId>?") }, "\(plan)")
+        }
+    }
+
+    @Test func aFailedInsertKeepsItsIdAndDoesNotLoseTheNextStroke() async throws {
+        let (db, vc, window) = try host()
+        defer { vc.stop(); window.isHidden = true }
+        let page = try await sectionView(vc)
+        let attempts = Mutex<[String]>([])
+        vc.context.save = { rows in
+            let first = attempts.withLock { ids in
+                ids.append(contentsOf: rows.map(\.id))
+                return ids.count == 1
+            }
+            if first { throw CocoaError(.fileWriteOutOfSpace) }
+            return try db.save(rows)
+        }
+        let height = page.height
+        write(line(y: 100), on: page)
+        write(line(y: height - 20, created: 1001), on: page)
+        page.finishWriting()
+        #expect(page.unsavedInk)
+        #expect(page.height > height)
+        page.retryUnsaved()
+        let ids = page.strokeIds(page.canvas.drawing).compactMap { $0 }
+        #expect(!page.unsavedInk)
+        #expect(try deleted(db) == [false, false])
+        #expect(attempts.withLock { $0 } == ids + ids.prefix(1))
+    }
+
+    @Test func closingWithThePencilJustLiftedKeepsEveryStrokeOnItsLayer() async throws {
+        let (db, vc, window) = try host()
+        defer { window.isHidden = true }
+        let page = try await sectionView(vc)
+        vc.context.layered = true
+        vc.context.layers.activeLayerId = "original"
+        write(line(y: 150), on: page)
+        vc.context.layers.activeLayerId = "second"
+        write(line(y: 300, created: 1001), on: page)
+        vc.stop()
+        let rows = try await db.writer.read {
+            try Entity.fetchAll($0, sql: "SELECT * FROM entity WHERE kind = 'stroke' AND deleted = 0 ORDER BY hlc")
+        }
+        #expect(rows.map { InkLayers.layer(of: $0.data) } == ["original", "second"])
     }
 
     @Test func aNearMissRestoresTheStrokeThePencilKitKept() async throws {
