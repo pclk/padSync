@@ -857,8 +857,12 @@ async function packPages(o: Pages, tasks: { ev: Evidence }[], slides?: (readonly
 
 type Check = { agent: AgentTask; cacheDir: string; teaching?: TeachingMode; reviewer?: string; inspect?: Inspect; label: string; warnings: string[]; progress: (s: string) => void };
 
-/** The independent check of these claims, into `verdicts`; returns the keys it couldn't look at (rejected too). */
-async function reviewAll(o: Check, label: string, review: Claim[], byId: Map<string,PageUnit>, verdicts: Map<string,string>) {
+/**
+ * The independent check of these claims, into `verdicts`; returns the keys it couldn't look at. New
+ * writing nobody could check is withheld with the rejected. `saved` text was on the page already, so
+ * a reviewer that is out of usage doesn't take it away.
+ */
+async function reviewAll(o: Check, label: string, review: Claim[], byId: Map<string,PageUnit>, verdicts: Map<string,string>, saved: (c: Claim) => boolean = () => false) {
   const unread: string[] = [];
   const visuals = new Map([...byId.values()].filter(u=>u.visual).map(u=>[imageName(u),u]));
   // A missing or unsupported image should not take down text-only checks.
@@ -871,11 +875,11 @@ async function reviewAll(o: Check, label: string, review: Claim[], byId: Map<str
       for (const [key,why] of checked) verdicts.set(key,why);
     } catch (e) {
       if (!o.teaching) throw e;
-      for (const c of batch) {
-        verdicts.set(c.key,"Independent review unavailable.");
-        unread.push(c.key);
-      }
-      o.warnings.push(o.label+": omitted flagged claims because review failed ("+(e as Error).message+")");
+      const fresh = batch.filter(c => !saved(c)), kept = batch.length - fresh.length;
+      for (const c of fresh) verdicts.set(c.key,"Independent review unavailable.");
+      unread.push(...batch.map(c => c.key));
+      if (fresh.length) o.warnings.push(o.label+": omitted flagged claims because review failed ("+(e as Error).message+")");
+      if (kept) o.warnings.push(`${o.label}: left ${kept} saved explanation${kept === 1 ? "" : "s"} as ${kept === 1 ? "it was" : "they were"}, to check on the next run, because review failed (${(e as Error).message})`);
     }
   }
   return unread;
@@ -1590,9 +1594,9 @@ export async function writeWeek(o: {
       if(review.length) o.progress(`${o.label}: checking ${review.length} written claims ${checks}`);
       const label = `${o.label}: check ${review.length} written claim${review.length === 1 ? "" : "s"} ${checks}`;
       try {
-        if (review.length) {
-          for (const key of await reviewAll(o, label, review, byId, verdicts)) incomplete.add(key.split("/")[0]);
-        }
+        const unread = review.length ? await reviewAll(o, label, review, byId, verdicts, c => recheck.has(c.key.split("/")[0])) : [];
+        for (const key of unread) incomplete.add(key.split("/")[0]);
+        const withheld = unread.filter(key => verdicts.has(key)).length, kept = unread.length - withheld;
         // Weekly summaries cite stable topics, while review keys address individual headings.
         const unsupported = new Set(pending.flatMap(job=>job.readings.flatMap(r=>
           verdicts.has(r.concept+"/preview") ? r.topics : [])));
@@ -1613,11 +1617,14 @@ export async function writeWeek(o: {
             if (c) (c.report ??= { uncited: [], rejected: [] }).rejected.push(item);
           }
         }
-        const n = applyVerdict(toCheck, weekFresh ? week : {}, new Set(verdicts.keys()));
-        if (n) o.warnings.push(`${o.label}: ${n} written claim${n === 1 ? "" : "s"} failed the check ${checks} and ${n === 1 ? "was" : "were"} left out`);
-        o.outcome?.(label, verdicts.size
-          ? [`**Rejected** ${verdicts.size} of ${claims.length} claim${claims.length === 1 ? "" : "s"}; they are left out of the pages:`, ...[...verdicts].map(([key, why]) => `- **${key.split("/")[0]}** “${(textOf.get(key) ?? "").replace(/\s+/g, " ").slice(0, 160)}” — ${why}`)].join("\n")
-          : `**Passed** all ${review.length} claim${review.length === 1 ? "" : "s"} checked ${checks}.`);
+        const failed = verdicts.size > withheld;
+        const n = applyVerdict(toCheck, weekFresh ? week : {}, new Set(verdicts.keys())) - withheld;
+        if (failed && n > 0) o.warnings.push(`${o.label}: ${n} written claim${n === 1 ? "" : "s"} failed the check ${checks} and ${n === 1 ? "was" : "were"} left out`);
+        o.outcome?.(label, [
+          ...(verdicts.size ? [`**Rejected** ${verdicts.size} of ${claims.length} claim${claims.length === 1 ? "" : "s"}; they are left out of the pages:`, ...[...verdicts].map(([key, why]) => `- **${key.split("/")[0]}** “${(textOf.get(key) ?? "").replace(/\s+/g, " ").slice(0, 160)}” — ${why}`)] : []),
+          ...(kept ? [`**Not checked** ${kept} saved claim${kept === 1 ? "" : "s"}. The page keeps the saved text, and the next run checks it.`] : []),
+          ...(verdicts.size || kept ? [] : [`**Passed** all ${review.length} claim${review.length === 1 ? "" : "s"} checked ${checks}.`]),
+        ].join("\n"));
       } catch (e) {
         // Unchecked writing isn't shown or cached: the sources are shown as they are instead.
         o.warnings.push(`${o.label}: the written material couldn't be checked (${(e as Error).message}), so it is left out this time`);

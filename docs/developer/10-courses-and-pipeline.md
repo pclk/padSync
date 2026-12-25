@@ -975,10 +975,13 @@ Each finished lecture is saved on its own, even when another call in the week fa
 to some weeks doesn't write from another week's pages, even those filed under one of its topics. That
 page's own week teaches it.
 
-The writer receives printed result numbers from readable slides. The Lesson also
-shows these labels with the cited source when the writer omits them, including on
-a rebuild of saved writing. The bridge skips OCR text and protected sources when
-extracting numbers.
+The writer receives printed result numbers from readable slides. When the writer
+omits a number, the Lesson adds it with the cited source, including on a rebuild
+of saved writing. Several blocks can cite the same slide. `resultPlaces` in
+`bridge/pages.ts` compares their words with the printed statement and puts the
+number on the closest one. It adds nothing when a block already opens with that
+number, or when no block seems to state the result. The bridge skips OCR text and
+protected sources when extracting numbers.
 
 The weekly summary draws on the assembled previews and asks for a task from each lecture. Other material can share
 a call across up to seven concepts within the evidence budget. A single fresh
@@ -1046,7 +1049,9 @@ batch outside the lecture path can include the summary in the same call.
    separately from required image checks so a text-only reviewer can check
    the maths. Image checks then go to the planner's model, or the writer's if the
    planner can't read images either. A batch with reasoning requires an explicit verdict for every key.
-   A failed check withholds that batch and leaves it eligible for retry. A rejected
+   If the check can't run, the bridge withholds new writing in that batch and
+   retries on the next run. Text from a saved lecture stays on the page until
+   a check rejects it. A rejected
    preview removes summaries that depend on it. Source-faithful requires a
    completed independent check for every new claim. Citation matches alone
    cannot establish correctness.

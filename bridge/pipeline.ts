@@ -2370,8 +2370,8 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
         const page = text?.pages[u.page! - 1] ?? "";
         hints.set(u.id, page.slice(0, 1200));
         if (s.class !== "readable" || protectedSource(s.path) || text?.ocr?.includes(u.page!)) continue;
-        const labels = slideResults(page);
-        if (labels.length) u.resultLabels = labels;
+        const results = slideResults(page);
+        if (Object.keys(results).length) Object.assign(u, { resultLabels: Object.keys(results), resultText: results });
       }
     }
     if (req.concepts.some(c => c.parent)) nearby = nearbySources(req.concepts, candidates, weekOf, hints);
