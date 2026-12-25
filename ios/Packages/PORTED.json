@@ -40,7 +40,7 @@
     {
       "ts": "src/lib/follow-ups.ts",
       "swift": "ios/Packages/PadModel/Sources/PadModel/Today.swift",
-      "sha256": "0fe85f8a488db05aaa51077c8ebab3aa76378fb09763fa6e970a00efa8de0921"
+      "sha256": "84ed3abfcbc7ca909a40bdf442a3a3041029685f8d9527a21fdae7076a6c8bb5"
     },
     {
       "ts": "src/lib/epub.ts",
@@ -113,7 +113,7 @@
     {
       "ts": "src/lib/study-file.ts",
       "swift": "ios/Packages/PadModel/Sources/PadModel/AskBundle.swift",
-      "sha256": "5e0685813d92a5216f268965dfe8e045c68aa2f3734aca3d3927216bf317bed0"
+      "sha256": "e6bda3ab0a142b0ba010601a6b38bd36d973b732278eb7b4dcb23eb7cba9f08d"
     },
     {
       "ts": "src/lib/html-page.ts",

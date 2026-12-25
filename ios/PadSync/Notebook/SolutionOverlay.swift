@@ -136,7 +136,7 @@ struct FollowUpRecord: View {
         let outcome = FollowUps.record(database: database, courseId: followUp["courseId"]?.string ?? "", concept: followUp["concept"]?.string ?? "",
                                        checkId: followUp["checkId"]?.string ?? "", solved: solved, hintsUsed: hint ? 1 : 0, revealedBeforeSubmit: revealedBeforeSubmit)
         done = switch outcome {
-        case nil: "That check isn't there any more."
+        case nil: "This check is already over: nothing was recorded."
         case "passed"?: "Solved on your own: one more check in two weeks."
         case "assisted"?: "Solved with help: another fresh problem in three days."
         default: "Not yet: the misconception is open again on your study record."
@@ -149,7 +149,11 @@ enum FollowUps {
     /// `studyId`: cut to 100 UTF-16 units, as `.slice(0, 100)`.
     static func studyId(_ courseId: String, _ concept: String) -> String { String(decoding: Array("study-\(courseId)-\(concept)".utf16.prefix(100)), as: UTF16.self) }
 
-    /// Returns the check's outcome (passed, assisted, failed), or nil when the check is gone.
+    /// Whether a check still waits for its attempt: a recorded or dismissed one is over.
+    static func isActive(_ check: JSONValue?) -> Bool { ["scheduled", "ready"].contains(check?["status"]?.string ?? "") }
+
+    /// Returns the check's outcome (passed, assisted, failed), or nil when the check is over (its page
+    /// opened again after it was recorded) or gone.
     @discardableResult
     static func record(database: AppDatabase, courseId: String, concept: String, checkId: String, solved: Bool, hintsUsed: Int, revealedBeforeSubmit: Bool,
                        now: Int64 = Int64(Date.now.timeIntervalSince1970 * 1000)) -> String? {
@@ -158,6 +162,7 @@ enum FollowUps {
         var checks = d["followUps"]?.array ?? []
         guard let i = checks.firstIndex(where: { $0["id"]?.string == checkId }) else { return nil }
         let c = checks[i]
+        guard isActive(c) else { return nil }
         let r = Today.applyAttempt(c, at: now, hintsUsed: hintsUsed, revealedBeforeSubmit: revealedBeforeSubmit, solved: solved, note: nil)
         checks[i] = r.check
         if let next = r.next { checks.append(next) }
@@ -169,7 +174,7 @@ enum FollowUps {
                 // reconcileFollowUps: a misconception reopened has its active checks dismissed.
                 if wasClosed, o["misconception"]?.bool == true {
                     checks = checks.map { x in
-                        guard x["gapId"]?.string == gapId, ["scheduled", "ready"].contains(x["status"]?.string ?? "") else { return x }
+                        guard x["gapId"]?.string == gapId, isActive(x) else { return x }
                         var x = x
                         x["status"] = .string("dismissed")
                         return x

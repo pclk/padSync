@@ -120,7 +120,8 @@ final class TodayModel {
             var practice: [String: (notebookId: String, sectionId: String)] = [:]
             for a in (plan["activities"]?.array ?? []).map(DailyActivity.init(json:)) where a.kind == "practice" {
                 guard let concept = a.json["conceptId"]?.string else { continue }
-                if let page = try Self.untriedProblem(db, notebooks: input.notebooks[a.courseId] ?? [], concept: concept, exam: a.json["examMode"] == .bool(true)) { practice[a.id] = page }
+                let record = input.study[a.courseId]?.first { !$0.deleted && $0.data["concept"]?.string == concept }?.data
+                if let page = try Self.untriedProblem(db, notebooks: input.notebooks[a.courseId] ?? [], concept: concept, exam: a.json["examMode"] == .bool(true), record: record) { practice[a.id] = page }
             }
             return (stamp, plan, saved, Today.remoteSession(rows, me: device, now: now), practice)
         }
@@ -150,20 +151,30 @@ final class TodayModel {
         }
     }
 
-    /// The course's first problem page about `concept` with no ink yet: tutorial and past-paper pages
-    /// before generated ones (practice, follow-ups), with an exam near those with marks first.
-    nonisolated static func untriedProblem(_ db: Database, notebooks: [String], concept: String, exam: Bool) throws -> (notebookId: String, sectionId: String)? {
+    /// The course's first problem page about `concept` with no ink yet: one written for a gap still
+    /// open on the concept's `record`, then tutorial and past-paper pages before generated ones
+    /// (practice, follow-ups), with an exam near those with marks first. A page whose gaps are all
+    /// closed, or whose delayed check is over, isn't offered (src/lib/study-file.ts practiceOver).
+    nonisolated static func untriedProblem(_ db: Database, notebooks: [String], concept: String, exam: Bool, record: JSONValue? = nil) throws -> (notebookId: String, sectionId: String)? {
         guard !notebooks.isEmpty else { return nil }
+        let openGaps = Set((record?["gaps"]?.array ?? []).filter { ($0["closedAt"]?.jsNumber ?? 0) == 0 }.compactMap { $0["id"]?.string })
         let marks = Array(repeating: "?", count: notebooks.count).joined(separator: ",")
-        var found: [(nb: String, id: String, generated: Bool, marked: Bool, order: Double)] = []
+        var found: [(nb: String, id: String, aimed: Bool, generated: Bool, marked: Bool, order: Double)] = []
         for e in try Entity.fetchAll(db, sql: "SELECT * FROM entity WHERE kind = 'section' AND deleted = 0 AND json_extract(data, '$.kind') = 'problem' AND notebookId IN (\(marks))", arguments: StatementArguments(notebooks)) {
             guard ConceptContext.conceptOf(e.data) == concept else { continue }
+            let targets = (e.data["targetGaps"]?.array ?? []).compactMap(\.string)
+            let aimed = targets.contains { openGaps.contains($0) }
+            if let check = e.data["followUp"], check != .null {
+                guard FollowUps.isActive(record?["followUps"]?.array?.first { $0["id"]?.string == check["checkId"]?.string }) else { continue }
+            } else if !targets.isEmpty && !aimed { continue }
             let inked = try Bool.fetchOne(db, sql: "SELECT EXISTS(SELECT 1 FROM entity WHERE kind = 'stroke' AND deleted = 0 AND \(FoldRow.onPage))", arguments: StatementArguments(FoldRow.onPage(e.id))) ?? false
             if inked { continue }
             let generated = e.data["transferMeta"].map { $0 != .null } == true || e.data["followUp"].map { $0 != .null } == true
-            found.append((e.notebookId, e.id, generated, e.data["marks"]?.jsNumber != nil, e.data["order"]?.jsNumber ?? 0))
+                || (e.data["tags"]?.array ?? []).contains(.string("practice"))
+            found.append((e.notebookId, e.id, aimed, generated, e.data["marks"]?.jsNumber != nil, e.data["order"]?.jsNumber ?? 0))
         }
         found.sort { a, b in
+            if a.aimed != b.aimed { return a.aimed }
             if a.generated != b.generated { return !a.generated }
             if exam && a.marked != b.marked { return a.marked }
             if a.order != b.order { return a.order < b.order }

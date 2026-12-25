@@ -43,6 +43,32 @@ struct TodayModelTests {
         #expect(today.activities.first?.reason == "0 due, 1 new", "the book's card isn't the course's")
     }
 
+    /// As findPracticeProblem (tests/misconception-loop.test.ts): a page for what's still open first, none for what's over.
+    @Test func practiceIsForWhatsStillOpen() async throws {
+        let db = try seed()
+        func page(_ id: String, _ order: Double, _ extra: [String: JSONValue]) -> Entity {
+            row(id, .section, "nb1", ["order": .double(order), "kind": "problem", "tags": .array(["C2.1"])].merging(extra) { _, b in b })
+        }
+        try db.save([
+            page("tutorial", 1, [:]),
+            page("aimed", 2, ["tags": .array(["practice", "C2.1"]), "targetGaps": .array(["g1"])]),
+            page("solved", 0, ["tags": .array(["practice", "C2.1"]), "targetGaps": .array(["g2"])]),
+            page("checked", 0, ["followUp": .object(["courseId": "course", "concept": "C2.1", "checkId": "fu"])]),
+        ])
+        func record(_ closed: Bool) -> JSONValue {
+            let g1: [String: JSONValue] = ["id": "g1", "text": "x"]
+            return .object(["concept": "C2.1", "gaps": .array([.object(closed ? g1.merging(["closedAt": .int(5)]) { _, b in b } : g1), .object(["id": "g2", "text": "y", "closedAt": .int(5)])]),
+                            "followUps": .array([.object(["id": "fu", "status": "passed"])])])
+        }
+        func offered(_ r: JSONValue) async throws -> String? {
+            try await db.writer.read { try TodayModel.untriedProblem($0, notebooks: ["nb1"], concept: "C2.1", exam: false, record: r)?.sectionId }
+        }
+        #expect(try await offered(record(false)) == "aimed")
+        #expect(try await offered(record(true)) == "tutorial")
+        try db.save([row("ink", .stroke, "nb1", [:])].map { var e = $0; e.parentId = "tutorial"; return e })
+        #expect(try await offered(record(true)) == nil)
+    }
+
     @Test func anArchivedCourseIsNotSuggestedListedOrFound() async throws {
         let db = try seed()
         try db.save([row("sem", .folder, ["name": "Semester 1"]), row("course", .folder, ["name": "Algebra", "folderId": "sem", "course": .object(["code": "MA201"])])])

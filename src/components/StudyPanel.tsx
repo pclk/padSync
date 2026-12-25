@@ -2,6 +2,7 @@ import { startConceptCards } from "@/lib/concept-cards";
 import { TaskModelPicker } from "./TaskModelPicker";
 import { useLiveQuery } from "dexie-react-hooks";
 import { useState } from "react";
+import { Link } from "react-router";
 import { db } from "@/lib/db";
 import { STUDY_PHASES, addQuestion, closeItem, conceptOf, courseOf, emptyStudy, getStudy, phaseOf, setSatisfied } from "@/lib/study";
 import type { NotebookEntity, SectionEntity, StudyData } from "@/lib/types";
@@ -137,6 +138,7 @@ function Record({ notebookId, courseId, concept, label, phase, data }: { noteboo
           empty={data.conversations.length ? "None: nothing the AI noticed is open." : "Nothing recorded yet."}
           items={openG.map((g) => ({ ...g, text: g.misconception ? `Misconception: ${g.text}` : g.text }))}
           onTick={(id) => void closeItem(courseId, concept, "gaps", id, true)}
+          practise={concept.startsWith("review-") ? undefined : (id) => `/sources?course=${encodeURIComponent(courseId)}&tool=practice&concept=${encodeURIComponent(concept)}&gap=${encodeURIComponent(id)}`}
         />
 
         {!!closed.length && (
@@ -168,7 +170,8 @@ function Record({ notebookId, courseId, concept, label, phase, data }: { noteboo
   );
 }
 
-function Items({ title, empty, items, onTick, children }: { title: string; empty: string; items: { id: string; text: string }[]; onTick(id: string): void; children?: React.ReactNode }) {
+/** `practise`: where a problem on an item is found or asked for. */
+function Items({ title, empty, items, onTick, practise, children }: { title: string; empty: string; items: { id: string; text: string }[]; onTick(id: string): void; practise?(id: string): string; children?: React.ReactNode }) {
   return (
     <div className="rounded-xl border border-slate-200 bg-white p-3">
       <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">
@@ -181,7 +184,8 @@ function Items({ title, empty, items, onTick, children }: { title: string; empty
               <button className="icon-btn mt-0.5 h-5 w-5 shrink-0 rounded border border-slate-300 text-xs text-transparent hover:text-emerald-600" aria-label={`Done: ${x.text}`} onClick={() => onTick(x.id)}>
                 <Icon name="check" />
               </button>
-              <span>{x.text}</span>
+              <span className="min-w-0 flex-1">{x.text}</span>
+              {practise && <Link className="shrink-0 text-xs font-medium text-brand-700 hover:underline pointer-coarse:py-1" aria-label={`Practise: ${x.text}`} to={practise(x.id)}>Practise</Link>}
             </li>
           ))}
         </ul>
