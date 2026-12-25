@@ -16,6 +16,7 @@ struct DialTests {
         var did: [String] = []
         var undoable = true
         var trouble: String?
+        var page = PageStatus(title: "Page 3 of 12", canMoveUp: true, canMoveDown: true, canDelete: true)
         var clock: TimeInterval = 100
         let overlay: ControlsOverlay
 
@@ -25,29 +26,13 @@ struct DialTests {
                 tool: { desk?.tool ?? ToolState() }, setTool: { desk?.tool = $0 }, undo: { desk?.did.append("undo") }, redo: { desk?.did.append("redo") },
                 canUndo: { desk?.undoable ?? false }, canRedo: { false }, prompts: { desk?.prompts ?? [] }, sendPrompt: { desk?.sent.append($0.id) },
                 close: { desk?.did.append("library") }, contents: { desk?.did.append("contents") }, syncTrouble: { desk?.trouble },
-                pageMenu: { desk?.pageMenu() ?? UIMenu() }, sectionSpan: { .section }, setSectionSpan: { _ in }, switchLassoShape: { LassoShape.rectangle.toggle(); desk?.did.append("lasso") }, pressDialogue: { desk?.did.append("dialogue") }
+                newPage: { desk?.did.append("new page") }, page: { desk?.page ?? PageStatus() }, doPage: { desk?.did.append("\($0)") }, layersMenu: { UIMenu() }, sectionSpan: { .section }, setSectionSpan: { _ in }, switchLassoShape: { LassoShape.rectangle.toggle(); desk?.did.append("lasso") }, pressDialogue: { desk?.did.append("dialogue") }
             ), rail: rail)
             desk = self
             overlay.frame = CGRect(origin: .zero, size: size)
             overlay.layoutIfNeeded()
             overlay.refreshTool()
             overlay.dialPress.now = { [weak self] in self?.clock ?? 0 }
-        }
-
-        /// Shaped like the notebook's: groups, a submenu, an action that keeps it open and one that's off.
-        func pageMenu() -> UIMenu {
-            func act(_ title: String, _ symbol: String, _ attributes: UIMenuElement.Attributes = []) -> UIAction {
-                UIAction(title: title, image: UIImage(systemName: symbol), attributes: attributes) { [weak self] _ in self?.did.append(title) }
-            }
-            return UIMenu(children: [
-                UIMenu(title: "Page 3 of 12", options: .displayInline, children: [
-                    act("Blank page after", "plus.rectangle.portrait"), act("Move up", "arrow.up", .keepsMenuPresented), act("Move down", "arrow.down", .keepsMenuPresented),
-                ]),
-                UIMenu(options: .displayInline, children: [act("Paste copied ink", "doc.on.clipboard", .disabled), act("Paste image", "photo.badge.plus")]),
-                UIMenu(title: "Handwriting layers", image: UIImage(systemName: "square.3.layers.3d"), children: [act("New attempt", "plus")]),
-                UIMenu(options: .displayInline, children: [act("Material…", "text.book.closed"), act("Questions only", "questionmark.square")]),
-                act("Paper…", "doc.richtext"), act("Page history…", "clock.arrow.circlepath"), act("Delete page…", "trash", .destructive),
-            ])
         }
 
         var press: DialPress { overlay.dialPress }
@@ -84,7 +69,6 @@ struct DialTests {
             let s = v.state
             let at = s.items.firstIndex { $0.action == action }.map { DialGeometry.point(s.angles[$0], center: s.center, radius: DialGeometry.innerRadius) }
                 ?? s.options.firstIndex { $0.action == action }.map { DialGeometry.point(s.optionAngles[$0], center: s.center, radius: DialGeometry.outerRadius) }
-                ?? s.third.firstIndex { $0.action == action }.map { DialGeometry.point(s.thirdAngles[$0], center: s.center, radius: DialGeometry.thirdRadius) }
             let p = try #require(at)
             let button = try #require(overlay.hitTest(p, with: nil) as? DialButton)
             #expect(button.item.action == action)
@@ -129,71 +113,103 @@ struct DialTests {
         #expect(desk.did.last == "library" && desk.overlay.dialView == nil)
     }
 
-    @Test func moreHasNoContentsWhileTheLocatorShowsItAndNoStatusWhileEditsSave() throws {
+    @Test func moreHoldsOnlyWhatIsWantedWhileWriting() throws {
         let desk = Desk()
         let more = { try #require(desk.overlay.dialItems().last) }
-        #expect(try more().options.map(\.action) == [.library, .page, .redo, .undo])
+        #expect(try more().options.map(\.action) == [.library, .page, .newPage, .redo, .undo])
+        // Nothing to say while edits save.
         #expect(try more().header == nil)
         desk.trouble = "Offline"
         #expect(try more().header == "Offline")
         // An exam's clock hides the locator, and with it the way to Contents.
         let bar = ReaderBar(reader: false, close: {}, contents: {}, returnToPlace: {}, cards: {})
         desk.overlay.locator = bar
-        #expect(try more().options.first?.action == .library)
+        #expect(try more().options.count == 5)
         bar.isHidden = true
-        #expect(try more().options.first?.action == .contents)
+        #expect(try more().options.map(\.action) == [.library, .contents, .page, .newPage, .redo, .undo])
+        // A new page is one stroke.
+        try desk.drag(to: .more, wait: 0.2, option: .newPage)
+        #expect(desk.did == ["new page"] && desk.overlay.dialView == nil)
     }
 
-    @Test func pageExpandsIntoItsActionsOnAThirdRing() throws {
+    @Test func pageOpensInMoresPlaceWithOnlyWhatApplies() throws {
         let desk = Desk()
         desk.tap()
         try desk.tapItem(.more)
+        let page = try #require(desk.overlay.dialView?.state.options.firstIndex { $0.action == .page })
+        let place = try #require(desk.overlay.dialView?.state.optionAngles[page])
         try desk.tapItem(.page)
         let s = try #require(desk.overlay.dialView?.state)
-        #expect(s.third.map(\.label) == ["Blank page after", "Move up", "Move down", "Paste copied ink", "Paste image", "Handwriting layers",
-                                         "Material…", "Questions only", "Paper…", "Page history…", "Delete page…"])
-        #expect(s.third.filter { !$0.enabled }.map(\.label) == ["Paste copied ink"])
-        #expect(s.third.filter(\.opensMenu).map(\.label) == ["Handwriting layers"])
-        #expect(s.options[s.opened].header == "Page 3 of 12")
-        // Moving a page can be repeated; anything else is done once.
-        try desk.tapItem(.pageAction("Move up"))
-        try desk.tapItem(.pageAction("Move up"))
-        #expect(desk.did == ["Move up", "Move up"] && desk.overlay.dialView?.state.opened == s.opened)
-        try desk.tapItem(.pageAction("Paper…"))
-        #expect(desk.did.last == "Paper…" && desk.overlay.dialView == nil)
-        // Letting go of a drag on Page opens it there; Page again takes it back.
+        #expect(s.options.map(\.label) == ["Delete", "Paper", "Layers", "History", "Move up", "Move down"])
+        #expect(s.items[s.shown].action == .more && s.items[s.shown].title == "Page 3 of 12")
+        // A second tap in the same place opens something; it doesn't change the page.
+        let under = DialGeometry.pickOption(s.options, angles: s.optionAngles, center: s.center, at: DialGeometry.point(place, center: s.center, radius: DialGeometry.outerRadius))
+        #expect(s.options[under].action == .pageAction(.layers))
+        // Moves repeat, and the name keeps up.
+        try desk.tapItem(.pageAction(.moveUp))
+        desk.page = PageStatus(title: "Page 1 of 12", canMoveDown: true, canDelete: true, hasPDF: true, canPaste: true)
+        desk.overlay.refreshDial()
+        let now = try #require(desk.overlay.dialView?.state)
+        #expect(now.items[now.shown].title == "Page 1 of 12")
+        #expect(now.options.map(\.label) == ["Delete", "Paper", "Layers", "History", "Material", "Paste", "Move up", "Move down"])
+        #expect(now.options.filter { !$0.enabled }.map(\.label) == ["Move up"])
+        // More goes back.
+        try desk.tapItem(.more)
+        #expect(desk.overlay.dialView?.state.options.count == 5)
+        // Letting go of a drag on Page opens it to be tapped. The rest are done once.
         try desk.drag(to: .more, wait: 0.2, option: .page)
-        #expect(desk.overlay.dialView?.state.third.count == 11)
+        try desk.tapItem(.pageAction(.delete))
+        #expect(desk.did == ["moveUp", "delete"] && desk.overlay.dialView == nil)
+        // The dial opens at More's own ring the next time, and a notebook's only page can't go anywhere.
+        desk.page = PageStatus(title: "Page 1 of 1")
+        desk.overlay.openDial(.more)
+        #expect(desk.overlay.dialView?.state.options.count == 5)
         try desk.tapItem(.page)
-        #expect(desk.overlay.dialView?.state.third.isEmpty == true && desk.overlay.dialView?.state.options.count == 4)
+        #expect(desk.overlay.dialView?.state.options.map(\.label) == ["Paper", "Layers", "History"])
     }
 
-    /// The third ring is whole on screen with every name readable, or Page is a menu instead.
-    @Test(arguments: [CGSize(width: 1376, height: 1032), CGSize(width: 1032, height: 1376), CGSize(width: 1133, height: 744), CGSize(width: 480, height: 744), CGSize(width: 320, height: 744)])
-    func theThirdRingFitsOrPageIsAMenu(size: CGSize) throws {
+    @Test func aNoteOffersUndoClearOfTheLocator() throws {
+        let desk = Desk(), note = desk.overlay.note
+        let bar = ReaderBar(reader: false, close: {}, contents: {}, returnToPlace: {}, cards: {})
+        desk.overlay.addSubview(bar)
+        bar.frame = CGRect(x: 517, y: 8, width: 342, height: 50)
+        desk.overlay.locator = bar
+        note.show("Page deleted", seconds: 5) { desk.did.append("restored") }
+        #expect(note.text == "Page deleted   Undo" && !note.frame.intersects(bar.frame))
+        #expect(desk.overlay.hitTest(note.center, with: nil) === note)
+        // A plain note is only read: a touch goes through it to the page.
+        note.show("Pasted")
+        #expect(desk.overlay.hitTest(note.center, with: nil) !== note)
+    }
+
+    /// Page's fullest ring: every name whole, on screen and clear of the others, at each dock.
+    @Test(arguments: [CGSize(width: 1376, height: 1032), CGSize(width: 1032, height: 1376), CGSize(width: 1133, height: 744), CGSize(width: 480, height: 744)])
+    func pagesNamesFitAtEveryDock(size: CGSize) throws {
         for dock in [RailLayout.Dock.left, .right, .bottom] {
             for align in [RailLayout.Align.start, .center, .end] {
                 var rail = RailLayout()
                 rail.dock = dock
                 rail.align = align
                 let desk = Desk(rail: rail, size: size)
-                desk.overlay.openDial(.more, page: true)
-                let v = try #require(desk.overlay.dialView)
-                let page = try #require(v.state.options.first { $0.action == .page })
-                #expect(page.opensMenu == v.state.third.isEmpty)
-                let along = v.state.facing == .up
-                #expect(page.opensMenu == (size.width < (along ? 706 : 425)), "\(dock) \(align) in \(size)")
-                guard !page.opensMenu else { continue }
-                let labels = v.subviews.compactMap { $0 as? PaddedLabel }.filter { !$0.isHidden && $0.text != nil }
-                #expect(labels.count == 11)
-                let buttons = v.state.thirdAngles.map { DialGeometry.point($0, center: v.state.center, radius: DialGeometry.thirdRadius) }
-                for (i, l) in labels.enumerated() {
-                    #expect(CGRect(origin: .zero, size: size).contains(l.frame), "\(dock) \(align) \(l.text ?? "")")
-                    #expect(l.bounds.width >= l.sizeThatFits(CGSize(width: 220, height: 22)).width, "\(dock) \(align) \(l.text ?? "") is cut off")
-                    for other in labels[(i + 1)...] { #expect(!l.frame.intersects(other.frame), "\(dock) \(align) \(l.text ?? "") over \(other.text ?? "")") }
-                    for b in buttons { #expect(!l.frame.contains(b), "\(dock) \(align) \(l.text ?? "") over a button") }
+                desk.page = PageStatus(title: "Page 3 of 12", canMoveUp: true, canMoveDown: true, canDelete: true, hasPDF: true, canPaste: true)
+                for page in [false, true] {
+                    desk.overlay.openDial(.more, page: page)
+                    let v = try #require(desk.overlay.dialView)
+                    let points = v.state.optionAngles.map { DialGeometry.point($0, center: v.state.center, radius: DialGeometry.outerRadius) }
+                    for (a, b) in zip(points, points.dropFirst()) { #expect(hypot(a.x - b.x, a.y - b.y) >= DialGeometry.itemSize) }
+                    let labels = v.subviews.compactMap { $0 as? PaddedLabel }.filter { !$0.isHidden && $0.text != nil }
+                    #expect(labels.count == points.count)
+                    for (i, l) in labels.enumerated() {
+                        let at = "\(dock) \(align) \(size) \(l.text ?? "")"
+                        let frame = CGRect(x: l.center.x - l.bounds.width / 2, y: l.center.y - l.bounds.height / 2, width: l.bounds.width, height: l.bounds.height)
+                        #expect(CGRect(origin: .zero, size: size).contains(frame), "\(at)")
+                        #expect(l.bounds.width >= l.sizeThatFits(CGSize(width: 220, height: 22)).width, "\(at) is cut off")
+                        for o in labels[(i + 1)...] {
+                            let other = CGRect(x: o.center.x - o.bounds.width / 2, y: o.center.y - o.bounds.height / 2, width: o.bounds.width, height: o.bounds.height)
+                            #expect(!frame.intersects(other), "\(at) over \(o.text ?? "")")
+                        }
+                    }
                 }
-                for (a, b) in zip(buttons, buttons.dropFirst()) { #expect(hypot(a.x - b.x, a.y - b.y) >= DialGeometry.itemSize) }
             }
         }
     }
