@@ -262,7 +262,7 @@ automatically. See `mac/PadSyncMac/Notebook/MacNotebookView.swift`. The browser
 uses `src/lib/follow-settings.ts`. Chat focus and hand-off use separate presence ids.
 
 **Open this page on the iPad**, in the Mac's ⌘K, writes `ipadopen-<device>` with the notebook, page and
-position. Its device kind is `open`, so following and Today ignore it. The iPad opens the newest request
+position. Its device kind is `open`, so following and *Continue* ignore it. The iPad opens the newest request
 once, as soon as that notebook has synced, and remembers its time so it never opens twice. A request
 older than five minutes is ignored, so an iPad you pick up later stays on its page. See
 `ios/Packages/PadModel/Sources/PadModel/OpenRequest.swift`.

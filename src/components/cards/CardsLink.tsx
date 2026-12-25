@@ -1,7 +1,7 @@
 import { useLiveQuery } from "dexie-react-hooks";
 import { useSyncExternalStore } from "react";
 import { Link } from "react-router";
-import { buildQueue, cardStates, liveCards } from "@/lib/cards";
+import { buildQueue, cardStates, countIntroducedToday, liveCards } from "@/lib/cards";
 import { useCardsPerDay } from "@/lib/settings";
 import { Icon } from "../Icons";
 import { formatCardsBadge } from "./format";
@@ -31,7 +31,8 @@ function Waiting() {
   const [newPerDay] = useCardsPerDay();
   const counts = useLiveQuery(async () => {
     const [cards, states] = await Promise.all([liveCards(), cardStates()]);
-    return cards.length ? buildQueue(cards, states, Date.now(), newPerDay).counts : null;
+    const now = Date.now();
+    return cards.length ? buildQueue(cards, states, now, newPerDay, countIntroducedToday(states.values(), now)).counts : null;
   }, [newPerDay]);
   // One count (P-13, P-04): what waits today, due and new together; the split is in the tooltip.
   const badge = formatCardsBadge(counts);

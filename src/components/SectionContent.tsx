@@ -3,7 +3,7 @@ import { htmlWidth, renderHtmlBody, scopeCss, type HtmlSide } from "@/lib/html-p
 import { highlight, renderInline, renderMarkdown } from "@/lib/markdown";
 import { PAGE_WIDTH, SPACE_PX, type Block, type SectionData, type SectionEntity } from "@/lib/types";
 import { StudyBlock } from "./StudyBlocks";
-import { fillQuestionSlots, type SlotQuestion } from "@/lib/your-questions";
+import { fillQuestionSlots, markSettled, type SlotQuestion } from "@/lib/your-questions";
 
 // A section's printed content: header, study blocks and the annotation column. Shared by the
 // editor and the iPad app's bundled renderer (ios/renderer), so both lay blocks out the same.
@@ -64,15 +64,19 @@ export const htmlPx = (html: HtmlSide) => Math.round(PAGE_WIDTH * htmlWidth(html
 
 /**
  * A padSync HTML page's side of a section: its sanitised HTML under its own scoped stylesheet.
- * `questions` (by concept) fills the page's "Your questions" slots (src/lib/your-questions.ts).
+ * `questions` (by concept) fills the page's "Your questions" slots, and `settled` strikes what its
+ * For-you block no longer needs to say (src/lib/your-questions.ts).
  */
-export const HtmlColumn = memo(function HtmlColumn({ html, questions }: { html: HtmlSide; questions?: Map<string, SlotQuestion[]> }) {
+export const HtmlColumn = memo(function HtmlColumn({ html, questions, settled }: { html: HtmlSide; questions?: Map<string, SlotQuestion[]>; settled?: ReadonlySet<string> }) {
   const css = useMemo(() => scopeCss(html.css), [html.css]);
   const body = useMemo(() => renderHtmlBody(html.body), [html.body]);
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (ref.current) fillQuestionSlots(ref.current, (c) => questions?.get(c));
   }, [body, questions]);
+  useLayoutEffect(() => {
+    if (ref.current) markSettled(ref.current, settled);
+  }, [body, settled]);
   return (
     <div data-html-page className="html-page" style={{ width: htmlPx(html) }}>
       {css && <style>{css}</style>}

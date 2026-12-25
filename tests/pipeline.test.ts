@@ -86,6 +86,39 @@ describe("applyPage", () => {
     await expect(applyPage(course, patch)).rejects.toThrow("Lesson changed");
   });
 
+  it("reviews all activities together and applies none if any selected section changed", async () => {
+    const lesson = page(["C5.1", "C5.2", "C5.3"], [unit("C5.1", "Relations."), unit("C5.2", "Partitions."), unit("C5.3", "Classes.")]);
+    await applyPage(course, { ...lesson, tools: { "C5.2": "<button>Keep this</button>" } });
+    const [nb] = await courseNotebooks(course);
+    const before = await liveSections(nb.id);
+    const [saved] = await activityLessons(course, [5]);
+    const sections = [saved.sections[0], saved.sections[2]].map(({ id, hlc, concept }) => ({ id, hlc, concept }));
+    const tools = { "C5.1": "<button>Test</button>", "C5.3": "<button>Classify</button>" };
+    const patch = { ...lesson, title: "Week 5 Activities", html: "", tools, onlySection: "__activities__",
+      activityTarget: { sections, preview: "Two activities" } };
+    const update = result({ step: "pages", pages: [patch] });
+    const plan = await planCourseRefresh(course, "several", update);
+    expect(plan.pages).toHaveLength(1);
+    expect(plan.pages[0].sections.map(s => s.concept)).toEqual(["C5.1", "C5.3"]);
+    expect(plan.pages[0].change.updated).toBe(2);
+    await expect(applyPage(course, { ...patch, activityTarget: { ...patch.activityTarget,
+      sections: [sections[0], { ...sections[1], hlc: "old" }] } })).rejects.toThrow("Lesson changed");
+    expect(await liveSections(nb.id)).toEqual(before);
+    await applyResult(course, "several", update);
+    const after = await liveSections(nb.id);
+    expect(after[1]).toEqual(before[1]);
+    expect(after.map(s => s.data.html?.body)).toEqual(before.map(s => s.data.html?.body));
+    expect(after.map(s => s.data.html?.tool)).toEqual([tools["C5.1"], "<button>Keep this</button>", tools["C5.3"]]);
+  });
+
+  it("keeps every section eligible for planning even on a long Lesson", async () => {
+    const html = Array.from({ length: 30 }, (_, i) => `<section data-concept="C${i + 1}"><p>Skill ${i + 1}</p></section>`).join("");
+    await applyPage(course, { ...page([], []), html });
+    const [saved] = await activityLessons(course, [5]);
+    expect(saved.sections).toHaveLength(30);
+    expect(saved.sections.at(-1)?.text).toContain("Skill 30");
+  });
+
   it("keeps existing code exercises when the run only updates lesson text", async () => {
     const tool = "<!--padsync-practice-v1:YWJj-->";
     const lesson = page(["C5.1"], [unit("C5.1", "A relation.")]);

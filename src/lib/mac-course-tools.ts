@@ -1,6 +1,6 @@
 // Command adapter for SwiftUI. Jobs use the same keys as the browser so a pending
 // exercise survives closing the window or switching shell modes.
-import { addStudyJob, pendingPractice, pendingTools, pollStudyJob, removeStudyJob, type StudyJob as Job } from "./study-jobs";
+import { addStudyJob, pendingPractice, pendingTools, pollStudyJob, removeStudyJob, requestPractice, type StudyJob as Job } from "./study-jobs";
 import { inspectCourseReadiness } from "./course-offline";
 import { completeDiagnostic, requestDiagnostic } from "./diagnostics";
 import { requestExam } from "./exams";
@@ -20,7 +20,7 @@ import {
 } from "./reference-sheet";
 import { updateData } from "./store";
 import { courseStudy } from "./study";
-import { findPracticeProblem, requestTransferProblem } from "./transfer-practice";
+import { findPracticeProblem } from "./transfer-practice";
 import type { FolderEntity } from "./types";
 import { exportWorkbook, type WorkbookOptions } from "./workbook-export";
 
@@ -172,15 +172,14 @@ export async function courseTools(folder: FolderEntity, r: ToolRequest) {
     if (!pendingPractice(id)) addStudyJob(id, { kind: "practice", jobId: await startPractice(id), concept: "" });
     return;
   }
-  if (op === "own") {
-    const own = await findPracticeProblem(id, concept, { examMode: r.exam });
-    if (own) return own;
+  if (op === "own" || op === "transfer") {
+    const own = op === "own" ? await findPracticeProblem(id, concept, { examMode: r.exam }) : null;
+    return own ?? (await requestPractice(id, concept, { examMode: r.exam })) ?? undefined;
   }
-  const kind = op === "own" ? "transfer" : op;
+  const kind = op;
   let jobId: string;
   if (kind === "exam") jobId = await requestExam(id, r.mode ?? "practice");
   else if (kind === "diagnostic") jobId = await requestDiagnostic(id, concept);
-  else if (kind === "transfer") jobId = await requestTransferProblem(id, concept, undefined, { examMode: r.exam });
   else if (kind === "followup" && r.checkId) jobId = await materializeFollowUp(id, concept, r.checkId);
   else throw new Error("Unknown study action.");
   addStudyJob(id, { jobId, kind, concept, mode: r.mode, checkId: r.checkId });

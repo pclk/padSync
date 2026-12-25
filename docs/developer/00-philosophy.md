@@ -23,8 +23,8 @@ originals so students can trace an explanation back to its source.
 
 - Commit edits locally. Use PencilKit for iPad input and live frames for remote
   previews while [sync](#md-sync) batches completed strokes.
-- On a new device, load the library and cards before the ink history. Compute
-  the Daily session locally so it can start offline.
+- On a new device, load the library and cards before the ink history, so
+  reviewing can start offline.
 - Measure [dialogue latency](#md-chat-sub-agents-and-voice) from the end of the
   student's speech to the first spoken reply.
 

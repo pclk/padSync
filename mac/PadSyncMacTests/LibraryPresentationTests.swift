@@ -56,24 +56,6 @@ final class LibraryPresentationTests: XCTestCase {
         XCTAssertEqual(LibraryPersonalization.read(defaults), LibraryPersonalization())
     }
 
-    func testScopedSearchPreservesOrderWithinEachGroup() {
-        let folders = [
-            "course": LibraryFolder(id: "course", name: "Math", folderId: nil),
-            "week": LibraryFolder(id: "week", name: "Week 1", folderId: "course"),
-            "other": LibraryFolder(id: "other", name: "Java", folderId: nil)
-        ]
-        func book(_ id: String, _ folder: String?) -> LibraryNotebook {
-            LibraryNotebook(id: id, title: "Revision", createdAt: 1, folderId: folder, reading: nil)
-        }
-        let matches = [book("a", nil), book("b", "week"), book("c", "other"), book("d", "course"), book("e", "missing")]
-        let scoped = LibraryPersonalization.splitSearch(matches, in: "course", folders: folders)
-        XCTAssertEqual(scoped.local.map(\.id), ["b", "d"])
-        XCTAssertEqual(scoped.elsewhere.map(\.id), ["a", "c", "e"])
-        let root = LibraryPersonalization.splitSearch(matches, in: "", folders: folders)
-        XCTAssertEqual(root.local.map(\.id), matches.map(\.id))
-        XCTAssertTrue(root.elsewhere.isEmpty)
-    }
-
     func testPreviewIgnoresStaleSelectionAndMissingAnchor() {
         func focus(_ selection: Set<String>, _ anchor: String?) -> String? {
             LibraryPersonalization.previewID(order: ["a", "b", "c"], selection: selection, anchor: anchor)
@@ -96,10 +78,8 @@ final class LibraryPresentationTests: XCTestCase {
     }
 
     func testGalleryScalesWithAvailableSpace() {
-        XCTAssertEqual(LibraryGridMetrics.columns(width: 250, count: 20), 1)
-        XCTAssertEqual(LibraryGridMetrics.columns(width: 700, count: 20), 2)
-        XCTAssertEqual(LibraryGridMetrics.columns(width: 1152, count: 20), 3)
-        XCTAssertEqual(LibraryGridMetrics.columns(width: 1152, count: 2), 2)
-        XCTAssertEqual(LibraryGridMetrics.columns(width: 1152, count: 10, inFolder: true), 2)
+        XCTAssertEqual(LibraryGridMetrics.columns(250), 1)
+        XCTAssertEqual(LibraryGridMetrics.columns(700), 2)
+        XCTAssertEqual(LibraryGridMetrics.columns(1152), 3)
     }
 }

@@ -52,12 +52,11 @@ notifications, menus and Handoff outside notebooks. Live ink works before
 | `Config/Base.xcconfig` | `PADSYNC_HOST`, `PADSYNC_SYNC_HOST` and the bundle id. A team in `Config/Local.xcconfig` is needed only for Handoff. |
 | `PadSyncMac/App/` | `AppDelegate` (start-up, links, Handoff, menu actions), `MainMenu`, `Server`, `Links`, `Notifier`. |
 | `PadSyncMac/Data/` | `MacAccount` (Keychain PKCE `Session-Token` + WebKit cookie fallback), `MacStore` (GRDB `AppDatabase`, `SyncEngine`, `SyncSocket`, live `ink`/`view` frames, native pending-card badge). |
-| `PadSyncMac/Shell/` | `MacAppModel` (routing and history) and `MacShellView` (sidebar and adaptive content). |
+| `PadSyncMac/Shell/` | `MacAppModel` (routing and history), `MacShellView` (sidebar and adaptive content) and `MacHandoffModel` (where another device left off, for the sidebar's iPad row, *Continue* and **Go → Resume iPad session**). |
 | `PadSyncMac/Palette/` | ⌘K. `PaletteCatalog` makes the rows, `PaletteMatcher` scores them, `PaletteSearch` and `PaletteLookup` find pages, cards, chats and help, `PaletteActions` changes things, `PalettePlan` asks the AI for steps, `PaletteRoutine` keeps routines and `GlobalPalette` opens it over other apps. |
-| `PadSyncMac/Library/` | `MacLibraryModel` and `MacLibraryView` (Library, Books, Recently Deleted, native PDFKit/EPUB import), drawn to match `src/components/Library.tsx` and `Bookshelf.tsx`: page previews (`MacThumbnails`, Quartz, cached per edit in `~/Library/Caches/padSync/thumbs-2`), Courses/Folders/Notebooks groups, selection with its action bar, Move/Cut/Paste/Group, drag onto folders, delete with Undo (`MacLibraryActions`), and the dialogs in `LibraryDialogs`. |
+| `PadSyncMac/Library/` | `MacLibraryModel` and `MacLibraryView` (Library, Books, Recently Deleted, native PDFKit/EPUB import), drawn to match `src/components/Library.tsx` and `Bookshelf.tsx`: page previews (`MacThumbnails`, Quartz, cached per edit in `~/Library/Caches/padSync/thumbs-2`), Courses/Folders/Notebooks groups on one grid of up to three columns (`LibraryLayout`), selection with its action bar, Move/Cut/Paste/Group, drag onto folders, delete with Undo (`MacLibraryActions`), and the dialogs in `LibraryDialogs`. Searching is ⌘K's: ⌘F in the Library opens it. |
 | `PadSyncMac/Design/` | `PadTheme`: the web's palette (`src/globals.css`, light and dark) and its cards, buttons, fields, segmented controls and dialogs in SwiftUI. Native screens use these, not system defaults, so they look like their web pages. |
 | `PadSyncMac/Render/MacPaper.swift` | Every paper pattern, colour, line weight and size of `src/lib/paper.ts` (as `ios/PadSync/Notebook/Paper.swift`), for the New notebook dialog, previews and `QuartzRenderer.drawPaper`. |
-| `PadSyncMac/Today/` | `MacTodayModel`: Today's study session and the "Continue where you were" banner, planned with PadModel `Today` as the iPad does. |
 | `PadSyncMac/Cards/` | `MacCardsModel` and `MacCardsView` (FSRS Review, keyboard Approval Queue, Browse/Edit). |
 | `PadSyncMac/Render/` | `MacRichText` (native Markdown, `SwiftMath` LaTeX, color spans, callouts, code blocks, tables, and lazy sandboxed `InteractiveWidgetWebView`). |
 | `PadSyncMac/Chat/` | `MacChatClient`, `MacChatModel`, `MacChatView`, and `MacDialogueEngine` (audio capture and local speech through `LocalSpeech.swift`). Rich replies use `ios/PadSync/Chat/ChatAnswer.swift`, shared with iOS. Interactive widgets keep their own isolated views. |
@@ -211,7 +210,7 @@ device's work. See `mac/PadSyncMacTests/NotebookEditingTests.swift`.
   Blank notebooks use a title cover until content arrives. A cover you choose stays in place.
   Other cards show the top of the first page. If no device has laid out a printed page yet, the Mac does it for
   the card (`MacThumbnails`), and a preview still missing its page is never kept as finished.
-- **Selecting** follows Finder in Gallery, List, Preview and search: a click selects, a double-click or
+- **Selecting** follows Finder in Gallery, List and Preview: a click selects, a double-click or
   Return opens, ⌘-click adds or removes one and ⇧-click takes a range. An item's ⋯ and a right-click show
   the same menu. It acts on the whole selection when the item is part of it. The selection's actions, Undo and a
   pending move show in the footer, which covers no items. The grid answers every click on a card or row itself
@@ -229,29 +228,32 @@ device's work. See `mac/PadSyncMacTests/NotebookEditingTests.swift`.
   The gear opens the course settings. **Study** has Topics. The **⋯** in **AI activity** opens the
   inspector and the run log. A proposed change to pages you already have adds a count to **Sources**,
   where **Preview changes** opens it. Without one there is nothing to review and no tab for it.
-  Choose **All weeks** to browse teaching weeks. Right-click a course in the sidebar to open **Sources**
-  directly. ⌘K → **Sources** returns to the last
-  course. The amber number beside a course counts its new, changed and failed files
+  Right-click a course in the sidebar to open **Sources** directly. ⌘K → **Sources** returns to
+  the last course, and a week's name there scrolls to that week. The amber number beside a course counts
+  its new, changed and failed files
   (`MacSourcesModel.pendingFiles`). A spinner replaces it while a job runs.
   When a published Lesson includes runnable exercises, **Code practice** on the course
   overview lists them by week. Checked Lesson previews also open the player.
-  In **Sources**, choose a week to open its published **Overview** or **Lesson**.
-  Right-click either page to move just that notebook and its annotations to
-  **Recently Deleted** after confirmation. Tick files in the table. **Next run**
-  shows the scope and selection. Open the file count to check names, page
-  ranges or whole groups. Selecting files to reread never starts a job.
-  **Overview** is separate. **Lesson** selects both **Notebooks** and
-  **Activities**. You can also tick either one by itself. With only **Activities**
-  selected, the file count gives way to the saved Lesson for the week. If several
-  weeks are in scope, choose one. **Update Activities** creates an exercise
-  without rereading files. The model, effort and processing preset are course defaults. **Settings** opens
-  the full course settings, including source scope and publishing. Expand
-  **Edit or rebuild this lesson** for revisions, rebuilds and rewrites with usage
-  estimates. The topics section lets you plan one week or find additions
-  across the course. **Last course update** holds the last results and source
-  notes across all weeks. File errors stay visible when the section is closed.
-  **Preview changes** opens the pending proposal
-  for this week, or names the next one waiting if this week has none.
+  **Sources** lists every file under its teaching week, the latest first, in the rows of the Overview's list
+  (`MacSourceList.swift`). There is no week to choose first. Each week's heading opens its **Overview** and
+  **Lesson**, and its tick takes all its files. Files without a week come next, then textbooks and the
+  syllabus under **Whole course**. A course with more than four weeks has a row of week numbers to jump by.
+  The list opens at the latest week the next run would read. Only files that are new, revised, failed or
+  missing carry a label, and filters for those appear above the list. Drop files on the list to import them.
+  **Scan folder** and **Select all files** are beside the course title.
+  **Next run** says what is ticked and for which weeks. With nothing ticked it shows only the course
+  defaults, or offers the files that wait. Ticking never starts a job.
+  **Overview** is separate. **Lesson** selects both **Notebooks** and **Activities**. You can also tick
+  either one by itself. With only **Activities** selected, the run works from the saved Lesson of a ticked
+  week without rereading files. **Update Activities…** in a week's **⋯** does the same with nothing ticked.
+  The AI decides which sections would benefit from practice. Review all the proposed activities together.
+  The model, effort and processing preset are course defaults. **Settings** opens the full course settings,
+  including source scope and publishing.
+  A week's **⋯** also edits, rebuilds or rewrites its lesson with usage estimates, works out its topics again,
+  and moves a page and its annotations to **Recently Deleted** after confirmation.
+  **Topics** looks for additions across the course and updates page layouts. The run log starts with
+  **Last course update**, its results and source notes. File errors stay visible in Sources.
+  **Preview changes**, above **Next run**, opens the next proposal waiting and names its week.
   Run previews remain in **AI activity**.
   When signed in, the app also uploads scanned course PDFs under 50 MB each.
   It checks the file against the scan first. This runs on launch, on reconnect
@@ -276,6 +278,10 @@ device's work. See `mac/PadSyncMacTests/NotebookEditingTests.swift`.
   up to 120 updates per second and fetch shared PDFs from this Mac. The orange outline shows which part is on
   the iPad. The chat starts with that part, wherever this window has scrolled
   (`MacNotebookModel.iPadScreen`). Scroll here to pause following, then use Resume to rejoin it.
+- **Type from the page** to ask a question. A letter or digit opens Chat and goes at the end
+  of the draft. If the iPad is in this notebook, the Mac resumes following it. Text fields
+  and keyboard shortcuts keep their usual behaviour. Check the [model choice](#md-chat-sub-agents-and-voice)
+  and press ⌘Return to send.
 - **Review AI results** in the chat. Inspect proposed card and page changes before applying
   them. If another device edited an item, reload the review before trying again.
 - **Open a drop-down** by clicking its line. What it holds opens in the page, here and on the iPad
@@ -332,8 +338,8 @@ of steps from a fixed set: make, move, rename, archive, delete, open, review, or
 the app carries them out itself, and one Undo takes them all back.
 
 **Routines.** Press → on a row and choose **Add to a routine…** to run several rows one after another.
-**Start studying** is built in: it opens what Today has next with its chat beside it, and mentions the
-cards due in that course.
+**Start studying** is built in: it opens the last lesson you were in with its chat beside it, and mentions the
+cards due.
 
 **From any app.** ⌥⌘K opens the same list in a small panel over whatever you're using. Choose another
 shortcut, or none, in **Settings → Keyboard**. A change that doesn't need the window leaves you where you

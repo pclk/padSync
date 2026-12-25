@@ -43,11 +43,14 @@ struct PadToggleStyle: ToggleStyle {
     var iconOnly = false
     /// Some of what a Select all box covers is ticked, but not all of it.
     var mixed = false
+    /// The Library's round tick, for picking items in a list.
+    var round = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeBody(configuration: Configuration) -> some View {
         let on = configuration.isOn
         let filled = on || mixed
+        let box = round ? AnyShape(Circle()) : AnyShape(RoundedRectangle(cornerRadius: 6))
         Button { configuration.isOn.toggle() } label: {
             HStack(spacing: 9) {
                 if isSwitch {
@@ -58,13 +61,12 @@ struct PadToggleStyle: ToggleStyle {
                         .frame(width: 40, height: 24)
                         .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: on)
                 } else {
-                    RoundedRectangle(cornerRadius: 6)
-                        .fill(filled ? Pad.accent : Pad.surface)
-                        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(filled ? Pad.accent : Pad.slate400))
+                    box.fill(filled ? Pad.accent : Pad.surface)
+                        .overlay(box.stroke(filled ? Pad.accent : Pad.slate400).padding(0.5))
                         .overlay {
                             if filled { Image(systemName: on ? "checkmark" : "minus").font(Pad.font(12, .bold)).foregroundStyle(Pad.onAccent) }
                         }
-                        .frame(width: 20, height: 20)
+                        .frame(width: round ? 22 : 20, height: round ? 22 : 20)
                 }
                 if !iconOnly { configuration.label.font(Pad.sm).foregroundStyle(Pad.textBody) }
             }

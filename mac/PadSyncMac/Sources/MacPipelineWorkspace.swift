@@ -15,6 +15,12 @@ extension JSONValue {
     }
 }
 
+/// What the workspace adds to a week's heading in the file list: its pages, and the changes to them.
+struct MacWeekTools {
+    let links: (Int) -> AnyView
+    let menu: (Int) -> AnyView
+}
+
 struct MacPipelineWorkspace: View {
     let app: MacAppModel
     @Bindable var model: MacSourcesModel
@@ -22,9 +28,12 @@ struct MacPipelineWorkspace: View {
     let active: Bool
     let openNotebook: (String) -> Void
     let original: AnyView
-    let selectedWeek: MacTeachingWeek?
-    let sourceFiles: AnyView
+    let sourceFiles: (MacWeekTools) -> AnyView
+    /// Beside the title in Sources, where the Overview has its sort menu.
+    let sourceActions: AnyView
     let updatePlan: (Bool?) -> MacMaterialsView
+    @Binding var topicWeek: Int?
+    let canPlanTopics: (Int) -> Bool
     let showFile: (String) -> Void
     let cite: (String, Int?, Double?) -> Void
 
@@ -87,7 +96,7 @@ struct MacPipelineWorkspace: View {
 
     private enum Detail: String, Identifiable {
         case file = "Source details", inputs = "Model inputs", activity = "Study activity"
-        case revise = "Edit specific parts", scratch = "Rewrite the entire lesson", rebuild = "Rebuild both pages"
+        case revise = "Edit specific parts", scratch = "Rewrite the entire lesson", rebuild = "Rebuild both pages", activities = "Update Activities"
         case rewrite = "Rewrite section", edit = "Edit section", create = "Create a page", direct = "Direct this run"
         var id: String { rawValue }
     }
@@ -168,7 +177,7 @@ struct MacPipelineWorkspace: View {
                 }
             }
         }
-        .padding(.horizontal, LibraryGridMetrics.courseInset(workspaceWidth)).padding(.bottom, 22)
+        .padding(.horizontal, LibraryGridMetrics.courseInset(workspaceWidth)).padding(.bottom, tab == "Pipeline" ? 0 : 22)
         .foregroundStyle(Pad.text)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { workspaceWidth = $0 }
         .onChange(of: needsAttention, initial: true) { _, shown in activityExpanded = shown }
@@ -180,11 +189,6 @@ struct MacPipelineWorkspace: View {
             } else if live && reading != .null {
                 model.selectedSourceId = nil
             }
-        }
-        .onChange(of: selectedWeek?.id, initial: true) { _, n in
-            if let n { week = n }
-            compactPlan = false
-            if tab == "Pipeline" { run = ""; followLive() }
         }
         .onChange(of: model.workspaceTab) { _, newTab in
             if newTab != "Activity" { compactDetail = false }
@@ -263,6 +267,8 @@ struct MacPipelineWorkspace: View {
         var request: [String: Any] = ["action": "workspace", "courseId": course, "op": op,
                                       "jobId": run, "doc": doc, "book": book]
         request.merge(args) { _, new in new }
+        // The run card sends this one too, so it's an action of its own rather than one of the workspace's.
+        if op == "activities" { request = ["action": op, "courseId": course, "week": args["week"] ?? 0] }
         let json = try await web.materials(request)
         try Task.checkCancellation()
         return try JSONValue.parse(Data(json.utf8))
@@ -285,7 +291,7 @@ struct MacPipelineWorkspace: View {
             if result["selected"]?.str("doc") != current.str("doc") {
                 section = ""
                 compare = false
-                if selectedWeek == nil, let n = result["selected"]?.num("week"), n > 0 { week = n }
+                if let n = result["selected"]?.num("week"), n > 0 { week = n }
             }
             refreshIssue = ""
             data = result
@@ -365,7 +371,7 @@ struct MacPipelineWorkspace: View {
                 if op == "revision" {
                     review = response.string ?? ""
                     model.workspaceTab = "Review"
-                } else if ["create", "rewrite", "revise", "scratch", "render", "processFile", "improve"].contains(op) {
+                } else if ["create", "rewrite", "revise", "scratch", "render", "processFile", "improve", "activities"].contains(op) {
                     run = ""; book = ""; doc = ""; model.workspaceTab = "Activity"
                     receipt = "Submitted for processing."
                 } else if op == "settings" {
@@ -388,9 +394,7 @@ struct MacPipelineWorkspace: View {
 
     private var priceWeek: Int? {
         guard active else { return nil }
-        if sheet == .revise || sheet == .scratch || sheet == .rebuild { return lessonWeek }
-        guard tab == "Pipeline", let n = selectedWeek?.id, lesson(n) != nil, !live else { return nil }
-        return n
+        return sheet == .revise || sheet == .scratch || sheet == .rebuild ? lessonWeek : nil
     }
 
     private var priceKey: [String] {
@@ -623,6 +627,7 @@ struct MacPipelineWorkspace: View {
 
     private var logView: some View {
         PadForm {
+            updatePlan(nil)
             PadFormSection("Run summary") {
                 Text(data.str("output").isEmpty ? "Waiting for a summary" : data.str("output")).textSelection(.enabled)
                 if let usage = data["usage"], usage.num("calls") > 0 {
@@ -1031,6 +1036,7 @@ struct MacPipelineWorkspace: View {
 
     private var topics: some View {
         PadForm {
+            updatePlan(nil)
             if !insights.rows("orphans").isEmpty {
                 PadFormSection("Orphan tray") {
                     ForEach(insights.rows("orphans"), id: \.rowID) { o in
@@ -1111,7 +1117,7 @@ struct MacPipelineWorkspace: View {
     private func detailView(_ item: Detail) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text(item == .rewrite && !custom ? "Revise section" : [.revise, .scratch, .rebuild].contains(item) ? "\(item.rawValue) · Week \(lessonWeek)" : item.rawValue).font(.headline)
+                Text(item == .rewrite && !custom ? "Revise section" : [.revise, .scratch, .rebuild, .activities].contains(item) ? "\(item.rawValue) · Week \(lessonWeek)" : item.rawValue).font(.headline)
                 Spacer()
                 Button("Close") { sheet = nil }.keyboardShortcut(.cancelAction)
             }
@@ -1129,9 +1135,10 @@ struct MacPipelineWorkspace: View {
                 }
             case .file: fileDetails
             case .revise, .scratch, .rebuild: lessonChange(item)
+            case .activities: activitiesChange
             default: editor(item)
             }
-        }.padding(18).frame(minWidth: 510, idealWidth: 680, minHeight: 335, idealHeight: 480)
+        }.padding(18).frame(minWidth: 510, idealWidth: 680, minHeight: item == .activities ? nil : 335, idealHeight: item == .activities ? nil : 480)
     }
 
     private var fileDetails: some View {
@@ -1212,6 +1219,17 @@ struct MacPipelineWorkspace: View {
         }
     }
 
+    private var activitiesChange: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("AI reads the saved Lesson and picks the sections that would benefit from practice. This won’t reread your files.")
+                .foregroundStyle(Pad.textBody).fixedSize(horizontal: false, vertical: true)
+            Text("You’ll review all the activities together before they’re added.").font(Pad.sm).foregroundStyle(Pad.textMuted)
+            Button { perform("activities", ["week": lessonWeek]) } label: {
+                Text(Detail.activities.rawValue).frame(maxWidth: .infinity)
+            }.buttonStyle(.padPrimary).disabled(busy || live || model.runningJob(courseId: course) != nil)
+        }
+    }
+
     private func editor(_ item: Detail) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             if item == .create { PadStepper("Week \(week)", value: $week, in: 0...999) }
@@ -1244,11 +1262,12 @@ struct MacPipelineWorkspace: View {
 private extension MacPipelineWorkspace {
     @ViewBuilder var courseHeader: some View {
         if let folder = model.selectedCourse {
-            CourseHeader(app: app, course: folder, selection: tab, week: selectedWeek, onSelect: { id in
+            CourseHeader(app: app, course: folder, selection: tab, onSelect: { id in
                 compactDetail = false
                 if id == "Activity" || id == "Pipeline" { run = ""; followLive() }
             }) {
                 if busy { ProgressView() }
+                if tab == "Pipeline" { sourceActions }
             }
         }
     }
@@ -1273,7 +1292,9 @@ private extension MacPipelineWorkspace {
                 }.buttonStyle(.plain)
             }
             HStack(alignment: .top, spacing: workspaceWidth > 960 ? 26 : 14) {
-                if !singlePane || !compactPlan { sourceFiles.frame(maxWidth: .infinity) }
+                if !singlePane || !compactPlan {
+                    sourceFiles(MacWeekTools(links: { AnyView(weekLinks($0)) }, menu: { AnyView(weekMenu($0)) })).frame(maxWidth: .infinity)
+                }
                 ScrollView {
                     updateCard.padding(2)
                 }.frame(width: singlePane ? (compactPlan ? nil : 0) : min(410, max(340, workspaceWidth * 0.32)))
@@ -1289,45 +1310,40 @@ private extension MacPipelineWorkspace {
 
     private var updateCard: some View {
         VStack(alignment: .leading, spacing: 16) {
-            if let pending = MacReviewImpact.pending(data.rows("queue"), week: selectedWeek?.id) {
-                let scope = MacReviewImpact.scope(pending)
-                let otherWeek = selectedWeek.map { !pending.rows("weeks").contains(.int(Int64($0.id))) } ?? false
+            if let pending = data.rows("queue").first {
                 MacWeekAction(title: "Preview changes", icon: "doc.text.magnifyingglass",
-                              summary: otherWeek
-                                ? "\(scope) · Review this proposal before planning topics or processing more files."
-                                : "\(scope) · Check the proposed update and its impact on handwriting and cards before applying it.",
+                              summary: "\(MacReviewImpact.scope(pending)) · Check the proposed update and its impact on handwriting and cards before applying it.",
                               price: MacWeekPrice(label: "0 AI tokens", detail: "Preview, apply and discard use the saved proposal. Opening it changes nothing.")) {
                     preview(pending)
                 }.padding(.horizontal, 12).background(Pad.brand50, in: RoundedRectangle(cornerRadius: 12))
                     .disabled(busy)
             }
             updatePlan(initialized ? data.yes("manual") : nil).disabled(busy)
-            if let n = selectedWeek?.id {
-                HStack(spacing: 10) { pageLinks(n) }
-                if lesson(n) != nil {
-                    DisclosureGroup("Edit or rebuild this lesson") { weekActions(n) }
-                }
-            }
         }
     }
 
-    private func weekActions(_ n: Int) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            MacWeekAction(title: Detail.revise.rawValue, icon: "square.and.pencil",
-                          summary: "Choose one topic or the whole week. AI edits and checks only what you request.",
-                          price: price(.revise)) { change(.revise, week: n) }
-            Divider().padding(.leading, 34)
-            MacWeekAction(title: Detail.rebuild.rawValue, icon: "rectangle.2.swap",
-                          summary: "Keep the saved writing. AI fills gaps and runs any checks still needed.",
-                          price: price(.rebuild)) { change(.rebuild, week: n) }
-            Divider().padding(.leading, 34)
-            MacWeekAction(title: Detail.scratch.rawValue, icon: "arrow.counterclockwise",
-                          summary: "Write every section again from the slides. Earlier edits won’t carry over.",
-                          price: price(.scratch)) { change(.scratch, week: n) }
+    private func published(_ n: Int, _ kind: MacWeekPage.Kind) -> (id: String, page: MacWeekPage)? {
+        model.currentMaterials.documents.first { $0.value.week == n && $0.value.kind == kind }.map { ($0.key, $0.value) }
+    }
+
+    /// The sheets say what each change costs before it starts.
+    @ViewBuilder private func weekMenu(_ n: Int) -> some View {
+        let locked = busy || live || model.runningJob(courseId: course) != nil
+        if lesson(n) != nil {
+            Button(Detail.revise.rawValue + "…") { change(.revise, week: n) }.disabled(locked)
+            Button(Detail.activities.rawValue + "…") { change(.activities, week: n) }.disabled(locked)
+            Button(Detail.rebuild.rawValue + "…") { change(.rebuild, week: n) }.disabled(locked)
+            Button(Detail.scratch.rawValue + "…") { change(.scratch, week: n) }.disabled(locked)
+        }
+        Button(model.currentMaterials.topics.contains { $0.week == Int64(n) } ? "Work out topics again…" : "Work out topics…") { topicWeek = n }
+            .disabled(locked || !canPlanTopics(n))
+        let pages = MacWeekPage.Kind.allCases.compactMap { published(n, $0) }
+        if !pages.isEmpty {
             Divider()
-            Label("You review edits and rewrites before publishing.", systemImage: "checkmark.rectangle.stack")
-                .font(Pad.xs).foregroundStyle(Pad.textMuted).padding(.top, 7)
-        }.disabled(busy || live || model.runningJob(courseId: course) != nil)
+            ForEach(pages, id: \.id) { entry in
+                Button("Delete \(entry.page.kind.label)…", role: .destructive) { deleting = entry }.disabled(locked)
+            }
+        }
     }
 
     private func deletePage(_ id: String, page: MacWeekPage) {
@@ -1342,46 +1358,20 @@ private extension MacPipelineWorkspace {
         } catch { issue = error.localizedDescription }
     }
 
-    func pageLinks(_ n: Int) -> some View {
+    /// The week's pages, open in one click. One that isn't written yet takes no room.
+    @ViewBuilder func weekLinks(_ n: Int) -> some View {
         ForEach(MacWeekPage.Kind.allCases, id: \.self) { kind in
-            let published = model.currentMaterials.documents.first { $0.value.week == n && $0.value.kind == kind }
             // A completed run can outlive its notebook. Keep those snapshots in Activity.
             let previewing = live || data.rows("queue").contains { $0.rowID == data.str("jobId") }
-            let candidate = previewing ? data.rows("pages").first { row in
-                guard let page = MacWeekPage(doc: row.rowID) else { return false }
-                return page.week == n && page.kind == kind
-            } : nil
-            Button {
-                if let published { openNotebook(published.key) }
-                else if let candidate {
-                    book = ""; doc = candidate.rowID; model.workspaceTab = "Activity"; compactDetail = true; step = ""
-                }
-            } label: {
-                HStack(spacing: 9) {
-                    Image(systemName: kind == .overview ? "book" : "arrow.up.right")
-                        .foregroundStyle(.white).font(Pad.baseMedium).frame(width: 29, height: 39)
-                        .background((kind == .overview ? Pad.slate500 : Pad.brand600).gradient, in: RoundedRectangle(cornerRadius: 5))
-                        .overlay(alignment: .leading) { Rectangle().fill(.black.opacity(0.15)).frame(width: 1).padding(.leading, 3) }
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(kind.label).font(Pad.font(14, .medium))
-                        Text(published != nil ? "Published" : candidate != nil ? "Run preview" : "No page yet")
-                            .font(Pad.xs).foregroundStyle(Pad.textMuted)
-                    }
-                    Spacer(minLength: 0)
-                    if candidate != nil || published != nil {
-                        Image(systemName: "chevron.right").font(Pad.font(11)).foregroundStyle(Pad.textFaint)
-                    }
-                }.lineLimit(1).padding(10).frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Pad.slate50, in: RoundedRectangle(cornerRadius: 10))
-                    .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Pad.border))
-                    .contentShape(Rectangle())
-            }.buttonStyle(.plain).disabled(published == nil && candidate == nil)
-                .padContextMenu(enabled: published != nil) {
-                    if let published {
-                        Button("Delete \(published.value.name)…", role: .destructive) { deleting = (published.key, published.value) }
-                            .disabled(busy || live || model.runningJob(courseId: course) != nil)
-                    }
-                }
+            if let page = published(n, kind) {
+                Button(kind.label) { openNotebook(page.id) }.help("Open " + page.page.name)
+            } else if previewing, let draft = data.rows("pages").first(where: {
+                MacWeekPage(doc: $0.rowID).map { $0.week == n && $0.kind == kind } == true
+            }) {
+                Button(kind.label + " draft") {
+                    book = ""; doc = draft.rowID; model.workspaceTab = "Activity"; compactDetail = true; step = ""
+                }.help("See this run’s draft")
+            }
         }
     }
 

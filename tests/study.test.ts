@@ -109,7 +109,7 @@ describe("recording", () => {
 
   it("reads only what the AI was asked for, whatever else it wrote", () => {
     expect(parseUpdate('```json\n{"questions": ["Q?", 3], "gaps": ["plain", {"text": "mis", "misconception": true}], "satisfied": "yes", "summary": "  S  ", "links": ["C2.3 Properties of relations", "junk"]}\n```')).toEqual({
-      questions: ["Q?"], answered: [], gaps: [{ text: "plain" }, { text: "mis", misconception: true }], resolved: [], satisfied: null, interpretation: null, summary: "S", links: ["C2.3"],
+      questions: ["Q?"], answered: [], gaps: [{ text: "plain" }, { text: "mis", misconception: true }], resolved: [], recurred: [], satisfied: null, interpretation: null, summary: "S", links: ["C2.3"],
     });
   });
 

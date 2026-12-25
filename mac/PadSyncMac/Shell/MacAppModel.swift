@@ -92,7 +92,7 @@ final class MacAppModel {
     let cards: MacCardsModel
     let settings: MacSettingsModel
     let sources: MacSourcesModel
-    let today: MacTodayModel
+    let handoff: MacHandoffModel
     let thumbs: MacThumbnails
     let webController: WebController
 
@@ -118,7 +118,7 @@ final class MacAppModel {
     var settingsSection = "account"
     var importRequested = 0
     var failedImports: [(url: URL, folder: String, reason: String)] = []
-    var canResume: Bool { today.remote != nil || library.ipadNotebookId != nil }
+    var canResume: Bool { handoff.notebookId != nil || library.ipadNotebookId != nil }
     var currentNotebook: MacNotebookModel? {
         if case .notebook(let id, _) = route { return notebookModel(for: id) }
         return nil
@@ -287,7 +287,7 @@ final class MacAppModel {
         self.cards = MacCardsModel(database: store.database, sync: store.sync)
         self.settings = MacSettingsModel(store: store)
         self.sources = MacSourcesModel(database: store.database)
-        self.today = MacTodayModel(database: store.database, sync: store.sync)
+        self.handoff = MacHandoffModel(database: store.database)
         self.thumbs = MacThumbnails(store: store, maker: webController.artifacts)
 
         webController.onCourseJobs = { [weak self] in self?.sources.updateJobs($0) }
@@ -296,7 +296,6 @@ final class MacAppModel {
         let cards = self.cards
         cards.remote.socket = store.socket
         store.socket.onCards = { [weak cards] in cards?.remote.receive($0) }
-        today.newPerDay = { cards.newPerDay }
         cards.notebooksInCourse = { [weak library] in library?.snapshot.folderMap[$0] == nil ? nil : library?.notebooks(within: $0) }
 
         settings.onChatSettingsChanged = { [weak self] in
@@ -496,7 +495,7 @@ final class MacAppModel {
     }
 
     func resumeSession() {
-        guard let session = today.remote, let id = session["notebookId"]?.string else {
+        guard let session = handoff.session, let id = session["notebookId"]?.string else {
             if let id = library.ipadNotebookId { openNotebook(id) }
             return
         }
@@ -506,9 +505,9 @@ final class MacAppModel {
     func resume(_ session: JSONValue, id: String) {
         let origin = route
         Task {
-            let result = await today.resolveRemote(session, notebookExists: library.snapshot.notebooks.contains { $0.id == id })
+            let result = await handoff.resolve(session, notebookExists: library.snapshot.notebooks.contains { $0.id == id })
             guard route == origin else { return }
-            notice = Today.restoreNotice(result)
+            notice = StudySession.restoreNotice(result)
             guard let book = result["notebookId"]?.string else { return }
             openNotebook(book, sectionId: result["sectionId"]?.string, offset: result["offsetY"]?.jsNumber ?? 0)
             let notebook = notebookModel(for: book)

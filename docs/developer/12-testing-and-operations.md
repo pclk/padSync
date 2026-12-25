@@ -137,6 +137,7 @@ browsers. Scenarios with screenshot support write to `SHOTS=<dir>`.
 | `check`, `live`, `ink`, `resume` | Following, saved settings, live positions and strokes, edits after reconnecting |
 | `subagents`, `citations` | Model requests, stops, replies and links to the quoted material |
 | `cards`, `cards-phone`, `cards-phone-deck` | Proposals, grades and deck choices on desktop and phone |
+| `course-refresh` | Offline handwriting and erasures when a Lesson revision removes and then restores a concept |
 | `course-offline`, `capture`, `problem-sheet`, `study-questions`, `handwriting` | Downloaded material, captures, problems, questions and corrections to recognised handwriting |
 
 Live publication has its own check outside the suite. Run the verifier with
@@ -192,7 +193,10 @@ The harness covers these scenarios.
 For a lighter check, `npm run check:native-web` supplies the local Worker
 address and session required by `NativeWebSyncTests`. The Mac must see a
 PencilKit stroke sent through `StrokeCodec`, `SyncEngine` and the socket,
-then see its erasure.
+then see its erasure. The same check uses `tests/fixtures/device-parity.json`
+to compare the native Jobs picker, saved prompts and review counts with the web.
+The desktop browser prepares a selected-file request from the native client,
+which pauses the queue, skips a week and cancels the job before any model runs.
 
 Some things need a physical iPad and are checked by hand: drawing, locking for 30 seconds and
 unlocking; drawing in Airplane Mode and reconnecting; and switching networks while drawing. Every
@@ -208,7 +212,8 @@ from `mac/` (built incrementally), signed in to the local Worker with a store of
 and plays the bridge with a device token, as `subagents.mjs` does. It checks the following behaviour.
 
 1. The native shell syncs and navigates before WebKit starts, including Sources,
-   provider waits and job redirection. Web mode then round-trips a PDF through
+   provider waits and job redirection. Typing from the notebook opens chat, follows the
+   iPad and selects Claude using test usage readings. Web mode then round-trips a PDF through
    Quartz and PDFKit and opens the signed-in editor.
 2. Minimize parks the window. The page reports that it is covered and unfocused.
 3. The iPad's stroke reaches the parked app in under 15 seconds.

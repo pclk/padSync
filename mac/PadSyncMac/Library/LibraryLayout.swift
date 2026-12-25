@@ -10,20 +10,18 @@ enum LibraryGridMetrics {
     /// The margin of every course page, and of the tabs and title above it.
     static func courseInset(_ width: CGFloat) -> CGFloat { width > 960 ? 32 : 14 }
 
-    static func columns(width: CGFloat, count: Int, inFolder: Bool = false) -> Int {
-        let available = min(maxWidth, max(200, width - 64))
-        let limit = inFolder || (count > 0 && count <= 4 && count != 3) ? 2 : 3
-        return min(limit, max(1, Int((available + 22) / 306)))
+    /// How many cards fit side by side in a page's content width. Courses, folders and notebooks all use it, so
+    /// the gallery is one grid however many of each there are. A course's weeks are short, often just an Overview
+    /// and a Lesson: the fullest group (`weeks` has their counts) sets how many columns that page needs.
+    static func columns(_ inner: CGFloat, weeks: [Int] = []) -> Int {
+        let fit = min(3, max(1, Int((inner + 23) / (284 + 23))))
+        return weeks.max().map { min(fit, max(2, $0)) } ?? fit
     }
 
-    static func courseColumns(_ inner: CGFloat) -> Int { min(3, max(1, Int((inner + 23) / (284 + 23)))) }
-
-    /// How the gallery lays out its courses, folders and groups of notebooks, for the arrow keys. The fullest group
-    /// sets the columns of them all, so a course's weeks line up.
-    static func sections(width: CGFloat, courses: Int, folders: Int, notebooks: [Int], inset: CGFloat, inFolder: Bool) -> [(count: Int, columns: Int)] {
-        let across = columns(width: width, count: notebooks.max() ?? 0, inFolder: inFolder)
-        return [(courses, courseColumns(min(maxWidth, max(200, width - inset * 2)))),
-                (folders, columns(width: width, count: max(3, folders)))] + notebooks.map { ($0, across) }
+    /// How the gallery lays out its courses, folders and notebooks, and a course's weeks after them, for the arrow keys.
+    static func sections(width: CGFloat, counts: [Int], weeks: [Int] = [], inset: CGFloat) -> [(count: Int, columns: Int)] {
+        let columns = columns(min(maxWidth, max(200, width - inset * 2)), weeks: weeks)
+        return (counts + weeks).map { ($0, columns) }
     }
 
     enum Arrow { case left, right, up, down }
@@ -57,8 +55,11 @@ enum LibraryGridMetrics {
         return index
     }
 
+    /// Height over width of a card's preview: 4:3, the shape of a lecture slide, so it shows whole.
+    static let thumbnailShape: CGFloat = 0.75
+
     static func thumbnail(_ width: CGFloat) -> CGFloat {
-        min(240, (width * 0.52).rounded())
+        min(330, (width * thumbnailShape).rounded())
     }
 
     static func daysRemaining(deletedAt: Int64, now: Int64) -> Int {
@@ -169,17 +170,5 @@ struct LibraryPersonalization: Codable, Equatable {
     static func previewID(order: [String], selection: Set<String>, anchor: String?) -> String? {
         if let anchor, selection.contains(anchor), order.contains(anchor) { return anchor }
         return order.first(where: selection.contains) ?? order.first
-    }
-
-    static func splitSearch(_ matches: [LibraryNotebook], in folder: String, folders: [String: LibraryFolder])
-        -> (local: [LibraryNotebook], elsewhere: [LibraryNotebook]) {
-        guard !folder.isEmpty else { return (matches, []) }
-        var local: [LibraryNotebook] = [], other: [LibraryNotebook] = []
-        for book in matches {
-            let parent = Library.folderOf(book.folderId, folders: folders)
-            if Library.isWithin(parent, folder, folders: folders) { local.append(book) }
-            else { other.append(book) }
-        }
-        return (local, other)
     }
 }

@@ -3,7 +3,6 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { db } from "@/lib/db";
-import { buildDailySession } from "@/lib/daily-session";
 import { archivedFolders, folderOf, folderPath, isHidden, isWithin, sortFolders } from "@/lib/library";
 import { createFolder, createNotebook, deleteFolder, listCurrentNotebooks, listFolders, listNotebooks, moveToFolder, setArchived, updateData } from "@/lib/store";
 import type { FolderData, FolderEntity, NotebookEntity } from "@/lib/types";
@@ -75,21 +74,18 @@ describe("archived folders", () => {
     expect(isHidden("y2", "", archived, map)).toBe(false);
   });
 
-  it("is written on the folder alone, leaves pickers and Today, and comes back unchanged", async () => {
+  it("is written on the folder alone, leaves pickers, and comes back unchanged", async () => {
     const id = await createFolder("CS1231S");
     await updateData<FolderData>(id, (d) => ({ ...d, course: { code: "CS1231S" } }));
     const inner = await createFolder("Week 1", id);
     const notes = await createNotebook("Proofs", [], undefined, undefined, undefined, inner);
     const loose = await createNotebook("Scratch");
     const before = (await db.entities.get(id))!.data;
-    const courses = async () => (await buildDailySession(1_765_000_000_000)).activities.map((a) => a.courseCode);
-    expect(await courses()).toEqual(["CS1231S"]);
 
     expect(await setArchived([id, notes, "gone"], true)).toEqual([id]);
     expect(((await db.entities.get(id)) as FolderEntity).data.archivedAt).toBeGreaterThan(0);
     expect(((await db.entities.get(inner)) as FolderEntity).data).not.toHaveProperty("archivedAt");
     expect((await listCurrentNotebooks()).map((n) => n.id)).toEqual([loose]);
-    expect(await courses()).toEqual([""]);
     expect(await setArchived([id], true)).toEqual([]);
 
     expect(await setArchived([id], false)).toEqual([id]);

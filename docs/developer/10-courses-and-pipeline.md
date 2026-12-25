@@ -50,7 +50,7 @@ settings, selected inputs and model choices together.
 ![The course code connects a synced library folder to a directory on the Mac. The course folder stores topics and weeks while the Mac holds originals.](figures/course-roots.svg)
 
 **Mac.** Choose **New course…** from the + beside **Collections**, then open
-the course's Sources. Use **Add files** to copy originals to the default
+the course's Sources. Use **Import**, or drop files on the list, to copy originals to the default
 folder. Replace existing files in Finder. Choose **Scan folder**, check the course model, then propose and approve syllabus topics.
 Tick pending files, choose the pages to update and select **Process** or **Plan**. The board
 lists weekly notebooks and files needing attention. Repeat the scan and update
@@ -103,7 +103,10 @@ can block processing. Assisted mode produces a plan to approve in Sources.
 
 For a single run, **Process selected files → Choose files** works like the
 desktop’s direct file action. Choose up to 1,000 synced files, including
-previously processed ones. The choice can override a scheduled week filter.
+previously processed ones. The phone leaves textbooks and supplementary
+files out of both lists. The desktop checks their use again when it prepares
+a selection, since you can change a file’s use without changing its contents.
+The choice can override a scheduled week filter.
 The desktop still checks holds, page ranges, duplicate handling and the
 lecture group. It stops the request if any selected version is missing,
 changed or blocked. Existing course evidence can still inform page writing.
@@ -152,25 +155,27 @@ for dates and the concept tree; problem files for problems and solutions.
 
 ### The Sources page
 
-On the Mac, tick files in **Sources**. **Next run** shows how many files are
-selected and which weeks the run covers. Open the file count to review names
-and PDF page ranges or tick a whole group. **Clear** removes the selection
-for this run. If the week's two files have already been read, **Select 2 files
-to reread** ticks them. **Reprocess 2 files** starts the work. In Assisted mode,
-**Plan 2 files** asks for a reading plan first.
+On the Mac, **Sources** lists the files under their teaching weeks. Tick a week or single files.
+**Next run** says how many are ticked and which weeks they cover. New and changed files in the
+course's scope are ticked already. A file that has been read can be ticked to read it again. **Clear**
+unticks everything, and **Select 2 waiting files** brings the waiting ones back. The button says what will
+happen: **Process**, **Reprocess**, or in Assisted mode **Plan**, which asks for a reading plan first.
+Set PDF page ranges in **Settings**.
 
 In a browser, open **Study pages** to see the checklist. Expand a group to check
 names and page ranges. Previously processed files appear under **Read again**.
 
 Choose **Overview** independently. **Lesson** selects or clears both of its
 children. **Notebooks** updates the written pages. **Activities** lets the AI
-add a coding exercise or interactive practice. Clearing **Activities** keeps
-the exercises on sections that remain in the notebook.
+choose how much coding or interactive practice a week needs. It can propose
+activities for several sections, just one, or none. Related tasks in the same
+section share a multi-step exercise. Clearing **Activities** keeps the exercises
+on sections that remain in the notebook.
 
-For a new exercise on an existing Lesson, leave only **Activities** checked.
+To update practice on an existing Lesson, leave only **Activities** checked.
 Choose a saved Lesson if several weeks are in scope, then click **Update
-Activities**. You can do this with no files selected, even in Saver or Assisted
-mode. Review the change before applying it. The Overview, notebook text,
+Activities**. On the Mac, **Update Activities…** in a week's **⋯** does this with no files
+ticked. It works in Saver and Assisted mode too. Review the proposed activities together before applying them. The Overview, notebook text,
 annotations, cards and file reading status stay as they were. If you have no
 published Lesson for that week, select **Notebooks** to make one first.
 
@@ -178,15 +183,14 @@ An assisted plan and any follow-up writing keep the run’s choices. They reset 
 the next run. Scheduled updates still use the course settings.
 
 On Mac, choose **Inspect with study page** from a file’s **…** menu to compare it
-with a page. The checkbox above the file list ticks every file shown, including
+with a page. **Select all files** beside the course title ticks every file shown, including
 processed files, which are read again. Held files, other lecture groups and
 duplicates stay out. Open the preset to set reading depth or compare estimates.
-The token range shows estimated input and output for the selected files. If
-you browse one week, the estimate follows that week. The saved schedule
-keeps its own scope.
+The token range shows estimated input and output for the ticked files. The saved
+schedule keeps its own scope.
 The model, effort and preset apply to future runs too. **Settings** opens
 source scope, inspection, handwriting, strategy and publishing controls.
-**Last course update** includes the previous scan, results and source notes
+**Last course update**, at the top of the run log, includes the previous scan, results and source notes
 for the whole course. **AI activity** has the detailed history.
 The browser panel also has the inspector, run controls, plan, chat and orphan tray.
 
@@ -269,9 +273,8 @@ proposal shows the actual total when the run reported all its calls.
 
 A first proposal can file a whole deck under one topic, or make twenty of a page of syntax.
 Processing files never fixes that, because it files them under the topics you approved. On the Mac,
-pick the week in **Sources** and choose **Work out Week N topics again**.
-For a week with a published lesson, expand **Topics and concepts** first. With all weeks shown,
-choose **Work out a week’s topics…** and pick the week in the confirmation. In a browser, open the concept list under **Study pages** and
+choose **Work out topics again…** from the week's **⋯** in **Sources**. **Study ▸ Topics** has
+**Work out a week’s topics…**, which asks for the week. In a browser, open the concept list under **Study pages** and
 pick the week. A new week that only has files is offered too, and gets its first topics this way.
 While a review waits, the Mac shows that instead. Either sends a `concepts`
 job with `reorganise` (`bridge/topics.ts`). The model reads how every slide of the week's files begins and names the
@@ -667,7 +670,7 @@ keeps the lesson it had. The textbook's parts stay unless you ask for new excerp
 Use it for layout fixes and new checks. AI can still fill gaps or check textbook images.
 Review a waiting proposal before starting another rebuild.
 
-In Mac **Sources**, open an action to see its scope and cost before it starts. The info button
+In Mac **Sources**, open an action from a week's **⋯** to see its scope and cost before it starts. The info button
 explains the estimate. The local bridge checks the week's saved writing and textbook images
 without starting a job (`bridge/week-estimate.ts`). A rebuild with everything saved expects zero
 AI tokens. Missing image checks are estimated from previous checks per excerpt when available.
@@ -679,7 +682,7 @@ because it can't inspect the Mac's saved files.
 
 | Where | What to use |
 | --- | --- |
-| Mac app, a week in **Sources** | **Edit specific parts**, **Rebuild both pages** and **Rewrite the entire lesson** in **Edit or rebuild this lesson** |
+| Mac app, a week's **⋯** in **Sources** | **Edit specific parts…**, **Rebuild both pages…** and **Rewrite the entire lesson…** |
 | Mac app, an open page | **Actions**: **Revise section…**, **Revise Week…**, **Rewrite Week… from scratch…** |
 | Browser | **Controls**: **Revise the lesson** and **Rewrite from scratch…** |
 | Course chat | `/revise 5 what to change` |
@@ -711,6 +714,8 @@ with the next enabled choice. Image calls skip Antigravity. With no eligible cho
 even if the list is empty, the job waits for the earliest known reset or retries after
 five minutes for an unknown reset. You can cancel while it waits. Completed model calls
 are checkpointed on the Mac until delivery so the same bridge can resume a reclaimed job.
+The bridge counts a call just before launch. If it stops mid-call, the reserved call still
+counts toward the limit on restart. Raise the limit in **Direct** to allow another attempt.
 
 ## Reading live progress
 
@@ -975,10 +980,13 @@ Each finished lecture is saved on its own, even when another call in the week fa
 to some weeks doesn't write from another week's pages, even those filed under one of its topics. That
 page's own week teaches it.
 
-The writer receives printed result numbers from readable slides. The Lesson also
-shows these labels with the cited source when the writer omits them, including on
-a rebuild of saved writing. The bridge skips OCR text and protected sources when
-extracting numbers.
+The writer receives printed result numbers from readable slides. When the writer
+omits a number, the Lesson adds it with the cited source, including on a rebuild
+of saved writing. Several blocks can cite the same slide. `resultPlaces` in
+`bridge/pages.ts` compares their words with the printed statement and puts the
+number on the closest one. It adds nothing when a block already opens with that
+number, or when no block seems to state the result. The bridge skips OCR text and
+protected sources when extracting numbers.
 
 The weekly summary draws on the assembled previews and asks for a task from each lecture. Other material can share
 a call across up to seven concepts within the evidence budget. A single fresh
@@ -1046,7 +1054,9 @@ batch outside the lecture path can include the summary in the same call.
    separately from required image checks so a text-only reviewer can check
    the maths. Image checks then go to the planner's model, or the writer's if the
    planner can't read images either. A batch with reasoning requires an explicit verdict for every key.
-   A failed check withholds that batch and leaves it eligible for retry. A rejected
+   If the check can't run, the bridge withholds new writing in that batch and
+   retries on the next run. Text from a saved lecture stays on the page until
+   a check rejects it. A rejected
    preview removes summaries that depend on it. Source-faithful requires a
    completed independent check for every new claim. Citation matches alone
    cannot establish correctness.
@@ -1090,9 +1100,21 @@ recall prompt never triggers a repair. This runs in Balanced and Learning-first 
 
 A week's concepts are written a few calls at a time (`sources.writers` in `bridge.json`, default 2,
 at most 4); each batch's result is read back in order, so the pages are the same whichever finishes
-first.
+first. The same setting limits how many of the textbook's calls run at once.
 
 ### Pages sooner
+
+The Overview goes out as soon as the week's writing is checked, usually about halfway through a
+week. The Lesson follows with what the Overview never shows: the textbook's parts, **For you** and
+activities, which are made side by side (`addTextbook`, `writePersonal` and `addActivities` in
+`bridge/pipeline.ts`). The result holds the very same Overview, so nothing you wrote on it is up for
+review when the run ends. Both pages still come together when you revise or rewrite a week, when the
+run is out of writing time and a week comes from the cache alone, and for a padSync that can't take
+pictures apart from the page.
+
+The bridge logs *ready after N s* for each page, counted from when it took the job. Between those
+lines are the steps it waited for. `scripts/two-device/first-page.mjs` measures the whole way from
+**Process** to the iPad, with a made-up course and a stand-in for the model.
 
 ![In this example week 5 starts before minute eight and finishes at minute ten. Budget checks occur between weeks, so week 6 can wait for a follow-up.](figures/writing-budget.svg)
 
@@ -1170,8 +1192,10 @@ A week's pictures come to several megabytes, more than the 2 MB one result can c
 **travel apart from the page** (`bridge/pictures.ts`). The page names each picture by its content
 (`src="#picture-…"`). The bridge sends it once to `/api/bridge/jobs/:id/pictures`, and the app puts
 it back through `/api/jobs/:id/pictures` (`src/lib/run-pictures.ts`) before the page is previewed
-or saved. The notebook then holds every picture itself, offline too. If one can't be had, the page
-isn't saved without it: the job reports it and can be tried again.
+or saved. The notebook then holds every picture itself, offline too. A page waits for all its
+pictures. If the connection drops while the app collects a finished run, the result stays
+in **Review** in Sources. Reopen the review once online to apply it without another model run.
+If the pictures have expired, render the week again.
 
 A picture in sight is a JPEG up to 1,100 pixels wide, because the page's printed PDF can keep a
 JPEG as it is. One that starts in a drop-down is a smaller WebP. A section over 2 MB continues in
@@ -1234,8 +1258,9 @@ marks it, and it is titled **Beyond your slides · Practice**. Also folded are t
 pages of the matched sections, up to 12 to a drop-down. These pictures are part of the notebook, so
 the page never opens the book's own file, on any device.
 
-*How this page was made* names the book, its sections and how many pages. If the writing time ran
-out first, the week is queued again.
+*How the textbook was matched*, at the end of the Lesson, names the book, its sections and how many
+pages. The Overview says nothing of the book, because it is sent before the book is looked at. If the
+writing time ran out first, the week is queued again.
 
 ### For you
 
@@ -1273,7 +1298,10 @@ discarding use the saved result and cost no AI tokens.
   Replace print, title, sources and solution while retaining section id,
   pad and ink. Add sections for new concepts. A removed concept goes to the
   orphan tray if its section has live strokes, text boxes, pictures or pad blocks.
-  It can return if reintroduced. Soft-delete empty sections. Personal pages
+  Soft-delete empty sections with the same `orphaned` marker. If the first
+  stroke arrives later from an offline device, the section appears in the tray.
+  When a concept returns, reuse its section id even if that stroke is still
+  offline. Sections deleted by hand stay deleted. Personal pages
   follow their surviving neighbours or move to the end if their neighbour leaves.
 - **Sources.** Mark successes processed unless a newer scan supersedes them.
   Record failure reasons for **Process** retries. Expand a filename in Sources
@@ -1320,7 +1348,7 @@ applying a proposal. **Topics**, in **Study**, includes study priorities, export
 **Study** offers diagnostics, practice, exam setup, printable workbooks, reference sheets
 and offline notebook PDF downloads. **Settings** controls future runs, publication and daily scheduling.
 The gear beside the tabs opens the course settings. The **⋯** in **AI activity** opens the inspector and the run log.
-Return to **Sources** to add files, scan the course folder or process the selection.
+Return to **Sources** to import files, scan the course folder or process the selection.
 Open a larger preview by clicking a file name.
 
 The native screens send data requests through the background course job service
@@ -1343,8 +1371,9 @@ The **Plan** tab shows the call sequence. Its defaults apply to future jobs star
 Mac or browser profile. For multiple weeks, AI planning adds a call to order the available weeks
 using study evidence. The planner's reasoning stays in the run history. Only instructions you
 entered reach the writer as feedback. Planning skips the plain first pass. A bad plan
-falls back to deadline order. The planner may request an additional interactive activity for a week. Each activity
-adds a writing call and a review call. Overview and Lesson keep their citation checks. Use the **Check claims** exception to choose a separate reviewer. The call
+falls back to deadline order. The planner can request additional exercises that
+connect topics on an interactive page for the week. Each new activity set on
+a Lesson section adds a writing call and a review call. Overview and Lesson keep their citation checks. Use the **Check claims** exception to choose a separate reviewer. The call
 limit counts top-level model invocations per job, including fallback attempts. Reaching
 it waits for an increase in **Controls**. Zero removes the limit. A follow-up job has its
 own allowance.
@@ -1391,16 +1420,20 @@ With **Notebooks** and **Activities** enabled, the AI decides whether a Lesson c
 For example, learning to filter a log can call for a short exercise. Reading an example
 of how a log works can stay in the Lesson. This choice also works for a single week.
 In **AI activity**, look for the reason in the writing step and the separate check of the tests.
-For an older Lesson, run **Activities** alone to get a fresh exercise.
-`bridge/lesson-activities.ts` uses excerpts of the published sections and sends
-the exercise for review. The result names the target section and its version.
-A change to that section invalidates the result. Publishing updates just its
-activity. This also works alongside **Overview** for weeks with saved Lessons.
+For an older Lesson, run **Activities** alone to get a fresh assessment.
+`bridge/lesson-activities.ts` gives the AI excerpts from across the week.
+It checks each proposed exercise separately. The proposal lists all the
+sections with checked exercises and records their versions. A change to any
+of those sections invalidates the proposal. Publishing only updates their
+activities. If no new exercises would help, the run explains why and leaves
+the Lesson alone. This also works alongside **Overview** for saved Lessons.
 
-The writer cites the relevant sources. `bridge/code-practice.ts` takes the first supported
-request for the week, asks for questions and test cases and has a reviewer trace them.
-It reuses an approved set for unchanged inputs. If the review fails, the Lesson can still
-publish with a warning. The bridge stores question data with the Lesson section. It never
+The writer cites the relevant sources. For each supported coding request,
+`bridge/code-practice.ts` asks for questions and test cases and has a reviewer
+trace them. Interactive exercises go through the same offline checks as a
+custom page. Regular notebook runs can reuse approved activities for unchanged
+inputs. If a replacement fails review, the previous activity stays on the
+retained section and the other exercises can still publish. The bridge never
 runs a submission or a course file.
 
 Open **Code practice** on the course. A first exercise can ask you to predict output,
@@ -1488,7 +1521,9 @@ in progress as *<step>: problem reported: …*.
   by label. Use unique labels per run, such as `Week 5: write C5.1, C5.2`
   and `Read the maths again, to compare: L09.pdf, pages 3, 4`.
 - **Store.** `POST /api/bridge/jobs/:id/steps` writes to `job_subtasks`
-  alongside chat helper cards. Finished runs retain steps for 30 days.
+  alongside chat helper cards. On reclaim, the Worker marks interrupted calls as cancelled
+  and the bridge continues numbering after the last saved step. Finished runs retain steps
+  for 30 days.
 - **Refresh.** For non-chat updates, claims, progress lines and cancellations,
   `jobHint` in `worker/src/api/jobs.ts` sends `{t: "job", jobId}` over the
   sync socket. Chat uses `{t: "chat"}`. `PipelineRun.tsx` coalesces hints for

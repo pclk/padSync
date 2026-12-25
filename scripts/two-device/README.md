@@ -51,6 +51,7 @@ to show the browsers.
 | `subagents` | Model cards, stops and background replies using a test bridge token |
 | `cards`, `cards-phone`, `cards-phone-deck` | Approval and edits, remote gestures, offline review, undo and deck selection |
 | `course-offline`, `citations`, `resume` | Offline course material, links to sources and resuming a session |
+| `course-refresh` | Revise a Lesson while the touch browser writes and erases offline. Check late ink in the orphan tray and restore the original pads in a different order. |
 | `capture`, `problem-sheet`, `study-questions` | Captures, practice sheets and questions added to an Overview without moving the next line |
 | `handwriting` | Correcting a pending reading on one client and withdrawing the decision on the other before rendering |
 
@@ -225,6 +226,20 @@ serves the build it installed until every tab closes.
 `sectionOnScreen` and `setSyncConfig(patch)` (returns the `restore()` to run in `finally`). Pure
 helpers live in `lib.mjs`, tested by `tests/two-device-harness.test.ts`. Drive the iPad page as the iPad (scroll it, prompt from it) and assert on the
 Mac page, or the other way round. The native app is covered by the three-store harness above (not the Pencil hardware itself), and the Mac bridge (AI replies, lecture playback) needs a real bridge.
+
+## From Process to the first page
+
+`node scripts/two-device/with-worker.mjs -- node scripts/two-device/first-page.mjs` prints when each
+stage of a course run starts and ends, from pressing **Process** on the Mac to text you can read on
+the iPad. It takes about a minute and runs the real web app, a private Worker and the real bridge
+process on a course it makes up: six slides and a 100-page textbook. Build first
+(`npm run build`). `KEEP=1` keeps the bridge's log and work folder.
+
+The model is a stand-in that answers after a fixed wait, about a thirtieth of what real weeks took, so
+compare two versions of the code with it and don't quote its seconds as a run's length. Reading,
+cutting pictures, uploading and syncing are real, but on one machine without internet delay. The iPad
+is a touch browser that opens the page as soon as it arrives, not the native app. It fails if a page
+sent early differs from the one in the result. It isn't one of the suite's scenarios.
 
 ## Native dialogue benchmark
 

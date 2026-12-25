@@ -280,7 +280,7 @@ final class MacSourcesModel {
                 return MacTeachingWeek(id: Int(n), label: value["label"]?.string ?? "", from: value["from"]?.string ?? "")
             }
             let exams = (course["assessments"]?.array ?? []).compactMap { value -> Exam? in
-                guard let start = value["start"]?.string, let at = Today.parseDate(start) else { return nil }
+                guard let start = value["start"]?.string, let at = StudySession.parseDate(start) else { return nil }
                 return Exam(courseId: folder.id, title: value["title"]?.string ?? "Exam", date: Date(timeIntervalSince1970: Double(at) / 1000))
             }
             materials[folder.id] = Materials(weeks: weeks, topics: topics, exams: exams)
@@ -448,10 +448,9 @@ struct MacSourceSelection: Equatable {
         includes(item) && (row?.included != false || requested[item.id] == item.fingerprint || item.state == "processed")
     }
 
-    func batch(_ rows: [SourceInspectionData.Row], browsing week: Int?) -> [SourceInspectionData.Row] {
+    func batch(_ rows: [SourceInspectionData.Row]) -> [SourceInspectionData.Row] {
         rows.filter { row in
             guard row.reason != "Not selected", !excluded.contains(row.id) else { return false }
-            if let week, row.week != week { return false }
             return row.included || requested[row.id] == row.fingerprint || reprocess[row.id] == row.fingerprint
         }
     }

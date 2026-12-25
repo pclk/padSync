@@ -79,7 +79,7 @@ export interface FolderData {
   name: string;
   createdAt: number;
   folderId?: string;
-  /** When it was archived: it and everything inside are out of the library, search and Today. */
+  /** When it was archived: it and everything inside are out of the library and search. */
   archivedAt?: number;
   /** A course: its sources live in this folder on the Mac (`code`), see src/lib/sources.ts. */
   course?: CourseData;
@@ -187,6 +187,8 @@ export interface SectionData {
   followUp?: { courseId: string; concept: string; checkId: string };
   /** An unfamiliar application of a practised concept (FT-026): the checkpoints of carrying it over, hidden like the solution. */
   transferMeta?: { conceptId: string; familiarContexts: string[]; novelDomain: string; transferCriteria: string[] };
+  /** Practice written for gaps on its concept's study record (StudyData.gaps ids): offered while one is open. */
+  targetGaps?: string[];
   timeLimitMinutes?: number;
   marks?: number;
   tags?: string[];

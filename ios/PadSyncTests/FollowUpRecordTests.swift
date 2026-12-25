@@ -26,6 +26,9 @@ struct FollowUpRecordTests {
         #expect(checks.count == 2 && checks[0]["status"]?.string == "passed" && checks[1]["status"]?.string == "scheduled")
         let events = try db.writer.read { try PadEvent.fetchAll($0) }
         #expect(events.first?.type == "follow_up_attempt" && events.first?.data["independent"] == .bool(true))
+        // The page opened again still has its buttons: no second check from them.
+        #expect(FollowUps.record(database: db, courseId: "C", concept: "C3.1", checkId: "fu-g1-100", solved: true, hintsUsed: 0, revealedBeforeSubmit: false, now: 2000) == nil)
+        #expect(try row(db).data["followUps"]?.array?.count == 2)
     }
 
     @Test func notSolvedReopensTheMisconceptionAndDismissesItsChecks() throws {

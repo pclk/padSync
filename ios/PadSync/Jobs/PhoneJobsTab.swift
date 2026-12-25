@@ -211,11 +211,8 @@ struct NewCourseJob: View {
     @State private var picked: [String: String]
     @State private var picking = false
     @State private var readFailed = false
-    private var selected: [PhoneCourseFile] {
-        (files ?? []).filter { picked[$0.id] == $0.fingerprint }
-    }
-    private var validSelection: Bool {
-        action != "selected" || (!picked.isEmpty && picked.count <= 1000 && selected.count == picked.count)
+    private var selection: PhoneCourseSelection {
+        PhoneCourseSelection(files ?? [], picked: picked)
     }
 
     init(board: PhoneJobs, retrying job: PhoneJob? = nil, selection: [String: String] = [:], started: @escaping (String) -> Void) {
@@ -297,7 +294,7 @@ struct NewCourseJob: View {
                     }
                     .buttonStyle(.borderedProminent).controlSize(.large).tint(Color.brand)
                     .listRowBackground(Color.clear).listRowInsets(EdgeInsets())
-                    .disabled(!validSelection || busy || !board.available || !courses.contains { $0.id == courseID })
+                    .disabled((action == "selected" && !selection.valid) || busy || !board.available || !courses.contains { $0.id == courseID })
                 }
             }
             .disabled(board.sending)
@@ -325,7 +322,7 @@ struct NewCourseJob: View {
             files = list
             readFailed = false
         } catch {
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, courseID == id else { return }
             files = nil
             readFailed = true
         }
@@ -333,7 +330,8 @@ struct NewCourseJob: View {
 
     private var startTitle: String {
         if action == "scan" { return "Start scan" }
-        if action == "selected" && !picked.isEmpty {
+        if action == "selected" {
+            guard selection.valid else { return "Process selected files" }
             return picked.count == 1 ? "Process 1 file" : "Process \(picked.count) files"
         }
         return "Start processing"
@@ -342,19 +340,20 @@ struct NewCourseJob: View {
     @ViewBuilder private var fileSummary: some View {
         if let files {
             if action == "selected" {
-                if files.isEmpty {
-                    Text("No synced files. Scan the folder first.").foregroundStyle(Color.quiet)
+                if files.isEmpty && picked.isEmpty {
+                    Text("No synced files available for processing. Check Sources on your Mac or scan the folder.").foregroundStyle(Color.quiet)
                 } else {
+                    let selection = self.selection
+                    let chosen = selection.files
                     Button {
                         picking = true
                     } label: {
-                        LabeledContent("Choose files", value: "\(picked.count) selected")
+                        LabeledContent("Choose files", value: "\(chosen.count) selected")
                     }
-                    let chosen = selected
-                    if picked.count > 1000 {
+                    if selection.stale {
+                        Text("Some selected files changed or are unavailable. Open Choose files to review them.").foregroundStyle(Color.warning)
+                    } else if picked.count > 1000 {
                         Text("Choose up to 1,000 files per run.").foregroundStyle(Color.warning)
-                    } else if chosen.count != picked.count {
-                        Text("A selected file changed or disappeared. Clear the selection and choose again.").foregroundStyle(Color.warning)
                     }
                     if !chosen.isEmpty {
                         VStack(alignment: .leading, spacing: 5) {
@@ -367,7 +366,7 @@ struct NewCourseJob: View {
                     }
                 }
             } else {
-                let counts = Dictionary(grouping: files.filter { $0.state != "processed" }, by: \.state).mapValues(\.count)
+                let counts = Dictionary(grouping: files.filter(\.needsProcessing), by: \.state).mapValues(\.count)
                 let total = counts.values.reduce(0, +)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(total == 1 ? "1 pending file" : "\(total) pending files").font(.headline)
@@ -388,14 +387,14 @@ struct NewCourseJob: View {
     }
 
     private func start() async {
-        guard validSelection else { return }
         let id = requestID.uuidString.lowercased()
         error = nil
         do {
             var payload: [String: Any] = ["courseId": courseID, "target": target, "requestId": id,
                                           "action": action == "scan" ? "scan" : "process"]
             if action == "selected" {
-                payload["files"] = selected.map { ["id": $0.id, "fingerprint": $0.fingerprint] }
+                guard let files = selection.payload else { return }
+                payload["files"] = files
             }
             try await board.send("/api/jobs/course-requests", payload)
             started("job_" + id)

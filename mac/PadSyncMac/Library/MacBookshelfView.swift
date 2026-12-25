@@ -56,10 +56,11 @@ struct MacBookshelfView: View {
                         if books.isEmpty {
                             PadEmpty(icon: "book", title: "No books yet", message: "Import an EPUB or a PDF, or drop it here.") {
                                 Button(action: importBook) { Label("Import book", systemImage: "tray.and.arrow.down") }.buttonStyle(.padPrimary)
-                            }.padding(.top, 72)
+                            }.padding(.vertical, 40)
                         } else {
                             shelf
                         }
+                        if query.isEmpty && filter == "all" { classics }
                     }
                     .frame(maxWidth: 1152, alignment: .leading)
                     .padding(.horizontal, 36).padding(.top, 16).padding(.bottom, 64).frame(maxWidth: .infinity)
@@ -124,6 +125,39 @@ struct MacBookshelfView: View {
                 }
             }
         }
+    }
+
+    /// Classic novels to start with. One click puts the book on the shelf and opens it.
+    @ViewBuilder
+    private var classics: some View {
+        let offered = ClassicBook.toAdd(books)
+        if !offered.isEmpty {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Classic novels").modifier(LibraryHeading())
+                Text("Free to read. Choose one to add it to your books.").foregroundStyle(Pad.slate500)
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 118, maximum: 150), spacing: 22, alignment: .top)], alignment: .leading, spacing: 24) {
+                    ForEach(offered) { classic in classicTile(classic) }
+                }
+                .padding(.top, 16)
+                .disabled(model.importStatus != nil)
+            }
+            .padding(.top, 14)
+        }
+    }
+
+    private func classicTile(_ classic: ClassicBook) -> some View {
+        BookTile(cover: ClassicCover(book: classic), onOpen: { add(classic) }) {
+            Text(classic.title).font(Pad.smMedium).foregroundStyle(Pad.text).lineLimit(1).padding(.top, 8)
+            Text(classic.author).font(Pad.xs).foregroundStyle(Pad.slate500).lineLimit(1)
+        }
+        .help("Add “\(classic.title)” to your books")
+        .accessibilityElement(children: .combine).accessibilityAddTraits(.isButton)
+        .accessibilityAction { add(classic) }
+    }
+
+    private func add(_ classic: ClassicBook) {
+        guard let file = classic.file, model.importStatus == nil else { return }
+        Task { if let id = await model.importFile(url: file, asBook: true) { app.openNotebook(id) } }
     }
 
     private func unreadTile(_ b: LibraryNotebook) -> some View {
@@ -338,6 +372,18 @@ struct MacBookshelfView: View {
         panel.allowedContentTypes = [.pdf, UTType(filenameExtension: "epub") ?? .data]
         guard panel.runModal() == .OK else { return }
         Task { for url in panel.urls { _ = await model.importFile(url: url, asBook: true) } }
+    }
+}
+
+private struct ClassicCover: View {
+    let book: ClassicBook
+    @State private var image: NSImage?
+    var body: some View {
+        ZStack {
+            Pad.slate100
+            if let image { Image(nsImage: image).resizable().aspectRatio(contentMode: .fill) }
+        }
+        .task { if image == nil { image = book.cover.flatMap(NSImage.init(contentsOf:)) } }
     }
 }
 

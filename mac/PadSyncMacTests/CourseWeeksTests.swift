@@ -54,7 +54,7 @@ final class CourseWeeksTests: XCTestCase {
     }
 
     func testArrowKeysCrossWeeksInTheSameColumn() {
-        let grid = LibraryGridMetrics.sections(width: 1200, courses: 0, folders: 0, notebooks: [2, 2, 1], inset: 32, inFolder: false)
+        let grid = LibraryGridMetrics.sections(width: 1200, counts: [0, 0], weeks: [2, 2, 1], inset: 32)
         XCTAssertEqual(grid.map(\.columns).suffix(3), [2, 2, 2])
         XCTAssertEqual(LibraryGridMetrics.step(from: 1, .down, in: grid), 3)
         XCTAssertEqual(LibraryGridMetrics.step(from: 3, .down, in: grid), 4)

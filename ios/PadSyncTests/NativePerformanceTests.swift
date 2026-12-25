@@ -14,13 +14,6 @@ struct NativePerformanceTests {
         return Double(c.seconds) * 1000.0 + Double(c.attoseconds) / 1e15
     }
 
-    private static func measureAsyncMs(_ body: () async throws -> Void) async rethrows -> Double {
-        let clock = ContinuousClock()
-        let elapsed = try await clock.measure { try await body() }
-        let c = elapsed.components
-        return Double(c.seconds) * 1000.0 + Double(c.attoseconds) / 1e15
-    }
-
     @Test func benchmarkNativeAppHotPaths() async throws {
         // 1. MathSpeech.words on 20 representative formulas x 25 iterations (500 calls)
         let formulas = [
@@ -74,7 +67,7 @@ struct NativePerformanceTests {
             }
         }
 
-        // 5. LibraryModel + CardsModel + TodayModel on realistic seeded DB
+        // 5. LibraryModel + CardsModel on realistic seeded DB
         let db = try AppDatabase.inMemory()
         let now = Int64(Date.now.timeIntervalSince1970 * 1000)
         var rows: [Entity] = []
@@ -127,14 +120,6 @@ struct NativePerformanceTests {
             }
         }
 
-        // TodayModel.refresh (5x)
-        let today = TodayModel(database: db, sync: sync)
-        let todayMs = await Self.measureAsyncMs {
-            for _ in 0..<5 {
-                await today.refresh(newPerDay: 20)
-            }
-        }
-
         print("""
         \n=== NATIVE IOS APP BENCHMARK ===
           MathSpeech.words (480 formulas):        \(String(format: "%7.2f", mathSpeechMs)) ms
@@ -143,7 +128,6 @@ struct NativePerformanceTests {
           StrokeCodec.bottom (500 strokes x 10):  \(String(format: "%7.2f", strokeBottomMs)) ms
           LibraryModel folder counts (20 passes): \(String(format: "%7.2f", libReadMs)) ms
           CardsModel queue/nextDue (20 passes):   \(String(format: "%7.2f", cardsMs)) ms
-          TodayModel.refresh (5x):                \(String(format: "%7.2f", todayMs)) ms
         ================================
         """)
         #expect(mathSpeechMs >= 0)

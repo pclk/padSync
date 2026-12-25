@@ -7,6 +7,7 @@ import { constants as fsc } from "node:fs";
 import { chmod, lstat, mkdir, mkdtemp, open, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, extname, join, relative, resolve, sep } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { ACCOUNT_RE, type CatalogAccount } from "./catalog.ts";
 import { EFFORTS } from "./model-efforts.ts";
@@ -69,6 +70,8 @@ export interface ClaimedJob {
   createdAt?: string;
   /** This run's lease (worker/src/api/jobs.ts claim); absent from Workers before leases. */
   claimId?: string;
+  /** Highest pipeline step id the Worker retained from an earlier run. */
+  lastStep?: number;
   /** Default "ask". "sources" scans a course folder (bridge/sources.ts) and runs no agent;
    *  "pipeline" processes a course's sources (bridge/pipeline.ts). */
   kind?: "ask" | "chat" | "sources" | "pipeline";
@@ -1289,8 +1292,11 @@ export class BridgeApi {
       signal: opts.signal ? AbortSignal.any([opts.signal, timeout]) : timeout,
       redirect: "error", // never forward the token to another host
     });
-    const data = (await res.json().catch(() => ({}))) as { error?: string };
-    if (!res.ok) throw new ApiError(res.status, data.error ?? `HTTP ${res.status}`);
+    // A disconnect after the headers is still a lost response. In particular,
+    // an empty object must never acknowledge a finish or clear a pause.
+    const data = await res.json().catch(() => null) as { error?: string } | null;
+    if (!res.ok) throw new ApiError(res.status, data?.error ?? `HTTP ${res.status}`);
+    if (!data || typeof data !== "object") throw new TypeError("Incomplete bridge response");
     return data as T;
   }
 
@@ -1302,6 +1308,7 @@ export class BridgeApi {
   async claim(agents: Agent[], info: { hostname?: string; version?: string }, features?: string[], busy: string[] = []) {
     // "voice": it transcribes voice messages, so it may claim a turn whose question is still empty.
     const res = await this.call<{ job: ClaimedJob | null; serverTime?: number; livePass?: string; flushMs?: number }>("POST", "/api/bridge/claim", { agents, info, features: features ?? ["chat"], ...(busy.length ? { busy } : {}) });
+    if (!("job" in res)) throw new TypeError("Missing claim response");
     if (res.livePass) this.livePass = res.livePass;
     if (res.job?.claimId) {
       this.claims.delete(res.job.id);
@@ -1309,6 +1316,14 @@ export class BridgeApi {
       if (this.claims.size > 500) this.claims.delete(this.claims.keys().next().value!);
     }
     return res;
+  }
+
+  /** A course can outlive the recent-claims cache. Keep its original lease
+   * even if another poll evicts the entry or gets a new lease for that id. */
+  forClaim(job: ClaimedJob) {
+    const run = new BridgeApi({ server: this.server, token: this.token }, this.fetchImpl);
+    if (job.claimId) run.claims.set(job.id, job.claimId);
+    return run;
   }
 
   /** How to hear of new jobs at once: a ticket for the sync room's socket (bridge/room.ts). */
@@ -1333,13 +1348,17 @@ export class BridgeApi {
   }
 
   /** A course run's AI steps, as they stream (bridge/steps.ts). */
-  workspace(jobId: string, key?: string, data?: string) {
-    return this.call<{ rows: {data: string}[] }>("POST", `/api/bridge/jobs/${encodeURIComponent(jobId)}/workspace`, { ...this.lease(jobId), key, data }, { timeoutMs: 8000 });
+  async workspace(jobId: string, key?: string, data?: string) {
+    const response = await this.call<{ rows: {data: string; revision: number}[] }>("POST", `/api/bridge/jobs/${encodeURIComponent(jobId)}/workspace`, { ...this.lease(jobId), key, data }, { timeoutMs: 8000 });
+    if (!Array.isArray(response.rows)) throw new TypeError("Missing workspace controls");
+    return response;
   }
 
   /** Pictures of a course run's pages, named by content; the pages carry only their names (bridge/pictures.ts). */
-  pictures(jobId: string, pictures: { id: string; mime: string; data: string }[]) {
-    return this.call<{ ok: true }>("POST", `/api/bridge/jobs/${encodeURIComponent(jobId)}/pictures`, { ...this.lease(jobId), pictures });
+  async pictures(jobId: string, pictures: { id: string; mime: string; data: string }[]) {
+    const response = await this.call<{ ok: true }>("POST", `/api/bridge/jobs/${encodeURIComponent(jobId)}/pictures`, { ...this.lease(jobId), pictures });
+    if (response.ok !== true) throw new TypeError("Missing picture receipt");
+    return response;
   }
 
   steps(jobId: string, steps: unknown[]) {
@@ -1380,7 +1399,7 @@ export type JobUpdate = Parameters<BridgeApi["update"]>[1];
 
 /** Worth sending again: the request or its answer was lost, or the Worker was briefly unable. */
 export function isTransient(e: unknown) {
-  if (e instanceof ApiError) return [408, 429, 500, 502, 503, 504].includes(e.status);
+  if (e instanceof ApiError) return e.status === 408 || e.status === 429 || (e.status >= 500 && e.status < 600);
   // fetch's network failures and our request timeout.
   return e instanceof Error && (e.name === "TypeError" || e.name === "TimeoutError" || e.name === "AbortError");
 }
@@ -1396,14 +1415,15 @@ export async function deliverFinal(api: Pick<BridgeApi, "update">, jobId: string
   const attempts = opts.attempts ?? 5;
   for (let i = 1; ; i++) {
     try {
-      return await api.update(jobId, u);
+      const receipt = await api.update(jobId, u);
+      if (!(receipt.cancelled === true && receipt.status === "cancelled") &&
+          !(receipt.cancelled === false && receipt.status === u.status))
+        throw new TypeError("Missing job completion receipt");
+      return receipt;
     } catch (e) {
       if (i >= attempts || !isTransient(e) || opts.signal?.aborted) throw e;
       const wait = (opts.delayMs ?? 1000) * 2 ** (i - 1);
-      await new Promise<void>((resolve) => {
-        const t = setTimeout(resolve, wait);
-        opts.signal?.addEventListener("abort", () => (clearTimeout(t), resolve()), { once: true });
-      });
+      await sleep(wait, undefined, { signal: opts.signal });
     }
   }
 }
@@ -1412,13 +1432,18 @@ export async function deliverFinal(api: Pick<BridgeApi, "update">, jobId: string
  * Sends a course run's pictures, again after a dropped connection: their names are their contents, so a
  * repeat changes nothing. An hour's run doesn't end over a few minutes without a network.
  */
-export async function sendPictures(send: () => Promise<unknown>, signal?: AbortSignal, waits = [1000, 4000, 10_000, 30_000, 60_000, 120_000]) {
+export function sendPictures(send: () => Promise<unknown>, signal?: AbortSignal, waits = [1000, 4000, 10_000, 30_000, 60_000, 120_000]) {
+  return retryTransfer(send, signal, waits);
+}
+
+async function retryTransfer<T>(send: () => Promise<T>, signal: AbortSignal | undefined, waits: number[]) {
   for (let i = 0; ; i++) {
+    signal?.throwIfAborted();
     try {
       return await send();
     } catch (e) {
       if (signal?.aborted || i >= waits.length || !isTransient(e)) throw e;
-      await new Promise((r) => setTimeout(r, waits[i]));
+      await sleep(waits[i], undefined, { signal });
     }
   }
 }
@@ -1436,8 +1461,7 @@ export async function fetchUploads(api: Pick<BridgeApi, "input">, job: Pick<Clai
     if (!BUNDLE_PATH_RE.test(u.path)) throw new Error(`unsafe file name in job: ${JSON.stringify(u.path.slice(0, 120))}`);
     const parts: string[] = [];
     for (let i = 0; i < u.parts; i++) {
-      signal?.throwIfAborted();
-      const { data } = await api.input(job.id, u.path, i, { signal });
+      const { data } = await retryTransfer(() => api.input(job.id, u.path, i, { signal }), signal, [1000, 2000, 4000, 8000]);
       if (typeof data !== "string" || !/^[A-Za-z0-9+/]*=*$/.test(data)) throw new Error(`part ${i} of ${u.path} is not base64`);
       parts.push(data);
       done += data.length;

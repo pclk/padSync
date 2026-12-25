@@ -157,11 +157,11 @@ export interface Metrics {
   /** Share of concepts with each role. */
   coverage: Record<CoverageRole, number>;
   /** Quotes dropped ÷ quotes proposed, over the sources read this run. */
-  dropRate: number;
+  dropRate: number | null;
   uncited: number;
   rejected: number;
-  /** Rejected ÷ claims written (claims = blocks with text + recall + Overview fields; an estimate). */
-  rejectRate: number;
+  /** Section rejections ÷ estimated claims. Only the Overview's rejections are known, so omit it here. */
+  rejectRate: number | null;
   readingMinutes: { mean: number; outsideTarget: number };
   /** Sources the model wasn't shown (MAX_EVIDENCE) and near-duplicates folded. */
   rest: number;
@@ -173,17 +173,17 @@ export function metricsOf(r: GenerationReport): Metrics {
   const share = (role: CoverageRole) => (cs.length ? Math.round((cs.filter((c) => c.coverage[role]).length / cs.length) * 100) / 100 : 0);
   const proposed = r.sources.filter((s) => s.fresh).reduce((n, s) => n + s.units + s.droppedCount, 0);
   const dropped = r.sources.filter((s) => s.fresh).reduce((n, s) => n + s.droppedCount, 0);
-  const rejected = cs.reduce((n, c) => n + c.rejected.length, 0) + r.weeks.reduce((n, w) => n + w.rejected.length, 0);
+  const sectionRejected = cs.reduce((n, c) => n + c.rejected.length, 0);
   const claims = cs.reduce((n, c) => n + (c.blocks.say ?? 0) + (c.blocks.pitfall ?? 0) + (c.blocks.compare ?? 0) + c.recall + c.rejected.length, 0);
   const minutes = cs.filter((c) => c.written).map((c) => c.readingMinutes);
   return {
     concepts: cs.length,
     written: cs.filter((c) => c.written).length,
     coverage: Object.fromEntries(ROLES.map((role) => [role, share(role)])) as Record<CoverageRole, number>,
-    dropRate: proposed ? Math.round((dropped / proposed) * 1000) / 1000 : 0,
+    dropRate: proposed ? Math.round((dropped / proposed) * 1000) / 1000 : null,
     uncited: cs.reduce((n, c) => n + c.uncited.length, 0),
-    rejected,
-    rejectRate: claims ? Math.round((rejected / claims) * 1000) / 1000 : 0,
+    rejected: sectionRejected + r.weeks.reduce((n, w) => n + w.rejected.length, 0),
+    rejectRate: claims ? Math.round((sectionRejected / claims) * 1000) / 1000 : null,
     readingMinutes: {
       mean: minutes.length ? Math.round((minutes.reduce((a, b) => a + b, 0) / minutes.length) * 10) / 10 : 0,
       outsideTarget: minutes.filter((m) => m < 5 || m > 8).length,
@@ -225,7 +225,12 @@ export function conceptReport(c: { id: string; label: string }, o: {
 /** The week's top-of-page rejections, from the week's cached or fresh writing. */
 export const weekRejected = (report?: WriteReport) => report?.rejected ?? [];
 
-/** What an evaluation writes (scripts/pipeline-eval.ts metrics.json). */
+function totalTokens(usage?: PipelineUsage) {
+  if (!usage || usage.reported !== usage.calls || usage.cacheAmbiguous) return null;
+  const total = usage.input + usage.output;
+  return [usage.calls, usage.input, usage.output, total].every(n => Number.isSafeInteger(n) && n >= 0) ? total : null;
+}
+
 // Review the rendered pages first. Structural coverage by itself cannot establish correctness.
 export function scoreCoverage(report: GenerationReport, usage: PipelineUsage, reviewed: unknown) {
   if (!Array.isArray(reviewed) || !reviewed.every(id => typeof id === "string")) throw new Error("Expected a JSON array of reviewed concept IDs.");
@@ -236,14 +241,23 @@ export function scoreCoverage(report: GenerationReport, usage: PipelineUsage, re
     if (!row || !(row.sources || row.written || Object.values(row.coverage).some(Boolean)))
       throw new Error("Missing evidence for " + id);
   }
-  const tokens = usage.input + usage.output;
-  const complete = usage.reported === usage.calls && Number.isSafeInteger(tokens);
+  const tokens = totalTokens(usage);
   return { correct, concepts: rows.length, calls: usage.calls, reported: usage.reported,
-    tokens: complete ? tokens : null,
-    tokensPerCorrectConcept: complete && correct.length ? Math.round(tokens / correct.length) : null };
+    tokens, tokensPerCorrectConcept: tokens !== null && correct.length ? Math.round(tokens / correct.length) : null };
 }
 
+/** What an evaluation writes (scripts/pipeline-eval.ts metrics.json). Older runs lack request metadata. */
 export interface EvalMetrics {
+  course?: string;
+  weeksToRender?: number[];
+  only?: string;
+  deferredWeeks?: number[];
+  failed?: { id: string; error: string }[];
+  staleWeeks?: number[];
+  teaching?: string;
+  model?: string;
+  effort?: string;
+  elapsedMs?: number;
   tokenUsage?: PipelineUsage;
   step: string;
   at: string;
@@ -252,47 +266,131 @@ export interface EvalMetrics {
   metrics: Metrics;
   report: GenerationReport;
   /** Every model call: its label, phase and seconds (cache hits make none). */
-  calls: { label: string; phase?: string; seconds: number }[];
+  calls?: { label: string; phase?: string; seconds: number }[];
 }
 
-/**
- * Two evaluations side by side: each metric's change, then the concepts that got worse (a role
- * lost, more claims rejected, reading time leaving the 5–8 minute target). Lines of text, for the
- * terminal.
- */
-export function compareMetrics(a: EvalMetrics, b: EvalMetrics, weights?: Record<string, number>): { lines: string[]; worse: string[] } {
+// An empty or deferred week may have no WeekReport at all. Use the original
+// selection when available so losing a whole week is visible.
+function scopeOf(run: EvalMetrics) {
+  const inferred = [...run.report.weeks.map(w => w.week), ...(run.deferredWeeks ?? [])];
+  return [...new Set(run.weeksToRender ?? inferred)].sort((x, y) => x - y);
+}
+
+function resources(run: EvalMetrics) {
+  const u = run.tokenUsage;
+  const calls = u?.calls ?? run.calls?.length ?? null;
+  // Older timing logs only recorded successes. Count every metered invocation.
+  let seconds = run.calls && run.calls.length === calls ? run.calls.reduce((n, c) => n + c.seconds, 0) : null;
+  // Bridge results have no CLI timings. The meter times only reported, phased calls.
+  if (seconds === null && u?.phaseMs && u.reported === calls) {
+    const phases = Object.keys(u.phaseMs) as (keyof typeof u.phases)[];
+    if (phases.reduce((n, phase) => n + (u.phases[phase]?.calls ?? 0), 0) === calls)
+      seconds = Object.values(u.phaseMs).reduce((n, ms) => n + ms, 0) / 1000;
+  }
+  return {
+    calls,
+    elapsedSeconds: run.elapsedMs === undefined ? null : Math.round(run.elapsedMs / 100) / 10,
+    modelSeconds: seconds === null ? null : Math.round(seconds * 10) / 10,
+    reported: u?.reported ?? null,
+    tokens: totalTokens(u),
+  };
+}
+
+// Compare a fixed set of weeks. Run-level costs can't be attributed to a subset.
+export function compareMetrics(a: EvalMetrics, b: EvalMetrics, weights?: Record<string, number>, weeks?: number[]) {
+  if (a.course && b.course && a.course.toLowerCase() !== b.course.toLowerCase())
+    throw new Error(`Different courses (${a.course} and ${b.course}). Compare two runs of one course.`);
+  if (a.step !== b.step) throw new Error(`Different steps (${a.step} and ${b.step}). Compare two runs of the same step.`);
+  if (a.only !== b.only && !weeks) throw new Error("Different source selections. Use the same --only filter or specify shared --weeks.");
+  const left = scopeOf(a);
+  const right = scopeOf(b);
+  const issues: string[] = [];
   const lines: string[] = [];
-  const num = (label: string, x: number, y: number, better: "up" | "down", pct = false) => {
-    const f = (v: number) => (pct ? `${Math.round(v * 1000) / 10}%` : String(v));
-    const d = Math.round((y - x) * 1000) / 1000;
-    const mark = d === 0 ? " " : (d > 0) === (better === "up") ? "+" : "−";
+  const shared = left.filter(w => right.includes(w));
+  const subset = shared.length !== left.length || shared.length !== right.length;
+  if (!weeks && subset) {
+    issues.push(`Different week selections (${left.join(",") || "none"} → ${right.join(",") || "none"}). ` +
+      (shared.length ? `Comparing shared weeks only. Pass --weeks ${shared.join(",")} if intentional.` : "Render the same weeks."));
+  }
+  const selected = weeks ?? shared;
+  if (weeks?.some(w => !shared.includes(w)))
+    throw new Error(`Choose weeks present in both runs. Shared weeks: ${shared.join(",") || "none"}.`);
+  const project = (run: EvalMetrics, side: string) => {
+    const included = run.report.weeks.filter(w => selected.includes(w.week));
+    const concepts = included.flatMap(w => w.concepts);
+    const rows = new Map(concepts.map(c => [c.concept, c]));
+    if (rows.size !== concepts.length) throw new Error(`Duplicate concept IDs in the ${side} report. Check the course tree.`);
+    const absent = selected.filter(n => !included.some(w => w.week === n && w.concepts.length));
+    if (absent.length) issues.push(`${side} has no Lesson concepts for weeks ${absent.join(",")}. Check the saved sources and render again.`);
+    const stale = run.staleWeeks?.filter(n => selected.includes(n));
+    if (stale?.length) issues.push(`${side} used older writing for weeks ${stale.join(",")}. Render those weeks again.`);
+    if (run.failed?.length) issues.push(`${side} failed on ${run.failed.map(f => f.id).join(", ")}. Check the run's failed sources.`);
+    return { rows, metrics: metricsOf({ ...run.report, weeks: included }), usage: resources(run) };
+  };
+  const before = project(a, "Baseline");
+  const after = project(b, "Candidate");
+  if (!selected.length && !issues.length) issues.push("No Lesson weeks found. Render a week before comparing.");
+  const am = before.metrics;
+  const bm = after.metrics;
+  const added = [...after.rows.values()].filter(c => !before.rows.has(c.concept));
+  const removed = [...before.rows.values()].filter(c => !after.rows.has(c.concept));
+  const sameConcepts = !added.length && !removed.length;
+  const full = !subset && selected.length === left.length && a.only === b.only;
+  const num = (label: string, x: number | null, y: number | null, better?: "up" | "down", pct = false) => {
+    const f = (v: number | null) => v === null ? "n/a" : pct ? `${Math.round(v * 1000) / 10}%` : String(v);
+    const mark = !better || x === null || y === null || x === y ? " " : (y > x) === (better === "up") ? "+" : "−";
     lines.push(`${mark} ${label.padEnd(26)} ${f(x).padStart(8)} → ${f(y).padStart(8)}`);
   };
-  if (a.tokenUsage && b.tokenUsage && [a.tokenUsage, b.tokenUsage].every(u => u.calls === u.reported))
-    num("input + output tokens", a.tokenUsage.input + a.tokenUsage.output, b.tokenUsage.input + b.tokenUsage.output, "down");
-  num("concepts written", a.metrics.written, b.metrics.written, "up");
-  for (const role of ROLES) num(`with ${ROLE_LABELS[role]}`, a.metrics.coverage[role], b.metrics.coverage[role], "up", true);
-  num("quotes dropped", a.metrics.dropRate, b.metrics.dropRate, "down", true);
-  num("claims rejected", a.metrics.rejectRate, b.metrics.rejectRate, "down", true);
-  num("sentences uncited", a.metrics.uncited, b.metrics.uncited, "down");
-  num("mean reading minutes", a.metrics.readingMinutes.mean, b.metrics.readingMinutes.mean, "up");
-  num("outside 5–8 minutes", a.metrics.readingMinutes.outsideTarget, b.metrics.readingMinutes.outsideTarget, "down");
-  num("model calls", a.calls.length, b.calls.length, "down");
-  num("model minutes", Math.round(a.calls.reduce((n, c) => n + c.seconds, 0) / 6) / 10, Math.round(b.calls.reduce((n, c) => n + c.seconds, 0) / 6) / 10, "down");
-  const worse: { concept: string; line: string }[] = [];
-  const before = new Map(a.report.weeks.flatMap((w) => w.concepts).map((c) => [c.concept, c]));
-  for (const c of b.report.weeks.flatMap((w) => w.concepts)) {
-    const p = before.get(c.concept);
-    if (!p) continue;
-    const lost = ROLES.filter((r) => p.coverage[r] && !c.coverage[r]);
-    const add = (line: string) => worse.push({ concept: c.concept, line: `${c.concept} ${c.label}: ${line}${weights?.[c.concept] ? ` [struggle ${weights[c.concept]}]` : ""}` });
-    if (lost.length) add(`lost ${lost.map((r) => ROLE_LABELS[r]).join(", ")}`);
-    if (p.written && !c.written) add(`no longer written (${c.reason ?? "?"})`);
-    if (c.rejected.length > p.rejected.length) add(`${c.rejected.length - p.rejected.length} more claim${c.rejected.length - p.rejected.length === 1 ? "" : "s"} rejected`);
-    const inTarget = (m: number) => m >= 5 && m <= 8;
-    if (inTarget(p.readingMinutes) && !inTarget(c.readingMinutes)) add(`reading time ${p.readingMinutes} → ${c.readingMinutes} min`);
+  if (selected.length) {
+    lines.push(`  Weeks ${selected.join(",")} · ${am.concepts - removed.length} shared concepts · ${removed.length} missing · ${added.length} added`);
+    for (const c of added) lines.push(`  Added ${c.concept} ${c.label}`);
+    num("concepts reported", am.concepts, bm.concepts);
+    num("concepts written", am.written, bm.written, "up");
+    const cached = (rows: Map<string, ConceptReport>) => [...rows.values()].filter(c => c.cached).length;
+    num("cached concepts", cached(before.rows), cached(after.rows));
+    const fewer = sameConcepts ? "down" : undefined;
+    for (const role of ROLES) num(`with ${ROLE_LABELS[role]}`, am.concepts ? am.coverage[role] : null, bm.concepts ? bm.coverage[role] : null, sameConcepts ? "up" : undefined, true);
+    num("claims rejected", am.rejected, bm.rejected, fewer);
+    num("section rejection rate", am.rejectRate, bm.rejectRate, fewer, true);
+    num("sentences uncited", am.uncited, bm.uncited, fewer);
+    num("mean reading minutes", am.written ? am.readingMinutes.mean : null, bm.written ? bm.readingMinutes.mean : null);
+    num("outside 5–8 minutes", am.readingMinutes.outsideTarget, bm.readingMinutes.outsideTarget, fewer);
   }
-  // With a course's struggle signal (plan 4.2), the concepts students found hardest come first.
+  lines.push(full ? "  Whole run" : "  Whole run (includes work outside the selected weeks)");
+  const lower = full && sameConcepts ? "down" : undefined;
+  num("quotes dropped", am.dropRate, bm.dropRate, lower, true);
+  const x = before.usage, y = after.usage;
+  num("elapsed seconds", x.elapsedSeconds, y.elapsedSeconds, lower);
+  num("model calls", x.calls, y.calls, lower);
+  num("summed call seconds", x.modelSeconds, y.modelSeconds, lower);
+  num("calls reporting usage", x.reported, y.reported);
+  num("input + output tokens", x.tokens, y.tokens, lower);
+  if (x.tokens === null || y.tokens === null) lines.push("  n/a for tokens means missing, incomplete or ambiguous usage.");
+
+  const worse: { concept: string; line: string }[] = [];
+  for (const p of before.rows.values()) {
+    const id = p.concept;
+    const add = (line: string) => worse.push({ concept: id, line: `${id} ${p.label}: ${line}${weights?.[id] ? ` [struggle ${weights[id]}]` : ""}` });
+    const c = after.rows.get(id);
+    if (!c) {
+      add(`missing from candidate${p.written ? " (previously written)" : ""}`);
+      continue;
+    }
+    if (c.label !== p.label) lines.push(`  Check ${id} changed title: ${p.label} → ${c.label}`);
+    const lost = ROLES.filter(r => p.coverage[r] && !c.coverage[r]);
+    if (lost.length) add(`lost ${lost.map(r => ROLE_LABELS[r]).join(", ")}`);
+    if (p.written && !c.written) add(`no longer written (${c.reason ?? "reason unavailable"})`);
+    const rejected = c.rejected.length - p.rejected.length;
+    if (rejected > 0) add(`${rejected} more claim${rejected === 1 ? "" : "s"} rejected`);
+    if (c.uncited.length > p.uncited.length) add(`uncited sentences ${p.uncited.length} → ${c.uncited.length}`);
+    const inTarget = (m: number) => m >= 5 && m <= 8;
+    if (p.written && c.written && inTarget(p.readingMinutes) && !inTarget(c.readingMinutes)) add(`reading time ${p.readingMinutes} → ${c.readingMinutes} min`);
+  }
   if (weights) worse.sort((x, y) => (weights[y.concept] ?? 0) - (weights[x.concept] ?? 0));
-  return { lines, worse: worse.map((w) => w.line) };
+  return {
+    lines, issues, worse: worse.map(w => w.line), weeks: selected,
+    concepts: { before: [...before.rows.keys()], after: [...after.rows.keys()] },
+    baseline: { course: a.course, step: a.step, weeks: left, metrics: am, usage: x },
+    candidate: { course: b.course, step: b.step, weeks: right, metrics: bm, usage: y },
+  };
 }

@@ -72,10 +72,11 @@ export function checkJudgement(raw: unknown, concepts: string[]): Record<string,
   return out;
 }
 
-/** Mean score per criterion. */
-export function judgeMeans(j: Record<string, Judgement>): Record<Criterion, number> {
+/** The absence of a score is different from a failing score. */
+export function judgeMeans(j: Record<string, Judgement>): Partial<Record<Criterion, number>> {
   const all = Object.values(j);
-  return Object.fromEntries(JUDGE_CRITERIA.map((c) => [c, all.length ? Math.round((all.reduce((n, x) => n + x[c].score, 0) / all.length) * 100) / 100 : 0])) as Record<Criterion, number>;
+  if (!all.length) return {};
+  return Object.fromEntries(JUDGE_CRITERIA.map((c) => [c, Math.round((all.reduce((n, x) => n + x[c].score, 0) / all.length) * 100) / 100]));
 }
 
 /**
@@ -83,34 +84,50 @@ export function judgeMeans(j: Record<string, Judgement>): Record<Criterion, numb
  * every 0 the person gave that the judge didn't. Trusted at ≥ 85% within one and no missed 0.
  */
 export function agreement(judge: Record<string, Judgement>, person: Record<string, Partial<Record<Criterion, number>>>) {
+  if (!person || typeof person !== "object" || Array.isArray(person)) throw new Error("Expected a map of concept IDs to rubric scores.");
   let pairs = 0;
   let within = 0;
+  const missing: string[] = [];
   const missedZeros: string[] = [];
   for (const [concept, scores] of Object.entries(person)) {
-    const j = judge[concept];
-    if (!j) continue;
+    if (!scores || typeof scores !== "object" || Array.isArray(scores) || Object.keys(scores).some(k => !JUDGE_CRITERIA.includes(k as Criterion)))
+      throw new Error(`Expected rubric criteria for ${concept}.`);
     for (const c of JUDGE_CRITERIA) {
       const p = scores[c];
       if (p === undefined) continue;
+      if (p !== 0 && p !== 1 && p !== 2) throw new Error(`Expected 0, 1 or 2 for ${concept} ${c}.`);
+      const score = judge[concept]?.[c]?.score;
+      if (p === 0 && score !== 0) missedZeros.push(`${concept} ${c}`);
+      if (score !== 0 && score !== 1 && score !== 2) {
+        missing.push(`${concept} ${c}`);
+        continue;
+      }
       pairs++;
-      if (Math.abs(j[c].score - p) <= 1) within++;
-      if (p === 0 && j[c].score !== 0) missedZeros.push(`${concept} ${c}`);
+      if (Math.abs(score - p) <= 1) within++;
     }
   }
-  const share = pairs ? Math.round((within / pairs) * 1000) / 1000 : 0;
-  return { pairs, withinOne: share, missedZeros, trusted: pairs >= 20 && share >= 0.85 && !missedZeros.length };
+  const share = pairs ? within / pairs : 0;
+  return { pairs, withinOne: Math.round(share * 1000) / 1000, missing, missedZeros,
+    trusted: pairs >= 20 && share >= 0.85 && !missedZeros.length && !missing.length };
 }
 
-/** Two judgements side by side: the means, and the concepts whose score fell on a criterion. */
-export function compareJudgements(a: Record<string, Judgement>, b: Record<string, Judgement>) {
-  const ma = judgeMeans(a);
-  const mb = judgeMeans(b);
-  const lines = JUDGE_CRITERIA.map((c) => `${mb[c] === ma[c] ? " " : mb[c] > ma[c] ? "+" : "−"} judged ${c.padEnd(22)} ${String(ma[c]).padStart(8)} → ${String(mb[c]).padStart(8)}`);
+/** Both means use the same sections. Report omissions separately from falling scores. */
+export function compareJudgements(a: Record<string, Judgement>, b: Record<string, Judgement>,
+  expected?: { before: string[]; after: string[] }) {
+  const union = [...new Set([...Object.keys(a), ...Object.keys(b)])];
+  const { before, after } = expected ?? { before: union, after: union };
+  const candidates = new Set(after);
+  const paired = before.filter(id => candidates.has(id) && a[id] && b[id]);
+  const means = (j: Record<string, Judgement>) => judgeMeans(Object.fromEntries(paired.map(id => [id, j[id]])));
+  const ma = means(a);
+  const mb = means(b);
+  const lines = paired.length ? JUDGE_CRITERIA.map((c) => `${mb[c] === ma[c] ? " " : mb[c]! > ma[c]! ? "+" : "−"} judged ${c.padEnd(22)} ${String(ma[c]).padStart(8)} → ${String(mb[c]).padStart(8)}`) : [];
   const worse: string[] = [];
-  for (const [concept, jb] of Object.entries(b)) {
+  for (const concept of paired) {
     const ja = a[concept];
-    if (!ja) continue;
+    const jb = b[concept];
     for (const c of JUDGE_CRITERIA) if (jb[c].score < ja[c].score) worse.push(`${concept}: ${c} ${ja[c].score} → ${jb[c].score} (${jb[c].why})`);
   }
-  return { lines, worse };
+  return { lines, worse, paired: paired.length, baseline: ma, candidate: mb,
+    missingBefore: before.filter(id => !a[id]), missingAfter: after.filter(id => !b[id]) };
 }
