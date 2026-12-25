@@ -774,8 +774,8 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
             switch what {
             case "panel":
                 self.overlay.openDial()
-            case "more":
-                self.overlay.openDial(.more)
+            case "more", "page":
+                self.overlay.openDial(.more, page: what == "page")
             case "promptFan":
                 self.overlay.openDial(.ask)
             case "toolFan", "askDrag":
@@ -1043,9 +1043,11 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
     }
 
     private func updateLocator() {
-        // The exam timer owns the top edge. Contents remains available on the dial.
+        // The exam timer owns the top edge. Contents moves to the dial meanwhile.
         locator?.isHidden = !context.readOnly && (notebookExam()?.object != nil || context.pasting || crop != nil)
         locator?.update(title: notebookTitle(), index: position.index, count: position.count, canReturn: previousPlace != nil)
+        // The dial's Page ring says which page it's for, and which ways that can move.
+        overlay?.refreshDial()
     }
 
     private func returnToPlace() {
@@ -1202,7 +1204,7 @@ extension NotebookViewController {
             sendPrompt: { [unowned self] in self.sendPrompt($0, fromSelection: false) },
             close: { [unowned self] in self.onClose() },
             contents: { [unowned self] in self.showContents() },
-            syncStatus: { [unowned self] in self.syncLabel },
+            syncTrouble: { [unowned self] in self.syncTrouble },
             pageMenu: { [unowned self] in self.pageMenu() },
             sectionSpan: { [unowned self] in self.settings.settings.sectionSpan },
             setSectionSpan: { [unowned self] in self.settings.setSectionSpan($0) },
@@ -1214,7 +1216,6 @@ extension NotebookViewController {
         view.addSubview(overlay)
         self.overlay = overlay
         shareRefusal()
-        overlay.onRailChange = { [weak self] in self?.settings.setRail($0) }
         // The circle dims while the Pencil writes and comes back the moment it lifts (L-419).
         context.onWriting = { [weak overlay] writing in overlay?.setWriting(writing) }
         // The receiving side of a capture (P-46, H-024): the iPhone named where it went; this says it arrived.
@@ -1322,15 +1323,13 @@ extension NotebookViewController {
         overlay.insertSubview(hoverRing, at: 0)
     }
 
-    private var syncLabel: String {
+    /// Why edits aren't saving to the server: shown under More, which says nothing while they are.
+    private var syncTrouble: String? {
         switch context.sync.status {
-        case .idle: "Starting"
-        case .syncing: "Syncing"
-        case .synced: "Synced"
         case .offline: "Offline"
-        case .localOnly: "Local only"
         case .needsLogin: "Signed out"
         case .error: "Sync error"
+        case .idle, .syncing, .synced, .localOnly: nil
         }
     }
 
@@ -2795,12 +2794,13 @@ extension NotebookViewController {
 
     // MARK: Page menu
 
+    /// The page's actions, for the dial: a ring there, where `.keepsMenuPresented` ones leave it open.
     private func pageMenu() -> UIMenu {
         let (i, count) = position
         let page = UIMenu(title: count > 0 ? "Page \(i + 1) of \(count)" : "Page", options: .displayInline, children: [
             UIAction(title: "Blank page after", image: UIImage(systemName: "plus.rectangle.portrait")) { [weak self] _ in self?.addSectionAfterCurrent() },
-            UIAction(title: "Move up", image: UIImage(systemName: "arrow.up"), attributes: i <= 0 ? .disabled : []) { [weak self] _ in self?.moveCurrentSection(by: -1) },
-            UIAction(title: "Move down", image: UIImage(systemName: "arrow.down"), attributes: i >= count - 1 ? .disabled : []) { [weak self] _ in self?.moveCurrentSection(by: 1) },
+            UIAction(title: "Move up", image: UIImage(systemName: "arrow.up"), attributes: i <= 0 ? [.disabled, .keepsMenuPresented] : .keepsMenuPresented) { [weak self] _ in self?.moveCurrentSection(by: -1) },
+            UIAction(title: "Move down", image: UIImage(systemName: "arrow.down"), attributes: i >= count - 1 ? [.disabled, .keepsMenuPresented] : .keepsMenuPresented) { [weak self] _ in self?.moveCurrentSection(by: 1) },
         ])
         let paste = UIAction(title: "Paste copied ink", image: UIImage(systemName: "doc.on.clipboard"),
                              attributes: Self.clipboard == nil ? .disabled : []) { [weak self] _ in
@@ -2808,7 +2808,7 @@ extension NotebookViewController {
             self?.setPasting(true)
         }
         let history = UIAction(title: "Page history…", image: UIImage(systemName: "clock.arrow.circlepath")) { [weak self] _ in self?.showPageHistory() }
-        let material = UIAction(title: "Material…", image: UIImage(systemName: "books.vertical"),
+        let material = UIAction(title: "Material…", image: UIImage(systemName: "text.book.closed"),
                                 attributes: current?.data["pdf"]?["documentId"]?.string == nil ? .disabled : []) { [weak self] _ in self?.showMaterial() }
         let questions = UIAction(title: "Questions only", image: UIImage(systemName: "questionmark.square"),
                                  attributes: current?.data["pdf"]?["documentId"]?.string == nil ? .disabled : [],

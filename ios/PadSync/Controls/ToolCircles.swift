@@ -15,7 +15,9 @@ struct ControlsActions {
     var close: () -> Void
     /// The Contents popover: this notebook's contents, recent notebooks, the library and cards.
     var contents: () -> Void
-    var syncStatus: () -> String
+    /// Why edits aren't saving to the server, or nil while they are.
+    var syncTrouble: () -> String?
+    /// The page's actions: the dial's third ring, or a menu in a window too small for it.
     var pageMenu: () -> UIMenu
     /// How much a section prompt sends.
     var sectionSpan: () -> SectionSpan
@@ -33,7 +35,6 @@ struct ControlsActions {
 final class ControlsOverlay: UIView {
     let actions: ControlsActions
     private(set) var rail: RailLayout
-    var onRailChange: (RailLayout) -> Void = { _ in }
 
     let toolCircle = PressView()
     let dialPress = DialPress()
@@ -49,10 +50,6 @@ final class ControlsOverlay: UIView {
     let loop = CAShapeLayer()
     var lens: LassoLensView?
     var lassoCircle: LassoCircleView?
-    private var arranging = false
-    private let doneButton = UIButton(configuration: .filled())
-    private let resetButton = UIButton(configuration: .gray())
-    private let arrangeBar = UIStackView()
     /// A sticky fan's press handler, to close it on a press elsewhere.
     private var stickyOwners: [FanPress] = []
 
@@ -107,31 +104,6 @@ final class ControlsOverlay: UIView {
         holdRing.isHidden = true
         addSubview(holdRing)
         addSubview(note)
-
-        // While arranging: Reset (back to the dock) and Done, in one floating pill (M-161).
-        var done = UIButton.Configuration.filled()
-        done.title = "Done"
-        done.cornerStyle = .capsule
-        doneButton.configuration = done
-        doneButton.addAction(UIAction { [weak self] _ in self?.setArranging(false) }, for: .primaryActionTriggered)
-        var reset = UIButton.Configuration.gray()
-        reset.title = "Reset"
-        reset.cornerStyle = .capsule
-        resetButton.configuration = reset
-        resetButton.addAction(UIAction { [weak self] _ in
-            guard let self else { return }
-            var next = self.rail
-            next.free = [:]
-            self.rail = next
-            self.onRailChange(next)
-            self.setNeedsLayout()
-        }, for: .primaryActionTriggered)
-        arrangeBar.axis = .horizontal
-        arrangeBar.spacing = 8
-        arrangeBar.addArrangedSubview(resetButton)
-        arrangeBar.addArrangedSubview(doneButton)
-        arrangeBar.isHidden = true
-        addSubview(arrangeBar)
         refreshTool()
     }
 
@@ -154,8 +126,6 @@ final class ControlsOverlay: UIView {
         if let d = dialPress.dial, d.viewport != bounds.size { dialPress.close() }
         placeCircle()
         locator?.place(in: bounds.inset(by: safeAreaInsets), avoiding: toolCircle.frame)
-        let s = arrangeBar.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
-        arrangeBar.frame = CGRect(x: (bounds.width - s.width) / 2, y: safeAreaInsets.top + 16, width: s.width, height: s.height)
     }
 
     /// Docked at an edge, by default the middle of the left one, or where it was put (its centre as
@@ -212,8 +182,7 @@ final class ControlsOverlay: UIView {
         let talking = dialogue.on ? "Dialogue \(dialogue.phase). " : ""
         toolCircle.accessibilityLabel = speaking ? "Interrupt the AI" : "Tools: \(tool.kind.label). \(talking)Tap to open"
         toolCircle.accessibilityHint = "Hold and drag to pick a tool, a colour or a prompt in one move"
-        let ring: (String, CGFloat) = switch arranging ? "arranging" : dialogue.on ? dialogue.phase : "off" {
-        case "arranging": ("#4f46e5", 2)
+        let ring: (String, CGFloat) = switch dialogue.on ? dialogue.phase : "off" {
         case "listening": ("#6366f1", 2)
         case "hearing": ("#10b981", 4)
         case "thinking": ("#f59e0b", 2)
@@ -229,8 +198,9 @@ final class ControlsOverlay: UIView {
 
     private var speaking: Bool { dialogue.on && dialogue.phase == "speaking" }
 
-    /// The first ring: the tools, then the AI, then the rest, each with its second ring.
-    func dialItems() -> [DialItem] {
+    /// The first ring: the tools, then the AI, then the rest, each with its second ring. With
+    /// `page`, Page has its own ring too.
+    func dialItems(page: Bool = false) -> [DialItem] {
         let tool = actions.tool()
         // The lasso item is a switch: it shows the finger lasso's shape and each pick flips it. It's
         // never the Pencil's tool, so it has no second ring.
@@ -247,16 +217,48 @@ final class ControlsOverlay: UIView {
         if rail.showsDialogue {
             items.append(DialItem(action: .dialogue, label: dialogue.on ? "End dialogue" : "Dialogue", symbol: "waveform", current: dialogue.on, startsGroup: !rail.showsPrompts))
         }
-        items.append(DialItem(action: .more, label: "More", symbol: "ellipsis", startsGroup: true, options: [
-            DialItem(action: .contents, label: "Contents", symbol: "list.bullet", named: true),
+        var more = [
             DialItem(action: .library, label: "Library", symbol: "books.vertical", named: true),
-            DialItem(action: .page, label: "Page", symbol: "rectangle.stack", named: true),
-            DialItem(action: .move, label: "Move", symbol: "arrow.up.and.down.and.arrow.left.and.right", named: true),
+            pageItem(open: page),
             DialItem(action: .redo, label: "Redo", symbol: "arrow.uturn.forward", enabled: actions.canRedo(), named: true),
             // Last, so it's the nearest to More.
             DialItem(action: .undo, label: "Undo", symbol: "arrow.uturn.backward", enabled: actions.canUndo(), named: true),
-        ], header: actions.syncStatus().isEmpty ? nil : actions.syncStatus()))
+        ]
+        // Contents is on the page locator. An exam's clock takes the locator's place, so it's here then.
+        if locator?.isHidden == true { more.insert(DialItem(action: .contents, label: "Contents", symbol: "list.bullet", named: true), at: 0) }
+        items.append(DialItem(action: .more, label: "More", symbol: "ellipsis", startsGroup: true, options: more, header: actions.syncTrouble()))
         return items
+    }
+
+    /// Page, with the page menu's actions as its ring once `open`.
+    private func pageItem(open: Bool) -> DialItem {
+        var item = DialItem(action: .page, label: "Page", symbol: "rectangle.stack", named: true)
+        guard DialGeometry.fitsThird(home, viewport: bounds.size) else {
+            item.opensMenu = true
+            return item
+        }
+        guard open else { return item }
+        let menu = actions.pageMenu()
+        item.header = menu.children.first?.title
+        item.options = Self.actions(in: menu).map { element in
+            let action = element as? UIAction
+            return DialItem(action: .pageAction(element.title), label: element.title, image: element.image, current: action?.state == .on,
+                            enabled: action?.attributes.contains(.disabled) != true, named: true,
+                            opensMenu: element is UIMenu, destructive: action?.attributes.contains(.destructive) == true)
+        }
+        return item
+    }
+
+    /// A menu's actions and submenus, with the ones it groups inline among them.
+    private static func actions(in menu: UIMenu) -> [UIMenuElement] {
+        menu.children.flatMap { element in
+            guard let group = element as? UIMenu, group.options.contains(.displayInline) else { return [element] }
+            return actions(in: group)
+        }
+    }
+
+    private func pageElement(_ title: String) -> UIMenuElement? {
+        Self.actions(in: actions.pageMenu()).first { $0.title == title }
     }
 
     /// A tool's own colours and sizes, with the ones it would write with marked.
@@ -274,10 +276,11 @@ final class ControlsOverlay: UIView {
         return colors + sizes
     }
 
-    private func dial(shown action: DialAction?, sticky: Bool) -> DialState {
-        let items = dialItems()
+    private func dial(shown action: DialAction?, page: Bool = false, sticky: Bool) -> DialState {
+        let items = dialItems(page: page)
         let shown = action.flatMap { a in items.firstIndex { $0.action == a } } ?? -1
-        return DialState(items: items, home: home, viewport: bounds.size, shown: shown, sticky: sticky)
+        let opened = page && shown >= 0 ? items[shown].options.firstIndex { !$0.options.isEmpty } : nil
+        return DialState(items: items, home: home, viewport: bounds.size, shown: shown, opened: opened ?? -1, sticky: sticky)
     }
 
     /// The current tool's colours alone on the first ring, for a circle set to swipe colours; nil
@@ -288,19 +291,20 @@ final class ControlsOverlay: UIView {
         return colors.isEmpty ? nil : DialState(items: colors, home: home, viewport: bounds.size, sticky: false)
     }
 
-    /// Opens the dial to be tapped, at `action`'s second ring (the current tool's when nil).
-    func openDial(_ action: DialAction? = nil) {
-        dialPress.setDial(dial(shown: action ?? .tool(actions.tool().kind), sticky: true))
+    /// Opens the dial to be tapped, at `action`'s second ring (the current tool's when nil), and
+    /// with `page` at the page's own actions on the third.
+    func openDial(_ action: DialAction? = nil, page: Bool = false) {
+        dialPress.setDial(dial(shown: action ?? .tool(actions.tool().kind), page: page, sticky: true))
         UIAccessibility.post(notification: .layoutChanged, argument: dialView)
     }
 
     func closeDial() { dialPress.close() }
 
-    /// The open dial after its tool, history, prompts or dialogue changed.
-    private func refreshDial() {
+    /// The open dial after its tool, history, prompts, dialogue or page changed.
+    func refreshDial() {
         guard let d = dialPress.dial, d.sticky else { return }
         let shown = d.items.indices.contains(d.shown) ? d.items[d.shown].action : nil
-        let next = dial(shown: shown, sticky: true)
+        let next = dial(shown: shown, page: d.opened >= 0, sticky: true)
         if next != d { dialPress.setDial(next) }
     }
 
@@ -311,12 +315,17 @@ final class ControlsOverlay: UIView {
             slideCircle(to: home)
             return
         }
-        if let v = dialView, v.state.items.map(\.action) == d.items.map(\.action) { return v.update(d) }
+        // Making room for the third ring near a corner moves the dial: that one is drawn anew.
+        if let v = dialView, v.state.items.map(\.action) == d.items.map(\.action), v.state.center == d.center { return v.update(d) }
         for owner in stickyOwners { owner.close() }
         let fresh = dialView == nil
         dialView?.removeFromSuperview()
         let v = DialView(state: d, frame: bounds)
-        v.pageMenu = actions.pageMenu
+        v.menu = { [weak self] action in
+            guard let self else { return UIMenu() }
+            if case .pageAction(let title) = action { return self.pageElement(title) as? UIMenu ?? UIMenu() }
+            return self.actions.pageMenu()
+        }
         v.onPick = { [weak self] item, parent in self?.tapped(item, in: parent) }
         v.onHeader = { [weak self] in
             guard let self, let s = self.dialView?.state, s.items[s.shown].action == .ask else { return }
@@ -345,8 +354,8 @@ final class ControlsOverlay: UIView {
         case .more:
             openDial(.more)
         case .page:
-            openDial(.more)
-            dialView?.openPageMenu()
+            openDial(.more, page: true)
+            if dialView?.state.opened == -1 { dialView?.openPageMenu() }
         case .tool(.lasso):
             actions.switchLassoShape()
         default:
@@ -369,7 +378,12 @@ final class ControlsOverlay: UIView {
             perform(item.action, in: parent)
             if case .tool = item.action { openDial(item.action) } else { refreshDial() }
         case .page:
-            break
+            // Again takes the third ring back.
+            openDial(.more, page: dialPress.dial?.opened == -1)
+        case .pageAction(let title):
+            guard let action = pageElement(title) as? UIAction else { return }
+            if !action.attributes.contains(.keepsMenuPresented) { closeDial() }
+            action.performWithSender(nil, target: nil)
         default:
             closeDial()
             perform(item.action, in: parent)
@@ -397,8 +411,7 @@ final class ControlsOverlay: UIView {
         case .redo: actions.redo()
         case .contents: actions.contents()
         case .library: actions.close()
-        case .move: setArranging(true)
-        case .ask, .more, .page: break
+        case .ask, .more, .page, .pageAction: break
         }
         refreshTool()
     }
@@ -482,42 +495,14 @@ final class ControlsOverlay: UIView {
         } else {
             showLocator = Task { [weak self] in
                 do { try await Task.sleep(for: .milliseconds(600)) } catch { return }
-                guard let self, !arranging else { return }
+                guard let self else { return }
                 UIView.animate(withDuration: UIAccessibility.isReduceMotionEnabled ? 0 : 0.15) { self.locator?.alpha = 1 }
             }
         }
-        let alpha: CGFloat = writing && !arranging ? 0.5 : 1
+        let alpha: CGFloat = writing ? 0.5 : 1
         UIView.animate(withDuration: writing ? 0.16 : 0.08, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
             self.toolCircle.alpha = alpha
         }
-    }
-
-    // MARK: Moving the circle
-
-    private func setArranging(_ on: Bool) {
-        arranging = on
-        locator?.alpha = on ? 0 : 1
-        arrangeBar.isHidden = !on
-        toolCircle.onMoveDrag = on ? { [weak self] delta, state in
-            guard let self else { return }
-            let v = self.toolCircle
-            switch state {
-            case .changed, .began:
-                v.transform = CGAffineTransform(translationX: delta.x, y: delta.y)
-            case .ended:
-                v.transform = .identity
-                let c = CGPoint(x: v.center.x + delta.x, y: v.center.y + delta.y)
-                var next = self.rail
-                next.free[.tools] = RailLayout.clampPlace(CGPoint(x: c.x / self.bounds.width, y: c.y / self.bounds.height))
-                self.rail = next
-                self.onRailChange(next)
-                self.setNeedsLayout()
-            default:
-                v.transform = .identity
-            }
-        } : nil
-        refreshTool()
-        if on { note.show("Drag the circle where you want it", seconds: 2) }
     }
 
     // MARK: Dialogue (src/lib/dialogue.ts, DialogueControl.tsx)

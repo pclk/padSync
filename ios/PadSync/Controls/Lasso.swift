@@ -286,9 +286,6 @@ final class LassoCircleView: UIView {
 final class PressView: UIView {
     var press: (any Pressing)?
     weak var space: UIView?
-    /// Move mode: a drag carries the view along instead of opening its fan.
-    var onMoveDrag: ((CGPoint, UIGestureRecognizer.State) -> Void)?
-    private var dragStart: CGPoint?
 
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
         bounds.insetBy(dx: -12, dy: -12).contains(point)
@@ -300,32 +297,20 @@ final class PressView: UIView {
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         guard let p = loc(touches) else { return }
-        if onMoveDrag != nil { dragStart = p; onMoveDrag?(.zero, .began); return }
         press?.began(at: p)
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
         guard let p = loc(touches) else { return }
-        if let s = dragStart { onMoveDrag?(CGPoint(x: p.x - s.x, y: p.y - s.y), .changed); return }
         press?.moved(to: p)
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
         guard let p = loc(touches) else { return }
-        if let s = dragStart {
-            dragStart = nil
-            onMoveDrag?(CGPoint(x: p.x - s.x, y: p.y - s.y), .ended)
-            return
-        }
         press?.ended(at: p)
     }
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
-        if dragStart != nil {
-            dragStart = nil
-            onMoveDrag?(.zero, .cancelled)
-            return
-        }
         press?.cancelled()
     }
 }
