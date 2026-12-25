@@ -71,7 +71,7 @@ a card during a Mac wording edit and let devices draw independent strokes.
 A `mathreview` also separates a person's decision from a generated page. The client
 checks both source fingerprints and the displayed row's stamp before saving a decision.
 A fresh decision id distinguishes a pending correction from one already applied.
-See `src/lib/handwriting.ts` and `ios/PadSync/Library/HandwritingReview.swift`.
+See `src/lib/handwriting.ts` and `mac/PadSyncMac/Sources/HandwritingReview.swift`.
 
 ### Adding a kind
 

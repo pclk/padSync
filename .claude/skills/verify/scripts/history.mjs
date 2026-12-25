@@ -65,7 +65,6 @@ export const SUBSYSTEMS = {
     !isGeneratedDir(f) && (
       (f.startsWith("mac/") && !f.endsWith(".md") && !/^mac\/(build|ChatReader|MarkdownReader|[^/]+\.xcodeproj)\//.test(f)) ||
       f === "ios/PadSync/Chat/ChatAnswer.swift" ||
-      f === "ios/PadSync/Library/HandwritingReview.swift" ||
       f === "ios/PadSync/Settings/NotebookConnection.swift" ||
       f === "ios/PadSyncTests/ChatAnswerTests.swift" ||
       f.startsWith("ios/Packages/") || f.startsWith("ios/PadSync/Renderer/") ||

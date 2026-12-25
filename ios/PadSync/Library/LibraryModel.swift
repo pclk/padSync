@@ -184,34 +184,6 @@ final class LibraryModel {
 
     func notebook(_ id: String) -> LibraryNotebook? { snapshot.notebooks.first { $0.id == id } }
 
-    func handwriting(_ course: String) throws -> [HandwritingRecord] {
-        try database.writer.read { db in
-            let rows = try Entity.fetchAll(db, sql: "SELECT * FROM entity WHERE kind='mathreview' AND notebookId=? AND deleted=0", arguments:[course])
-            return try rows.compactMap { row -> HandwritingRecord? in
-                guard var value = row.data.object else { return nil }
-                for (source, fingerprint) in [("source","fingerprint"),("questionSource","questionFingerprint")] {
-                    guard let id = value[source]?.string, let current = try Entity.filter(key:id).fetchOne(db),
-                          !current.deleted, current.notebookId == course, current.kind == .source,
-                          current.data["state"]?.string != "deleted", current.data["fingerprint"] == value[fingerprint] else { return nil }
-                }
-                value["stamp"] = .string(row.hlc)
-                let data = try JSONSerialization.data(withJSONObject: JSONValue.object(value).any)
-                return try? JSONDecoder().decode(HandwritingRecord.self,from:data)
-            }.sorted { ($0.week,$0.page,$0.id) < ($1.week,$1.page,$1.id) }
-        }
-    }
-
-    func reviewHandwriting(_ course: String, item: HandwritingRecord, decision: [String:Any]) throws {
-        guard var record = try row("math-"+item.id), record.kind == .mathreview, !record.deleted, record.notebookId == course,
-              record.hlc == item.stamp, var value = record.data.object,
-              try handwriting(course).contains(where: { $0.id == item.id && $0.stamp == item.stamp }) else {
-            throw NSError(domain:"Review",code:1,userInfo:[NSLocalizedDescriptionKey:"The source or reading changed. Reload before reviewing."])
-        }
-        value["decision"] = JSONValue(any:decision)
-        record.data = .object(value)
-        try write([record])
-    }
-
     // MARK: Writing
 
     private func write(_ entities: [Entity], event: (notebookId: String, type: String, data: [String: JSONValue])? = nil) throws {

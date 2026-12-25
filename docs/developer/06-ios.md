@@ -258,9 +258,8 @@ come from the bridge, including recordings and larger PDFs. See
 `ios/PadSync/Library/CourseSourcesView.swift`.
 
 **Choose what to download.** Tap the arrow beside a file. For several, tap
-**Choose downloads** on the course, or **Select** in Sources, then tick files or a
-whole folder. Nothing else comes with them. A downloaded recording or large PDF
-opens without the Mac. **Remove download** frees the space.
+**Select** in Sources, then tick files or a whole folder. Nothing else comes with
+them. A downloaded recording or large PDF opens without the Mac. **Remove download** frees the space.
 **Download notebooks** is separate. It gets the PDFs the course's notebooks are
 drawn on and their page layouts.
 
@@ -280,11 +279,10 @@ pages on the downloaded copy, under the same `source-` id, so this works offline
 and uploads nothing twice. A PDF of 50 MB or more is uploaded as the notebook's
 own copy, which needs a connection. A file stays downloaded while a notebook is drawn on it.
 
-**Preview study pages** reads changes from the job's [[workspace]]. During an
-active run you can request a week next, add instructions, and approve or hold
-a ready page. Drafts still await checks. Existing notebook changes need review
-in Sources. Disputed handwritten solutions have a separate review screen
-shared with the Mac, `ios/PadSync/Library/HandwritingReview.swift`.
+**Preview study pages** is in a job on the iPhone. It reads changes from the job's
+[[workspace]]. During an active run you can approve, hold or reject a ready page.
+Drafts still await checks. Existing notebook changes need review in Sources.
+Disputed handwritten solutions are reviewed on the Mac or the web.
 
 `CourseDraftView` uses a nonpersistent web view. Drafts have scripts disabled.
 Only explicitly opened study activities can run inline scripts. The viewer blocks

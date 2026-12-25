@@ -47,8 +47,7 @@ struct PhoneJobDetail: View {
                 if job.writesPages && job.status != "uploading" {
                     Button("Preview study pages", systemImage: "doc.text.magnifyingglass") { preview = true }
                         .sheet(isPresented: $preview) {
-                            CoursePipelinePreview(job: .init(id: id, kind: job.kind, status: job.status, updatedAt: job.updatedAt),
-                                                  showWeekControls: false)
+                            CoursePipelinePreview(job: .init(id: id, kind: job.kind, status: job.status, updatedAt: job.updatedAt))
                         }
                 }
                 if !job.subtasks.isEmpty {

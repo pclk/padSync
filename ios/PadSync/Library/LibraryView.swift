@@ -22,7 +22,6 @@ struct LibraryContentView: View {
     @State private var toast: UndoToast?
     @State private var creating = false
     @State private var importing = false
-    @State private var handwriting = false
     @State private var error: String?
 
     private var sort: LibrarySort { LibrarySort(rawValue: sortRaw) ?? .recent }
@@ -63,15 +62,6 @@ struct LibraryContentView: View {
                 }
                 if query.isEmpty, !folder.isEmpty, library.folderMap[folder]?.courseCode != nil {
                     CourseBar(courseId: folder)
-                    if !model.isPhone {
-                        Button("Review handwriting", systemImage: "pencil.and.list.clipboard") { handwriting = true }
-                            .buttonStyle(.bordered)
-                            .sheet(isPresented: $handwriting) {
-                                HandwritingReview(load: { try library.handwriting(folder) }, save: { item, decision in
-                                    try library.reviewHandwriting(folder, item: item, decision: decision)
-                                })
-                            }
-                    }
                 }
                 if query.isEmpty, folder.isEmpty, library.snapshot.notebooks.count >= 5 {
                     let recent = library.recent()

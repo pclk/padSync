@@ -16,11 +16,6 @@ struct CourseSourcesView: View {
     @State private var picked: Set<String>?
     @State private var toast: UndoToast?
 
-    init(course: CourseOffline) {
-        self.course = course
-        _picked = State(initialValue: course.opensChoosing ? [] : nil)
-    }
-
     private var files: [CourseSource] {
         course.sources.filter { file in
             let shown = switch filter {
