@@ -828,6 +828,14 @@ async function finish(job: CourseJob, done: ServerJob) {
     await processScheduled(job, folder);
     return;
   }
+  if (activitiesOnly(job.outputs) && !result.pages.length) {
+    // A deliberate empty recommendation has nothing to apply or review. Leave any
+    // deferred notebook work and the course's previous activities in place.
+    const note = result.warnings[0] ?? "No new activities recommended.";
+    writeValue(keys.pipelineLast, note);
+    showNotice({ tone: "done", message: job.code + " · " + note, href: sourcesHref(job.courseId, "pages"), action: "Open" });
+    return;
+  }
   // What the run left (weeks past its time budget, plain pages to write, stale writing) goes to the
   // next job at once, whatever happens to this result (plan 3.1, 3.2, 3.4).
   const next = job.kind === "concepts" ? [] : chainedWeeks(result).filter(n=>!job.weekScope || job.weekScope.includes(n));

@@ -1,6 +1,6 @@
 import type { SourceProposal, Planning, RoleSettings, Coverage } from "../../bridge/course-workflow";
-import { activitiesOnly } from "../../bridge/course-workflow";
-import type { ActivityLesson } from "../../bridge/lesson-activities";
+import { activitiesOnly, activityExcerptLength } from "../../bridge/course-workflow";
+import type { ActivityLesson, ActivityTarget } from "../../bridge/lesson-activities";
 import { weeklyPage } from "./weekly-pages";
 import { roleModel } from "./course-models";
 import { db } from "./db";
@@ -51,7 +51,7 @@ export interface PipelineResult {
   picturesFrom?: string;
   failed: { id: string; error: string }[];
   skipped: { id: string; reason: string }[];
-  pages: { doc: string; provisional?: true; week: number; kind: "overview" | "reference" | `custom-${string}`; onlySection?:string; tools?:Record<string,string>; keepPractice?:true; activityTarget?: { id: string; hlc: string; preview: string }; title: string; html: string; solutions: Record<string, string>; semantic?: Record<string, import("../../bridge/page-tree").PageSemantic> }[];
+  pages: { doc: string; provisional?: true; week: number; kind: "overview" | "reference" | `custom-${string}`; onlySection?:string; tools?:Record<string,string>; keepPractice?:true; activityTarget?: ActivityTarget; title: string; html: string; solutions: Record<string, string>; semantic?: Record<string, import("../../bridge/page-tree").PageSemantic> }[];
   deferredWeeks: number[];
   /** Weeks rendered from an older recipe's writing, and weeks the next job writes (bridge/pipeline.ts). */
   staleWeeks?: number[];
@@ -318,17 +318,17 @@ export async function activityLessons(courseId: string, weeks?: number[]): Promi
   for (const { id, data: { doc } } of await courseNotebooks(courseId)) {
     const page = weeklyPage(doc);
     if (!doc || page?.kind !== "reference" || (weeks && !weeks.includes(page.week))) continue;
-    const rows = await liveSections(id);
+    const rows = (await liveSections(id)).filter(row => row.data.html?.concept);
+    const excerpt = activityExcerptLength(rows.length);
     const sections: ActivityLesson["sections"] = [];
-    for (const row of rows.sort((a, b) => Number(!!b.data.html?.tool) - Number(!!a.data.html?.tool))) {
+    for (const row of rows) {
       const side = row.data.html;
       if (!side?.concept) continue;
       const tpl = document.createElement("template");
       tpl.innerHTML = withoutPersonal(side.body);
       tpl.content.querySelectorAll(".solution, [data-solution], [data-personal]").forEach(el => el.remove());
-      const text = htmlText(tpl.innerHTML).slice(0, 1800);
+      const text = htmlText(tpl.innerHTML).slice(0, excerpt);
       if (text) sections.push({ id: row.id, hlc: row.hlc, concept: side.concept, text, hasActivity: !!side.tool });
-      if (sections.length === 24) break;
     }
     if (sections.length) lessons.push({ doc, week: page.week, sections });
   }
@@ -358,23 +358,28 @@ export interface PagePlan {
  *  `jobId`: the run that has its pictures, put back in here so the notebook holds them itself. */
 export async function planPage(courseId: string, page: PipelineResult["pages"][number], now = Date.now(), jobId?: string): Promise<PagePlan | null> {
   if (page.activityTarget) {
-    const { id, hlc } = page.activityTarget;
-    const concept = page.onlySection;
-    const tool = concept && page.tools?.[concept];
+    const target = page.activityTarget;
+    const sections = "sections" in target ? target.sections : [{ ...target, concept: page.onlySection }];
     const nb = (await courseNotebooks(courseId)).find(n => n.data.doc === page.doc);
-    const old = await db.entities.get(id) as SectionEntity | undefined;
-    const target = weeklyPage(page.doc);
-    if (!nb || target?.kind !== "reference" || target.week !== page.week || !concept || typeof tool !== "string" || !tool.trim()
-        || old?.kind !== "section" || old.notebookId !== nb.id || old.deleted || old.data.orphaned || old.hlc !== hlc
-        || old.data.html?.concept !== concept) {
-      throw new Error("The Lesson changed. Start Activities again from the saved Lesson.");
+    const saved = weeklyPage(page.doc);
+    const stale = "The Lesson changed. Start Activities again from the saved Lesson.";
+    if (!nb || page.kind !== "reference" || saved?.kind !== "reference" || saved.week !== page.week ||
+        !sections.length || sections.length !== Object.keys(page.tools ?? {}).length ||
+        new Set(sections.map(s => s.concept)).size !== sections.length) throw new Error(stale);
+    // Validate the complete proposal before writing any part of it. A newer section must
+    // invalidate the review even if all of the other activities are still applicable.
+    const rows = await db.entities.bulkGet(sections.map(s => s.id)) as (SectionEntity | undefined)[];
+    const plan: PagePlan = { doc: page.doc, title: page.title, activityOnly: true, writes: [], sections: [],
+      change: { notebookId: nb.id, title: page.title, created: false, added: 0, updated: sections.length, orphaned: 0, removed: 0 } };
+    for (const [i, { concept, hlc }] of sections.entries()) {
+      const old = rows[i];
+      const tool = concept && page.tools?.[concept];
+      if (!concept || typeof tool !== "string" || !tool.trim() || old?.kind !== "section" || old.notebookId !== nb.id ||
+          old.deleted || old.data.orphaned || old.hlc !== hlc || old.data.html?.concept !== concept) throw new Error(stale);
+      plan.writes.push({ ...old, data: { ...old.data, html: { ...old.data.html, tool } } });
+      plan.sections.push({ concept, title: old.data.title ?? concept, sectionId: old.id, action: "update", ink: 0 });
     }
-    // No page parsing or reconciliation. In particular do not orphan other sections,
-    // replace the rendered text, reset the pad, or mark linked cards as changed.
-    const data = { ...old.data, html: { ...old.data.html, tool } };
-    return { doc: page.doc, title: page.title, activityOnly: true, writes: [{ ...old, data }],
-      sections: [{ concept, title: old.data.title ?? concept, sectionId: id, action: "update", ink: 0 }],
-      change: { notebookId: nb.id, title: page.title, created: false, added: 0, updated: 1, orphaned: 0, removed: 0 } };
+    return plan;
   }
   let parsed = { sections: [] as HtmlPageParse["sections"] };
   if (page.html.includes("data-concept")) {

@@ -235,8 +235,9 @@ device's work. See `mac/PadSyncMacTests/NotebookEditingTests.swift`.
   **Overview** is separate. **Lesson** selects both **Notebooks** and
   **Activities**. You can also tick either one by itself. With only **Activities**
   selected, the file count gives way to the saved Lesson for the week. If several
-  weeks are in scope, choose one. **Update Activities** creates an exercise
-  without rereading files. The model, effort and processing preset are course defaults. **Settings** opens
+  weeks are in scope, choose one. **Update Activities** uses the saved Lesson
+  without rereading files. The AI decides which sections would benefit from
+  practice. Review all the proposed activities together. The model, effort and processing preset are course defaults. **Settings** opens
   the full course settings, including source scope and publishing. Expand
   **Edit or rebuild this lesson** for revisions, rebuilds and rewrites with usage
   estimates. The topics section lets you plan one week or find additions
