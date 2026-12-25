@@ -92,6 +92,17 @@ struct BooksView: View {
     var body: some View {
         let books = library.books
         ScrollView {
+            if library.snapshot.loaded && books.isEmpty {
+                ContentUnavailableView {
+                    Label("No books yet", systemImage: "books.vertical")
+                } description: {
+                    Text("Read an EPUB or PDF with space to write in the margins.")
+                } actions: {
+                    Button("Import book", systemImage: "square.and.arrow.down") { importing = true }
+                        .buttonStyle(.borderedProminent).controlSize(.large)
+                }
+                .padding(.vertical, 48)
+            }
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 174, maximum: 228), spacing: 20)], alignment: .leading, spacing: 28) {
                 ForEach(books) { b in
                     let progress = b.reading.map { Library.bookProgress($0, total: library.snapshot.pages[b.id] ?? 0) }
@@ -148,17 +159,7 @@ struct BooksView: View {
                 }
             }
             .padding(24)
-            if library.snapshot.loaded && books.isEmpty {
-                ContentUnavailableView {
-                    Label("No books yet", systemImage: "books.vertical")
-                } description: {
-                    Text("Read an EPUB or PDF with space to write in the margins.")
-                } actions: {
-                    Button("Import book", systemImage: "square.and.arrow.down") { importing = true }
-                        .buttonStyle(.borderedProminent).controlSize(.large)
-                }
-                .padding(.top, 60)
-            }
+            if library.snapshot.loaded { classics(ClassicBook.toAdd(books)) }
         }
         .overlay(alignment: .bottom) { UndoToastView(toast: $toast) }
         .background(Color.chrome)
@@ -169,6 +170,51 @@ struct BooksView: View {
         }
         .fileImporter(isPresented: $importing, allowedContentTypes: Importer.contentTypes, allowsMultipleSelection: true) { result in
             if case .success(let urls) = result { model.importFiles(urls, folder: nil, asBook: true) }
+        }
+    }
+
+    /// Novels to start with (ClassicBook), under your own books until you add them.
+    @ViewBuilder private func classics(_ offered: [ClassicBook]) -> some View {
+        if !offered.isEmpty {
+            VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Classic novels").font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
+                    Text("Free to read. Tap one to add it to your books.").font(.subheadline).foregroundStyle(Color.quiet)
+                }
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 132, maximum: 168), spacing: 20, alignment: .top)], alignment: .leading, spacing: 24) {
+                    ForEach(offered) { classic in
+                        Button { if let file = classic.file { model.importFiles([file], folder: nil, asBook: true) } } label: { ClassicTile(book: classic) }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("\(classic.title), \(classic.author)")
+                            .accessibilityHint("Adds it to your books")
+                    }
+                }
+                .disabled(model.importer.status != nil)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 24).padding(.bottom, 32)
+        }
+    }
+}
+
+private struct ClassicTile: View {
+    let book: ClassicBook
+    @State private var cover: UIImage?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Color.surface
+                .aspectRatio(2 / 3, contentMode: .fit)
+                .overlay { if let cover { Image(uiImage: cover).resizable().scaledToFill() } }
+                .clipShape(.rect(cornerRadius: 8))
+                .shadow(color: .black.opacity(0.12), radius: 4, y: 2)
+            Text(book.title).font(.subheadline.weight(.semibold)).foregroundStyle(Color.primary).lineLimit(2).padding(.top, 2)
+            Text(book.author).font(.caption).foregroundStyle(Color.quiet).lineLimit(1)
+        }
+        .contentShape(.rect)
+        .task {
+            guard let url = book.cover else { return }
+            cover = await UIImage(contentsOfFile: url.path)?.byPreparingForDisplay()
         }
     }
 }
@@ -225,7 +271,7 @@ struct ArchiveView: View {
                         }
                     }
                 } footer: {
-                    Text("Hidden from Library, search and Today. Their cards stay in review.")
+                    Text("Hidden from Library and search. Their cards stay in review.")
                 }
             }
         }

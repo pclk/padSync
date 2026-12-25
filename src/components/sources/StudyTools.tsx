@@ -5,7 +5,6 @@ import { addStudyJob, pendingTools, pollStudyJob, removeStudyJob, requestPractic
 import { completeDiagnostic, requestDiagnostic, type DiagnosticPlan } from "@/lib/diagnostics";
 import { dueFollowUps, materializeFollowUp } from "@/lib/follow-ups";
 import { courseStudy } from "@/lib/study";
-import { findPracticeProblem } from "@/lib/transfer-practice";
 import type { FolderEntity } from "@/lib/types";
 import { Dialog } from "../Dialog";
 
@@ -15,8 +14,7 @@ import { Dialog } from "../Dialog";
 
 export function StudyTools({ course }: { course: FolderEntity }) {
   const concepts = course.data.course?.concepts ?? [];
-  // Started from Today's plan (daily-session.ts): ?tool=diagnostic|practice&concept=…[&exam=1], or
-  // from an open gap in the Study tab: ?tool=practice&concept=…&gap=….
+  // From an open gap in the Study tab (Practise): ?concept=…&gap=….
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
   const [concept, setConcept] = useState(() => { const c = params.get("concept"); return c && concepts.some((x) => x.id === c) ? c : (concepts[0]?.id ?? ""); });
@@ -58,35 +56,24 @@ export function StudyTools({ course }: { course: FolderEntity }) {
     setStatus("");
     try { add({ kind, jobId: await ask(), concept: extra.concept ?? concept, ...extra }); } catch (e) { setStatus((e as Error).message); }
   };
-  // Aimed at what's open on the concept; one already written for it and not tried is opened (`go`) or linked.
-  const practise = async (c: string, o: { examMode?: boolean; gapId?: string } = {}, go = false) => {
-    setStatus("");
+  // Aimed at what's open on the concept. One already written for it and not tried is linked, or opened when you came for it.
+  const practise = async (c: string, gapId?: string) => {
     try {
-      const page = await requestPractice(course.id, c, o);
+      const page = await requestPractice(course.id, c, { gapId });
+      setStatus("");
       setPending(pendingTools(course.id));
-      if (page && go) navigate(`/notebook?id=${page.notebookId}#section-${page.sectionId}`);
+      if (page && gapId) navigate(`/notebook?id=${page.notebookId}#section-${page.sectionId}`);
       else if (page) setMade({ notebookId: page.notebookId, label: `${page.title}: already written for this, not tried yet` });
     } catch (e) { setStatus((e as Error).message); }
   };
-  // Today's tool runs once: the parameters are dropped, so coming back doesn't start it again.
+  // Asked for once: the parameters are dropped, so coming back doesn't ask again.
   useEffect(() => {
-    const tool = params.get("tool");
-    const c = params.get("concept");
-    if (!tool || !c || !concepts.some((x) => x.id === c)) return;
-    const exam = params.get("exam") === "1";
-    const gap = params.get("gap") ?? undefined;
+    const c = params.get("concept"), gap = params.get("gap");
+    if (!c || !gap || !concepts.some((x) => x.id === c)) return;
     const next = new URLSearchParams(params);
-    for (const k of ["tool", "concept", "exam", "gap"]) next.delete(k);
+    for (const k of ["concept", "gap"]) next.delete(k);
     setParams(next, { replace: true });
-    if (tool === "diagnostic") void run("diagnostic", () => requestDiagnostic(course.id, c), { concept: c })();
-    else if (tool === "practice") {
-      void (async () => {
-        // The course's own problems first; a new one is written only when none is left untried, or for the gap you picked.
-        const own = gap ? null : await findPracticeProblem(course.id, c, { examMode: exam }).catch(() => null);
-        if (own) return navigate(`/notebook?id=${own.notebookId}#section-${own.sectionId}`);
-        await practise(c, { examMode: exam, gapId: gap }, true);
-      })();
-    }
+    void (async () => { await practise(c, gap); })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [params]);
   if (!concepts.length) return null;

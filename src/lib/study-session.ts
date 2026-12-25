@@ -63,7 +63,7 @@ export async function latestRemoteSession(now = Date.now()): Promise<StudySessio
 /** A presence row of any sort: a place (PresenceData), a chat hand-off or a session. */
 export type PresenceRow = Entity<"presence", { device?: string; deviceKind?: string; notebookId?: string; sectionId?: string | null; offsetY?: number; at?: number; chatThreadId?: string }>;
 
-/** The newest session another device left (pure; ported in PadModel's Today.swift). */
+/** The newest session another device left (pure; ported in PadModel's StudySession.swift). */
 export function pickRemoteSession(rows: PresenceRow[], me: string, now: number): StudySessionData | null {
   const fresh = (at?: number) => typeof at === "number" && at <= now + SKEW_MS && now - at < RESUME_WINDOW_MS;
   const sessions: StudySessionData[] = [];

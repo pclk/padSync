@@ -106,8 +106,16 @@ export async function run(roomArg) {
     // The page's For-you block still says what you thought; resolved on the Mac, it's struck on both.
     const said = await forYou(ipad.page);
     check(said?.settled === false, "the iPad's For you lists the open misconception", JSON.stringify(said));
-    const practise = await mac.page.getByRole("link", { name: `Practise: Misconception: ${wrong}` }).first().getAttribute("href");
-    check(practise === `/sources?course=${folderId}&tool=practice&concept=C5.1&gap=g1`, "the Mac's Study tab offers practice on it", practise ?? "");
+    // Practise asks the Mac once (nothing answers here: no bridge runs), and says so on the course's page.
+    await mac.page.getByRole("link", { name: `Practise: Misconception: ${wrong}` }).first().click();
+    const waiting = mac.page.getByText("Waiting for the Mac: transfer on C5.1", { exact: true });
+    const asked = await until(() => waiting.isVisible(), 20_000);
+    const jobs = await mac.page.evaluate((id) => JSON.parse(localStorage.getItem(`padsync.studytools.${id}`) ?? "[]"), folderId);
+    check(!!asked && jobs.length === 1 && jobs[0].gapId === "g1", "Practise in the Mac's Study tab asks for one problem on it", JSON.stringify(jobs));
+    check(!new URL(mac.page.url()).searchParams.has("gap"), "coming back to the course doesn't ask again", mac.page.url());
+    await mac.page.goto(`${room.base}/notebook?id=${id}`, { waitUntil: "load" });
+    await until(() => tab.count(), 15_000);
+    await tab.first().click();
     await mac.page.getByRole("button", { name: `Done: Misconception: ${wrong}` }).first().click();
     const struck = await until(async () => { const s = await forYou(ipad.page); return s?.settled ? s : null; }, 45_000);
     check(struck?.value.line === "line-through", "resolved on the Mac, the iPad's page strikes it", struck ? `${struck.ms} ms` : JSON.stringify(await forYou(ipad.page)));

@@ -138,7 +138,7 @@ function Record({ notebookId, courseId, concept, label, phase, data }: { noteboo
           empty={data.conversations.length ? "None: nothing the AI noticed is open." : "Nothing recorded yet."}
           items={openG.map((g) => ({ ...g, text: g.misconception ? `Misconception: ${g.text}` : g.text }))}
           onTick={(id) => void closeItem(courseId, concept, "gaps", id, true)}
-          practise={concept.startsWith("review-") ? undefined : (id) => `/sources?course=${encodeURIComponent(courseId)}&tool=practice&concept=${encodeURIComponent(concept)}&gap=${encodeURIComponent(id)}`}
+          practise={concept.startsWith("review-") ? undefined : (id) => `/sources?course=${encodeURIComponent(courseId)}&concept=${encodeURIComponent(concept)}&gap=${encodeURIComponent(id)}`}
         />
 
         {!!closed.length && (

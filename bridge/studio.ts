@@ -20,6 +20,7 @@ export async function studioPage(
   doc: string,
   units: PageUnit[],
   deps: PipelineDeps,
+  activityLabel?: string,
 ): Promise<{ page: PageOut; warnings: string[] }> {
   const section = req.section;
   if (!/^custom-[a-z0-9-]{1,64}$/.test(req.kind) && !(section && ["reference", "overview"].includes(req.kind)))
@@ -27,7 +28,7 @@ export async function studioPage(
   if (section !== undefined && (!valid(section) || !req.title)) throw new Error("Choose a published section.");
   const instruction = string(req.instruction, 4000);
   if (!instruction) throw new Error("Describe the page you want.");
-  const label = section ? "Rewrite " + section : "Design a study page for week " + week;
+  const label = activityLabel ?? (section ? "Rewrite " + section : "Design a study page for week " + week);
   deps.progress(label);
   const evidence = units.slice(0, 100).map((u) => ({
     id: u.id,

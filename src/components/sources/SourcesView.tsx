@@ -107,6 +107,8 @@ function CourseSources({ courseId, params }: { courseId: string; params: URLSear
   const [rightOpen, setRightOpen] = useState(setup);
   const [pane, setPane] = useState<NarrowPane>();
   const [tab, setTab] = useState(setup ? "Study pages" : "Inspector");
+  // Come here to practise a gap (the Study tab): the tools show what's being asked for.
+  const [forGap] = useState(params.has("gap"));
   const [fileSelection, selectFile] = useState(0);
   const [following, follow] = useState("");
   const code = folder?.data.course?.code;
@@ -228,7 +230,7 @@ function CourseSources({ courseId, params }: { courseId: string; params: URLSear
               )}
               <CourseOffline courseId={courseId} />
               <HandwritingReview folder={folder} />
-              <details>
+              <details open={forGap}>
                 <summary className="cursor-pointer text-sm font-medium text-slate-700">Study tools & exports</summary>
                 <div className="mt-2 space-y-3">
                   <CoursePractice course={folder} />

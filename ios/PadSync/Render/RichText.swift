@@ -3,7 +3,7 @@ import SwiftUI
 import UIKit
 
 // The flow renderer (plan §6.1): Markdown with maths for surfaces nobody writes on (card faces, the
-// reply viewer, Today, Material text). It needs the web's meaning, not its geometry: the same
+// reply viewer, Material text). It needs the web's meaning, not its geometry: the same
 // dialect as src/lib/markdown.ts (GFM basics, $…$ and \(…\) inline maths, $$…$$ and \[…\] display
 // maths, colour spans [text]{.red}, callouts :::tip Title … :::, the nine colour macros \red{…}),
 // drawn with native text and SwiftMath. Parsed blocks and maths images are cached, so a card that

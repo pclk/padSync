@@ -5,6 +5,10 @@ export function courseWarnings(lines: readonly string[]) {
   const topics = new Set<string>(), omitted = new Set<string>();
   let pictures = false;
   for (const line of new Set(lines)) {
+    if (/^Week \d+: No new activities recommended\./.test(line)) {
+      details.push(line);
+      continue;
+    }
     const source = line.match(/^((?:Week \d+ · )?C\d+(?:\.\d+)*) · (?:missing evidence|source note) · ([\s\S]+)$/);
     if (source) {
       topics.add(source[1]);

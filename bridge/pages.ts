@@ -51,6 +51,8 @@ export interface PageUnit {
   visual?: "question" | "answer" | "page";
   /** Numbered headings read directly from the original slide. */
   resultLabels?: string[];
+  /** The printed wording of each, to find the explanation that states it (resultPlaces). */
+  resultText?: Record<string, string>;
   /** The page couldn't be read reliably: its picture is shown instead of the text. */
   originalPage?: boolean;
   /** Where the clip plays in Lectern: /watch/<module>/<id>?t=…, as data-watch (pages can't link out;
@@ -153,6 +155,8 @@ export interface PageContext {
   book?: { parts: Map<string, BookPart[]>; pages: Map<string, BookPages[]>; rest: BookPages[] };
   /** Each studied concept's For-you block (bridge/compose.ts writeForYou, plan 2.3). */
   forYou?: Map<string, ForYou>;
+  /** The printed numbers each block of the lesson carries (resultPlaces). */
+  results?: ResultPlaces;
 }
 
 export { esc };
@@ -480,7 +484,7 @@ interface Shown {
   leftOut?: Set<Block>;
   /** An explanatory picture must not answer a prediction before the student tries. */
   foldPictures?: boolean;
-  labelled?: Set<string>;
+  results?: ResultPlaces;
 }
 
 const newShown = (placed: Iterable<string>, pictures: boolean): Shown => ({ placed: new Set(placed), cut: new Set(), seen: new Set(), pictures });
@@ -522,6 +526,48 @@ function evidence(cited: PageUnit[], text: string, st: Shown | undefined) {
   return { before, after, named };
 }
 
+type ResultPlaces = Map<Said, string[]>;
+
+const COMMON = new Set("all also and any are both can each every for from has have its not such that the then there this when which with".split(" "));
+const wordsOf = (text: string) =>
+  new Set((text.replace(/\\[a-z]+/gi, " ").toLowerCase().match(/\p{L}{3,}/gu) ?? []).filter((w) => !COMMON.has(w)));
+
+/**
+ * Which block of the lesson carries each printed number ("Theorem 3.2.9 · p. 25") the writer left
+ * out. A slide often states a result next to something else, and several blocks cite it. The number
+ * belongs to the block that says what is printed under it, once, and to none when one already names
+ * it or when none states it. Generated working is never titled with a source's number.
+ */
+function resultPlaces(ctx: PageContext): ResultPlaces {
+  const places: ResultPlaces = new Map();
+  const citing = new Map<string, Said[]>();
+  for (const c of orderedTopics(ctx)) for (const b of ctx.writing?.composed.get(c.id)?.body ?? [])
+    if (b.t === "compare" || (b.t === "say" && !b.origin)) for (const id of new Set(b.cite)) citing.set(id, [...(citing.get(id) ?? []), b]);
+  for (const [id, blocks] of citing) {
+    const u = ctx.byId?.get(id);
+    const names = new Map<Said, string[]>();
+    for (const name of u?.resultLabels ?? []) {
+      // Opening a line with the number is stating the result, whatever its wording.
+      const opens = new RegExp(`(?:^|\\n)[\\s#*_>-]*${name.replaceAll(".", "\\.")}(?!\\.?\\d)`);
+      if (blocks.some((b) => opens.test(b.text))) continue;
+      const printed = [...wordsOf(u?.resultText?.[name] ?? "")];
+      const share = (b: Said) => {
+        const own = wordsOf(b.text);
+        return printed.filter((w) => own.has(w)).length / (printed.length || 1);
+      };
+      const candidates = blocks.filter((b) => !HEADING_ONLY.test(b.text));
+      const best = candidates.map((b) => ({ b, share: share(b) }))
+        .reduce<{ b: Said; share: number } | undefined>((a, x) => (a && a.share >= x.share ? a : x), undefined);
+      // A short formula may have no words to match. Only fall back to the
+      // citation itself when a single passage could carry the number.
+      if (!best || best.b.text.includes(name) || ((printed.length >= 5 || candidates.length > 1) && best.share < 0.1)) continue;
+      names.set(best.b, [...(names.get(best.b) ?? []), name]);
+    }
+    for (const [b, own] of names) places.set(b, [...(places.get(b) ?? []), own.join(", ") + (u?.page ? ` · p. ${u.page}` : "")]);
+  }
+  return places;
+}
+
 /**
  * The model's words, wrapped in the data-source of every source they cite (removing any of those
  * sources removes the sentence), with the sources named after them.
@@ -530,17 +576,7 @@ function written(claimed: Said, units: Map<string, PageUnit> | undefined, cls: s
   const s = { ...claimed, text: selfContained(claimed.text) };
   if (!s.text) return "";
   const cited = s.cite.map((id) => units?.get(id)).filter((u): u is PageUnit => !!u);
-  // A source label belongs to the slide, even when the writer combined two
-  // results or omitted their numbers. Never title generated working with it.
-  const labels: string[] = [];
-  if (role === "say" && !s.origin && st && !HEADING_ONLY.test(s.text)) {
-    const labelled = st.labelled ??= new Set();
-    for (const u of cited) if (u.resultLabels?.length && !labelled.has(u.id)) {
-      labelled.add(u.id);
-      const absent = u.resultLabels.filter(name => !s.text.includes(name));
-      if (absent.length) labels.push(absent.join(", ") + (u.page ? " · p. " + u.page : ""));
-    }
-  }
+  const labels = role === "say" ? st?.results?.get(claimed) ?? [] : [];
   const refs = [...new Set([...cited.map(plainCite), ...labels])];
   const sources = [...new Set(cited.map((u) => u.sourceId))];
   // A heading by itself leaves its sources to the sentence under it.
@@ -719,6 +755,7 @@ function writtenSection(c: ConceptNode, w: Composed, ctx: PageContext): Child[] 
   const pictures = ctx.pictures !== false;
   const units = ctx.units.get(c.id) ?? [];
   const st = newShown([], pictures && ctx.drawings === undefined);
+  st.results = ctx.results;
   for (const b of w.body) {
     if (b.t === "example" || (b.t === "show" && !cutout(b, ctx))) st.placed.add(b.id);
     if (b.t === "show" && cutout(b, ctx)) st.cut.add(b.id);
@@ -811,7 +848,8 @@ const sectionsOf = (trees: PageEl[]): PageSection[] =>
  * sources as they are), questions to check yourself, then its problems with their solutions folded.
  * The solutions also come back per concept for the section's hidden solution (the AI grades with it).
  */
-export function referencePage(ctx: PageContext & { review?: boolean }) {
+export function referencePage(input: PageContext & { review?: boolean }) {
+  const ctx = { ...input, results: resultPlaces(input) };
   const solutions: Record<string, string> = {};
   const trees = orderedTopics(ctx).map((c) => {
     const units = ctx.units.get(c.id) ?? [];

@@ -12,6 +12,7 @@ import type { AgentTask } from "./pipeline.ts";
 
 export type Choice = { agent: Agent; options: JobOptions; role?: Role; fallback?: boolean };
 type Task = Parameters<AgentTask>[0];
+type PendingResult = { output: string; text: string };
 
 export function login(c: Choice) { return c.options.account ?? c.agent; }
 const key = (c: Choice) => JSON.stringify([c.agent, login(c), c.options.model]);
@@ -349,9 +350,14 @@ export async function resumablePipeline(o: Options) {
           const retry = Date.now() + 5 * 60_000;
           transient.delete(id);
           blocked.set(id, retry);
-          const reset = await o.resetAt(choice).catch(() => undefined);
-          if (reset && reset > Date.now() && blocked.get(key(choice)) === retry) blocked.set(key(choice), reset);
+          // The reset lookup can itself be interrupted. Remember the rejection
+          // and the call it cost before waiting on the provider.
           await persist();
+          const reset = await o.resetAt(choice).catch(() => undefined);
+          if (reset && reset > Date.now() && blocked.get(id) === retry) {
+            blocked.set(id, reset);
+            await persist();
+          }
           if (!lastPause) o.progress("Usage limit · " + name(choice));
         } finally {
           running--;
@@ -363,5 +369,14 @@ export async function resumablePipeline(o: Options) {
       waiting.delete(ticket);
     }
   };
-  return { agent, clear: () => rm(dir, { recursive: true, force: true }) };
+  // A complete result is independent of the claim that made it. Never store
+  // a lease in it. Delivery always uses the current claim of this same job.
+  const final = await read("final.json");
+  return {
+    agent,
+    persistUsage: persist,
+    final: typeof final?.output === "string" && typeof final.text === "string" ? final as PendingResult : undefined,
+    saveFinal: (result: PendingResult) => save("final.json", result),
+    clear: () => rm(dir, { recursive: true, force: true }),
+  };
 }

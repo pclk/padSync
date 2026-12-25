@@ -163,7 +163,6 @@ export interface PracticePage { notebookId: string; sectionId: string; title: st
  * one (it carries marks) is preferred. A page whose gap is closed or whose delayed check is over
  * isn't offered. Null when there is none: then a problem is written for the student
  * (study-jobs.ts requestPractice). `gapId`: only a page written for that gap.
- * The iPad's is TodayModel.swift untriedProblem.
  */
 export async function findPracticeProblem(courseId: string, concept: string, o: { examMode?: boolean; gapId?: string } = {}): Promise<PracticePage | null> {
   const found: (PracticePage & { marks: boolean; aimed: boolean; generated: boolean; order: number })[] = [];
@@ -187,7 +186,7 @@ export async function requestTransferProblem(courseId: string, concept: string, 
   const familiar = await collectFamiliarContexts(courseId, concept);
   const reference = (await courseNotebooks(courseId)).length ? await referenceFor(courseId, concept) : "";
   const ctx = await transferContext(courseId, concept, o);
-  // Card recall, when the caller has it (Today's plan does), blended as everywhere else.
+  // Card recall, when the caller has it, blended as everywhere else.
   if (o.recall !== undefined && o.recall !== null) ctx.mastery = blendMastery(o.recall, ctx.mastery);
   const files: BundleFile[] = [
     { path: "familiar_contexts.json", mime: "application/json", text: JSON.stringify(familiar) },

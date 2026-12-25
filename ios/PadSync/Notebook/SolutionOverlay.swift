@@ -163,7 +163,7 @@ enum FollowUps {
         guard let i = checks.firstIndex(where: { $0["id"]?.string == checkId }) else { return nil }
         let c = checks[i]
         guard isActive(c) else { return nil }
-        let r = Today.applyAttempt(c, at: now, hintsUsed: hintsUsed, revealedBeforeSubmit: revealedBeforeSubmit, solved: solved, note: nil)
+        let r = StudySession.applyAttempt(c, at: now, hintsUsed: hintsUsed, revealedBeforeSubmit: revealedBeforeSubmit, solved: solved, note: nil)
         checks[i] = r.check
         if let next = r.next { checks.append(next) }
         if r.reopen, let gapId = c["gapId"]?.string {
