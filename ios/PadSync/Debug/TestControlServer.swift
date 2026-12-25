@@ -272,7 +272,7 @@ final class TestControlServer {
             return ["mounted": true, "revision": PrintedContent.revision(v.section, index: v.index),
                     "artifact": v.canonicalArtifact.map { ["revision": $0.revision, "producer": $0.geometry.producer, "contentHeight": $0.geometry.contentHeight,
                                                   "actions": $0.geometry.actions.count, "text": $0.geometry.text.count] as [String: Any] } ?? NSNull(),
-                    "ownLayout": v.drawsOwnLayout, "pending": LayoutArtifacts.pendingRevisions(),
+                    "ownLayout": v.drawsOwnLayout, "skeleton": v.showsSkeleton, "pending": LayoutArtifacts.pendingRevisions(),
                     // Its drop-downs as they show, and the ones with writing folded away behind them.
                     "lines": v.lines.map { ["n": $0.n, "title": $0.title, "open": $0.open, "x": $0.x, "y": $0.y, "w": $0.w, "h": $0.h, "top": $0.top, "height": $0.height,
                                             "hides": v.hiding.contains($0.n)] as [String: Any] },
