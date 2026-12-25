@@ -144,6 +144,39 @@ it("checks short counterexamples in old lecture caches once without rewriting ei
   expect(agent).toHaveBeenCalledOnce();
 });
 
+it("keeps a saved lesson whole when its new check can't run, and checks it on the next run",async()=>{
+  const text="No single swap changes both lengths.";
+  const o=await options(async task=>task.phase==="summary" ? {} : task.images?.length===25 ? algebra : technical);
+  await writeWeek(o);
+  const dir=join(cacheDir,"compose");
+  for (const file of (await readdir(dir)).filter(s=>s.startsWith("lecture-"))) {
+    const saved=JSON.parse(await readFile(join(dir,file),"utf8"));
+    if (!saved.readings[0].flexible) continue;
+    delete saved.checkedArguments;
+    saved.readings[0].body.push({...practice,cite:[vectors[2].id],question:"True or false?",text});
+    await writeFile(join(dir,file),JSON.stringify(saved));
+  }
+  let available=false;
+  const outcome=vi.fn();
+  const agent=vi.fn(async(task:Parameters<AgentTask>[0])=>{
+    if (!available) throw new Error("no usage left");
+    return {accept:JSON.parse(String(task.files["claims.json"])).claims.map((c:{key:string})=>c.key),reject:[]};
+  });
+  const run=async()=>{
+    const warnings:string[]=[];
+    const w=await writeWeek({...o,agent,warnings,outcome});
+    expect(JSON.stringify(w.composed.get("C1.1")?.body)).toContain(text);
+    expect(w.composed.get("C1.1")?.report?.rejected).toEqual([]);
+    return warnings.filter(s=>!s.includes("Mentioned only"));
+  };
+  expect(await run()).toEqual([expect.stringMatching(/left 1 saved explanation as it was.*no usage left/)]);
+  expect(outcome.mock.lastCall?.[1]).toMatch(/Not checked/);
+  expect(outcome.mock.lastCall?.[1]).not.toMatch(/Passed|Rejected/);
+  available=true;
+  for (let i=0;i<2;i++) expect(await run()).toEqual([]);
+  expect(agent).toHaveBeenCalledTimes(2);
+});
+
 it("drops failed claims and dependent summaries, and retries when the check could not run",async()=>{
   let available=false;
   const o=await options(async task=>{

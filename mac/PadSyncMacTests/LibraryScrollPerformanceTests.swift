@@ -26,10 +26,10 @@ final class LibraryScrollPerformanceTests: XCTestCase {
         return nil
     }
 
-    /// Generates a realistic synthetic 640x400 JPEG thumbnail file in `MacThumbnails.cacheFolder`
+    /// Generates a realistic synthetic 640x480 JPEG thumbnail file in `MacThumbnails.cacheFolder`
     /// so scrolling exercises real thumbnail loading, decoding, and image compositing.
     private func writeCachedThumb(notebookId: String, stamp: Int64, seed: Int) throws -> URL {
-        let w = 640, h = 400
+        let w = 640, h = 480
         let space = CGColorSpace(name: CGColorSpace.sRGB)!
         let ctx = try XCTUnwrap(CGContext(
             data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,

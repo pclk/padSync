@@ -1,30 +1,6 @@
 import PadModel
 import SwiftUI
 
-struct SourceWave: View {
-    var body: some View {
-        Canvas { context, size in
-            let w = size.width, h = size.height
-            for i in 0..<26 {
-                let offset = CGFloat(i) / 25
-                var path = Path()
-                path.move(to: CGPoint(x: 0, y: h * (0.68 + 0.24 * offset)))
-                path.addCurve(to: CGPoint(x: w * 0.36, y: h * (0.08 + 0.42 * offset)),
-                              control1: CGPoint(x: w * 0.18, y: h * 0.7),
-                              control2: CGPoint(x: w * 0.22, y: h * 0.16))
-                path.addCurve(to: CGPoint(x: w * 0.72, y: h * (0.91 - 0.23 * offset)),
-                              control1: CGPoint(x: w * 0.48, y: h * (0.02 + 0.82 * offset)),
-                              control2: CGPoint(x: w * 0.57, y: h * 1.18))
-                path.addCurve(to: CGPoint(x: w, y: h * (0.02 + 0.4 * offset)),
-                              control1: CGPoint(x: w * 0.84, y: h * 0.62),
-                              control2: CGPoint(x: w * 0.87, y: h * 0.12))
-                context.stroke(path, with: .color(Pad.brand700.opacity(0.63 - offset * 0.41)), lineWidth: 0.7)
-            }
-        }.mask(LinearGradient(colors: [.clear, .black, .black, .black, .clear], startPoint: .leading, endPoint: .trailing))
-            .frame(maxWidth: 320, maxHeight: 70).accessibilityHidden(true)
-    }
-}
-
 struct MacStageProgress: View {
     let steps: [JSONValue]
     let pending: Bool

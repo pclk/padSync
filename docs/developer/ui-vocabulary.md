@@ -23,7 +23,6 @@ the Mac browser chat still uses **Latency trace** and **Copy latency report**.
 | **Archive** | Archived folders, Hidden | where archived folders wait. The actions are **Archive** and **Unarchive** |  |
 | **Recently deleted** | Trash, Recently Deleted | in navigation and in prose | L-026 |
 | **Settings** → **Account and sync** | Account / Sync split | one section on every device | L-096 |
-| **Today** | Today's study, Today's study session | the daily session | L-098 |
 | **Help and Developer Documentation** | Developer guide | the Mac Help menu item for the bundled guide | L-113, H-098 |
 
 ## Things

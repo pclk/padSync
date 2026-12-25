@@ -269,8 +269,9 @@ it("ends a long line to watch for at a sentence, not mid-word", () => {
 
 describe("drawings from whole pages", () => {
   it("recovers printed numbers from cited slides when the cached writer used a descriptive heading", () => {
-    const resultLabels = slideResults("Inverse\nTheorem 3.2.7 (Inverse formula)\nUse Theorem 3.2.8.\nDefinition 3.2.9\nTheorem 3.2.7");
-    expect(resultLabels).toEqual(["Theorem 3.2.7","Definition 3.2.9"]);
+    const results = slideResults("Inverse\nTheorem 3.2.7 (Inverse formula)\nUse Theorem 3.2.8.\nDefinition 3.2.9\nTheorem 3.2.7\nProof) Omitted.");
+    expect(results).toEqual({"Theorem 3.2.7":"(Inverse formula) Use Theorem 3.2.8.","Definition 3.2.9":""});
+    const resultLabels = Object.keys(results);
     const c = written([{t:"say",...said("### The formula\n\nThe determinant must be nonzero.","u23")}]);
     const ctx = context(c,[slide(23,{resultLabels})]);
     const lesson = referencePage(ctx);
@@ -278,6 +279,33 @@ describe("drawings from whole pages", () => {
     expect(lesson.sections[0].semantic.text).toContain("Theorem 3.2.7");
     expect(lesson.html).not.toContain("3.2.8");
     expect(referencePage({...ctx,pictures:false}).html).toContain("Theorem 3.2.7");
+  });
+
+  it("puts a printed number on the block that states the result, never on another that cites the slide", () => {
+    const printed = (page: number, text: string) => { const resultText = slideResults(text); return slide(page, { resultText, resultLabels: Object.keys(resultText) }); };
+    const units = [
+      printed(4, "Walks\nDefinition 5.1.1\nA walk is a sequence of adjacent vertices.\nTheorem 5.1.2 (Parity)\nThe number of vertices with odd degree is even."),
+      printed(6, "Bridges\nA bridge is an edge that lies on no cycle.\nTheorem 5.1.3\nDeleting a bridge splits a connected graph into two components.\nProof) Exercise."),
+      printed(8, "Trees\nTheorem 5.1.4\nEvery finite tree with several vertices has at least two leaves."),
+    ];
+    const other = { id: "C2", label: "Trees", week: 1 };
+    const say = (text: string, ...cite: string[]) => ({ t: "say" as const, ...said(text, ...cite) });
+    const deletion = say("### Deletion\n\nDeleting a bridge splits a connected graph into two components.", "u6");
+    const first = written([
+      say("### Walks\n\n**Definition 5.1.1.** A walk is a sequence of adjacent vertices.", "u4"),
+      say("**Theorem 5.1.2 (Parity).** The number of vertices with odd degree is even.", "u4"),
+      say("### Bridges\n\nA bridge lies on no cycle.", "u6"),
+      deletion,
+    ]);
+    const second = { ...written([say("Two components stay connected inside.", "u6"), say("A drawing helps.", "u8")]), concept: "C2" };
+    const ctx = context(first, units, { concepts: [topic, other], tree: new Map([["C1", topic], ["C2", other]]) });
+    ctx.writing!.composed.set("C2", second);
+    const lines = (html: string) => [...html.matchAll(/<div class="ai"><p class="cite">([^<]*)<\/p>([\s\S]*?)<\/div>/g)].map((m) => [m[1], m[2].replace(/<[^>]+>/g, " ").trim().split(/\s+/)[0]]);
+    // 5.1.1 and 5.1.2 already have their numbers. Nothing here states 5.1.4, so nothing is called it.
+    expect(lines(referencePage(ctx).html)).toEqual([["Theorem 5.1.3 · p. 6", "Deletion"]]);
+    // An excerpt of the block on another topic's pad carries the number too.
+    ctx.writing!.composed.set("C2", { ...second, body: [], sharedExcerpt: deletion });
+    expect(lines(referencePage(ctx).html)).toHaveLength(2);
   });
 
   it("keeps an explanatory slide out of sight before a guess and avoids ungrounded urgency", () => {

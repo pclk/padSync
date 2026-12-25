@@ -364,7 +364,7 @@ final class LibraryInteractionTests: XCTestCase {
         }
     }
 
-    // MARK: Preview, search and home
+    // MARK: Preview, ⌘F and home
 
     func testPreviewRows() async throws {
         try await show("preview", grid: false)
@@ -394,31 +394,21 @@ final class LibraryInteractionTests: XCTestCase {
         XCTAssertEqual(app.currentFolderId, "p0", "a double-click opens")
     }
 
-    func testSearchFromTheKeyboard() async throws {
+    /// The Library has no search field of its own.
+    func testFindOpensTheCommandPalette() async throws {
         try await show("grid")
+        XCTAssertFalse(app.paletteOpen)
         await key("f", 3, .command)
-        for c in "n1" { await key(String(c), 0) }
-        await pump(300)
-        XCTAssertEqual(spots { $0.label == "Search results" }.count, 1)
-        await key("\u{F701}", 125, [.numericPad, .function])
-        await pump(100)
-        XCTAssertEqual(app.librarySelection.count, 1, "↓ goes into the results")
-        let first = app.librarySelection
-        let next = await arrow(Self.down)
-        XCTAssertNotEqual(next, first, "and on through them")
-        await key("\u{1b}", 53)
-        await key("\u{1b}", 53)
-        await pump(200)
-        XCTAssertEqual(app.librarySelection, [])
-        XCTAssertEqual(spots { $0.label == "Search results" }.count, 0, "Esc leaves the search")
-        XCTAssertEqual(app.currentFolderId, "f")
+        XCTAssertTrue(app.paletteOpen)
+    }
 
-        await key("f", 3, .command)
-        for c in "n17" { await key(String(c), 0) }
-        await pump(300)
-        await key("\r", 36)
-        await pump(100)
-        XCTAssertEqual(app.route, .notebook(id: "n17", sectionId: nil), "Return opens what it found")
+    /// The page ends with its items: a line shows under them only for a selection, a cut or what was just done.
+    func testNothingIsUnderTheItemsWithoutASelection() async throws {
+        for view in ["grid", "list"] {
+            try await show(view)
+            XCTAssertEqual(grid.enclosingScrollView!.convert(grid.enclosingScrollView!.bounds, to: nil).minY, 0, accuracy: 1, view)
+            XCTAssertEqual(spots { $0.label.contains("notebooks") && $0.label.contains("·") }.count, 0, view)
+        }
     }
 
     func testFooterButtons() async throws {
@@ -428,7 +418,7 @@ final class LibraryInteractionTests: XCTestCase {
         }
         for view in ["grid", "list", "preview"] {
             try await show(view, grid: view != "preview")
-            func select(_ ids: Set<String>) async { app.librarySelection = ids; await pump(200) }
+            func select(_ ids: Set<String>) async { app.librarySelection = ids; await pump(Int(NSEvent.doubleClickInterval * 1000) + 200) }
             await select(["p1"])
             try await press("Move to another folder")
             XCTAssertEqual(app.libraryDialog, .move(["p1"]))
@@ -440,7 +430,7 @@ final class LibraryInteractionTests: XCTestCase {
             await pump(200)
 
             for (button, message, gone) in [("Move to the parent folder", "Moved “Plain 1” up to the top level", { (f: LibraryFolder?) in f?.folderId ?? "" == "" }),
-                                            ("Hide from the Library, ⌘K, search and Today", "Archived “Plain 1”", { $0?.archivedAt != nil }),
+                                            ("Hide from the Library and ⌘K", "Archived “Plain 1”", { $0?.archivedAt != nil }),
                                             ("Move to Recently Deleted", "Deleted “Plain 1”", { $0 == nil })] as [(String, String, (LibraryFolder?) -> Bool)] {
                 await select(["p1"])
                 try await press(button)
@@ -455,7 +445,7 @@ final class LibraryInteractionTests: XCTestCase {
             }
             await select(["p1", "n00"])
             XCTAssertEqual(spots { $0.help == "Export the selected notebooks as one PDF" }.count, 1)
-            XCTAssertEqual(spots { $0.help == "Hide from the Library, ⌘K, search and Today" }.count, 0, "nothing that can't be done with a notebook")
+            XCTAssertEqual(spots { $0.help == "Hide from the Library and ⌘K" }.count, 0, "nothing that can't be done with a notebook")
             try await press("Clear selection (Esc)")
             XCTAssertEqual(app.librarySelection, [], view)
         }
@@ -559,7 +549,8 @@ final class LibraryInteractionTests: XCTestCase {
             app.currentFolderId = folder
             if !folder.isEmpty { app.library.presentation.layouts[folder] = layout }
             app.librarySelection = Set(selection.map { [$0] } ?? [])
-            await pump(300)
+            // The selection's bar comes in after a double-click's time and moves what's above it.
+            await pump(Int(NSEvent.doubleClickInterval * 1000) + 300)
             let buttons = spots { $0.help == "More actions" || $0.label == "New" || $0.help == "Sort notebooks" || $0.help == "Sort by" }
             XCTAssertGreaterThan(buttons.count, layout == "grid" ? 0 : 1, place)
             for button in buttons {

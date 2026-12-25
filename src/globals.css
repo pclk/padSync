@@ -1297,17 +1297,6 @@ code .doc-term, .doc-term code { text-decoration: inherit; }
   border-radius: 1rem;
   box-shadow: 0 2px 5px var(--shadow-color-soft);
 }
-.study-contours {
-  position: absolute;
-  inset: 0 0 0 auto;
-  height: 100%;
-  width: min(46%, 25rem);
-  mask-image: linear-gradient(to right, transparent, black 50%);
-  color: var(--color-brand-500);
-  opacity: 0.38;
-  pointer-events: none;
-  border-radius: inherit;
-}
 .library-tools { background: color-mix(in srgb, var(--chrome-bg) 94%, transparent); backdrop-filter: blur(16px); }
 .library-tools .field { border-color: var(--border); box-shadow: 0 1px 2px var(--shadow-color-soft); }
 .library-tools .field:focus { border-color: var(--color-brand-500); box-shadow: 0 0 0 3px var(--accent-ring); }

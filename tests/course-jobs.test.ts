@@ -280,7 +280,15 @@ describe("course jobs", () => {
       activityLessons: [{ week: 1, sections: [{ concept: "C1", text: "Week 1 vectors" }] }],
     });
     expect(posted[0].pipeline?.planning).toBeUndefined();
-    await cancelCourseJob(inFlight()[0].id);
+    writeValue(keys.deferred, [2]);
+    const note = "Week 1: No new activities recommended. Recall covers this topic.";
+    finish(inFlight()[0].id, { version: 1, step: "pages", course: "LinAlg", pages: [], processed: [],
+      failed: [], skipped: [], touched: [], deferredWeeks: [], warnings: [note] });
+    await pollCourseJobs();
+    expect(stored(keys.deferred)).toEqual([2]);
+    expect(stored(keys.pipelineLast)).toBe(note);
+    expect(courseWarnings([note])).toMatchObject({ issues: [], details: [note] });
+    expect(currentNotices().some(n => n.message.includes("No new activities"))).toBe(true);
   });
 
   it("retries the unchanged lecture files directly without including a pending book or changing the schedule", async () => {

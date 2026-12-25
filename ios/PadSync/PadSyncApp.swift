@@ -84,7 +84,7 @@ final class AppModel {
     private(set) var library: LibraryModel
     private(set) var importer: Importer
     private(set) var cards: CardsModel
-    private(set) var today: TodayModel
+    private(set) var handoff: HandoffModel
     /// The cards remote's frames over the signed-in socket (plan 9.4).
     let remote = RemoteHub()
     @ObservationIgnored weak var visibleJobs: PhoneJobs?
@@ -129,7 +129,7 @@ final class AppModel {
         library = LibraryModel(database: opened, sync: engine)
         importer = Importer(database: opened, sync: engine)
         cards = CardsModel(database: opened, sync: engine)
-        today = TodayModel(database: opened, sync: engine)
+        handoff = HandoffModel(database: opened)
         jobs = JobCollector(database: opened, sync: engine)
         attach(sync)
         if !PadSyncApp.isRunningUnitTests { Self.removeRetiredCaches() }
@@ -296,7 +296,7 @@ final class AppModel {
         library = LibraryModel(database: fresh, sync: engine)
         importer = Importer(database: fresh, sync: engine)
         cards = CardsModel(database: fresh, sync: engine)
-        today = TodayModel(database: fresh, sync: engine)
+        handoff = HandoffModel(database: fresh)
         jobs = JobCollector(database: fresh, sync: engine)
         attach(engine)
 
@@ -406,7 +406,7 @@ final class AppModel {
             library = LibraryModel(database: opened, sync: sync)
             importer = Importer(database: opened, sync: sync)
             cards = CardsModel(database: opened, sync: sync)
-            today = TodayModel(database: opened, sync: sync)
+            handoff = HandoffModel(database: opened)
             jobs.stop()
             jobs = JobCollector(database: opened, sync: sync)
             updateJobs()
@@ -423,7 +423,7 @@ final class AppModel {
     }
 
     /// A place the native shell should show (a reminder's Review, the reader's Cards button).
-    enum ShellRequest: Equatable { case cards, capture, today, library }
+    enum ShellRequest: Equatable { case cards, capture, library }
     var shellRequest: ShellRequest?
     var sourceCourse: CourseOffline?
     /// Opened once Sources has closed.
@@ -436,8 +436,8 @@ final class AppModel {
     var routeNotice: String?
 
     /// The one route (plan 5.3) for every way in: padsync:// links (widget, shortcuts, Handoff),
-    /// notifications, Today and the reader's buttons. App paths (/notebook?id=…#section-…, /cards,
-    /// /today) and padsync://notebook/<id>?section=…&offset=…, padsync://cards, padsync://capture.
+    /// notifications and the reader's buttons. App paths (/notebook?id=…#section-…, /cards) and
+    /// padsync://notebook/<id>?section=…&offset=…, padsync://cards, padsync://capture.
     func route(_ path: String) {
         guard let url = URLComponents(string: path) else { return }
         if url.scheme == Account.callbackScheme {
@@ -454,7 +454,6 @@ final class AppModel {
             case "capture":
                 if query["mode"] == "voice" { voiceRequested = true }
                 return route("/?capture=1")
-            case "today": return route("/today")
             default: return route("/")
             }
         }
@@ -473,9 +472,6 @@ final class AppModel {
             if let deck = query["notebook"] { cards.deck = deck }
             setNotebook(nil)
             shellRequest = .cards
-        case "/today":
-            setNotebook(nil)
-            shellRequest = isPhone ? .cards : .today
         case "/" where query["capture"] == "1":
             setNotebook(nil)
             shellRequest = isPhone ? .capture : .library

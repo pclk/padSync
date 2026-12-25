@@ -28,7 +28,7 @@ struct LibraryArchive: View {
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 3) {
-                        Text("Hidden from Library, ⌘K, search and Today. Their cards stay in review.")
+                        Text("Hidden from Library and ⌘K. Their cards stay in review.")
                             .font(Pad.sm).foregroundStyle(Pad.textMuted).padding(.horizontal, 10).padding(.bottom, 12)
                         ForEach(folders) { row($0) }
                     }

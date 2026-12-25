@@ -86,7 +86,7 @@ the home screen:
   finger or the Pencil alike. A right-click and ⋯ show the same menu and leave the selection as it is.
   `tests/library-interaction.test.ts` covers each combination.
 - **Archive** puts a finished semester away: choose **Archive** from a folder's menu. The folder and
-  everything inside it leave the library, search, *Continue*, *Today*, pickers and the Mac's ⌘K. The
+  everything inside it leave the library, search, *Continue*, pickers and the Mac's ⌘K. The
   sidebar shows **Archive** once it holds something. Open a folder there to read or search inside it,
   or choose **Unarchive**. Books stay on their shelf and cards stay in review (`setArchived` in
   `src/lib/store.ts`, `isHidden` in `src/lib/library.ts`, `ArchiveList.tsx`).
@@ -98,7 +98,8 @@ the home screen:
 - **Courses** are folders with a course code. Open a course's Sources from its card or from the line
   at the top of its page. In the sidebar, a course shows how many of its files are new, changed or
   failed (`pendingFiles` in `src/lib/sources.ts`), or a spinner while its Mac job runs.
-- **Books** live on their own shelf (`Bookshelf.tsx`), apart from notebooks.
+- **Books** live on their own shelf (`Bookshelf.tsx`), apart from notebooks. Under yours, **Classic
+  novels** offers eight to start with.
 
 `lastEditedTimes` reads live notebooks and looks up the newest child stamp per
 edit kind. `sectionCountsByNotebook` counts index keys. Neither loads the ink
@@ -172,6 +173,10 @@ notebook is saved. A crash mid-import never loses a shared file.
 - **Shelf** (`Bookshelf.tsx`). Books stay out of folders, search, the cards
   picker and courses. The shelf manages sorting, progress (not started,
   reading, finished) and covers (EPUB cover or first picture, or first PDF page).
+- **Classic novels** (`src/lib/classics.ts`, `Classics.tsx`). Eight public-domain novels from Standard
+  Ebooks wait under your own books. Choosing one imports its EPUB like a file of yours and opens it, and
+  one already on the shelf isn't offered. The files are in `public/books`, which the Mac and iPad apps
+  bundle, so there they need no connection. `scripts/build-classics.mjs` makes the folder.
 - **Reading** (`src/lib/reading.ts`). The menu offers Explain, Why it works,
   Words, Retell, Discuss and Recap so far. After 8 seconds on a later page,
   the web editor advances saved `reached`. Marking a book finished also advances it.
