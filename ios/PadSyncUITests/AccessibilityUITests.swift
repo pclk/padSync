@@ -147,7 +147,7 @@ final class AccessibilityUITests: XCTestCase {
         let app = launch()
         XCTAssertTrue(app.navigationBars["Library"].waitForExistence(timeout: 10))
         try audit(app, "Library")
-        for screen in ["Today", "Books", "Cards", "Recently deleted", "Settings"] {
+        for screen in ["Books", "Cards", "Recently deleted", "Settings"] {
             sidebar(app, screen)
             sleep(1)
             try audit(app, screen)

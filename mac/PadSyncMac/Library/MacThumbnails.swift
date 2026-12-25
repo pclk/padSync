@@ -19,8 +19,9 @@ import UniformTypeIdentifiers
 @MainActor
 final class MacThumbnails {
     enum Kind: String, Sendable {
-        /// 16:10, the top of the first page (`THUMB_HEIGHT`).
-        case card
+        /// 4:3 (`LibraryGridMetrics.thumbnailShape`), the top of the first page. The name keeps earlier,
+        /// shorter previews in the cache folder from being shown.
+        case card = "page"
         /// 2:3, a book's cover.
         case cover
     }
@@ -392,14 +393,14 @@ final class MacThumbnails {
                                            images: children.filter { $0.kind == .image })
     }
 
-    /// Draws the preview: a 16:10 window on the top of the page, or a 2:3 cover.
+    /// Draws the preview: a 4:3 window on the top of the page, or a 2:3 cover.
     nonisolated static func draw(_ page: MacNotebookModel.SectionBundle, kind: Kind, pdf: CGPDFDocument?, printed: CGPDFDocument?, fullPage: Bool = false) -> CGImage? {
         let pageW = max(1, CGFloat(page.width))
         let pageH = max(1, CGFloat(page.height))
         // Full pages never enter the thumbnail cache. Bound long continuous sheets in both dimensions.
         let scale = min(1400 / pageW, 5600 / pageH)
         let pxW: CGFloat = fullPage ? max(1, (pageW * scale).rounded()) : (kind == .card ? cardPixelWidth : 420)
-        let pxH: CGFloat = fullPage ? max(1, (pageH * scale).rounded()) : (kind == .card ? (pxW * 10 / 16).rounded() : (pxW * 1.5).rounded())
+        let pxH: CGFloat = fullPage ? max(1, (pageH * scale).rounded()) : (kind == .card ? (pxW * LibraryGridMetrics.thumbnailShape).rounded() : (pxW * 1.5).rounded())
         let bitmapInfo = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.noneSkipFirst.rawValue
         guard let space = CGColorSpace(name: CGColorSpace.sRGB),
               let ctx = CGContext(data: nil, width: Int(pxW), height: Int(pxH), bitsPerComponent: 8, bytesPerRow: 0,

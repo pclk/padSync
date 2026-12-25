@@ -1,0 +1,2686 @@
+{
+  "family": "study-session",
+  "producer": {
+    "source": "src/lib/study-session.ts, src/lib/follow-ups.ts"
+  },
+  "cases": [
+    {
+      "name": "remote-0",
+      "input": {
+        "op": "remote",
+        "now": 1796612400000,
+        "me": "me",
+        "rows": [
+          {
+            "id": "chatping-me",
+            "notebookId": "nb2",
+            "deleted": false,
+            "data": {
+              "device": "me",
+              "deviceKind": "chat",
+              "chatThreadId": "t9",
+              "at": 1796580768954
+            }
+          },
+          {
+            "id": "session-mac",
+            "notebookId": "nb1",
+            "deleted": false,
+            "data": {
+              "device": "mac",
+              "deviceKind": "session",
+              "sourceDeviceKind": "desktop",
+              "notebookId": "nb1",
+              "sectionId": "s1",
+              "offsetY": 120,
+              "chatThreadId": "t1",
+              "at": 1796588112390
+            }
+          }
+        ]
+      },
+      "output": {
+        "device": "mac",
+        "deviceKind": "session",
+        "sourceDeviceKind": "desktop",
+        "notebookId": "nb1",
+        "sectionId": "s1",
+        "offsetY": 120,
+        "chatThreadId": "t1",
+        "at": 1796588112390
+      }
+    },
+    {
+      "name": "remote-1",
+      "input": {
+        "op": "remote",
+        "now": 1796612400000,
+        "me": "me",
+        "rows": [
+          {
+            "id": "session-pad",
+            "notebookId": "nb1",
+            "deleted": false,
+            "data": {
+              "device": "pad",
+              "deviceKind": "session",
+              "sourceDeviceKind": "desktop",
+              "notebookId": "nb2",
+              "sectionId": "s1",
+              "offsetY": 120,
+              "chatThreadId": "t1",
+              "at": 1796597454887
+            }
+          },
+          {
+            "id": "session-phone",
+            "notebookId": "nb1",
+            "deleted": false,
+            "data": {
+              "device": "phone",
+              "deviceKind": "session",
+              "sourceDeviceKind": "desktop",
+              "notebookId": "nb1",
+              "sectionId": "s1",
+              "offsetY": 120,
+              "chatThreadId": "t1",
+              "at": 1796571759909
+            }
+          }
+        ]
+      },
+      "output": {
+        "device": "pad",
+        "deviceKind": "session",
+        "sourceDeviceKind": "desktop",
+        "notebookId": "nb2",
+        "sectionId": "s1",
+        "offsetY": 120,
+        "chatThreadId": "t1",
+        "at": 1796597454887
+      }
+    },
+    {
+      "name": "remote-2",
+      "input": {
+        "op": "remote",
+        "now": 1796612400000,
+        "me": "me",
+        "rows": [
+          {
+            "id": "chatping-pad",
+            "notebookId": "nb2",
+            "deleted": false,
+            "data": {
+              "device": "pad",
+              "deviceKind": "chat",
+              "chatThreadId": "t9",
+              "at": 1796612244289
+            }
+          },
+          {
+            "id": "chatping-pad",
+            "notebookId": "nb2",
+            "deleted": false,
+            "data": {
+              "device": "pad",
+              "deviceKind": "chat",
+              "chatThreadId": "t9",
+              "at": 1796567314119
+            }
+          },
+          {
+            "id": "session-phone",
+            "notebookId": "nb1",
+            "deleted": false,
+            "data": {
+              "device": "phone",
+              "deviceKind": "session",
+              "sourceDeviceKind": "desktop",
+              "notebookId": "nb2",
+              "sectionId": "s1",
+              "offsetY": 120,
+              "chatThreadId": "t1",
+              "at": 1796607182947
+            }
+          }
+        ]
+      },
+      "output": {
+        "device": "phone",
+        "deviceKind": "session",
+        "sourceDeviceKind": "desktop",
+        "notebookId": "nb2",
+        "sectionId": "s1",
+        "offsetY": 120,
+        "chatThreadId": "t1",
+        "at": 1796607182947
+      }
+    },
+    {
+      "name": "remote-3",
+      "input": {
+        "op": "remote",
+        "now": 1796612400000,
+        "me": "me",
+        "rows": [
+          {
+            "id": "chatping-pad",
+            "notebookId": "nb2",
+            "deleted": false,
+            "data": {
+              "device": "pad",
+              "deviceKind": "chat",
+              "chatThreadId": "t9",
+              "at": 1796610101114
+            }
+          },
+          {
+            "id": "chatping-phone",
+            "notebookId": "nb2",
+            "deleted": false,
+            "data": {
+              "device": "phone",
+              "deviceKind": "chat",
+              "chatThreadId": "t9",
+              "at": 1796573766944
+            }
+          },
+          {
+            "id": "phone-place0",
+            "notebookId": "nb2",
+            "deleted": false,
+            "data": {
+              "device": "phone",
+              "deviceKind": "chat",
+              "sectionId": "s2",
+              "offsetY": 40,
+              "at": 1796594493529
+            }
+          },
+          {
+            "id": "phone-place5",
+            "notebookId": "nb1",
+            "deleted": false,
+            "data": {
+              "device": "phone",
+              "deviceKind": "desktop",
+              "sectionId": "s2",
+              "at": 1796574746694
+            }
+          },
+          {
+            "id": "session-mac",
+            "notebookId": "nb1",
+            "deleted": false,
+            "data": {
+              "device": "mac",
+              "deviceKind": "session",
+              "sourceDeviceKind": "desktop",
+              "notebookId": "nb2",
+              "sectionId": "s1",
+              "offsetY": 120,
+              "chatThreadId": "t1",
+              "at": 1796581513610
+            }
+          },
+          {
+            "id": "session-me",
+            "notebookId": "nb1",
+            "deleted": false,
+            "data": {
+              "device": "me",
+              "deviceKind": "session",
+              "sourceDeviceKind": "desktop",
+              "notebookId": "nb1",
+              "sectionId": "s1",
+              "offsetY": 120,
+              "chatThreadId": "t1",
+              "at": 1796569983043
+            }
+          }
+        ]
+      },
+      "output": {
+        "device": "mac",
+        "deviceKind": "session",
+        "sourceDeviceKind": "desktop",
+        "notebookId": "nb2",
+        "sectionId": "s1",
+        "offsetY": 120,
+        "chatThreadId": "t1",
+        "at": 1796581513610
+      }
+    },
+    {
+      "name": "remote-4",
+      "input": {
+        "op": "remote",
+        "now": 1796612400000,
+        "me": "me",
+        "rows": [
+          {
+            "id": "chatping-pad",
+            "notebookId": "nb2",
+            "deleted": false,
+            "data": {
+              "device": "pad",
+              "deviceKind": "chat",
+              "chatThreadId": "t9",
+              "at": 1796594328296
+            }
+          },
+          {
+            "id": "chatping-pad",
+            "notebookId": "nb2",
+            "deleted": false,
+            "data": {
+              "device": "pad",
+              "deviceKind": "chat",
+              "chatThreadId": "t9",
+              "at": 1796584530295
+            }
+          },
+          {
+            "id": "phone-place2",
+            "notebookId": "nb2",
+            "deleted": false,
+            "data": {
+              "device": "phone",
+              "deviceKind": "desktop",
+              "sectionId": "s2",
+              "offsetY": 40,
+              "at": 1796615274179
+            }
+          },
+          {
+            "id": "session-pad",
+            "notebookId": "nb1",
+            "deleted": true,
+            "data": {
+              "device": "pad",
+              "deviceKind": "session",
+              "sourceDeviceKind": "desktop",
+              "notebookId": "nb1",
+              "sectionId": "s1",
+              "offsetY": 120,
+              "chatThreadId": "t1",
+              "at": 1796604063507
+            }
+          }
+        ]
+      },
+      "output": null
+    },
+    {
+      "name": "remote-5",
+      "input": {
+        "op": "remote",
+        "now": 1796612400000,
+        "me": "me",
+        "rows": [
+          {
+            "id": "chatping-pad",
+            "notebookId": "nb2",
+            "deleted": false,
+            "data": {
+              "device": "pad",
+              "deviceKind": "chat",
+              "chatThreadId": "t9",
+              "at": 1796585290778
+            }
+          },
+          {
+            "id": "pad-place0",
+            "notebookId": "nb2",
+            "deleted": false,
+            "data": {
+              "device": "pad",
+              "deviceKind": "ipad",
+              "at": 1796607891535
+            }
+          },
+          {
+            "id": "session-mac",
+            "notebookId": "nb1",
+            "deleted": false,
+            "data": {
+              "device": "mac",
+              "deviceKind": "session",
+              "sourceDeviceKind": "desktop",
+              "notebookId": "",
+              "sectionId": "s1",
+              "offsetY": 120,
+              "chatThreadId": "t1",
+              "at": 1796586566012
+            }
+          }
+        ]
+      },
+      "output": null
+    },
+    {
+      "name": "remote-6",
+      "input": {
+        "op": "remote",
+        "now": 1796612400000,
+        "me": "me",
+        "rows": [
+          {
+            "id": "mac-place0",
+            "notebookId": "nb1",
+            "deleted": false,
+            "data": {
+              "device": "mac",
+              "deviceKind": "desktop",
+              "sectionId": null,
+              "offsetY": 40,
+              "at": 1796606917624
+            }
+          },
+          {
+            "id": "session-me",
+            "notebookId": "nb1",
+            "deleted": false,
+            "data": {
+              "device": "me",
+              "deviceKind": "session",
+              "sourceDeviceKind": "desktop",
+              "notebookId": "nb1",
+              "sectionId": "s1",
+              "offsetY": 120,
+              "chatThreadId": "t1",
+              "at": 1796571834225
+            }
+          }
+        ]
+      },
+      "output": {
+        "device": "mac",
+        "deviceKind": "session",
+        "sourceDeviceKind": "desktop",
+        "notebookId": "nb1",
+        "sectionId": null,
+        "offsetY": 40,
+        "chatThreadId": null,
+        "at": 1796606917624
+      }
+    },
+    {
+      "name": "remote-7",
+      "input": {
+        "op": "remote",
+        "now": 1796612400000,
+        "me": "me",
+        "rows": [
+          {
+            "id": "chatping-mac",
+            "notebookId": "nb1",
+            "deleted": false,
+            "data": {
+              "device": "mac",
+              "deviceKind": "chat",
+              "chatThreadId": "t9",
+              "at": 1796597440324
+            }
+          },
+          {
+            "id": "chatping-pad",
+            "notebookId": "nb2",
+            "deleted": false,
+            "data": {
+              "device": "pad",
+              "deviceKind": "chat",
+              "chatThreadId": "t9",
+              "at": 1796589288513
+            }
+          },
+          {
+            "id": "session-pad",
+            "notebookId": "nb1",
+            "deleted": false,
+            "data": {
+              "device": "pad",
+              "deviceKind": "session",
+              "sourceDeviceKind": "desktop",
+              "notebookId": "nb1",
+              "sectionId": "s1",
+              "offsetY": 120,
+              "chatThreadId": "t1",
+              "at": 1796589426155
+            }
+          }
+        ]
+      },
+      "output": {
+        "device": "pad",
+        "deviceKind": "session",
+        "sourceDeviceKind": "desktop",
+        "notebookId": "nb1",
+        "sectionId": "s1",
+        "offsetY": 120,
+        "chatThreadId": "t1",
+        "at": 1796589426155
+      }
+    },
+    {
+      "name": "remote-8",
+      "input": {
+        "op": "remote",
+        "now": 1796612400000,
+        "me": "me",
+        "rows": [
+          {
+            "id": "chatping-mac",
+            "notebookId": "nb2",
+            "deleted": false,
+            "data": {
+              "device": "mac",
+              "deviceKind": "chat",
+              "chatThreadId": "t9",
+              "at": 1796569074286
+            }
+          },
+          {
+            "id": "chatping-me",
+            "notebookId": "nb2",
+            "deleted": false,
+            "data": {
+              "device": "me",
+              "deviceKind": "chat",
+              "chatThreadId": "t9",
+              "at": 1796596303543
+            }
+          },
+          {
+            "id": "chatping-phone",
+            "notebookId": "nb1",
+            "deleted": false,
+            "data": {
+              "device": "phone",
+              "deviceKind": "chat",
+              "chatThreadId": "t9",
+              "at": 1796594336576
+            }
+          },
+          {
+            "id": "mac-place1",
+            "notebookId": "",
+            "deleted": false,
+            "data": {
+              "device": "mac",
+              "deviceKind": "desktop",
+              "at": 1796591960979
+            }
+          },
+          {
+            "id": "mac-place2",
+            "notebookId": "",
+            "deleted": false,
+            "data": {
+              "device": "mac",
+              "deviceKind": "desktop",
+              "at": 1796601219962
+            }
+          },
+          {
+            "id": "session-mac",
+            "notebookId": "nb1",
+            "deleted": false,
+            "data": {
+              "device": "mac",
+              "deviceKind": "session",
+              "sourceDeviceKind": "desktop",
+              "notebookId": "",
+              "sectionId": "s1",
+              "offsetY": 120,
+              "chatThreadId": "t1",
+              "at": 1796611437750
+            }
+          }
+        ]
+      },
+      "output": null
+    },
+    {
+      "name": "remote-9",
+      "input": {
+        "op": "remote",
+        "now": 1796612400000,
+        "me": "me",
+        "rows": [
+          {
+            "id": "chatping-pad",
+            "notebookId": "nb2",
+            "deleted": false,
+            "data": {
+              "device": "pad",
+              "deviceKind": "chat",
+              "chatThreadId": "t9",
+              "at": 1796584564025
+            }
+          },
+          {
+            "id": "mac-place4",
+            "notebookId": "",
+            "deleted": false,
+            "data": {
+              "device": "mac",
+              "deviceKind": "chat",
+              "sectionId": null,
+              "offsetY": 40,
+              "at": 1796588214383
+            }
+          },
+          {
+            "id": "session-mac",
+            "notebookId": "nb1",
+            "deleted": false,
+            "data": {
+              "device": "mac",
+              "deviceKind": "session",
+              "sourceDeviceKind": "desktop",
+              "notebookId": "",
+              "sectionId": "s1",
+              "offsetY": 120,
+              "chatThreadId": "t1",
+              "at": 1796579694003
+            }
+          },
+          {
+            "id": "session-pad",
+            "notebookId": "nb1",
+            "deleted": false,
+            "data": {
+              "device": "pad",
+              "deviceKind": "session",
+              "sourceDeviceKind": "desktop",
+              "notebookId": "nb1",
+              "sectionId": "s1",
+              "offsetY": 120,
+              "chatThreadId": "t1",
+              "at": 1796574069965
+            }
+          },
+          {
+            "id": "session-phone",
+            "notebookId": "nb1",
+            "deleted": false,
+            "data": {
+              "device": "phone",
+              "deviceKind": "session",
+              "sourceDeviceKind": "desktop",
+              "notebookId": "nb2",
+              "sectionId": "s1",
+              "offsetY": 120,
+              "chatThreadId": "t1",
+              "at": 1796566670598
+            }
+          }
+        ]
+      },
+      "output": {
+        "device": "pad",
+        "deviceKind": "session",
+        "sourceDeviceKind": "desktop",
+        "notebookId": "nb1",
+        "sectionId": "s1",
+        "offsetY": 120,
+        "chatThreadId": "t1",
+        "at": 1796574069965
+      }
+    },
+    {
+      "name": "remote-10",
+      "input": {
+        "op": "remote",
+        "now": 1796612400000,
+        "me": "me",
+        "rows": [
+          {
+            "id": "chatping-mac",
+            "notebookId": "nb2",
+            "deleted": false,
+            "data": {
+              "device": "mac",
+              "deviceKind": "chat",
+              "chatThreadId": "t9",
+              "at": 1796581933132
+            }
+          },
+          {
+            "id": "chatping-phone",
+            "notebookId": "nb2",
+            "deleted": false,
+            "data": {
+              "device": "phone",
+              "deviceKind": "chat",
+              "chatThreadId": "t9",
+              "at": 1796589282274
+            }
+          },
+          {
+            "id": "chatping-phone",
+            "notebookId": "nb1",
+            "deleted": false,
+            "data": {
+              "device": "phone",
+              "deviceKind": "chat",
+              "chatThreadId": "t9",
+              "at": 1796573523322
+            }
+          }
+        ]
+      },
+      "output": null
+    },
+    {
+      "name": "remote-11",
+      "input": {
+        "op": "remote",
+        "now": 1796612400000,
+        "me": "me",
+        "rows": [
+          {
+            "id": "chatping-phone",
+            "notebookId": "nb1",
+            "deleted": false,
+            "data": {
+              "device": "phone",
+              "deviceKind": "chat",
+              "chatThreadId": "t9",
+              "at": 1796613102430
+            }
+          },
+          {
+            "id": "session-me",
+            "notebookId": "nb1",
+            "deleted": false,
+            "data": {
+              "device": "me",
+              "deviceKind": "session",
+              "sourceDeviceKind": "desktop",
+              "notebookId": "nb2",
+              "sectionId": "s1",
+              "offsetY": 120,
+              "chatThreadId": "t1",
+              "at": 1796570044111
+            }
+          },
+          {
+            "id": "session-me",
+            "notebookId": "nb1",
+            "deleted": false,
+            "data": {
+              "device": "me",
+              "deviceKind": "session",
+              "sourceDeviceKind": "desktop",
+              "notebookId": "",
+              "sectionId": "s1",
+              "offsetY": 120,
+              "chatThreadId": "t1",
+              "at": 1796596787286
+            }
+          }
+        ]
+      },
+      "output": null
+    },
+    {
+      "name": "remote-12",
+      "input": {
+        "op": "remote",
+        "now": 1796612400000,
+        "me": "me",
+        "rows": [
+          {
+            "id": "mac-place3",
+            "notebookId": "nb2",
+            "deleted": false,
+            "data": {
+              "device": "mac",
+              "deviceKind": "desktop",
+              "sectionId": null,
+              "at": 1796612431893
+            }
+          },
+          {
+            "id": "me-place0",
+            "notebookId": "nb2",
+            "deleted": false,
+            "data": {
+              "device": "me",
+              "deviceKind": "ipad",
+              "sectionId": "s2",
+              "at": 1796593967600
+            }
+          },
+          {
+            "id": "session-me",
+            "notebookId": "nb1",
+            "deleted": false,
+            "data": {
+              "device": "me",
+              "deviceKind": "session",
+              "sourceDeviceKind": "desktop",
+              "notebookId": "nb1",
+              "sectionId": "s1",
+              "offsetY": 120,
+              "chatThreadId": "t1",
+              "at": 1796579853942
+            }
+          },
+          {
+            "id": "session-pad",
+            "notebookId": "nb1",
+            "deleted": false,
+            "data": {
+              "device": "pad",
+              "deviceKind": "session",
+              "sourceDeviceKind": "desktop",
+              "notebookId": "",
+              "sectionId": "s1",
+              "offsetY": 120,
+              "chatThreadId": "t1",
+              "at": 1796611223402
+            }
+          }
+        ]
+      },
+      "output": {
+        "device": "mac",
+        "deviceKind": "session",
+        "sourceDeviceKind": "desktop",
+        "notebookId": "nb2",
+        "sectionId": null,
+        "offsetY": 0,
+        "chatThreadId": null,
+        "at": 1796612431893
+      }
+    },
+    {
+      "name": "remote-13",
+      "input": {
+        "op": "remote",
+        "now": 1796612400000,
+        "me": "me",
+        "rows": [
+          {
+            "id": "chatping-me",
+            "notebookId": "nb1",
+            "deleted": false,
+            "data": {
+              "device": "me",
+              "deviceKind": "chat",
+              "chatThreadId": "t9",
+              "at": 1796614447542
+            }
+          },
+          {
+            "id": "chatping-phone",
+            "notebookId": "nb2",
+            "deleted": false,
+            "data": {
+              "device": "phone",
+              "deviceKind": "chat",
+              "chatThreadId": "t9",
+              "at": 1796580331935
+            }
+          },
+          {
+            "id": "phone-place1",
+            "notebookId": "",
+            "deleted": false,
+            "data": {
+              "device": "phone",
+              "deviceKind": "ipad",
+              "sectionId": null,
+              "at": 1796586987121
+            }
+          },
+          {
+            "id": "session-mac",
+            "notebookId": "nb1",
+            "deleted": false,
+            "data": {
+              "device": "mac",
+              "deviceKind": "session",
+              "sourceDeviceKind": "desktop",
+              "notebookId": "",
+              "sectionId": "s1",
+              "offsetY": 120,
+              "chatThreadId": "t1",
+              "at": 1796601711127
+            }
+          },
+          {
+            "id": "session-phone",
+            "notebookId": "nb1",
+            "deleted": false,
+            "data": {
+              "device": "phone",
+              "deviceKind": "session",
+              "sourceDeviceKind": "desktop",
+              "notebookId": "nb1",
+              "sectionId": "s1",
+              "offsetY": 120,
+              "chatThreadId": "t1",
+              "at": 1796587263200
+            }
+          }
+        ]
+      },
+      "output": {
+        "device": "phone",
+        "deviceKind": "session",
+        "sourceDeviceKind": "desktop",
+        "notebookId": "nb1",
+        "sectionId": "s1",
+        "offsetY": 120,
+        "chatThreadId": "t1",
+        "at": 1796587263200
+      }
+    },
+    {
+      "name": "remote-14",
+      "input": {
+        "op": "remote",
+        "now": 1796612400000,
+        "me": "me",
+        "rows": [
+          {
+            "id": "chatping-mac",
+            "notebookId": "nb2",
+            "deleted": false,
+            "data": {
+              "device": "mac",
+              "deviceKind": "chat",
+              "chatThreadId": "t9",
+              "at": 1796609717711
+            }
+          },
+          {
+            "id": "mac-place1",
+            "notebookId": "nb2",
+            "deleted": false,
+            "data": {
+              "device": "mac",
+              "deviceKind": "chat",
+              "sectionId": "s2",
+              "at": 1796581971406
+            }
+          },
+          {
+            "id": "pad-place3",
+            "notebookId": "nb2",
+            "deleted": false,
+            "data": {
+              "device": "pad",
+              "deviceKind": "chat",
+              "sectionId": "s2",
+              "at": 1796612081901
+            }
+          },
+          {
+            "id": "session-pad",
+            "notebookId": "nb1",
+            "deleted": false,
+            "data": {
+              "device": "pad",
+              "deviceKind": "session",
+              "sourceDeviceKind": "desktop",
+              "notebookId": "nb1",
+              "sectionId": "s1",
+              "offsetY": 120,
+              "chatThreadId": "t1",
+              "at": 1796595672346
+            }
+          }
+        ]
+      },
+      "output": {
+        "device": "pad",
+        "deviceKind": "session",
+        "sourceDeviceKind": "desktop",
+        "notebookId": "nb1",
+        "sectionId": "s1",
+        "offsetY": 120,
+        "chatThreadId": "t1",
+        "at": 1796595672346
+      }
+    },
+    {
+      "name": "remote-15",
+      "input": {
+        "op": "remote",
+        "now": 1796612400000,
+        "me": "me",
+        "rows": [
+          {
+            "id": "chatping-me",
+            "notebookId": "nb1",
+            "deleted": false,
+            "data": {
+              "device": "me",
+              "deviceKind": "chat",
+              "chatThreadId": "t9",
+              "at": 1796593492725
+            }
+          },
+          {
+            "id": "chatping-me",
+            "notebookId": "nb2",
+            "deleted": false,
+            "data": {
+              "device": "me",
+              "deviceKind": "chat",
+              "chatThreadId": "t9",
+              "at": 1796565615588
+            }
+          },
+          {
+            "id": "me-place2",
+            "notebookId": "nb1",
+            "deleted": false,
+            "data": {
+              "device": "me",
+              "deviceKind": "chat",
+              "sectionId": "s2",
+              "offsetY": 40,
+              "at": 1796607231747
+            }
+          },
+          {
+            "id": "session-pad",
+            "notebookId": "nb1",
+            "deleted": false,
+            "data": {
+              "device": "pad",
+              "deviceKind": "session",
+              "sourceDeviceKind": "desktop",
+              "notebookId": "nb1",
+              "sectionId": "s1",
+              "offsetY": 120,
+              "chatThreadId": "t1",
+              "at": 1796588986746
+            }
+          }
+        ]
+      },
+      "output": {
+        "device": "pad",
+        "deviceKind": "session",
+        "sourceDeviceKind": "desktop",
+        "notebookId": "nb1",
+        "sectionId": "s1",
+        "offsetY": 120,
+        "chatThreadId": "t1",
+        "at": 1796588986746
+      }
+    },
+    {
+      "name": "remote-16",
+      "input": {
+        "op": "remote",
+        "now": 1796612400000,
+        "me": "me",
+        "rows": [
+          {
+            "id": "chatping-pad",
+            "notebookId": "nb2",
+            "deleted": false,
+            "data": {
+              "device": "pad",
+              "deviceKind": "chat",
+              "chatThreadId": "t9",
+              "at": 1796578642129
+            }
+          },
+          {
+            "id": "chatping-pad",
+            "notebookId": "nb2",
+            "deleted": false,
+            "data": {
+              "device": "pad",
+              "deviceKind": "chat",
+              "chatThreadId": "t9",
+              "at": 1796585070287
+            }
+          },
+          {
+            "id": "chatping-pad",
+            "notebookId": "nb2",
+            "deleted": false,
+            "data": {
+              "device": "pad",
+              "deviceKind": "chat",
+              "chatThreadId": "t9",
+              "at": 1796579603856
+            }
+          },
+          {
+            "id": "pad-place4",
+            "notebookId": "nb1",
+            "deleted": false,
+            "data": {
+              "device": "pad",
+              "deviceKind": "chat",
+              "sectionId": "s2",
+              "offsetY": 40,
+              "at": 1796608429537
+            }
+          },
+          {
+            "id": "session-mac",
+            "notebookId": "nb1",
+            "deleted": false,
+            "data": {
+              "device": "mac",
+              "deviceKind": "session",
+              "sourceDeviceKind": "desktop",
+              "notebookId": "nb2",
+              "sectionId": "s1",
+              "offsetY": 120,
+              "chatThreadId": "t1",
+              "at": 1796584020172
+            }
+          }
+        ]
+      },
+      "output": {
+        "device": "mac",
+        "deviceKind": "session",
+        "sourceDeviceKind": "desktop",
+        "notebookId": "nb2",
+        "sectionId": "s1",
+        "offsetY": 120,
+        "chatThreadId": "t1",
+        "at": 1796584020172
+      }
+    },
+    {
+      "name": "remote-17",
+      "input": {
+        "op": "remote",
+        "now": 1796612400000,
+        "me": "me",
+        "rows": [
+          {
+            "id": "session-mac",
+            "notebookId": "nb1",
+            "deleted": false,
+            "data": {
+              "device": "mac",
+              "deviceKind": "session",
+              "sourceDeviceKind": "desktop",
+              "notebookId": "nb1",
+              "sectionId": "s1",
+              "offsetY": 120,
+              "chatThreadId": "t1",
+              "at": 1796600310742
+            }
+          },
+          {
+            "id": "session-phone",
+            "notebookId": "nb1",
+            "deleted": false,
+            "data": {
+              "device": "phone",
+              "deviceKind": "session",
+              "sourceDeviceKind": "desktop",
+              "notebookId": "",
+              "sectionId": "s1",
+              "offsetY": 120,
+              "chatThreadId": "t1",
+              "at": 1796606774958
+            }
+          }
+        ]
+      },
+      "output": {
+        "device": "mac",
+        "deviceKind": "session",
+        "sourceDeviceKind": "desktop",
+        "notebookId": "nb1",
+        "sectionId": "s1",
+        "offsetY": 120,
+        "chatThreadId": "t1",
+        "at": 1796600310742
+      }
+    },
+    {
+      "name": "remote-18",
+      "input": {
+        "op": "remote",
+        "now": 1796612400000,
+        "me": "me",
+        "rows": [
+          {
+            "id": "pad-place2",
+            "notebookId": "nb1",
+            "deleted": false,
+            "data": {
+              "device": "pad",
+              "deviceKind": "ipad",
+              "sectionId": "s2",
+              "at": 1796585044809
+            }
+          },
+          {
+            "id": "phone-place1",
+            "notebookId": "",
+            "deleted": false,
+            "data": {
+              "device": "phone",
+              "deviceKind": "ipad",
+              "sectionId": "s2",
+              "at": 1796596541757
+            }
+          },
+          {
+            "id": "session-pad",
+            "notebookId": "nb1",
+            "deleted": true,
+            "data": {
+              "device": "pad",
+              "deviceKind": "session",
+              "sourceDeviceKind": "desktop",
+              "notebookId": "",
+              "sectionId": "s1",
+              "offsetY": 120,
+              "chatThreadId": "t1",
+              "at": 1796579999473
+            }
+          }
+        ]
+      },
+      "output": {
+        "device": "pad",
+        "deviceKind": "session",
+        "sourceDeviceKind": "ipad",
+        "notebookId": "nb1",
+        "sectionId": "s2",
+        "offsetY": 0,
+        "chatThreadId": null,
+        "at": 1796585044809
+      }
+    },
+    {
+      "name": "remote-19",
+      "input": {
+        "op": "remote",
+        "now": 1796612400000,
+        "me": "me",
+        "rows": [
+          {
+            "id": "chatping-pad",
+            "notebookId": "nb2",
+            "deleted": false,
+            "data": {
+              "device": "pad",
+              "deviceKind": "chat",
+              "chatThreadId": "t9",
+              "at": 1796566315321
+            }
+          },
+          {
+            "id": "me-place0",
+            "notebookId": "",
+            "deleted": false,
+            "data": {
+              "device": "me",
+              "deviceKind": "desktop",
+              "sectionId": "s2",
+              "offsetY": 40,
+              "at": 1796568905780
+            }
+          },
+          {
+            "id": "me-place1",
+            "notebookId": "nb1",
+            "deleted": false,
+            "data": {
+              "device": "me",
+              "deviceKind": "desktop",
+              "sectionId": null,
+              "offsetY": 40,
+              "at": 1796592759982
+            }
+          },
+          {
+            "id": "session-mac",
+            "notebookId": "nb1",
+            "deleted": false,
+            "data": {
+              "device": "mac",
+              "deviceKind": "session",
+              "sourceDeviceKind": "desktop",
+              "notebookId": "",
+              "sectionId": "s1",
+              "offsetY": 120,
+              "chatThreadId": "t1",
+              "at": 1796613830903
+            }
+          }
+        ]
+      },
+      "output": null
+    },
+    {
+      "name": "restore-0",
+      "input": {
+        "op": "restore",
+        "session": {
+          "device": "mac",
+          "deviceKind": "session",
+          "sourceDeviceKind": "desktop",
+          "notebookId": "nb1",
+          "sectionId": null,
+          "offsetY": 300,
+          "chatThreadId": null,
+          "lecture": null,
+          "selectedPassage": null,
+          "at": 1796612400000
+        },
+        "facts": {
+          "notebook": true,
+          "sections": [
+            "s2"
+          ],
+          "chat": true,
+          "lecture": true
+        }
+      },
+      "output": {
+        "restore": {
+          "notebookId": "nb1",
+          "sectionId": null,
+          "offsetY": 300,
+          "chatThreadId": null,
+          "lecture": null,
+          "passage": null,
+          "missing": []
+        },
+        "notice": null
+      }
+    },
+    {
+      "name": "restore-1",
+      "input": {
+        "op": "restore",
+        "session": {
+          "device": "mac",
+          "deviceKind": "session",
+          "sourceDeviceKind": "desktop",
+          "notebookId": "nb1",
+          "sectionId": null,
+          "offsetY": 300,
+          "chatThreadId": "t1",
+          "lecture": null,
+          "selectedPassage": {
+            "sectionId": "s9",
+            "ids": [
+              "a"
+            ],
+            "box": {
+              "minX": 0,
+              "minY": 0,
+              "maxX": 1,
+              "maxY": 1
+            }
+          },
+          "at": 1796612400000
+        },
+        "facts": {
+          "notebook": true,
+          "sections": [
+            "s1",
+            "s2"
+          ],
+          "chat": true,
+          "lecture": false
+        }
+      },
+      "output": {
+        "restore": {
+          "notebookId": "nb1",
+          "sectionId": null,
+          "offsetY": 300,
+          "chatThreadId": "t1",
+          "lecture": null,
+          "passage": null,
+          "missing": [
+            {
+              "part": "passage",
+              "reason": "the selected passage's page was deleted"
+            }
+          ]
+        },
+        "notice": "The selected passage's page was deleted. Restored: notebook, chat."
+      }
+    },
+    {
+      "name": "restore-2",
+      "input": {
+        "op": "restore",
+        "session": {
+          "device": "mac",
+          "deviceKind": "session",
+          "sourceDeviceKind": "desktop",
+          "notebookId": "nb1",
+          "sectionId": null,
+          "offsetY": 300,
+          "chatThreadId": "t1",
+          "lecture": {
+            "module": "m",
+            "id": "l1",
+            "t": 42
+          },
+          "selectedPassage": {
+            "sectionId": "s1",
+            "ids": [
+              "a"
+            ],
+            "box": {
+              "minX": 0,
+              "minY": 0,
+              "maxX": 1,
+              "maxY": 1
+            }
+          },
+          "at": 1796612400000
+        },
+        "facts": {
+          "notebook": true,
+          "sections": [],
+          "chat": true,
+          "lecture": false
+        }
+      },
+      "output": {
+        "restore": {
+          "notebookId": "nb1",
+          "sectionId": null,
+          "offsetY": 300,
+          "chatThreadId": "t1",
+          "lecture": null,
+          "passage": null,
+          "missing": [
+            {
+              "part": "lecture",
+              "reason": "the lecture recording isn't reachable from this device"
+            },
+            {
+              "part": "passage",
+              "reason": "the selected passage's page was deleted"
+            }
+          ]
+        },
+        "notice": "The lecture recording isn't reachable from this device. The selected passage's page was deleted. Restored: notebook, chat."
+      }
+    },
+    {
+      "name": "restore-3",
+      "input": {
+        "op": "restore",
+        "session": {
+          "device": "mac",
+          "deviceKind": "session",
+          "sourceDeviceKind": "desktop",
+          "notebookId": "nb1",
+          "sectionId": null,
+          "offsetY": 300,
+          "chatThreadId": null,
+          "lecture": null,
+          "selectedPassage": null,
+          "at": 1796612400000
+        },
+        "facts": {
+          "notebook": true,
+          "sections": [
+            "s2"
+          ],
+          "chat": false,
+          "lecture": false
+        }
+      },
+      "output": {
+        "restore": {
+          "notebookId": "nb1",
+          "sectionId": null,
+          "offsetY": 300,
+          "chatThreadId": null,
+          "lecture": null,
+          "passage": null,
+          "missing": []
+        },
+        "notice": null
+      }
+    },
+    {
+      "name": "restore-4",
+      "input": {
+        "op": "restore",
+        "session": {
+          "device": "mac",
+          "deviceKind": "session",
+          "sourceDeviceKind": "desktop",
+          "notebookId": "nb1",
+          "sectionId": null,
+          "offsetY": 300,
+          "chatThreadId": null,
+          "lecture": {
+            "module": "m",
+            "id": "l1",
+            "t": 42
+          },
+          "selectedPassage": null,
+          "at": 1796612400000
+        },
+        "facts": {
+          "notebook": true,
+          "sections": [],
+          "chat": true,
+          "lecture": true
+        }
+      },
+      "output": {
+        "restore": {
+          "notebookId": "nb1",
+          "sectionId": null,
+          "offsetY": 300,
+          "chatThreadId": null,
+          "lecture": {
+            "module": "m",
+            "id": "l1",
+            "t": 42
+          },
+          "passage": null,
+          "missing": []
+        },
+        "notice": null
+      }
+    },
+    {
+      "name": "restore-5",
+      "input": {
+        "op": "restore",
+        "session": {
+          "device": "mac",
+          "deviceKind": "session",
+          "sourceDeviceKind": "desktop",
+          "notebookId": "nb1",
+          "sectionId": null,
+          "offsetY": 300,
+          "chatThreadId": null,
+          "lecture": {
+            "module": "m",
+            "id": "l1",
+            "t": 42
+          },
+          "selectedPassage": null,
+          "at": 1796612400000
+        },
+        "facts": {
+          "notebook": true,
+          "sections": [
+            "s2"
+          ],
+          "chat": false,
+          "lecture": false
+        }
+      },
+      "output": {
+        "restore": {
+          "notebookId": "nb1",
+          "sectionId": null,
+          "offsetY": 300,
+          "chatThreadId": null,
+          "lecture": null,
+          "passage": null,
+          "missing": [
+            {
+              "part": "lecture",
+              "reason": "the lecture recording isn't reachable from this device"
+            }
+          ]
+        },
+        "notice": "The lecture recording isn't reachable from this device. Restored: notebook."
+      }
+    },
+    {
+      "name": "restore-6",
+      "input": {
+        "op": "restore",
+        "session": {
+          "device": "mac",
+          "deviceKind": "session",
+          "sourceDeviceKind": "desktop",
+          "notebookId": "nb1",
+          "sectionId": "s1",
+          "offsetY": 300,
+          "chatThreadId": null,
+          "lecture": null,
+          "selectedPassage": {
+            "sectionId": "s1",
+            "ids": [
+              "a"
+            ],
+            "box": {
+              "minX": 0,
+              "minY": 0,
+              "maxX": 1,
+              "maxY": 1
+            }
+          },
+          "at": 1796612400000
+        },
+        "facts": {
+          "notebook": true,
+          "sections": [
+            "s2"
+          ],
+          "chat": false,
+          "lecture": true
+        }
+      },
+      "output": {
+        "restore": {
+          "notebookId": "nb1",
+          "sectionId": "s2",
+          "offsetY": 0,
+          "chatThreadId": null,
+          "lecture": null,
+          "passage": null,
+          "missing": [
+            {
+              "part": "section",
+              "reason": "that page was deleted; opened at the first page"
+            },
+            {
+              "part": "passage",
+              "reason": "the selected passage's page was deleted"
+            }
+          ]
+        },
+        "notice": "That page was deleted; opened at the first page. The selected passage's page was deleted. Restored: notebook."
+      }
+    },
+    {
+      "name": "restore-7",
+      "input": {
+        "op": "restore",
+        "session": {
+          "device": "mac",
+          "deviceKind": "session",
+          "sourceDeviceKind": "desktop",
+          "notebookId": "nb1",
+          "sectionId": null,
+          "offsetY": 300,
+          "chatThreadId": null,
+          "lecture": {
+            "module": "m",
+            "id": "l1",
+            "t": 42
+          },
+          "selectedPassage": {
+            "sectionId": "s9",
+            "ids": [
+              "a"
+            ],
+            "box": {
+              "minX": 0,
+              "minY": 0,
+              "maxX": 1,
+              "maxY": 1
+            }
+          },
+          "at": 1796612400000
+        },
+        "facts": {
+          "notebook": true,
+          "sections": [],
+          "chat": true,
+          "lecture": false
+        }
+      },
+      "output": {
+        "restore": {
+          "notebookId": "nb1",
+          "sectionId": null,
+          "offsetY": 300,
+          "chatThreadId": null,
+          "lecture": null,
+          "passage": null,
+          "missing": [
+            {
+              "part": "lecture",
+              "reason": "the lecture recording isn't reachable from this device"
+            },
+            {
+              "part": "passage",
+              "reason": "the selected passage's page was deleted"
+            }
+          ]
+        },
+        "notice": "The lecture recording isn't reachable from this device. The selected passage's page was deleted. Restored: notebook."
+      }
+    },
+    {
+      "name": "restore-8",
+      "input": {
+        "op": "restore",
+        "session": {
+          "device": "mac",
+          "deviceKind": "session",
+          "sourceDeviceKind": "desktop",
+          "notebookId": "nb1",
+          "sectionId": "s9",
+          "offsetY": 300,
+          "chatThreadId": null,
+          "lecture": {
+            "module": "m",
+            "id": "l1",
+            "t": 42,
+            "title": "Week 3"
+          },
+          "selectedPassage": null,
+          "at": 1796612400000
+        },
+        "facts": {
+          "notebook": true,
+          "sections": [
+            "s2"
+          ],
+          "chat": true,
+          "lecture": false
+        }
+      },
+      "output": {
+        "restore": {
+          "notebookId": "nb1",
+          "sectionId": "s2",
+          "offsetY": 0,
+          "chatThreadId": null,
+          "lecture": null,
+          "passage": null,
+          "missing": [
+            {
+              "part": "section",
+              "reason": "that page was deleted; opened at the first page"
+            },
+            {
+              "part": "lecture",
+              "reason": "the lecture recording \"Week 3\" isn't reachable from this device"
+            }
+          ]
+        },
+        "notice": "That page was deleted; opened at the first page. The lecture recording \"Week 3\" isn't reachable from this device. Restored: notebook."
+      }
+    },
+    {
+      "name": "restore-9",
+      "input": {
+        "op": "restore",
+        "session": {
+          "device": "mac",
+          "deviceKind": "session",
+          "sourceDeviceKind": "desktop",
+          "notebookId": "nb1",
+          "sectionId": "s9",
+          "offsetY": 300,
+          "chatThreadId": null,
+          "lecture": {
+            "module": "m",
+            "id": "l1",
+            "t": 42,
+            "title": "Week 3"
+          },
+          "selectedPassage": {
+            "sectionId": "s9",
+            "ids": [
+              "a"
+            ],
+            "box": {
+              "minX": 0,
+              "minY": 0,
+              "maxX": 1,
+              "maxY": 1
+            }
+          },
+          "at": 1796612400000
+        },
+        "facts": {
+          "notebook": true,
+          "sections": [
+            "s2"
+          ],
+          "chat": true,
+          "lecture": false
+        }
+      },
+      "output": {
+        "restore": {
+          "notebookId": "nb1",
+          "sectionId": "s2",
+          "offsetY": 0,
+          "chatThreadId": null,
+          "lecture": null,
+          "passage": null,
+          "missing": [
+            {
+              "part": "section",
+              "reason": "that page was deleted; opened at the first page"
+            },
+            {
+              "part": "lecture",
+              "reason": "the lecture recording \"Week 3\" isn't reachable from this device"
+            },
+            {
+              "part": "passage",
+              "reason": "the selected passage's page was deleted"
+            }
+          ]
+        },
+        "notice": "That page was deleted; opened at the first page. The lecture recording \"Week 3\" isn't reachable from this device. The selected passage's page was deleted. Restored: notebook."
+      }
+    },
+    {
+      "name": "restore-10",
+      "input": {
+        "op": "restore",
+        "session": {
+          "device": "mac",
+          "deviceKind": "session",
+          "sourceDeviceKind": "desktop",
+          "notebookId": "nb1",
+          "sectionId": "s9",
+          "offsetY": 300,
+          "chatThreadId": "t1",
+          "lecture": null,
+          "selectedPassage": null,
+          "at": 1796612400000
+        },
+        "facts": {
+          "notebook": true,
+          "sections": [
+            "s1",
+            "s2"
+          ],
+          "chat": true,
+          "lecture": false
+        }
+      },
+      "output": {
+        "restore": {
+          "notebookId": "nb1",
+          "sectionId": "s1",
+          "offsetY": 0,
+          "chatThreadId": "t1",
+          "lecture": null,
+          "passage": null,
+          "missing": [
+            {
+              "part": "section",
+              "reason": "that page was deleted; opened at the first page"
+            }
+          ]
+        },
+        "notice": "That page was deleted; opened at the first page. Restored: notebook, chat."
+      }
+    },
+    {
+      "name": "restore-11",
+      "input": {
+        "op": "restore",
+        "session": {
+          "device": "mac",
+          "deviceKind": "session",
+          "sourceDeviceKind": "desktop",
+          "notebookId": "nb1",
+          "sectionId": "s1",
+          "offsetY": 300,
+          "chatThreadId": "t1",
+          "lecture": {
+            "module": "m",
+            "id": "l1",
+            "t": 42,
+            "title": "Week 3"
+          },
+          "selectedPassage": {
+            "sectionId": "s1",
+            "ids": [
+              "a"
+            ],
+            "box": {
+              "minX": 0,
+              "minY": 0,
+              "maxX": 1,
+              "maxY": 1
+            }
+          },
+          "at": 1796612400000
+        },
+        "facts": {
+          "notebook": true,
+          "sections": [
+            "s2"
+          ],
+          "chat": false,
+          "lecture": false
+        }
+      },
+      "output": {
+        "restore": {
+          "notebookId": "nb1",
+          "sectionId": "s2",
+          "offsetY": 0,
+          "chatThreadId": null,
+          "lecture": null,
+          "passage": null,
+          "missing": [
+            {
+              "part": "section",
+              "reason": "that page was deleted; opened at the first page"
+            },
+            {
+              "part": "chat",
+              "reason": "the chat isn't available here (deleted, or offline)"
+            },
+            {
+              "part": "lecture",
+              "reason": "the lecture recording \"Week 3\" isn't reachable from this device"
+            },
+            {
+              "part": "passage",
+              "reason": "the selected passage's page was deleted"
+            }
+          ]
+        },
+        "notice": "That page was deleted; opened at the first page. The chat isn't available here (deleted, or offline). The lecture recording \"Week 3\" isn't reachable from this device. The selected passage's page was deleted. Restored: notebook."
+      }
+    },
+    {
+      "name": "restore-12",
+      "input": {
+        "op": "restore",
+        "session": {
+          "device": "mac",
+          "deviceKind": "session",
+          "sourceDeviceKind": "desktop",
+          "notebookId": "nb1",
+          "sectionId": "s9",
+          "offsetY": 300,
+          "chatThreadId": "t1",
+          "lecture": {
+            "module": "m",
+            "id": "l1",
+            "t": 42,
+            "title": "Week 3"
+          },
+          "selectedPassage": null,
+          "at": 1796612400000
+        },
+        "facts": {
+          "notebook": true,
+          "sections": [
+            "s2"
+          ],
+          "chat": true,
+          "lecture": true
+        }
+      },
+      "output": {
+        "restore": {
+          "notebookId": "nb1",
+          "sectionId": "s2",
+          "offsetY": 0,
+          "chatThreadId": "t1",
+          "lecture": {
+            "module": "m",
+            "id": "l1",
+            "t": 42,
+            "title": "Week 3"
+          },
+          "passage": null,
+          "missing": [
+            {
+              "part": "section",
+              "reason": "that page was deleted; opened at the first page"
+            }
+          ]
+        },
+        "notice": "That page was deleted; opened at the first page. Restored: notebook, chat, lecture."
+      }
+    },
+    {
+      "name": "restore-13",
+      "input": {
+        "op": "restore",
+        "session": {
+          "device": "mac",
+          "deviceKind": "session",
+          "sourceDeviceKind": "desktop",
+          "notebookId": "nb1",
+          "sectionId": "s1",
+          "offsetY": 300,
+          "chatThreadId": "t1",
+          "lecture": null,
+          "selectedPassage": null,
+          "at": 1796612400000
+        },
+        "facts": {
+          "notebook": true,
+          "sections": [
+            "s2"
+          ],
+          "chat": false,
+          "lecture": true
+        }
+      },
+      "output": {
+        "restore": {
+          "notebookId": "nb1",
+          "sectionId": "s2",
+          "offsetY": 0,
+          "chatThreadId": null,
+          "lecture": null,
+          "passage": null,
+          "missing": [
+            {
+              "part": "section",
+              "reason": "that page was deleted; opened at the first page"
+            },
+            {
+              "part": "chat",
+              "reason": "the chat isn't available here (deleted, or offline)"
+            }
+          ]
+        },
+        "notice": "That page was deleted; opened at the first page. The chat isn't available here (deleted, or offline). Restored: notebook."
+      }
+    },
+    {
+      "name": "restore-14",
+      "input": {
+        "op": "restore",
+        "session": {
+          "device": "mac",
+          "deviceKind": "session",
+          "sourceDeviceKind": "desktop",
+          "notebookId": "nb1",
+          "sectionId": null,
+          "offsetY": 300,
+          "chatThreadId": null,
+          "lecture": {
+            "module": "m",
+            "id": "l1",
+            "t": 42,
+            "title": "Week 3"
+          },
+          "selectedPassage": {
+            "sectionId": "s9",
+            "ids": [
+              "a"
+            ],
+            "box": {
+              "minX": 0,
+              "minY": 0,
+              "maxX": 1,
+              "maxY": 1
+            }
+          },
+          "at": 1796612400000
+        },
+        "facts": {
+          "notebook": true,
+          "sections": [],
+          "chat": false,
+          "lecture": false
+        }
+      },
+      "output": {
+        "restore": {
+          "notebookId": "nb1",
+          "sectionId": null,
+          "offsetY": 300,
+          "chatThreadId": null,
+          "lecture": null,
+          "passage": null,
+          "missing": [
+            {
+              "part": "lecture",
+              "reason": "the lecture recording \"Week 3\" isn't reachable from this device"
+            },
+            {
+              "part": "passage",
+              "reason": "the selected passage's page was deleted"
+            }
+          ]
+        },
+        "notice": "The lecture recording \"Week 3\" isn't reachable from this device. The selected passage's page was deleted. Restored: notebook."
+      }
+    },
+    {
+      "name": "restore-15",
+      "input": {
+        "op": "restore",
+        "session": {
+          "device": "mac",
+          "deviceKind": "session",
+          "sourceDeviceKind": "desktop",
+          "notebookId": "nb1",
+          "sectionId": "s9",
+          "offsetY": 300,
+          "chatThreadId": null,
+          "lecture": null,
+          "selectedPassage": null,
+          "at": 1796612400000
+        },
+        "facts": {
+          "notebook": true,
+          "sections": [
+            "s1",
+            "s2"
+          ],
+          "chat": true,
+          "lecture": false
+        }
+      },
+      "output": {
+        "restore": {
+          "notebookId": "nb1",
+          "sectionId": "s1",
+          "offsetY": 0,
+          "chatThreadId": null,
+          "lecture": null,
+          "passage": null,
+          "missing": [
+            {
+              "part": "section",
+              "reason": "that page was deleted; opened at the first page"
+            }
+          ]
+        },
+        "notice": "That page was deleted; opened at the first page. Restored: notebook."
+      }
+    },
+    {
+      "name": "attempt-0",
+      "input": {
+        "op": "attempt",
+        "check": {
+          "id": "fu-g1-0",
+          "gapId": "g1",
+          "gapText": "sign error",
+          "correctedAt": 1796180400000,
+          "dueAt": 1796612400000,
+          "intervalDays": 14,
+          "status": "ready",
+          "attempts": []
+        },
+        "attempt": {
+          "at": 1796612400000,
+          "hintsUsed": 0,
+          "revealedBeforeSubmit": false,
+          "solved": false
+        }
+      },
+      "output": {
+        "check": {
+          "id": "fu-g1-0",
+          "gapId": "g1",
+          "gapText": "sign error",
+          "correctedAt": 1796180400000,
+          "dueAt": 1796612400000,
+          "intervalDays": 14,
+          "status": "failed",
+          "attempts": [
+            {
+              "at": 1796612400000,
+              "independent": true,
+              "hintsUsed": 0,
+              "revealedBeforeSubmit": false,
+              "outcome": "failed"
+            }
+          ]
+        },
+        "next": null,
+        "reopen": true
+      }
+    },
+    {
+      "name": "attempt-1",
+      "input": {
+        "op": "attempt",
+        "check": {
+          "id": "fu-g1-1",
+          "gapId": "g1",
+          "gapText": "sign error",
+          "correctedAt": 1796180400000,
+          "dueAt": 1796612400000,
+          "intervalDays": 3,
+          "status": "ready",
+          "attempts": []
+        },
+        "attempt": {
+          "at": 1796612400001,
+          "hintsUsed": 0,
+          "revealedBeforeSubmit": true,
+          "solved": false
+        }
+      },
+      "output": {
+        "check": {
+          "id": "fu-g1-1",
+          "gapId": "g1",
+          "gapText": "sign error",
+          "correctedAt": 1796180400000,
+          "dueAt": 1796612400000,
+          "intervalDays": 3,
+          "status": "failed",
+          "attempts": [
+            {
+              "at": 1796612400001,
+              "independent": false,
+              "hintsUsed": 0,
+              "revealedBeforeSubmit": true,
+              "outcome": "failed"
+            }
+          ]
+        },
+        "next": null,
+        "reopen": true
+      }
+    },
+    {
+      "name": "attempt-2",
+      "input": {
+        "op": "attempt",
+        "check": {
+          "id": "fu-g1-2",
+          "gapId": "g1",
+          "gapText": "sign error",
+          "correctedAt": 1796180400000,
+          "dueAt": 1796612400000,
+          "intervalDays": 14,
+          "status": "ready",
+          "attempts": []
+        },
+        "attempt": {
+          "at": 1796612400002,
+          "hintsUsed": 2,
+          "revealedBeforeSubmit": false,
+          "solved": true
+        }
+      },
+      "output": {
+        "check": {
+          "id": "fu-g1-2",
+          "gapId": "g1",
+          "gapText": "sign error",
+          "correctedAt": 1796180400000,
+          "dueAt": 1796612400000,
+          "intervalDays": 14,
+          "status": "assisted",
+          "attempts": [
+            {
+              "at": 1796612400002,
+              "independent": false,
+              "hintsUsed": 2,
+              "revealedBeforeSubmit": false,
+              "outcome": "assisted"
+            }
+          ]
+        },
+        "next": {
+          "id": "fu-g1-2-1796612400002",
+          "gapId": "g1",
+          "gapText": "sign error",
+          "correctedAt": 1796180400000,
+          "dueAt": 1796871600002,
+          "intervalDays": 3,
+          "status": "scheduled",
+          "attempts": []
+        },
+        "reopen": false
+      }
+    },
+    {
+      "name": "attempt-3",
+      "input": {
+        "op": "attempt",
+        "check": {
+          "id": "fu-g1-3",
+          "gapId": "g1",
+          "gapText": "sign error",
+          "correctedAt": 1796180400000,
+          "dueAt": 1796612400000,
+          "intervalDays": 3,
+          "status": "ready",
+          "attempts": []
+        },
+        "attempt": {
+          "at": 1796612400003,
+          "hintsUsed": 0,
+          "revealedBeforeSubmit": true,
+          "solved": true
+        }
+      },
+      "output": {
+        "check": {
+          "id": "fu-g1-3",
+          "gapId": "g1",
+          "gapText": "sign error",
+          "correctedAt": 1796180400000,
+          "dueAt": 1796612400000,
+          "intervalDays": 3,
+          "status": "assisted",
+          "attempts": [
+            {
+              "at": 1796612400003,
+              "independent": false,
+              "hintsUsed": 0,
+              "revealedBeforeSubmit": true,
+              "outcome": "assisted"
+            }
+          ]
+        },
+        "next": {
+          "id": "fu-g1-3-1796612400003",
+          "gapId": "g1",
+          "gapText": "sign error",
+          "correctedAt": 1796180400000,
+          "dueAt": 1796871600003,
+          "intervalDays": 3,
+          "status": "scheduled",
+          "attempts": []
+        },
+        "reopen": false
+      }
+    },
+    {
+      "name": "attempt-4",
+      "input": {
+        "op": "attempt",
+        "check": {
+          "id": "fu-g1-4",
+          "gapId": "g1",
+          "gapText": "sign error",
+          "correctedAt": 1796180400000,
+          "dueAt": 1796612400000,
+          "intervalDays": 14,
+          "status": "ready",
+          "attempts": []
+        },
+        "attempt": {
+          "at": 1796612400004,
+          "hintsUsed": 0,
+          "revealedBeforeSubmit": false,
+          "solved": false
+        }
+      },
+      "output": {
+        "check": {
+          "id": "fu-g1-4",
+          "gapId": "g1",
+          "gapText": "sign error",
+          "correctedAt": 1796180400000,
+          "dueAt": 1796612400000,
+          "intervalDays": 14,
+          "status": "failed",
+          "attempts": [
+            {
+              "at": 1796612400004,
+              "independent": true,
+              "hintsUsed": 0,
+              "revealedBeforeSubmit": false,
+              "outcome": "failed"
+            }
+          ]
+        },
+        "next": null,
+        "reopen": true
+      }
+    },
+    {
+      "name": "attempt-5",
+      "input": {
+        "op": "attempt",
+        "check": {
+          "id": "fu-g1-5",
+          "gapId": "g1",
+          "gapText": "sign error",
+          "correctedAt": 1796180400000,
+          "dueAt": 1796612400000,
+          "intervalDays": 3,
+          "status": "ready",
+          "attempts": []
+        },
+        "attempt": {
+          "at": 1796612400005,
+          "hintsUsed": 2,
+          "revealedBeforeSubmit": false,
+          "solved": false
+        }
+      },
+      "output": {
+        "check": {
+          "id": "fu-g1-5",
+          "gapId": "g1",
+          "gapText": "sign error",
+          "correctedAt": 1796180400000,
+          "dueAt": 1796612400000,
+          "intervalDays": 3,
+          "status": "failed",
+          "attempts": [
+            {
+              "at": 1796612400005,
+              "independent": false,
+              "hintsUsed": 2,
+              "revealedBeforeSubmit": false,
+              "outcome": "failed"
+            }
+          ]
+        },
+        "next": null,
+        "reopen": true
+      }
+    },
+    {
+      "name": "attempt-6",
+      "input": {
+        "op": "attempt",
+        "check": {
+          "id": "fu-g1-6",
+          "gapId": "g1",
+          "gapText": "sign error",
+          "correctedAt": 1796180400000,
+          "dueAt": 1796612400000,
+          "intervalDays": 3,
+          "status": "ready",
+          "attempts": []
+        },
+        "attempt": {
+          "at": 1796612400006,
+          "hintsUsed": 2,
+          "revealedBeforeSubmit": false,
+          "solved": false
+        }
+      },
+      "output": {
+        "check": {
+          "id": "fu-g1-6",
+          "gapId": "g1",
+          "gapText": "sign error",
+          "correctedAt": 1796180400000,
+          "dueAt": 1796612400000,
+          "intervalDays": 3,
+          "status": "failed",
+          "attempts": [
+            {
+              "at": 1796612400006,
+              "independent": false,
+              "hintsUsed": 2,
+              "revealedBeforeSubmit": false,
+              "outcome": "failed"
+            }
+          ]
+        },
+        "next": null,
+        "reopen": true
+      }
+    },
+    {
+      "name": "attempt-7",
+      "input": {
+        "op": "attempt",
+        "check": {
+          "id": "fu-g1-7",
+          "gapId": "g1",
+          "gapText": "sign error",
+          "correctedAt": 1796180400000,
+          "dueAt": 1796612400000,
+          "intervalDays": 3,
+          "status": "ready",
+          "attempts": []
+        },
+        "attempt": {
+          "at": 1796612400007,
+          "hintsUsed": 0,
+          "revealedBeforeSubmit": true,
+          "solved": true
+        }
+      },
+      "output": {
+        "check": {
+          "id": "fu-g1-7",
+          "gapId": "g1",
+          "gapText": "sign error",
+          "correctedAt": 1796180400000,
+          "dueAt": 1796612400000,
+          "intervalDays": 3,
+          "status": "assisted",
+          "attempts": [
+            {
+              "at": 1796612400007,
+              "independent": false,
+              "hintsUsed": 0,
+              "revealedBeforeSubmit": true,
+              "outcome": "assisted"
+            }
+          ]
+        },
+        "next": {
+          "id": "fu-g1-7-1796612400007",
+          "gapId": "g1",
+          "gapText": "sign error",
+          "correctedAt": 1796180400000,
+          "dueAt": 1796871600007,
+          "intervalDays": 3,
+          "status": "scheduled",
+          "attempts": []
+        },
+        "reopen": false
+      }
+    },
+    {
+      "name": "attempt-8",
+      "input": {
+        "op": "attempt",
+        "check": {
+          "id": "fu-g1-8",
+          "gapId": "g1",
+          "gapText": "sign error",
+          "correctedAt": 1796180400000,
+          "dueAt": 1796612400000,
+          "intervalDays": 3,
+          "status": "ready",
+          "attempts": []
+        },
+        "attempt": {
+          "at": 1796612400008,
+          "hintsUsed": 0,
+          "revealedBeforeSubmit": false,
+          "solved": true
+        }
+      },
+      "output": {
+        "check": {
+          "id": "fu-g1-8",
+          "gapId": "g1",
+          "gapText": "sign error",
+          "correctedAt": 1796180400000,
+          "dueAt": 1796612400000,
+          "intervalDays": 3,
+          "status": "passed",
+          "attempts": [
+            {
+              "at": 1796612400008,
+              "independent": true,
+              "hintsUsed": 0,
+              "revealedBeforeSubmit": false,
+              "outcome": "passed"
+            }
+          ]
+        },
+        "next": {
+          "id": "fu-g1-8-1796612400008",
+          "gapId": "g1",
+          "gapText": "sign error",
+          "correctedAt": 1796180400000,
+          "dueAt": 1797822000008,
+          "intervalDays": 14,
+          "status": "scheduled",
+          "attempts": []
+        },
+        "reopen": false
+      }
+    },
+    {
+      "name": "attempt-9",
+      "input": {
+        "op": "attempt",
+        "check": {
+          "id": "fu-g1-9",
+          "gapId": "g1",
+          "gapText": "sign error",
+          "correctedAt": 1796180400000,
+          "dueAt": 1796612400000,
+          "intervalDays": 14,
+          "status": "ready",
+          "attempts": []
+        },
+        "attempt": {
+          "at": 1796612400009,
+          "hintsUsed": 0,
+          "revealedBeforeSubmit": false,
+          "solved": true,
+          "note": "close"
+        }
+      },
+      "output": {
+        "check": {
+          "id": "fu-g1-9",
+          "gapId": "g1",
+          "gapText": "sign error",
+          "correctedAt": 1796180400000,
+          "dueAt": 1796612400000,
+          "intervalDays": 14,
+          "status": "passed",
+          "attempts": [
+            {
+              "at": 1796612400009,
+              "independent": true,
+              "hintsUsed": 0,
+              "revealedBeforeSubmit": false,
+              "outcome": "passed",
+              "note": "close"
+            }
+          ]
+        },
+        "next": null,
+        "reopen": false
+      }
+    },
+    {
+      "name": "attempt-10",
+      "input": {
+        "op": "attempt",
+        "check": {
+          "id": "fu-g1-10",
+          "gapId": "g1",
+          "gapText": "sign error",
+          "correctedAt": 1796180400000,
+          "dueAt": 1796612400000,
+          "intervalDays": 14,
+          "status": "ready",
+          "attempts": []
+        },
+        "attempt": {
+          "at": 1796612400010,
+          "hintsUsed": 1,
+          "revealedBeforeSubmit": false,
+          "solved": false,
+          "note": "close"
+        }
+      },
+      "output": {
+        "check": {
+          "id": "fu-g1-10",
+          "gapId": "g1",
+          "gapText": "sign error",
+          "correctedAt": 1796180400000,
+          "dueAt": 1796612400000,
+          "intervalDays": 14,
+          "status": "failed",
+          "attempts": [
+            {
+              "at": 1796612400010,
+              "independent": false,
+              "hintsUsed": 1,
+              "revealedBeforeSubmit": false,
+              "outcome": "failed",
+              "note": "close"
+            }
+          ]
+        },
+        "next": null,
+        "reopen": true
+      }
+    },
+    {
+      "name": "attempt-11",
+      "input": {
+        "op": "attempt",
+        "check": {
+          "id": "fu-g1-11",
+          "gapId": "g1",
+          "gapText": "sign error",
+          "correctedAt": 1796180400000,
+          "dueAt": 1796612400000,
+          "intervalDays": 14,
+          "status": "ready",
+          "attempts": []
+        },
+        "attempt": {
+          "at": 1796612400011,
+          "hintsUsed": 2,
+          "revealedBeforeSubmit": false,
+          "solved": true
+        }
+      },
+      "output": {
+        "check": {
+          "id": "fu-g1-11",
+          "gapId": "g1",
+          "gapText": "sign error",
+          "correctedAt": 1796180400000,
+          "dueAt": 1796612400000,
+          "intervalDays": 14,
+          "status": "assisted",
+          "attempts": [
+            {
+              "at": 1796612400011,
+              "independent": false,
+              "hintsUsed": 2,
+              "revealedBeforeSubmit": false,
+              "outcome": "assisted"
+            }
+          ]
+        },
+        "next": {
+          "id": "fu-g1-11-1796612400011",
+          "gapId": "g1",
+          "gapText": "sign error",
+          "correctedAt": 1796180400000,
+          "dueAt": 1796871600011,
+          "intervalDays": 3,
+          "status": "scheduled",
+          "attempts": []
+        },
+        "reopen": false
+      }
+    }
+  ]
+}

@@ -33,7 +33,7 @@ final class ShellResizeTests: XCTestCase {
         add("pad", .presence, notebook: "n1", ["device": .string("pad"), "deviceKind": .string("ipad"), "at": .number(1)])
         try db.save(rows)
         app = MacAppModel(store: MacStore(database: db, transport: StubTransport()), webController: WebController())
-        for _ in 0..<300 where app.library.snapshot.folders.count < 14 || app.library.ipadNotebookId == nil || !app.today.loaded {
+        for _ in 0..<300 where app.library.snapshot.folders.count < 14 || app.library.ipadNotebookId == nil {
             try await Task.sleep(for: .milliseconds(10))
         }
 

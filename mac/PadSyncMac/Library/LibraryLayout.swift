@@ -10,19 +10,14 @@ enum LibraryGridMetrics {
     /// The margin of every course page, and of the tabs and title above it.
     static func courseInset(_ width: CGFloat) -> CGFloat { width > 960 ? 32 : 14 }
 
-    static func columns(width: CGFloat, count: Int, inFolder: Bool = false) -> Int {
-        let available = min(maxWidth, max(200, width - 64))
-        let limit = inFolder || (count > 0 && count <= 4 && count != 3) ? 2 : 3
-        return min(limit, max(1, Int((available + 22) / 306)))
-    }
-
-    static func courseColumns(_ inner: CGFloat) -> Int { min(3, max(1, Int((inner + 23) / (284 + 23)))) }
+    /// How many cards fit side by side in a page's content width. Courses, folders and notebooks all use it, so
+    /// the gallery is one grid however many of each there are.
+    static func columns(_ inner: CGFloat) -> Int { min(3, max(1, Int((inner + 23) / (284 + 23)))) }
 
     /// How the gallery lays out its courses, folders and notebooks, for the arrow keys.
-    static func sections(width: CGFloat, counts: [Int], inset: CGFloat, inFolder: Bool) -> [(count: Int, columns: Int)] {
-        [(counts[0], courseColumns(min(maxWidth, max(200, width - inset * 2)))),
-         (counts[1], columns(width: width, count: max(3, counts[1]))),
-         (counts[2], columns(width: width, count: counts[2], inFolder: inFolder))]
+    static func sections(width: CGFloat, counts: [Int], inset: CGFloat) -> [(count: Int, columns: Int)] {
+        let columns = columns(min(maxWidth, max(200, width - inset * 2)))
+        return counts.map { ($0, columns) }
     }
 
     enum Arrow { case left, right, up, down }
@@ -56,8 +51,11 @@ enum LibraryGridMetrics {
         return index
     }
 
+    /// Height over width of a card's preview: 4:3, the shape of a lecture slide, so it shows whole.
+    static let thumbnailShape: CGFloat = 0.75
+
     static func thumbnail(_ width: CGFloat) -> CGFloat {
-        min(240, (width * 0.52).rounded())
+        min(330, (width * thumbnailShape).rounded())
     }
 
     static func daysRemaining(deletedAt: Int64, now: Int64) -> Int {
@@ -132,17 +130,5 @@ struct LibraryPersonalization: Codable, Equatable {
     static func previewID(order: [String], selection: Set<String>, anchor: String?) -> String? {
         if let anchor, selection.contains(anchor), order.contains(anchor) { return anchor }
         return order.first(where: selection.contains) ?? order.first
-    }
-
-    static func splitSearch(_ matches: [LibraryNotebook], in folder: String, folders: [String: LibraryFolder])
-        -> (local: [LibraryNotebook], elsewhere: [LibraryNotebook]) {
-        guard !folder.isEmpty else { return (matches, []) }
-        var local: [LibraryNotebook] = [], other: [LibraryNotebook] = []
-        for book in matches {
-            let parent = Library.folderOf(book.folderId, folders: folders)
-            if Library.isWithin(parent, folder, folders: folders) { local.append(book) }
-            else { other.append(book) }
-        }
-        return (local, other)
     }
 }

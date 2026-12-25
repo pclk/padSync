@@ -3,22 +3,20 @@ import PadModel
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Gallery and List share the virtualized AppKit document. Preview and search use
-/// the same selection, ordering, commands and dialogs as the document.
+/// Gallery and List share the virtualized AppKit document. Preview uses the same
+/// selection, ordering, commands and dialogs as the document. ⌘K finds things.
 struct MacLibraryView: View {
     enum Mode { case library, books, archive, deleted }
 
     @Bindable var app: MacAppModel
     let mode: Mode
 
-    @State private var query = ""
     @AppStorage("padsync.library.sort") private var sortRaw = LibrarySort.recent.rawValue
     @AppStorage("padsync.library.view") private var defaultView = "grid"
     @State private var recentOnly = false
     @State private var previewExpanded = false
     @State private var createdID: String?
     @State private var createdIn = ""
-    @State private var todayOpen = false
     @State private var deletedQuery = ""
     @State private var deletedID: String?
     @State private var soonestFirst = true
@@ -31,7 +29,7 @@ struct MacLibraryView: View {
             previewExpanded = false
         }
     }
-    private var inPreview: Bool { searching || view == "preview" }
+    private var inPreview: Bool { view == "preview" }
     /// Where a ⇧ range starts, and the item it (or the keyboard) reached last.
     @State private var anchor: String?
     @State private var lead: String?
@@ -39,6 +37,9 @@ struct MacLibraryView: View {
     /// An item to select once its folder shows.
     @State private var showing: String?
     @State private var cut: [String]?
+    /// The selection's actions show. They wait out a double-click, which opens the item: a bar appearing under
+    /// the pointer would take its second click.
+    @State private var showsSelection = false
     @State private var dropTarget: String?
     @State private var fileDrop = false
     @State private var width: CGFloat = 1100
@@ -49,7 +50,6 @@ struct MacLibraryView: View {
     private struct Place: Equatable {
         var folder: String
         var recent = false
-        var query = ""
     }
 
     private var model: MacLibraryModel { app.library }
@@ -66,11 +66,10 @@ struct MacLibraryView: View {
     private var receipt: PaletteReceipt? { app.palette.done ? nil : app.receipt }
     private var isPlainFolder: Bool { !current.isEmpty && model.snapshot.folderMap[current]?.courseCode == nil }
     /// The open course, on its Overview.
-    private var course: LibraryFolder? { searching ? nil : model.snapshot.folderMap[current].flatMap { $0.courseCode == nil ? nil : $0 } }
+    private var course: LibraryFolder? { model.snapshot.folderMap[current].flatMap { $0.courseCode == nil ? nil : $0 } }
     private var inset: CGFloat { course == nil ? 32 : LibraryGridMetrics.courseInset(width) }
     private var sort: LibrarySort { LibrarySort(rawValue: sortRaw) ?? .recent }
-    private var searching: Bool { !query.trimmingCharacters(in: .whitespaces).isEmpty }
-    private var place: Place { Place(folder: current, recent: recentOnly, query: query) }
+    private var place: Place { Place(folder: current, recent: recentOnly) }
     private var now: Int64 { Int64(Date.now.timeIntervalSince1970 * 1000) }
 
     var body: some View {
@@ -89,7 +88,6 @@ struct MacLibraryView: View {
             if new.folder != old.folder {
                 if new.folder != createdIn { createdID = nil }
                 recentOnly = false
-                query = ""
             }
             if let id = showing { showing = nil; land(on: id) }
             else if new.folder == old.folder { clearSelection() }
@@ -99,7 +97,6 @@ struct MacLibraryView: View {
         .onAppear { focusItems() }
         .onChange(of: app.libraryHomeRequest) { _, _ in
             recentOnly = false
-            query = ""
             previewExpanded = false
             clearSelection()
         }
@@ -121,16 +118,16 @@ struct MacLibraryView: View {
     // MARK: - Library
 
     private var libraryBody: some View {
-        let isRecent = recentOnly && current.isEmpty && !searching
-        let folders = searching || isRecent ? [] : model.folders(in: current)
+        let isRecent = recentOnly && current.isEmpty
+        let folders = isRecent ? [] : model.folders(in: current)
         let courses = folders.filter { $0.courseCode != nil }
         let plain = folders.filter { $0.courseCode == nil }
         let notebooks = isRecent ? model.continueNotebooks(limit: model.snapshot.nonShelfCount)
-            : model.notebooks(in: current, query: query.trimmingCharacters(in: .whitespaces), sort: sort)
-        let created = !searching && view == "grid" && !current.isEmpty ? notebooks.first { $0.id == createdID } : nil
+            : model.notebooks(in: current, sort: sort)
+        let created = view == "grid" && !current.isEmpty ? notebooks.first { $0.id == createdID } : nil
         let order = courses.map(\.id) + plain.map(\.id) + notebooks.filter { $0.id != created?.id }.map(\.id)
         let nothingAtAll = model.snapshot.loaded && model.snapshot.nonShelfCount == 0 && model.snapshot.folders.isEmpty
-        let home = current.isEmpty && !searching && !isRecent
+        let home = current.isEmpty && !isRecent
         let showEmpty = !model.snapshot.loaded || nothingAtAll || (order.isEmpty && created == nil && !(home && model.snapshot.nonShelfCount > 0))
         let pinned = home && view == "grid" ? model.presentation.pins.compactMap { model.snapshot.notebookMap[$0] }.filter { !$0.onShelf && !model.isArchived($0) } : []
 
@@ -145,20 +142,18 @@ struct MacLibraryView: View {
                 name: f.name,
                 courseCode: f.courseCode,
                 meta: metaText,
-                location: searching ? model.location(.folder(f)) : nil,
                 activity: activity
             )
         }
         let plainItems = plain.map { f in
             let n = model.inside(f.id)
-            let metaText = (searching ? "In \(model.location(.folder(f))) · " : "") + plural(n, "item")
+            let metaText = plural(n, "item")
             let activity = app.sources.runningJob(courseId: f.id).map(activityText)
             return LibraryGridSnapshot.FolderItem(
                 id: f.id,
                 name: f.name,
                 courseCode: f.courseCode,
                 meta: metaText,
-                location: searching ? model.location(.folder(f)) : nil,
                 activity: activity
             )
         }
@@ -170,7 +165,6 @@ struct MacLibraryView: View {
                 id: nb.id,
                 title: nb.title,
                 meta: metaText,
-                location: searching ? model.location(.notebook(nb)) : nil,
                 stamp: stamp(nb),
                 isBook: nb.reading != nil,
                 cover: model.presentation.cover(for: nb.id, blank: model.snapshot.blankNotebooks.contains(nb.id)),
@@ -185,9 +179,8 @@ struct MacLibraryView: View {
             notebooks: notebookItems,
             order: order,
             isListView: view == "list",
-            searching: searching,
             showEmptyState: showEmpty,
-            showEmptyFolderNote: !showEmpty && notebooks.isEmpty && !searching && !current.isEmpty,
+            showEmptyFolderNote: !showEmpty && notebooks.isEmpty && !current.isEmpty,
             showShelf: !pinned.isEmpty,
             countsText: "Name",
             selectedCount: selInOrder.count,
@@ -237,7 +230,7 @@ struct MacLibraryView: View {
         )
 
         let headerView = VStack(alignment: .leading, spacing: 0) {
-            if !nothingAtAll && !searching && course == nil && (!home || view == "list") { sectionTitle(order: order) }
+            if !nothingAtAll && course == nil && (!home || view == "list") { sectionTitle(order: order) }
             if home && !nothingAtAll && view == "grid" { highlights(order: order) }
             if let created { newNotebookSummary(created) }
             else if !current.isEmpty { banners }
@@ -253,13 +246,6 @@ struct MacLibraryView: View {
                 PadSkeletonRows().frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 24)
             } else if nothingAtAll {
                 firstNotebookCard
-            } else if searching {
-                // Names the query and where it looked (L-017), with one way out (L-154: the query stays selected to edit).
-                PadEmpty(icon: "magnifyingglass", title: "No notebooks match “\(query.trimmingCharacters(in: .whitespaces))”",
-                         message: current.isEmpty ? "Searched your whole library on this Mac." : "Searched this folder, then your whole library.") {
-                    Button("Clear search") { query = "" }.buttonStyle(.padSecondary)
-                }
-                .padding(.top, 24)
             } else if let course = model.snapshot.folderMap[current], course.courseCode != nil, model.inside(current) == 0 {
                 // A new course's welcome (M-067): its files, or a first notebook.
                 LibraryFolderIcon(code: course.courseCode).frame(width: 148, height: 122).padding(.top, 58)
@@ -278,7 +264,7 @@ struct MacLibraryView: View {
         }
 
         return VStack(spacing: 0) {
-            navigationBar(first: order.first)
+            navigationBar
             if let course {
                 CourseHeader(app: app, course: course, width: width) { sortMenu }.padding(.horizontal, inset)
                 CoursePracticeMenu(course: course.id, database: app.store.database, sync: app.store.sync)
@@ -287,7 +273,7 @@ struct MacLibraryView: View {
             if let error {
                 PadInlineError(message: error, fixTitle: "Dismiss") { self.error = nil }.padding(.horizontal, inset)
             }
-            if !searching, let gone = model.breadcrumb(for: current).first(where: { $0.archivedAt != nil }) {
+            if let gone = model.breadcrumb(for: current).first(where: { $0.archivedAt != nil }) {
                 HStack(spacing: 8) {
                     Label("“\(gone.name)” is archived", systemImage: "archivebox").lineLimit(1)
                     Spacer()
@@ -321,7 +307,11 @@ struct MacLibraryView: View {
             .onCommand(#selector(NSText.selectAll(_:)), perform: order.isEmpty ? nil : { selected = Set(order) })
             .onCommand(#selector(NSText.cut(_:)), perform: selInOrder.isEmpty ? nil : { cut = selInOrder; clearSelection() })
             .onCommand(#selector(NSText.paste(_:)), perform: cut == nil ? nil : { paste() })
-            if !showEmpty || cut != nil || receipt != nil { footer(selInOrder, folders: folders.count, notebooks: notebooks.count) }
+            if showsSelection && !selInOrder.isEmpty || cut != nil || receipt != nil { footer(selInOrder) }
+        }
+        .task(id: selInOrder.isEmpty) {
+            if !selInOrder.isEmpty { try? await Task.sleep(for: .seconds(NSEvent.doubleClickInterval)) }
+            if !Task.isCancelled { showsSelection = !selInOrder.isEmpty }
         }
         .overlay {
             if fileDrop {
@@ -336,40 +326,17 @@ struct MacLibraryView: View {
 
     // MARK: Header
 
-    private func navigationBar(first: String?) -> some View {
+    private var navigationBar: some View {
         let path = model.breadcrumb(for: current)
         let folder = path.last
         let compact = LibraryGridMetrics.compactBar(width)
         return LibraryBar(app: app, compact: compact, path: path, root: current.isEmpty, recent: recentOnly) { id, name in
             Button(name) {
-                if id.isEmpty { recentOnly = false; query = "" }
+                if id.isEmpty { recentOnly = false }
                 app.currentFolderId = id
             }.buttonStyle(CrumbStyle(drop: dropTarget == id)).modifier(destination(id))
         } actions: {
-            if current.isEmpty && !searching && (app.today.remote != nil || !app.today.activities.isEmpty) {
-                Button { todayOpen = true } label: { Image(systemName: "sun.max") }
-                    .buttonStyle(.padIcon(size: 28)).help("Today and handoff")
-                    .popover(isPresented: $todayOpen) {
-                        VStack(spacing: 12) {
-                            ResumeBanner(today: app.today, title: { model.snapshot.notebookMap[$0]?.title }) {
-                                todayOpen = false
-                                app.resumeSession()
-                            }
-                            DailySessionCard(today: app.today) { activity in
-                                todayOpen = false
-                                if activity.kind == "onboarding", activity.route == "/" { dialog = .newCourse(under: "") }
-                                else { app.navigate(to: activity.route) }
-                            }
-                        }.frame(width: 440).padding(12)
-                    }
-            }
-            if !searching {
-                LibraryModePicker(mode: Binding(get: { view }, set: { view = $0 }), compact: compact)
-            }
-            LibrarySearch(prompt: "Search " + (folder?.courseCode ?? folder?.name ?? "Library"), text: $query,
-                          submit: { if searching, let found = first, let item = model.item(found) { open(item) } },
-                          down: { if let first { land(on: first) } })
-                .frame(width: compact ? 161 : 194)
+            LibraryModePicker(mode: Binding(get: { view }, set: { view = $0 }), compact: compact)
             Divider().frame(height: 21)
             HStack(spacing: 4) {
                 Button { pickAndImport(into: current, asBook: false) } label: {
@@ -428,6 +395,9 @@ struct MacLibraryView: View {
                 .keyboardShortcut("n", modifiers: .command).hidden()
             Button("New folder") { dialog = .folderName(under: current, group: nil) }
                 .keyboardShortcut("n", modifiers: [.command, .shift]).hidden()
+            // The Library has no search field of its own: ⌘F finds with ⌘K.
+            Button("Search") { app.paletteOpen = true }
+                .keyboardShortcut("f", modifiers: .command).hidden()
         }
     }
 
@@ -553,7 +523,6 @@ struct MacLibraryView: View {
         if place == Place(folder: folder) { land(on: id); return }
         showing = id
         recentOnly = false
-        query = ""
         app.currentFolderId = folder
     }
 
@@ -586,7 +555,6 @@ struct MacLibraryView: View {
             if dialog != nil { return .ignored }
             if previewExpanded { previewExpanded = false; return .handled }
             if !sel.isEmpty { clearSelection(); return .handled }
-            if searching { query = ""; return .handled }
             if recentOnly { recentOnly = false; return .handled }
             if cut != nil { cut = nil; return .handled }
             return .ignored
@@ -617,7 +585,7 @@ struct MacLibraryView: View {
             let from = at.flatMap { order.firstIndex(of: $0) }
             let step: LibraryGridMetrics.Arrow = press.key == .leftArrow ? .left : press.key == .rightArrow ? .right : press.key == .upArrow ? .up : .down
             let grid = view == "list" || inPreview ? [(order.count, 1)]
-                : LibraryGridMetrics.sections(width: width, counts: sections, inset: inset, inFolder: isPlainFolder)
+                : LibraryGridMetrics.sections(width: width, counts: sections, inset: inset)
             let id = order[from.map { LibraryGridMetrics.step(from: $0, step, in: grid) } ?? 0]
             if press.modifiers.contains(.shift), let from {
                 if anchor.map(order.contains) != true { anchor = order[from] }
@@ -747,9 +715,9 @@ struct MacLibraryView: View {
 
     // MARK: - Bars and dialogs
 
-    /// The page's last line: how much is here, or what to do with the selection. It has room of its own, so it
-    /// never covers a card's ⋯, and it is always there, so nothing moves when you select.
-    private func footer(_ sel: [String], folders: Int, notebooks: Int) -> some View {
+    /// What was just done, what is waiting to be pasted, or what to do with the selection. It shows only when it
+    /// has one of these, in room of its own under the items, so it never covers a card's ⋯ or moves one.
+    private func footer(_ sel: [String]) -> some View {
         HStack(spacing: 10) {
             if let receipt {
                 Text(receipt.message).foregroundStyle(Pad.text).truncationMode(.middle)
@@ -764,11 +732,8 @@ struct MacLibraryView: View {
                 Button("Paste in \(current.isEmpty ? "top level" : model.snapshot.folderMap[current]?.name ?? "folder")") { paste() }
                     .buttonStyle(.pad(.primary, small: true)).disabled(model.movable(model.items(cut), to: current).isEmpty)
                 Button("Cancel") { self.cut = nil }.buttonStyle(.pad(.ghost, small: true)).fixedSize()
-            } else if !sel.isEmpty {
-                Text("\(sel.count) selected").font(Pad.numbers(13, .medium)).foregroundStyle(Pad.text)
             } else {
-                Text([folders == 0 ? nil : plural(folders, "folder"), notebooks == 0 ? nil : plural(notebooks, "notebook")]
-                    .compactMap { $0 }.joined(separator: " · "))
+                Text("\(sel.count) selected").font(Pad.numbers(13, .medium)).foregroundStyle(Pad.text)
             }
             Spacer(minLength: 8)
             if !sel.isEmpty {
@@ -800,7 +765,7 @@ struct MacLibraryView: View {
             } else if archived == folders.count {
                 Button { app.archive(all, false) } label: { Label("Unarchive", systemImage: "archivebox") }.help("Bring back to the Library")
             } else if !folders.contains(where: { model.snapshot.archivedIds.contains($0.id) }) {
-                Button { app.archive(all, true) } label: { Label("Archive", systemImage: "archivebox") }.help("Hide from the Library, ⌘K, search and Today")
+                Button { app.archive(all, true) } label: { Label("Archive", systemImage: "archivebox") }.help("Hide from the Library and ⌘K")
             }
             Button { app.deleteItems(sel) } label: { Label("Delete", systemImage: "trash") }.buttonStyle(.pad(.danger, small: true)).help("Move to Recently Deleted")
             Button { clearSelection() } label: { Image(systemName: "xmark") }.buttonStyle(.padIcon(size: 32)).help("Clear selection (Esc)")
@@ -988,7 +953,7 @@ private extension MacLibraryView {
     }
 }
 
-// MARK: - Preview and scoped search
+// MARK: - Preview
 
 private extension MacLibraryView {
     func browser(notebooks: [LibraryNotebook], folders: [LibraryFolder], order: [String]) -> some View {
@@ -1002,7 +967,7 @@ private extension MacLibraryView {
                     // A course has its title, sorting and Select in the header above.
                     if course == nil {
                         HStack {
-                            Text(searching ? "Search results" : recentOnly ? "Recent notebooks" : model.snapshot.folderMap[current]?.name ?? "Library")
+                            Text(recentOnly ? "Recent notebooks" : model.snapshot.folderMap[current]?.name ?? "Library")
                                 .font(.system(size: 20, weight: .semibold)).lineLimit(1).foregroundStyle(Pad.text)
                             Spacer(minLength: 0)
                             if !recentOnly {
@@ -1010,10 +975,6 @@ private extension MacLibraryView {
                                     .buttonStyle(.padIcon).fixedSize().help("Sort notebooks")
                             }
                         }.padding(.horizontal, 9)
-                    }
-                    if searching {
-                        Text("\(plural(notebooks.count, "notebook")) matching “\(query)”").font(Pad.sm).foregroundStyle(Pad.slate500)
-                            .lineLimit(2).padding(.horizontal, 9)
                     }
                     ScrollViewReader { proxy in
                         ScrollView {
@@ -1024,26 +985,13 @@ private extension MacLibraryView {
                                         folderRow(f, order: order).id(f.id)
                                     }
                                 }
-                                if searching {
-                                    let split = LibraryPersonalization.splitSearch(notebooks, in: current, folders: model.snapshot.folderMap)
-                                    if !split.local.isEmpty {
-                                        browserLabel("In \(model.snapshot.folderMap[current]?.name ?? "Library") · \(split.local.count)")
-                                        notebookRows(split.local, focus: focus, order: order)
-                                    }
-                                    if !split.elsewhere.isEmpty {
-                                        browserLabel("Elsewhere in Library · \(split.elsewhere.count)")
-                                        notebookRows(split.elsewhere, focus: focus, order: order)
-                                    }
-                                } else {
-                                    if !notebooks.isEmpty { browserLabel("Notebooks") }
-                                    notebookRows(notebooks, focus: folder == nil ? focus : nil, order: order)
-                                }
+                                if !notebooks.isEmpty { browserLabel("Notebooks") }
+                                notebookRows(notebooks, focus: folder == nil ? focus : nil, order: order)
                             }
                         }
                         .onChange(of: reveal?.step) { _, _ in if let reveal { proxy.scrollTo(reveal.id) } }
-                        .onChange(of: query) { _, _ in if let first = notebooks.first { proxy.scrollTo(first.id, anchor: .top) } }
                     }
-                    if !searching, let course = model.breadcrumb(for: current).last(where: { $0.courseCode != nil }) {
+                    if let course = model.breadcrumb(for: current).last(where: { $0.courseCode != nil }) {
                         Divider()
                         Button { app.openSources(courseId: course.id) } label: {
                             Label("Course sources", systemImage: "doc.on.doc").frame(maxWidth: .infinity, alignment: .leading)
@@ -1121,7 +1069,7 @@ private extension MacLibraryView {
         ForEach(books) { book in
             let id = book.id
             let detail = plural(model.snapshot.pages[id] ?? 0, "page")
-            LibraryBrowserRow(title: book.title, subtitle: searching || recentOnly ? "\(subject(book)) · \(detail)" : detail,
+            LibraryBrowserRow(title: book.title, subtitle: recentOnly ? "\(subject(book)) · \(detail)" : detail,
                               active: selected.count > 1 ? selected.contains(id) : focus == id, check: check(id, order)) {
                 Group {
                     if let style = model.presentation.cover(for: id, blank: model.snapshot.blankNotebooks.contains(id)) {

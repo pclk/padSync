@@ -172,7 +172,7 @@ export async function requestTransferProblem(courseId: string, concept: string, 
   const familiar = await collectFamiliarContexts(courseId, concept);
   const reference = (await courseNotebooks(courseId)).length ? await referenceFor(courseId, concept) : "";
   const ctx = await transferContext(courseId, concept, o);
-  // Card recall, when the caller has it (Today's plan does), blended as everywhere else.
+  // Card recall, when the caller has it, blended as everywhere else.
   if (o.recall !== undefined && o.recall !== null) ctx.mastery = blendMastery(o.recall, ctx.mastery);
   const files: BundleFile[] = [
     { path: "familiar_contexts.json", mime: "application/json", text: JSON.stringify(familiar) },
