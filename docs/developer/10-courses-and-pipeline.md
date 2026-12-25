@@ -1100,9 +1100,21 @@ recall prompt never triggers a repair. This runs in Balanced and Learning-first 
 
 A week's concepts are written a few calls at a time (`sources.writers` in `bridge.json`, default 2,
 at most 4); each batch's result is read back in order, so the pages are the same whichever finishes
-first.
+first. The same setting limits how many of the textbook's calls run at once.
 
 ### Pages sooner
+
+The Overview goes out as soon as the week's writing is checked, usually about halfway through a
+week. The Lesson follows with what the Overview never shows: the textbook's parts, **For you** and
+activities, which are made side by side (`addTextbook`, `writePersonal` and `addActivities` in
+`bridge/pipeline.ts`). The result holds the very same Overview, so nothing you wrote on it is up for
+review when the run ends. Both pages still come together when you revise or rewrite a week, when the
+run is out of writing time and a week comes from the cache alone, and for a padSync that can't take
+pictures apart from the page.
+
+The bridge logs *ready after N s* for each page, counted from when it took the job. Between those
+lines are the steps it waited for. `scripts/two-device/first-page.mjs` measures the whole way from
+**Process** to the iPad, with a made-up course and a stand-in for the model.
 
 ![In this example week 5 starts before minute eight and finishes at minute ten. Budget checks occur between weeks, so week 6 can wait for a follow-up.](figures/writing-budget.svg)
 
@@ -1246,8 +1258,9 @@ marks it, and it is titled **Beyond your slides · Practice**. Also folded are t
 pages of the matched sections, up to 12 to a drop-down. These pictures are part of the notebook, so
 the page never opens the book's own file, on any device.
 
-*How this page was made* names the book, its sections and how many pages. If the writing time ran
-out first, the week is queued again.
+*How the textbook was matched*, at the end of the Lesson, names the book, its sections and how many
+pages. The Overview says nothing of the book, because it is sent before the book is looked at. If the
+writing time ran out first, the week is queued again.
 
 ### For you
 

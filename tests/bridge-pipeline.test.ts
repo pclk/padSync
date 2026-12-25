@@ -1131,6 +1131,67 @@ describe("runPipeline", () => {
     expect(ready).toHaveLength(4);
   });
 
+  it("sends a week's Overview once its writing is checked, while the Lesson still gets its textbook and For you", async () => {
+    const path = "Textbooks/Discrete.pdf";
+    await writeFile(join(root, "CS1231S", path), "book");
+    const text = Array.from({ length: 100 }, (_, i) => (i >= 4 && i < 8 ? `${EPP}\n${NOTES}` : `Plain page ${i} on graphs and colourings.`));
+    const line = (t: string) => ({ t, x0: 0.1, y0: 0.2, x1: 0.9, y1: 0.22 });
+    const books = {
+      outline: async () => ({ pages: 100, toc: [["1.1 Equivalence relations", 5], ["1.2 Graphs", 9], ["1.3 Trees", 50]].map(([title, page]) => ({ title: String(title), page: Number(page), level: 1 })) }),
+      text: async () => text,
+      lines: async (_: string, pages: number[]) => Object.fromEntries(pages.map((n) => [n, { lines: ["Theorem", "Its proof"].map(line), drawings: [] }])),
+      clips: async (_: string, specs: string[]) => specs.map((x) => Buffer.from(x)),
+    };
+    const run = async (fail?: string) => {
+      const events: string[] = [];
+      const ready: { kind: string; html: string; warnings: string[] }[] = [];
+      // Neither answers until the other has been asked, so one after the other would never end.
+      const asked = { "book.json": Promise.withResolvers<void>(), "for-you.json": Promise.withResolvers<void>() };
+      const result = await runPipeline(request({ pictures: true, sources: [...sources(), { ...sources()[0], id: "book", path, name: "Discrete.pdf", fingerprint: sha("book") }],
+        study: { "C5.1": { gaps: [{ text: "Thinks symmetry alone is enough", at: 1 }], questions: [] } } }), {
+        root, extract, books, progress: () => {}, signal: AbortSignal.timeout(4000), pictures: { send: async () => {} },
+        agent: async (task) => {
+          const other = task.outFile === "book.json" ? "for-you.json" : task.outFile === "for-you.json" ? "book.json" : undefined;
+          if (other) {
+            events.push(task.outFile);
+            asked[task.outFile as keyof typeof asked].resolve();
+            await asked[other].promise;
+            if (fail === task.outFile) throw new Error("no model");
+          }
+          return task.outFile === "book.json" ? { parts: [{ concept: "C5.1", kind: "proof", title: "Its proof", from: [{ page: 5, a: 0, b: 1 }] }], pages: { "C5.1": [5, 6] } } : agent(task);
+        },
+        snapshot: async (page, state, warnings) => {
+          if (state !== "ready") return;
+          events.push(page.kind);
+          ready.push({ kind: page.kind, html: page.html, warnings });
+        },
+      });
+      return { result, events, ready };
+    };
+    const { result, events, ready } = await run();
+    expect(events[0]).toBe("overview");
+    expect(events.slice(1, 3).sort()).toEqual(["book.json", "for-you.json"]);
+    expect(events.slice(3)).toEqual(["reference"]);
+    // The page sent first is the page in the result, so a device has nothing to update when the run ends.
+    expect(result.pages.map((p) => p.kind)).toEqual(["reference", "overview"]);
+    const [lesson, overview] = result.pages;
+    expect(ready.map((p) => p.html)).toEqual([overview.html, lesson.html]);
+    // Where the book's pages come from is said beside them, not on the page that couldn't know yet.
+    expect(lesson.html).toContain("Its proof");
+    expect(lesson.html).toContain("for-you");
+    expect(lesson.html).toContain("From Discrete: §1.1");
+    expect(overview.html).not.toContain("Discrete");
+    expect(result.report!.weeks[0].book).toMatchObject([{ name: "Discrete", sections: ["§1.1"] }]);
+
+    // What fails beside the Lesson is said with it, and takes nothing from the page already sent.
+    await rm(join(root, "CS1231S", ".padsync"), { recursive: true, force: true });
+    const failed = await run("book.json");
+    expect(failed.ready.map((p) => p.kind)).toEqual(["overview", "reference"]);
+    expect(failed.ready[0].warnings.join()).not.toContain("no model");
+    expect(failed.ready[1].warnings.join()).toContain("without choosing from them (no model)");
+    expect(failed.result.pages[1].html).toBe(overview.html);
+  });
+
   it("writes the most urgent week first, and past its time budget leaves the rest for the next job (plan 3.1)", async () => {
     let t = 0;
     const r = await runPipeline(request({ concepts: twoWeeks, urgency: [6, 5], budgetMs: 0 }), { root, agent, extract, progress: () => {}, now: () => (t += 1000) });
