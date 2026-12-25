@@ -212,7 +212,8 @@ from `mac/` (built incrementally), signed in to the local Worker with a store of
 and plays the bridge with a device token, as `subagents.mjs` does. It checks the following behaviour.
 
 1. The native shell syncs and navigates before WebKit starts, including Sources,
-   provider waits and job redirection. Web mode then round-trips a PDF through
+   provider waits and job redirection. Typing from the notebook opens chat, follows the
+   iPad and selects Claude using test usage readings. Web mode then round-trips a PDF through
    Quartz and PDFKit and opens the signed-in editor.
 2. Minimize parks the window. The page reports that it is covered and unfocused.
 3. The iPad's stroke reaches the parked app in under 15 seconds.

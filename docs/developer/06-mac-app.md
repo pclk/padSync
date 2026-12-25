@@ -278,6 +278,10 @@ device's work. See `mac/PadSyncMacTests/NotebookEditingTests.swift`.
   up to 120 updates per second and fetch shared PDFs from this Mac. The orange outline shows which part is on
   the iPad. The chat starts with that part, wherever this window has scrolled
   (`MacNotebookModel.iPadScreen`). Scroll here to pause following, then use Resume to rejoin it.
+- **Type from the page** to ask a question. A letter or digit opens Chat and goes at the end
+  of the draft. If the iPad is in this notebook, the Mac resumes following it. Text fields
+  and keyboard shortcuts keep their usual behaviour. Check the [model choice](#md-chat-sub-agents-and-voice)
+  and press ⌘Return to send.
 - **Review AI results** in the chat. Inspect proposed card and page changes before applying
   them. If another device edited an item, reload the review before trying again.
 - **Open a drop-down** by clicking its line. What it holds opens in the page, here and on the iPad

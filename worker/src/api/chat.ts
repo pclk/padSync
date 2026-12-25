@@ -260,7 +260,7 @@ function createTurn(room: RoomContext, threadId: string, input: TurnInput, expec
     );
     const files = JSON.stringify(input.files);
     insertJob(room, {
-      id: jobId, kind: "chat", threadId, turn, notebookId: t.notebook_id, sectionId: null, agent: t.agent, question: input.question,
+      id: jobId, kind: "chat", threadId, turn, notebookId: t.notebook_id, sectionId: null, agent: input.options?.pinnedAgent ?? t.agent, question: input.question,
       // One copy of the files, in chat_files: it is both what the bridge gets and the replay copy.
       options: input.options ? JSON.stringify(input.options) : t.options, files: null, chatFiles: files, uploads: JSON.stringify(input.uploads),
       status: input.uploads.length && !parts ? "uploading" : "queued", chatContext: JSON.stringify(input.context ?? null), attachments: JSON.stringify(meta),

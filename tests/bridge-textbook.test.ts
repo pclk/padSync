@@ -381,6 +381,49 @@ describe("the book's part of a week", () => {
     expect(later.run).not.toHaveBeenCalled();
   });
 
+  it("asks about long sections side by side, reads the answers back in the book's order, and stops at a failure", async () => {
+    // Three sections the week shares a theorem with, each too long to share a call.
+    const long = [...pages];
+    long[11] = "Theorem 1.1.1 resultant forces displacement velocity arrows";
+    const texts = [...week, "Theorem 1.1.1 resultant forces displacement velocity arrows", "Theorem 1.3.1 parametric equations line parallel nonzero vector point"];
+    const start = async (answer: (section: string) => Promise<unknown>) => {
+      const t = await setup(async () => picked);
+      t.tools.text.mockResolvedValue(long);
+      t.tools.lines.mockImplementation(async (_: string, wanted: number[]) => Object.fromEntries(wanted.map((p) => [p, { lines: Array.from({ length: 180 }, (_, i) => line(`${p}.${i} ${"vectors and lines ".repeat(8)}`, 0.05 + i * 0.005)), drawings: [] }])));
+      let now = 0, most = 0;
+      const asked: string[] = [];
+      t.run.mockImplementation((async (task: { files: Record<string, string> }) => {
+        const { sections } = JSON.parse(task.files["book-sections.json"]) as { sections: { section: string; pages: { page: number }[] }[] };
+        const id = sections.map((s) => s.section).join();
+        asked.push(id);
+        most = Math.max(most, ++now);
+        try { return await answer(id); } finally { now--; }
+      }) as never);
+      return { ...t, asked, most: () => most };
+    };
+    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    const part = (page: number) => ({ parts: [{ concept: "C1", kind: "example", title: `Page ${page}`, from: [{ page, a: 1, b: 2 }] }], pages: { C1: [page] } });
+    // The first section answers last, and pages 14 and 20 are offered by two sections each.
+    const answer = async (id: string) => { await wait(id === "1.1" ? 40 : 5); return part(id === "1.1" ? 14 : id === "1.2" ? 14 : 21); };
+    const pair = await start(answer), alone = await start(answer);
+    const both = (await pair.get(await pair.open(), { texts, writers: 2 }))!, one = (await alone.get(await alone.open(), { texts }))!;
+    expect(pair.asked).toEqual(["1.1", "1.2", "1.3"]);
+    expect([pair.most(), alone.most()]).toEqual([2, 1]);
+    expect([...both.parts]).toEqual([...one.parts]);
+    expect(both.parts.get("C1")!.map((p) => [p.title, p.cite])).toEqual([["Page 14", expect.stringContaining("§1.1")], ["Page 21", expect.stringContaining("§1.3")]]);
+
+    const failing = await start(async (id) => { await wait(id === "1.1" ? 5 : 30); if (id === "1.1") throw new Error("no model"); return part(15); });
+    const got = (await failing.get(await failing.open(), { texts, writers: 2 }))!;
+    expect(got.parts.size).toBe(0);
+    expect(failing.warnings.join()).toContain("without choosing from them (no model)");
+    // The one under way was waited for and kept; no other was started.
+    expect(failing.asked).toEqual(["1.1", "1.2"]);
+    failing.run.mockResolvedValue({ parts: [], pages: {} });
+    failing.run.mockClear();
+    await failing.get(await failing.open(), { texts, writers: 2 });
+    expect(failing.run).toHaveBeenCalledTimes(2);
+  });
+
   it("takes your word for what is a textbook, however short, and for what isn't", async () => {
     const t = await setup(async () => ({ parts: [], pages: { C1: [1, 2] } }));
     const file = join(await mkdtemp(join(tmpdir(), "padsync-books-")), "a.pdf");

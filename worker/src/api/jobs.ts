@@ -65,6 +65,8 @@ export const jobOptionsSchema = z
     allowEdits: z.boolean().optional(),
     allowCode: z.boolean().optional(),
     account: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/, "account: letters, digits, _ and - only").optional(),
+    /** The client already routed this chat turn. Keep the thread's default for future turns. */
+    pinnedAgent: z.enum(AGENTS).optional(),
     dialogue: z.boolean().optional(),
     dialogueVisual: z.boolean().optional(),
     /** A turn the Mac added with background sub-agents' answers (docs/developer/09-chat-and-voice.md). */
@@ -920,7 +922,11 @@ export const jobs: Area = {
       // A chat turn also carries the thread's agent session and its earlier answers.
       const thread = room.sql.exec<{ agent: string; agent_session: string | null }>("select agent, agent_session from chat_threads where id = ?", r.thread_id).toArray()[0];
       const history = room.sql.exec<{ question: string; output: string }>("select question, output from jobs where thread_id = ? and turn < ? and status = 'done' order by turn", r.thread_id, r.turn).toArray();
-      return { ...job, ...(thread ? { thread: { id: r.thread_id, agent: thread.agent, agent_session: parse(thread.agent_session, null) } } : {}), history, subagents: subagentPrefs(room) };
+      const subagents = subagentPrefs(room);
+      if (job.options.pinnedAgent && subagents.pref && typeof subagents.pref === "object") {
+        subagents.pref = { ...subagents.pref, autoRoute: false };
+      }
+      return { ...job, ...(thread ? { thread: { id: r.thread_id, agent: thread.agent, agent_session: parse(thread.agent_session, null) } } : {}), history, subagents };
     },
     /**
      * A bridge update to a job it holds. Only the claiming device may write, and only while the job is

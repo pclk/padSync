@@ -45,7 +45,7 @@ export function bookTools(uvBin = "uv", signal?: AbortSignal): BookTools {
   };
 }
 
-/** The book's part of a week's pages, and what "How this page was made" says about it. */
+/** The book's part of a week's pages, and what the Lesson says of where it came from. */
 export interface WeekBook {
   parts: Map<string, BookPart[]>;
   pages: Map<string, BookPages[]>;
@@ -178,6 +178,8 @@ export class CourseBooks {
     parts?: "keep" | "again";
     kept?: KeptWriting;
     estimate?: WeekWork;
+    /** Model calls at a time for one book. */
+    writers?: number;
     /** The src that stands for a picture on the page (RunPictures.add). */
     add: (data: Uint8Array, mime: SentPicture["mime"]) => string;
     progress?: (s: string) => void;
@@ -212,7 +214,7 @@ export class CourseBooks {
           book, matches, concepts: o.concepts, lines, agent: o.agent, label: o.label, progress: o.progress, outcome: o.outcome, cacheOnly: o.cacheOnly,
           load: (key) => saved.read(join(folder, `${key}.json`)),
           save: (key, value) => saved.write(join(folder, `${key}.json`), value as object),
-          again: o.parts === "again", previous: out.parts,
+          again: o.parts === "again", previous: out.parts, writers: o.writers,
           ...(o.parts ? { earlier: () => newest(folder, saved) } : {}),
         });
         picks = got.picks;

@@ -117,6 +117,19 @@ describe("claiming and streaming", () => {
     expect(await claim(other)).not.toBeNull();
   });
 
+  it("keeps the notebook's quota choice for one turn without rerouting or changing the chat default", async () => {
+    const pref = { autoRoute: true, verify: true };
+    await call(t, "PUT", "/api/prefs", { key: "ai.subagents", value: pref });
+    const th = await newThread({ agent: "codex" });
+    const options = { pinnedAgent: "claude", account: "claude_work", model: "sonnet" };
+    const turn = await turnOf(th.id, { options });
+    expect(await claim(mac, ["chat"], ["codex"])).toBeNull();
+    expect(await claim()).toMatchObject({ agent: "claude", options, subagents: { pref: { autoRoute: false, verify: true } } });
+    await update(turn.jobId, { status: "done", output: "ok" });
+    await send(th.id);
+    expect(await claim()).toMatchObject({ agent: "codex", subagents: { pref }, history: [{ output: "ok" }] });
+  });
+
   it("hands the bridge the thread's session and earlier answers", async () => {
     const th = await newThread({ agent: "codex", options: { account: "codex_work" } });
     const a = await turnOf(th.id, { question: "q1" });
