@@ -38,13 +38,29 @@ describe("the judge", () => {
     expect(a.pairs).toBe(24);
     expect(a.missedZeros).toEqual(["d factualAccuracy"]);
     expect(a.trusted).toBe(false);
-    expect(agreement(judge, { ...person, d: { ...person.d, factualAccuracy: 2 } }).trusted).toBe(true);
+    const matched = { ...person, d: { ...person.d, factualAccuracy: 2 } };
+    expect(agreement(judge, matched).trusted).toBe(true);
+    // Losing a section must not make the judge look better by hiding a person's zero.
+    expect(agreement(judge, { ...matched, omitted: { pitch: 0 } })).toMatchObject({
+      pairs: 24, withinOne: 1, missing: ["omitted pitch"], missedZeros: ["omitted pitch"], trusted: false,
+    });
+    expect(agreement(judge, { ...matched, omitted: { pitch: 1 } }).trusted).toBe(false);
+    expect(() => agreement(judge, { a: { pitch: 3 } })).toThrow("a pitch");
   });
 
   it("compares two judgements, naming the concepts that scored lower", () => {
     const r = compareJudgements({ a: j([2, 2, 2, 2, 2, 2]) }, { a: j([2, 2, 1, 2, 2, 2], "cites the wrong page") });
     expect(r.worse).toEqual(["a: citationGrounding 2 → 1 (cites the wrong page)"]);
     expect(r.lines.find((l) => l.includes("citationGrounding"))).toMatch(/^− /);
+  });
+
+  it("reports gaps on either side and only averages paired judgements", () => {
+    const high = j([2, 2, 2, 2, 2, 2]), low = j([0, 0, 0, 0, 0, 0]);
+    const r = compareJudgements({ a: high, b: low }, { a: high, c: high });
+    expect(r).toMatchObject({ paired: 1, missingBefore: ["c"], missingAfter: ["b"], worse: [] });
+    expect(r.lines.every(line => line.startsWith(" ") && !line.includes("0"))).toBe(true);
+    expect(compareJudgements({ a: high }, { b: low }).lines).toEqual([]);
+    expect(judgeMeans({})).toEqual({});
   });
 });
 
