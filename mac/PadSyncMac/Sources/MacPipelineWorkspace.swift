@@ -149,12 +149,13 @@ struct MacPipelineWorkspace: View {
                     workspacePanes(minHeight: singlePane ? 480 : 420) { activityWorkspace }
                 }
             case "Review": reviews
-            case "Study": MacCourseTools(course: course, web: web, active: active, openNotebook: openNotebook)
+            case "Study", "Topics":
+                MacCourseTools(course: course, web: web, active: active, openNotebook: openNotebook, topics: AnyView(topics),
+                               showsTopics: Binding(get: { tab == "Topics" }, set: { model.workspaceTab = $0 ? "Topics" : "Study" }))
             case "Run log":
                 if noRuns {
                     courseEmpty("list.bullet", "No runs yet", "After you process files, each run’s steps and usage will appear here.")
                 } else { logView }
-            case "Topics": topics
             case "Settings": settings
             default:
                 workspacePanes(minHeight: (activityExpanded ? 580 : 400) + (live ? 56 : 0)) {
@@ -375,6 +376,8 @@ struct MacPipelineWorkspace: View {
                 else if op == "discard" { receipt = "Proposal discarded. Your pages are unchanged." }
                 else if op == "remove" { model.followOriginal = true; receipt = "Removed from this course. The original file is still on disk." }
                 await refresh()
+                // The review has no tab to leave by: with the last proposal dealt with, go back to Sources.
+                if ["apply", "discard"].contains(op), tab == "Review", data.rows("queue").isEmpty { model.workspaceTab = "Pipeline" }
                 if tab == "Topics" { await reloadTab() }
             } catch {
                 if op == "apply" { loadedProposal = ""; previewFailed = true }
@@ -1241,7 +1244,7 @@ struct MacPipelineWorkspace: View {
 private extension MacPipelineWorkspace {
     @ViewBuilder var courseHeader: some View {
         if let folder = model.selectedCourse {
-            CourseHeader(app: app, course: folder, width: workspaceWidth, selection: tab, week: selectedWeek, onSelect: { id in
+            CourseHeader(app: app, course: folder, selection: tab, week: selectedWeek, onSelect: { id in
                 compactDetail = false
                 if id == "Activity" || id == "Pipeline" { run = ""; followLive() }
             }) {
@@ -1279,6 +1282,11 @@ private extension MacPipelineWorkspace {
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
+    private func preview(_ proposal: JSONValue) {
+        review = proposal.rowID
+        model.workspaceTab = "Review"
+    }
+
     private var updateCard: some View {
         VStack(alignment: .leading, spacing: 16) {
             if let pending = MacReviewImpact.pending(data.rows("queue"), week: selectedWeek?.id) {
@@ -1289,8 +1297,7 @@ private extension MacPipelineWorkspace {
                                 ? "\(scope) · Review this proposal before planning topics or processing more files."
                                 : "\(scope) · Check the proposed update and its impact on handwriting and cards before applying it.",
                               price: MacWeekPrice(label: "0 AI tokens", detail: "Preview, apply and discard use the saved proposal. Opening it changes nothing.")) {
-                    review = pending.rowID
-                    model.workspaceTab = "Review"
+                    preview(pending)
                 }.padding(.horizontal, 12).background(Pad.brand50, in: RoundedRectangle(cornerRadius: 12))
                     .disabled(busy)
             }
@@ -1393,6 +1400,9 @@ private extension MacPipelineWorkspace {
                 if workspaceWidth > 950 {
                     MacStageProgress(steps: data.rows("steps"), pending: !data.rows("queue").isEmpty)
                         .frame(width: min(422, workspaceWidth * 0.38))
+                }
+                if let pending = data.rows("queue").first {
+                    Button("Preview changes") { preview(pending) }.buttonStyle(.padPrimary).fixedSize().disabled(busy)
                 }
                 if live {
                     Button(control.yes("paused") ? "Resume" : "Pause") { patch(["paused": !control.yes("paused")]) }

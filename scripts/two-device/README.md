@@ -51,6 +51,7 @@ to show the browsers.
 | `subagents` | Model cards, stops and background replies using a test bridge token |
 | `cards`, `cards-phone`, `cards-phone-deck` | Approval and edits, remote gestures, offline review, undo and deck selection |
 | `course-offline`, `citations`, `resume` | Offline course material, links to sources and resuming a session |
+| `course-refresh` | Revise a Lesson while the touch browser writes and erases offline. Check late ink in the orphan tray and restore the original pads in a different order. |
 | `capture`, `problem-sheet`, `study-questions` | Captures, practice sheets and questions added to an Overview without moving the next line |
 | `handwriting` | Correcting a pending reading on one client and withdrawing the decision on the other before rendering |
 

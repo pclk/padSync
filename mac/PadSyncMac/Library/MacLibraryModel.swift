@@ -1,8 +1,10 @@
 import Foundation
 import GRDB
+import ImageIO
 import Observation
 import PadData
 import PadModel
+import UniformTypeIdentifiers
 
 /// Native macOS Library view model over GRDB `AppDatabase` + `PadModel.Library`.
 /// Keeps O(1) lookup indexes precomputed on background SQLite reads so SwiftUI body passes stay <0.1 ms.
@@ -29,6 +31,9 @@ final class MacLibraryModel {
         var notebookMap: [String: LibraryNotebook] = [:]
         var foldersByParent: [String: [LibraryFolder]] = [:]
         var notebooksByFolder: [String: [LibraryNotebook]] = [:]
+        /// The Overviews and Lessons the course pipeline published, and the teaching week of each notebook in a course.
+        var weekPages: [String: MacWeekPage] = [:]
+        var weeks: [String: Int] = [:]
         var books: [LibraryNotebook] = []
         /// The courses in use: archived ones are left out.
         var courses: [LibraryFolder] = []
@@ -220,6 +225,7 @@ final class MacLibraryModel {
                 continue
             }
             s.notebooks.append(notebook)
+            s.weekPages[notebook.id] = data["doc"]?.string.flatMap(MacWeekPage.init(doc:))
             let st = statsByNb[notebook.id]
             if let newest = st?.newest, let wall = HLC.decode(newest)?.0 {
                 s.edited[notebook.id] = wall
@@ -254,6 +260,10 @@ final class MacLibraryModel {
             } else {
                 let p = Library.folderOf(nb.folderId, folders: fmap)
                 if !s.archivedIds.contains(p) { nonBooks.append(nb) }
+                if fmap[p]?.courseCode != nil {
+                    // A notebook of your own belongs to the week its title names.
+                    s.weeks[nb.id] = s.weekPages[nb.id].map { $0.week > 0 ? $0.week : nil } ?? MacTeachingWeek.fileWeek(nb.title, lectures: false)
+                }
                 nByFolder[p, default: []].append(nb)
             }
         }
@@ -270,22 +280,9 @@ final class MacLibraryModel {
         snapshot.foldersByParent[parent] ?? []
     }
 
-    func notebooks(in folder: String, query: String = "", sort: LibrarySort = .recent) -> [LibraryNotebook] {
-        if query.isEmpty && sort == .recent {
-            return snapshot.notebooksByFolder[folder] ?? []
-        }
-        if query.isEmpty {
-            return Library.select(snapshot.notebooksByFolder[folder] ?? [], query: "", sort: sort, edited: snapshot.edited)
-        }
-        // Archived notebooks are found only from inside their archived folder.
-        let all = snapshot.notebooks.filter {
-            !$0.onShelf && !Library.isHidden($0.folderId ?? "", from: folder, archived: snapshot.archivedIds, folders: snapshot.folderMap)
-        }
-        let found = Library.select(all, query: query, sort: sort, edited: snapshot.edited)
-        guard !folder.isEmpty else { return found }
-        // Search the open folder first, then everywhere (P-47): matches inside it lead.
-        let groups = LibraryPersonalization.splitSearch(found, in: folder, folders: snapshot.folderMap)
-        return groups.local + groups.elsewhere
+    func notebooks(in folder: String, sort: LibrarySort = .recent) -> [LibraryNotebook] {
+        let all = snapshot.notebooksByFolder[folder] ?? []
+        return sort == .recent ? all : Library.select(all, query: "", sort: sort, edited: snapshot.edited)
     }
 
     /// Every notebook in a folder and the folders inside it: a course's, for its cards and its pages.
@@ -579,6 +576,7 @@ final class MacLibraryModel {
             "shelf": .bool(true),
         ]
         if let author = book.author, !author.isEmpty { reading["author"] = .string(author) }
+        if let cover = book.cover.flatMap({ Self.encodeCover($0.bytes) }) { reading["cover"] = .string(cover) }
 
         var entities: [Entity] = [
             Entity(
@@ -608,6 +606,20 @@ final class MacLibraryModel {
         noteLocalWrite()
         sync.requestEditSync()
         return nbId
+    }
+
+    /// `encodeCover` in src/lib/page-images.ts: at most 360 px tall, a JPEG small enough to keep on the notebook row.
+    nonisolated static func encodeCover(_ data: Data) -> String? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let size = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = size[kCGImagePropertyPixelWidth] as? Double, let height = size[kCGImagePropertyPixelHeight] as? Double, width > 0, height > 0,
+              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                  kCGImageSourceCreateThumbnailFromImageAlways: true,
+                  kCGImageSourceThumbnailMaxPixelSize: max(width, height) * min(1, 360 / height)
+              ] as CFDictionary),
+              let jpeg = QuartzRenderer.encodeImage(image, type: UTType.jpeg.identifier as CFString, quality: 0.8) else { return nil }
+        let src = "data:image/jpeg;base64," + jpeg.base64EncodedString()
+        return src.utf8.count <= 120_000 ? src : nil
     }
 
     static func nanoid(_ length: Int = 21) -> String {

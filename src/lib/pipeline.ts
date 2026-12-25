@@ -8,7 +8,7 @@ import { isTextbook } from "./supplementary";
 import { taskModel } from "./task-models";
 import type { StudyOpen } from "./for-you";
 import type { HtmlPageParse } from "./html-page";
-import { courseNotebooks, courseSources } from "./sources";
+import { courseNotebooks, courseSources, retainedSection } from "./sources";
 import { createNotebook, liveSections, logEvent, newEntity, pageCount, putEntities } from "./store";
 import type { CourseConcept, CourseData, CourseWeek, Entity, FolderEntity, NotebookEntity, SectionData, SectionEntity, SourceClass, SourceEntity } from "./types";
 
@@ -276,7 +276,7 @@ export async function weeksWithInk(courseId: string): Promise<number[]> {
   for (const nb of await courseNotebooks(courseId)) {
     const m = /\/w(\d+)\/(?:reference|overview)$/.exec(nb.data.doc ?? "");
     if (!m || out.has(Number(m[1]))) continue;
-    const sections = (await db.entities.where("[notebookId+kind]").equals([nb.id, "section"]).toArray()).filter((s) => !s.deleted);
+    const sections = ((await db.entities.where("[notebookId+kind]").equals([nb.id, "section"]).toArray()) as SectionEntity[]).filter(retainedSection);
     for (const s of sections) if (await inkCount(s.id)) { out.add(Number(m[1])); break; }
   }
   return [...out].sort((a, b) => a - b);
@@ -429,20 +429,25 @@ export async function planPage(courseId: string, page: PipelineResult["pages"][n
   }
 
   const all = ((await db.entities.where("[notebookId+kind]").equals([nb.id, "section"]).toArray()) as SectionEntity[])
-    .filter((s) => !s.deleted)
+    .filter(retainedSection)
     .sort((a, b) => a.data.order - b.data.order);
   const change: PageChange = { notebookId: nb.id, title: page.title, created: false, added: 0, updated: 0, orphaned: 0, removed: 0 };
   const sections: SectionPlan[] = [];
   const isPage = (s: SectionEntity) => !!s.data.html?.concept;
   const byConcept = new Map<string, SectionEntity>();
-  for (const s of all) if (isPage(s) && !byConcept.has(s.data.html!.concept!)) byConcept.set(s.data.html!.concept!, s);
+  for (const s of all) {
+    const concept = s.data.html?.concept;
+    if (!concept) continue;
+    const prior = byConcept.get(concept);
+    if (!prior || (prior.data.orphaned && !s.data.orphaned)) byConcept.set(concept, s);
+  }
   // Your own sections ride along with the page section above them (or stay at the top).
   const followers = new Map<string, SectionEntity[]>();
   const top: SectionEntity[] = [];
   let anchor: string | null = null;
   for (const s of all) {
+    if (s.data.orphaned) continue;
     if (isPage(s)) anchor = s.id;
-    else if (s.data.orphaned) continue;
     else if (anchor) followers.set(anchor, [...(followers.get(anchor) ?? []), s]);
     else top.push(s);
   }
@@ -471,24 +476,32 @@ export async function planPage(courseId: string, page: PipelineResult["pages"][n
     // The semantics alone arriving or changing (an older section getting its tree, plan 4.7) is
     // written without a preview: nothing printed moves.
     const printed = (d: SectionData) => JSON.stringify({ ...d, order: 0, ...(d.html ? { html: { ...d.html, semantic: undefined } } : {}) });
+    const ink = await inkCount(old.id);
+    // Reintroducing an empty concept is still an addition in the preview. Reuse
+    // its id even here, in case the first stroke hasn't reached us yet.
+    const added = !!old.deleted && !ink;
     const changed = printed(old.data) !== printed(data);
     const personal = changed && onlyPersonal(old.data, data);
-    if (personal) change.personal = (change.personal ?? 0) + 1;
+    if (added) change.added++;
+    else if (personal) change.personal = (change.personal ?? 0) + 1;
     else if (changed) change.updated++;
-    sections.push({ concept, title: f.title ?? concept, sectionId: old.id, action: personal ? "personal" : changed ? "update" : "unchanged", ink: await inkCount(old.id) });
-    order.push({ ...old, data });
+    sections.push({ concept, title: f.title ?? concept, sectionId: old.id, action: added ? "add" : personal ? "personal" : changed ? "update" : "unchanged", ink });
+    order.push({ ...old, deleted: 0, data });
     order.push(...(followers.get(old.id) ?? []));
   }
   // Concepts no longer on the page.
   for (const s of all) {
     if (!isPage(s) || wanted.has(s.data.html!.concept!) || byConcept.get(s.data.html!.concept!) !== s || s.data.orphaned) continue;
     const ink = await inkCount(s.id);
-    if (ink || s.data.blocks.length) {
-      writes.push({ ...s, data: { ...s.data, orphaned: { sourceId: "", sourceName: `${page.title} (the concept left the page)`, at: now } } });
+    // The last sync may predate the first annotation. Keep the concept's identity
+    // on the tombstone so either the tray or a later refresh can recover it.
+    const orphaned = { sourceId: "", sourceName: `${page.title} (the concept left the page)`, at: now };
+    const annotated = ink > 0 || s.data.blocks.length > 0;
+    writes.push({ ...s, deleted: annotated ? 0 : 1, data: { ...s.data, orphaned } });
+    if (annotated) {
       change.orphaned++;
       sections.push({ concept: s.data.html!.concept!, title: s.data.title ?? s.data.html!.concept!, sectionId: s.id, action: "orphan", ink });
     } else {
-      writes.push({ ...s, deleted: 1 });
       change.removed++;
       sections.push({ concept: s.data.html!.concept!, title: s.data.title ?? s.data.html!.concept!, sectionId: s.id, action: "delete", ink: 0 });
     }

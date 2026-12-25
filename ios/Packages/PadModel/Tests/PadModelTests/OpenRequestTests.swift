@@ -22,10 +22,10 @@ final class OpenRequestTests: XCTestCase {
         XCTAssertNil(OpenRequest.pending([row("mac", "b", at: now + 3_600_000)], me: "ipad", handled: 0, now: now))
     }
 
-    /// Following, Today and capture look for the iPad's, the Mac's or a session's rows.
+    /// Following, resuming and capture look for the iPad's, the Mac's or a session's rows.
     func testOtherReadersOfPresenceSkipIt() {
         let request = row("mac", "a", at: now, section: "p")
-        let presence = Today.PresenceRow(id: request.id, notebookId: request.notebookId, deleted: false, data: request.data)
-        XCTAssertNil(Today.remoteSession([presence], me: "ipad", now: now))
+        let presence = StudySession.PresenceRow(id: request.id, notebookId: request.notebookId, deleted: false, data: request.data)
+        XCTAssertNil(StudySession.remoteSession([presence], me: "ipad", now: now))
     }
 }

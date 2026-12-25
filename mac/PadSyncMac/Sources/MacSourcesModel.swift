@@ -280,7 +280,7 @@ final class MacSourcesModel {
                 return MacTeachingWeek(id: Int(n), label: value["label"]?.string ?? "", from: value["from"]?.string ?? "")
             }
             let exams = (course["assessments"]?.array ?? []).compactMap { value -> Exam? in
-                guard let start = value["start"]?.string, let at = Today.parseDate(start) else { return nil }
+                guard let start = value["start"]?.string, let at = StudySession.parseDate(start) else { return nil }
                 return Exam(courseId: folder.id, title: value["title"]?.string ?? "Exam", date: Date(timeIntervalSince1970: Double(at) / 1000))
             }
             materials[folder.id] = Materials(weeks: weeks, topics: topics, exams: exams)

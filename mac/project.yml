@@ -32,6 +32,10 @@ targets:
       - path: ../src/code-practice
         type: folder
         buildPhase: resources
+      # The classic novels the Books shelf offers (scripts/build-classics.mjs).
+      - path: ../public/books
+        type: folder
+        buildPhase: resources
       - path: ../node_modules/@micropython/micropython-webassembly-pyscript/micropython.mjs
         buildPhase: resources
       - path: ../node_modules/@micropython/micropython-webassembly-pyscript/micropython.wasm
@@ -39,6 +43,7 @@ targets:
       - path: ../src/notebook/Notebook.xcassets
       - path: PadSyncMac
       - path: ../ios/PadSync/Chat/ChatAnswer.swift
+      - path: ../ios/PadSync/Library/ClassicBook.swift
       - path: ../ios/PadSync/Library/CodePractice.swift
       - path: ../ios/PadSync/Render/PageRenderer.swift
       - path: ../ios/PadSync/Settings/NotebookConnection.swift

@@ -1262,7 +1262,8 @@ The submitting client reconciles final results with notebooks published from
 checked snapshots. Holds and manual review can leave new pages pending.
 Calculate impact before modifying existing work.
 
-On the Mac, **Preview changes** opens **Review**. Choose a proposed page to
+On the Mac, **Preview changes** in **Sources** or **AI activity** opens the review, and
+applying or discarding the last proposal returns to **Sources**. Choose a proposed page to
 read it and expand **Section details** for the individual changes. The panel
 calls out sections leaving the page and files that failed. **Apply proposal**
 applies the whole proposal, including pages you are not viewing. If the impact
@@ -1274,7 +1275,10 @@ discarding use the saved result and cost no AI tokens.
   Replace print, title, sources and solution while retaining section id,
   pad and ink. Add sections for new concepts. A removed concept goes to the
   orphan tray if its section has live strokes, text boxes, pictures or pad blocks.
-  It can return if reintroduced. Soft-delete empty sections. Personal pages
+  Soft-delete empty sections with the same `orphaned` marker. If the first
+  stroke arrives later from an offline device, the section appears in the tray.
+  When a concept returns, reuse its section id even if that stroke is still
+  offline. Sections deleted by hand stay deleted. Personal pages
   follow their surviving neighbours or move to the end if their neighbour leaves.
 - **Sources.** Mark successes processed unless a newer scan supersedes them.
   Record failure reasons for **Process** retries. Expand a filename in Sources
@@ -1316,11 +1320,11 @@ On the Mac, open the course's **Sources**. The SwiftUI workspace keeps model out
 above a resizable original and page preview. **Auto** follows citations. **Compare**
 shows the published version alongside the new one. **Run log** lists calls in sequence.
 **Direct** changes instructions and the current call and token limits. Use **Create page** for a
-new brief, **Actions** for section edits and **Review** to check the impact before
-applying a proposal. **Topics** includes study priorities, exports and the orphan tray.
+new brief, **Actions** for section edits and **Preview changes** to check the impact before
+applying a proposal. **Topics**, in **Study**, includes study priorities, exports and the orphan tray.
 **Study** offers diagnostics, practice, exam setup, printable workbooks, reference sheets
 and offline notebook PDF downloads. **Settings** controls future runs, publication and daily scheduling.
-Choose **Tools** to open Topics, the inspector, the run log or settings.
+The gear beside the tabs opens the course settings. The **⋯** in **AI activity** opens the inspector and the run log.
 Return to **Sources** to add files, scan the course folder or process the selection.
 Open a larger preview by clicking a file name.
 

@@ -63,6 +63,10 @@ struct LibraryContentView: View {
                 if query.isEmpty, !folder.isEmpty, library.folderMap[folder]?.courseCode != nil {
                     CourseBar(courseId: folder)
                 }
+                if query.isEmpty, folder.isEmpty, !model.isPhone, let session = model.handoff.remote,
+                   let left = session["notebookId"]?.string.flatMap({ library.notebook($0) }) {
+                    HandoffRow(session: session, title: left.title)
+                }
                 if query.isEmpty, folder.isEmpty, library.snapshot.notebooks.count >= 5 {
                     let recent = library.recent()
                     if !recent.isEmpty {
@@ -136,6 +140,7 @@ struct LibraryContentView: View {
         .searchable(text: $query, placement: model.isPhone ? .navigationBarDrawer(displayMode: .always) : .automatic,
                     prompt: model.isPhone ? "Titles" : "Titles and handwriting")
         .task(id: query) { await searchHandwriting() }
+        .modifier(RefreshesHandoff(enabled: folder.isEmpty && !model.isPhone))
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
                 Menu {
