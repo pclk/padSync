@@ -8,6 +8,10 @@ struct MacCourseTools: View {
     let web: WebController
     let active: Bool
     let openNotebook: (String) -> Void
+    /// The course's topics, which the workspace loads: a section here with a place of its own to link to.
+    let topics: AnyView
+    @Binding var showsTopics: Bool
+
     @State private var data = JSONValue.null
     @State private var status = ""
     @State private var error = ""
@@ -39,8 +43,12 @@ struct MacCourseTools: View {
     var body: some View {
         VStack {
             HStack {
-                PadSegmented(selection: $section, items: [
+                PadSegmented(selection: Binding(get: { showsTopics ? "Topics" : section }, set: { next in
+                    showsTopics = next == "Topics"
+                    if !showsTopics { section = next }
+                }), items: [
                     .init(value: "Practice", label: "Practice", icon: "pencil", help: "Practice problems"),
+                    .init(value: "Topics", label: "Topics", icon: "list.bullet.indent", help: "What to study first, and topics to revisit"),
                     .init(value: "Print", label: "Print", icon: "printer", help: "Workbooks and reference sheets"),
                     .init(value: "Offline", label: "Offline", icon: "arrow.down.circle", help: "Download course PDFs")
                 ])
@@ -54,13 +62,15 @@ struct MacCourseTools: View {
             if !error.isEmpty { PadInlineError(message: error).padding(.horizontal) }
             if !status.isEmpty { Text(status).textSelection(.enabled) }
             if !pending.isEmpty { Text("Processing · " + pending).foregroundStyle(.secondary) }
-            PadForm {
-                switch section {
-                case "Print": printing
-                case "Offline": offline
-                default: practice
-                }
-            }.disabled(busy)
+            if showsTopics { topics } else {
+                PadForm {
+                    switch section {
+                    case "Print": printing
+                    case "Offline": offline
+                    default: practice
+                    }
+                }.disabled(busy)
+            }
         }
         .task(id: active) {
             guard active else { return }

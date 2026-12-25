@@ -10,7 +10,6 @@ struct LibraryContinue<MenuContent: View, Actions: View>: View {
     let newCourse: () -> Void
     @ViewBuilder let menu: (LibraryNotebook) -> MenuContent
     @ViewBuilder let actions: () -> Actions
-    @AppStorage("padsync.resume.dismissed") private var resumeDismissed = ""
     private var model: MacLibraryModel { app.library }
 
     var body: some View {
@@ -66,8 +65,7 @@ struct LibraryContinue<MenuContent: View, Actions: View>: View {
         // top level cannot crowd out every cross-folder shortcut.
         let visible = Set((model.snapshot.notebooksByFolder[""] ?? []).map(\.id)).union(preferences.pins)
         var items = model.continueNotebooks(limit: 3, excluding: visible)
-        let handoff = app.today.remoteKey == resumeDismissed ? nil : app.today.remote?["notebookId"]?.string
-        for id in [model.ipadNotebookId, handoff].compactMap({ $0 }) {
+        for id in [model.ipadNotebookId, app.handoff.notebookId].compactMap({ $0 }) {
             guard !visible.contains(id), let nb = model.snapshot.notebookMap[id], !nb.onShelf, !model.isArchived(nb) else { continue }
             items.removeAll { $0.id == id }
             items.insert(nb, at: 0)
@@ -86,7 +84,7 @@ struct LibraryContinue<MenuContent: View, Actions: View>: View {
     }
 
     private func resume(_ nb: LibraryNotebook) {
-        if app.today.remote?["notebookId"]?.string == nb.id { app.resumeSession() }
+        if app.handoff.notebookId == nb.id { app.resumeSession() }
         else { app.openNotebook(nb.id) }
     }
 

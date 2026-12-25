@@ -31,7 +31,7 @@ final class PadControlsTests: XCTestCase {
 
     func testNarrowPaneKeepsNavigationAndActionsReadable() {
         let navigation = PadSegmented(selection: .constant("Sources"), items:
-            ["Overview", "Sources", "Live activity", "Review", "Study"].map {
+            ["Overview", "Sources (12)", "Live activity", "Study"].map {
                 .init(value: $0, label: $0, icon: nil, help: $0)
             })
         let tabs = NSHostingController(rootView: navigation.padControls())

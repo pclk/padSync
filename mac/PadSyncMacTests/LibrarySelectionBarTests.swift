@@ -18,7 +18,7 @@ final class LibrarySelectionBarTests: XCTestCase {
     private var defaults: UserDefaults!
     private let suite = "LibrarySelectionBarTests"
     /// Inside the bar, clear of its buttons: just right of its count.
-    private var bar: NSPoint { NSPoint(x: 270, y: 48) }
+    private var bar: NSPoint { NSPoint(x: 270, y: 24) }
 
     override func setUp() async throws {
         let db = try AppDatabase.inMemory()
@@ -60,7 +60,7 @@ final class LibrarySelectionBarTests: XCTestCase {
         XCTAssertTrue(gridIsUnder(bar), "an item that isn't in this folder shows no bar")
     }
 
-    /// The bar appears on the first click, over the notebook that was clicked.
+    /// The bar takes the place of the notebook that was clicked, once a second click can no longer come.
     func testDoubleClickUnderTheBarOpensTheNotebook() async throws {
         click(bar, count: 1)
         let id = try XCTUnwrap(app.librarySelection.first, "every row in view can be clicked as soon as the window opens")

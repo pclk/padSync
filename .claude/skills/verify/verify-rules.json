@@ -60,7 +60,7 @@
     { "why": "phone capture",                 "paths": "^src/(lib/capture|components/.*Capture)|^ios/PadSync/(Phone|Capture)", "checks": ["dev:capture"] },
     { "why": "problem sheets",                "paths": "^src/lib/(problem|sheet|pdf-revise)|^src/components/(ProblemSheet|UpdatePdf)|^bridge/(pairs|practice)", "checks": ["dev:problem-sheet"] },
     { "why": "accessibility-relevant UI",     "paths": "^(src/components/(chat/Composer|cards/|Library(Nav)?\\.tsx|sources/SourcesView)|scripts/two-device/a11y-workflow\\.mjs)", "checks": ["dev:a11y"] },
-    { "why": "logic with Swift ports (goldens)", "paths": "^(src/lib/(fsrs|library|today|daily-session|bundle|study-file|exam|remote|epub|settings-merge|citations)|tests/golden/)", "checks": ["golden", "ported", "swift-packages"] },
+    { "why": "logic with Swift ports (goldens)", "paths": "^(src/lib/(fsrs|library|study-session|follow-ups|bundle|study-file|exam|remote|epub|settings-merge|citations)|tests/golden/)", "checks": ["golden", "ported", "swift-packages"] },
     { "why": "ported-module manifest",        "paths": "^ios/Packages/",                                     "checks": ["ported", "golden", "swift-packages"] },
     { "why": "shared offline chat reader", "paths": "^(src/(chat-reader/|lib/(chat-math|chat-prose|markdown|tex)\\.)|scripts/build-chat-reader\\.mjs|ios/PadSync/Chat/ChatAnswer\\.swift)", "checks": ["ios-unit", "mac-unit", "dev:subagents"] },
     { "why": "iOS renderer bundle",           "paths": "^ios/(renderer|PadSync/Renderer)/|^src/(lib/(blocks|render|page-layout|markdown\\.ts|tex\\.ts|chat-math\\.ts)|components/(blocks|Block))", "checks": ["ios-renderer", "native-artifacts"] },
