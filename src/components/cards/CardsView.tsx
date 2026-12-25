@@ -199,6 +199,7 @@ function CardsScreen({ params }: { params: URLSearchParams }) {
           {loading ? null : phoneTab ? (
             <PhoneCards
               tab={phoneTab}
+              covered={chatOpen || !!citing}
               setTab={setTab}
               cards={cards}
               states={states}

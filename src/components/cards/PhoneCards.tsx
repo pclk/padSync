@@ -11,7 +11,7 @@ import { useScreenNearby } from "./CardRemote";
 import { COLOR } from "./remote";
 import { ReviewSettingsFields } from "./ReviewSettings";
 import { burst, FlyOff, SwipeCard, SwipeGlow, type Side } from "./Swipe";
-import { useReview } from "./useReview";
+import { useHeldCard, useReview } from "./useReview";
 
 // Cards on a phone with no Mac beside you (docs/developer/11-studying.md, "On the iPhone"): on the train or over a
 // meal, one-handed. The card fills the screen and everything is a gesture, the same as on the phone
@@ -24,6 +24,7 @@ export type PhoneTab = "review" | "approve";
 
 export interface PhoneCardsProps {
   tab: PhoneTab;
+  covered: boolean;
   setTab(tab: PhoneTab | "cards"): void;
   cards: CardEntity[];
   states: Map<string, CardStateEntity>;
@@ -77,7 +78,7 @@ export function PhoneCards(p: PhoneCardsProps) {
         </div>
       )}
       {p.tab === "review" ? (
-        <PhoneReview {...p} goal={goal} setUndo={setUndo} waiting={waiting} />
+        <PhoneReview {...p} covered={p.covered || menu} goal={goal} setUndo={setUndo} waiting={waiting} />
       ) : (
         <PhoneApprove cards={p.cards} setUndo={setUndo} onReview={() => p.setTab("review")} />
       )}
@@ -141,18 +142,19 @@ function Sheet({ title, close, children }: { title: string; close(): void; child
 type Goal = "none" | "10" | "20" | "5m";
 const GOALS: [Goal, string][] = [["none", "Open"], ["10", "10 cards"], ["20", "20 cards"], ["5m", "5 min"]];
 /** What this sitting has done; kept so coming back within half an hour carries on the same session. */
-interface Session { start: number; last: number; ratings: Rating[]; summary: boolean; extended: boolean }
+interface Session { spent: number; last: number; ratings: Rating[]; summary: boolean; extended: boolean }
 const SESSION_KEY = "padsync.cards.session";
 const RESUME_MS = 30 * 60_000;
-const fresh = (): Session => ({ start: Date.now(), last: Date.now(), ratings: [], summary: false, extended: false });
+const fresh = (): Session => ({ spent: 0, last: Date.now(), ratings: [], summary: false, extended: false });
 function loadSession(): Session {
   try {
     const s = JSON.parse(localStorage.getItem(SESSION_KEY) ?? "null") as Session | null;
-    if (s && Array.isArray(s.ratings) && Date.now() - s.last < RESUME_MS) return s;
+    // Older sessions saved wall time only. Keep the grades without guessing how long they took.
+    if (s && Array.isArray(s.ratings) && Date.now() - s.last < RESUME_MS) return { ...s, spent: s.spent ?? 0 };
   } catch {}
   return fresh();
 }
-const reached = (goal: Goal, s: Session) => !s.extended && (goal === "5m" ? s.last - s.start >= 5 * 60_000 : goal !== "none" && s.ratings.length >= Number(goal));
+const reached = (goal: Goal, s: Session) => !s.extended && (goal === "5m" ? s.spent >= 5 * 60_000 : goal !== "none" && s.ratings.length >= Number(goal));
 
 const RATING_TONE: Record<Rating, string> = { 1: COLOR.bad, 2: COLOR.hard, 3: COLOR.good, 4: COLOR.info };
 type Leaving = { item: QueueItem; dir: number; dx: number; dy: number };
@@ -164,6 +166,13 @@ function PhoneReview(p: PhoneCardsProps & { goal: Goal; waiting: number; setUndo
   useEffect(() => {
     try { localStorage.setItem(SESSION_KEY, JSON.stringify(session)); } catch {}
   }, [session]);
+  useEffect(() => {
+    const resume = () => {
+      if (document.visibilityState === "visible") setSession(s => Date.now() - s.last < RESUME_MS ? s : fresh());
+    };
+    document.addEventListener("visibilitychange", resume);
+    return () => document.removeEventListener("visibilitychange", resume);
+  }, []);
   const { onCurrent, setUndo } = p;
   useEffect(() => onCurrent(item?.card ?? null), [item?.card, onCurrent]);
   const takeBack = useCallback(async () => {
@@ -178,7 +187,7 @@ function PhoneReview(p: PhoneCardsProps & { goal: Goal; waiting: number; setUndo
   const graded = useCallback(async (it: QueueItem, rating: Rating, tookMs: number) => {
     await rate(it, rating, tookMs);
     setSession((s) => {
-      const next = { ...s, last: Date.now(), ratings: [...s.ratings, rating] };
+      const next = { ...s, last: Date.now(), spent: s.spent + tookMs, ratings: [...s.ratings, rating] };
       return { ...next, summary: reached(p.goal, next) };
     });
   }, [rate, p.goal]);
@@ -204,7 +213,6 @@ function PhoneReview(p: PhoneCardsProps & { goal: Goal; waiting: number; setUndo
         <Summary
           title={item ? "Session done" : "All caught up"}
           session={session}
-          now={now}
           note={!item ? (Number.isFinite(nextDue) ? `The next card is due in ${formatInterval(nextDue - now)}.` : "Nothing is scheduled.") + (counts.unseen ? ` ${counts.unseen} new waiting for tomorrow's allowance.` : "") : `${left} still due.`}
         >
           {item && <button className="btn btn-primary min-h-12 flex-1" onClick={() => setSession((s) => ({ ...s, summary: false, extended: true }))}>Keep going</button>}
@@ -226,6 +234,7 @@ function PhoneReview(p: PhoneCardsProps & { goal: Goal; waiting: number; setUndo
       <PhoneAsking
         key={stateId(item.card.id, item.n)}
         item={item}
+        covered={p.covered}
         retention={p.retention}
         grade={(rating, tookMs, dx, dy) => {
           const dir = rating === 1 ? -1 : 1;
@@ -248,12 +257,33 @@ function Spoken({ children }: { children: ReactNode }) {
   return <div className="sr-only">{children}</div>;
 }
 
+/** The per-card time also feeds the session goal. Pause when another app or sheet covers the card. */
+function useCardTime(paused: boolean) {
+  const spent = useRef(0);
+  const since = useRef<number | null>(null);
+  useEffect(() => {
+    if (paused) return;
+    const stop = () => {
+      if (since.current !== null) spent.current += performance.now() - since.current;
+      since.current = null;
+    };
+    const update = () => {
+      if (document.visibilityState === "hidden") stop();
+      else since.current ??= performance.now();
+    };
+    update();
+    document.addEventListener("visibilitychange", update);
+    return () => { document.removeEventListener("visibilitychange", update); stop(); };
+  }, [paused]);
+  return () => Math.round(spent.current + (since.current === null ? 0 : performance.now() - since.current));
+}
+
 /** One card, all by gesture: tap for the answer, then swipe left for Again or right for Good. */
-function PhoneAsking({ item, retention, grade }: { item: QueueItem; retention: number; grade(rating: Rating, tookMs: number, dx: number, dy: number): Promise<void> }) {
+function PhoneAsking({ item, covered, retention, grade }: { item: QueueItem; covered: boolean; retention: number; grade(rating: Rating, tookMs: number, dx: number, dy: number): Promise<void> }) {
   const [revealed, setRevealed] = useState(false);
-  const [shownAt] = useState(() => Date.now());
   // Answered: hidden until the next card takes this one's place (or shown again if saving failed).
   const [gone, setGone] = useState(false);
+  const elapsed = useCardTime(covered || gone);
   const [error, setError] = useState("");
   const [preview, setPreview] = useState<{ at: number; next: Record<Rating, CardStateData> } | null>(null);
   useEffect(() => {
@@ -267,7 +297,7 @@ function PhoneAsking({ item, retention, grade }: { item: QueueItem; retention: n
     if (gone) return;
     setGone(true);
     setError("");
-    grade(rating, Date.now() - shownAt, dx, dy).catch((e: unknown) => {
+    grade(rating, elapsed(), dx, dy).catch((e: unknown) => {
       setGone(false);
       setError(`Couldn't save the answer: ${e instanceof Error ? e.message : String(e)}`);
     });
@@ -313,9 +343,9 @@ function PhoneAsking({ item, retention, grade }: { item: QueueItem; retention: n
   );
 }
 
-function Summary({ title, session, now, note, children }: { title: string; session: Session; now: number; note: string; children: ReactNode }) {
+function Summary({ title, session, note, children }: { title: string; session: Session; note: string; children: ReactNode }) {
   const n = session.ratings.length;
-  const mins = Math.max(1, Math.round((Math.max(session.last, n ? session.last : now) - session.start) / 60_000));
+  const mins = Math.max(1, Math.round(session.spent / 60_000));
   return (
     <div className="card-enter my-3 flex flex-1 flex-col justify-center gap-4 rounded-3xl border border-slate-200 bg-white p-6 text-center shadow-card" role="status">
       <Icon name="cards" className="mx-auto text-2xl text-slate-300" />
@@ -360,11 +390,11 @@ function PhoneApprove({ cards, setUndo, onReview }: { cards: CardEntity[]; setUn
   const [leaving, setLeaving] = useState<{ card: CardEntity; dir: number; dx: number; dy: number } | null>(null);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
-  const card = list[0];
+  const { item: card, setReturning } = useHeldCard(list, c => c.id);
   useEffect(() => {
-    setUndo(last ? { run: () => void saveCards([last]).then(() => setLast(null)) } : null);
+    setUndo(last ? { run: () => void saveCards([last]).then(() => { setReturning(last.id); setLast(null); }) } : null);
     return () => setUndo(null);
-  }, [last, setUndo]);
+  }, [last, setUndo, setReturning]);
 
   const decide = async (c: CardEntity, data: Partial<CardData>, dir: number, dx = 0, dy = 0) => {
     if (dir) {
@@ -372,6 +402,7 @@ function PhoneApprove({ cards, setUndo, onReview }: { cards: CardEntity[]; setUn
       setLeaving({ card: c, dir, dx, dy });
     }
     await decideCard(c, data);
+    setReturning(undefined);
     setLast(c);
   };
   return (

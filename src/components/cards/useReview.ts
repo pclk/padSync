@@ -2,6 +2,19 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { answer, buildQueue, cardRow, introducedToday, logCardEvent, restoreState, stateId, type QueueItem, type Rating } from "@/lib/cards";
 import type { CardEntity, CardStateEntity } from "@/lib/types";
 
+/** A due card or new proposal can sort ahead of the one being read. Keep the current one
+ * until it leaves the queue, unless Undo brings a specific prompt back. */
+export function useHeldCard<T>(queue: T[], key: (entry: T) => string, initial?: T) {
+  const [held, setHeld] = useState<string>();
+  const [returning, setReturning] = useState<string>();
+  const find = (id: string | undefined) => id ? queue.find(entry => key(entry) === id) : undefined;
+  const item: T | undefined = find(returning) ?? find(held) ?? initial ?? queue[0];
+  const current = item === undefined ? undefined : key(item);
+  if (current !== held) setHeld(current);
+  if (returning && returning === current) setReturning(undefined);
+  return { item, setReturning };
+}
+
 /**
  * A review session over `cards`: what's due now (the clock moves on its own, so cards in a learning
  * step come back while you sit there), answering, and taking back the last answer. Shared by the
@@ -22,17 +35,8 @@ export function useReview(cards: CardEntity[], states: Map<string, CardStateEnti
   }, [states, now]);
   const { queue, counts } = useMemo(() => buildQueue(cards, states, now, newPerDay, global), [cards, states, now, newPerDay, global]);
   const [last, setLast] = useState<{ id: string; previous: CardStateEntity | undefined } | null>(null);
-  // The prompt on screen stays until it's answered: a learning step that comes due sorts ahead of a new
-  // card, and would replace the one being read (Cards.holding in the native apps).
-  const [held, setHeld] = useState<string>();
-  // The prompt Undo took back goes first once the queue has it again.
-  const [returning, setReturning] = useState<string>();
-  const find = (id: string | undefined) => (id ? queue.find((q) => stateId(q.card.id, q.n) === id) : undefined);
-  const item: QueueItem | undefined = (initialCard && !last ? queue.find(({ card }) => card.id === initialCard) : undefined)
-    ?? find(returning) ?? find(held) ?? queue[0];
-  const current = item && stateId(item.card.id, item.n);
-  if (current !== held) setHeld(current);
-  if (returning && returning === current) setReturning(undefined);
+  const initial = initialCard && !last ? queue.find(({ card }) => card.id === initialCard) : undefined;
+  const { item, setReturning } = useHeldCard(queue, q => stateId(q.card.id, q.n), initial);
 
   const rate = useCallback(async (it: QueueItem, rating: Rating, tookMs: number) => {
     const id = stateId(it.card.id, it.n);
@@ -41,7 +45,7 @@ export function useReview(cards: CardEntity[], states: Map<string, CardStateEnti
     setLast({ id, previous });
     setReturning(undefined);
     setNow(Date.now());
-  }, [retention]);
+  }, [retention, setReturning]);
 
   const undoLast = useCallback(async () => {
     if (!last) return;
@@ -51,7 +55,7 @@ export function useReview(cards: CardEntity[], states: Map<string, CardStateEnti
     // The card taken back is the one to answer now, wherever it sorts.
     setReturning(last.id);
     setNow(Date.now());
-  }, [last]);
+  }, [last, setReturning]);
 
   const nextDue = useMemo(() => {
     const live = new Set(cards.filter((c) => !c.data.suspended).map((c) => c.id));
