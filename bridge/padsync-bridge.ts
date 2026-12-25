@@ -500,7 +500,7 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
   shutdown.signal.addEventListener("abort", onShutdown);
   const progress = progressReporter(api, job.id, abort);
   log(`job ${job.id} (pipeline, ${job.agent}): ${job.question.slice(0, 80)}`);
-  lastActivity = Date.now();
+  const began = lastActivity = Date.now();
   try {
     if (cfg.sources === false) throw new Error("Sources are turned off in this Mac's bridge.json.");
     const input = job.files?.find((f) => f.path === "pipeline.json")?.text;
@@ -822,6 +822,8 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
       },
       snapshot: async (page, state, warnings) => {
         await exchange("page/" + page.doc, { page, state, warnings });
+        // With the progress lines around it, what a page waited for (docs/developer/10-courses-and-pipeline.md, "Pages sooner").
+        if (state === "ready") log(`job ${job.id}: ${page.title} ready after ${Math.round((Date.now() - began) / 1000)} s`);
       },
       root: sourcesRoot(cfg),
       agent,

@@ -7,21 +7,33 @@ import SwiftUI
 
 /// What this sitting has done; kept so coming back within half an hour carries on the same session.
 struct ReviewSession: Codable, Equatable {
-    var start: Int64
+    /// The last answer.
     var last: Int64
-    var ratings: [Int]
+    /// Time with the answered cards on screen. A call, another app or a locked phone isn't part of it.
+    var spent: Int64 = 0
+    var ratings: [Int] = []
     var summary = false
     var extended = false
 
     static let key = "padsync.cards.session"
     static let resumeMs: Int64 = 30 * 60_000
 
-    static func fresh() -> ReviewSession { let t = CardsModel.clock(); return ReviewSession(start: t, last: t, ratings: []) }
+    static func fresh() -> ReviewSession { ReviewSession(last: CardsModel.clock()) }
 
     static func load() -> ReviewSession {
-        if let data = UserDefaults.standard.data(forKey: key), let s = try? JSONDecoder().decode(ReviewSession.self, from: data),
-           CardsModel.clock() - s.last < resumeMs { return s }
+        if let data = UserDefaults.standard.data(forKey: key), let s = try? JSONDecoder().decode(ReviewSession.self, from: data) { return s.current() }
         return fresh()
+    }
+
+    /// This session, or a new one if it was left too long ago. iOS can keep the app in memory for days,
+    /// so it's asked on every return, not only at launch.
+    func current(at now: Int64 = CardsModel.clock()) -> ReviewSession { now - last < Self.resumeMs ? self : ReviewSession(last: now) }
+
+    mutating func add(_ grade: Grade, took: Int64, goal: SessionGoal, at now: Int64 = CardsModel.clock()) {
+        last = now
+        spent += took
+        ratings.append(grade.rawValue)
+        summary = reached(goal)
     }
 
     func save() { if let data = try? JSONEncoder().encode(self) { UserDefaults.standard.set(data, forKey: Self.key) } }
@@ -32,9 +44,21 @@ struct ReviewSession: Codable, Equatable {
         case .open: return false
         case .ten: return ratings.count >= 10
         case .twenty: return ratings.count >= 20
-        case .fiveMinutes: return last - start >= 5 * 60_000
+        case .fiveMinutes: return spent >= 5 * 60_000
         }
     }
+}
+
+/// How long something has been looked at: it stops while it's off screen or the app is away.
+struct LookClock: Equatable {
+    private var before: Int64 = 0
+    private var since: Int64?
+
+    mutating func run(_ on: Bool, at now: Int64 = CardsModel.clock()) {
+        if on { since = since ?? now } else if let from = since { before += now - from; since = nil }
+    }
+
+    func elapsed(at now: Int64 = CardsModel.clock()) -> Int64 { before + (since.map { now - $0 } ?? 0) }
 }
 
 enum SessionGoal: String, CaseIterable, Identifiable {
@@ -195,7 +219,7 @@ struct PhoneReview: View {
     @State private var session = ReviewSession.load()
     @State private var last: CardsModel.Answered?
     @State private var error = ""
-    @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         let (queue, counts) = cards.queue
@@ -212,7 +236,7 @@ struct PhoneReview: View {
                     (cards.nextDue.map { "The next card is due in \(Cards.formatInterval($0 - cards.now))." } ?? "Nothing is scheduled.")
                         + (counts.unseen > counts.fresh ? " \(counts.unseen - counts.fresh) new waiting for tomorrow’s allowance." : "")
                 }
-                SessionSummary(title: item != nil ? "Session done" : "All caught up", session: session, now: cards.now, note: note) {
+                SessionSummary(title: item != nil ? "Session done" : "All caught up", session: session, note: note) {
                     if item != nil {
                         Button("Keep going") { session.summary = false; session.extended = true }.buttonStyle(.borderedProminent)
                     } else if !cards.waiting.isEmpty {
@@ -235,6 +259,8 @@ struct PhoneReview: View {
         .padding(.horizontal, 12)
         .padding(.bottom, 8)
         .animation(.snappy(duration: 0.25), value: item?.stateId)
+        .onChange(of: item?.stateId, initial: true) { _, id in cards.hold(id) }
+        .onChange(of: scenePhase) { _, phase in if phase == .active { cards.tick(); session = session.current() } }
         .onChange(of: session) { _, s in s.save() }
         .onChange(of: last) { _, a in undo = a.map { a in UndoToast(message: "Marked \(a.grade.label)") { takeBack(a) } } }
         .onDisappear { undo = nil }
@@ -244,9 +270,7 @@ struct PhoneReview: View {
         do {
             last = try cards.answer(item, grade, tookMs: took)
             error = ""
-            session.last = CardsModel.clock()
-            session.ratings.append(grade.rawValue)
-            session.summary = session.reached(goal)
+            session.add(grade, took: took, goal: goal)
         } catch {
             self.error = "Couldn’t save the answer: \(error.localizedDescription)"
         }
@@ -270,8 +294,10 @@ struct AskingCard: View {
     let cards: CardsModel
     var grade: (Grade, Int64) -> Void
     @State private var revealed = false
-    @State private var shownAt = CardsModel.clock()
+    @State private var looked = LookClock()
+    @State private var onScreen = false
     @State private var preview: [Grade: Int64] = [:]
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         let hint = { (g: Grade) in preview[g].map(Cards.formatInterval) ?? "" }
@@ -279,7 +305,7 @@ struct AskingCard: View {
             left: revealed ? .init(label: "\(Grade.again.label) \(hint(.again))", tone: Grade.again.tone) : nil,
             right: revealed ? .init(label: "\(Grade.good.label) \(hint(.good))", tone: Grade.good.tone) : nil,
             tap: revealed ? nil : { withAnimation(.snappy(duration: 0.2)) { revealed = true } },
-            choose: { side in grade(side == .left ? .again : .good, CardsModel.clock() - shownAt) }
+            choose: { side in grade(side == .left ? .again : .good, looked.elapsed()) }
         ) {
             ScrollView {
                 CardFaceView(data: item.card.data, n: item.n, revealed: revealed).padding(.vertical, 4)
@@ -302,15 +328,18 @@ struct AskingCard: View {
         .accessibilityHint(revealed ? "Swipe left for Again, right for Good. Actions has every grade." : "Tap to show the answer.")
         .accessibilityActions {
             if revealed {
-                Button("Again, \(hint(.again))") { grade(.again, CardsModel.clock() - shownAt) }
-                Button("Hard, \(hint(.hard))") { grade(.hard, CardsModel.clock() - shownAt) }
-                Button("Good, \(hint(.good))") { grade(.good, CardsModel.clock() - shownAt) }
-                Button("Easy, \(hint(.easy))") { grade(.easy, CardsModel.clock() - shownAt) }
+                Button("Again, \(hint(.again))") { grade(.again, looked.elapsed()) }
+                Button("Hard, \(hint(.hard))") { grade(.hard, looked.elapsed()) }
+                Button("Good, \(hint(.good))") { grade(.good, looked.elapsed()) }
+                Button("Easy, \(hint(.easy))") { grade(.easy, looked.elapsed()) }
             } else {
                 Button("Show answer") { revealed = true }
             }
         }
         .task(id: item.state) { preview = cards.preview(item) }
+        .onAppear { onScreen = true }
+        .onDisappear { onScreen = false }
+        .onChange(of: onScreen && scenePhase == .active, initial: true) { _, on in looked.run(on) }
     }
 }
 
@@ -333,13 +362,12 @@ struct ProgressRow: View {
 struct SessionSummary<Actions: View>: View {
     let title: String
     let session: ReviewSession
-    let now: Int64
     let note: String
     @ViewBuilder var actions: Actions
 
     var body: some View {
         let n = session.ratings.count
-        let mins = max(1, Int((Double((n > 0 ? session.last : now) - session.start) / 60_000).rounded()))
+        let mins = max(1, Int((Double(session.spent) / 60_000).rounded()))
         VStack(spacing: 16) {
             Image(systemName: "rectangle.on.rectangle.angled").font(.largeTitle).foregroundStyle(.tertiary)
             Text(title).font(.title2.weight(.semibold))
@@ -382,6 +410,10 @@ struct PhoneApprove: View {
     @Binding var undo: UndoToast?
     var onReview: () -> Void
     @State private var asking: Entity?
+    /// The card on screen. Cards the Mac finishes meanwhile sort by concept, some of them ahead of it.
+    @State private var shown: String?
+    /// The card Undo took back: it goes first once it's waiting again.
+    @State private var returning: String?
     @State private var error = ""
 
     private static let quick = (f: "I don't understand this card: explain it better or split it.",
@@ -389,6 +421,7 @@ struct PhoneApprove: View {
 
     var body: some View {
         let list = cards.waiting
+        let card = list.first { $0.id == returning } ?? list.first { $0.id == shown } ?? list.first
         let requests = cards.requests.count
         VStack(spacing: 0) {
             HStack {
@@ -401,7 +434,7 @@ struct PhoneApprove: View {
                 Text("Your Mac sends change requests to the AI; the revised cards come back here to re-check.")
                     .font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, 6)
             }
-            if let card = list.first {
+            if let card {
                 SwipeCard(
                     left: .init(label: "Exclude", tone: Grade.again.tone),
                     right: .init(label: "Approve", tone: Grade.good.tone),
@@ -444,7 +477,11 @@ struct PhoneApprove: View {
         }
         .padding(.horizontal, 12)
         .padding(.bottom, 8)
-        .animation(.snappy(duration: 0.25), value: list.first?.id)
+        .animation(.snappy(duration: 0.25), value: card?.id)
+        .onChange(of: card?.id, initial: true) { _, id in
+            shown = id
+            if id == returning { returning = nil }
+        }
         .sheet(item: $asking) { card in
             ChangeRequestSheet(quick: [Self.quick.f, Self.quick.s]) { text in
                 asking = nil
@@ -459,8 +496,12 @@ struct PhoneApprove: View {
         do {
             let before = try cards.decide(card, changes)
             error = ""
+            returning = nil
             let message = switch label { case "approve": "Approved"; case "exclude": "Excluded"; default: "Change requested" }
-            undo = UndoToast(message: message) { try? cards.restore(before) }
+            undo = UndoToast(message: message) {
+                try? cards.restore(before)
+                returning = before.id
+            }
         } catch {
             self.error = error.localizedDescription
         }

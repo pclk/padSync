@@ -134,6 +134,8 @@ remaining FSRS state. Editing content and grading update separate rows.
   cards predating approval status as approved. Suspending a card after
   its first answer still uses a slot for that day. The Cards badge
   and phone reminders use the same daily allowance as Review.
+- **The prompt on screen stays.** It keeps its place until it's answered. One that comes due
+  meanwhile waits behind it (`Cards.holding`, `useReview`). Undo brings back the prompt it reverses.
 - **Browser.** Space or Enter reveals. Keys 1–4 grade Again, Hard, Good or
   Easy. Space also grades Good. Z undoes. Buttons show the next review time.
 - **Settings.** Adjust daily new cards and target recall (default 90%).
@@ -208,7 +210,10 @@ reveal. **Undo** reverses the last answer.
 
 Only graded cards count. Grades save locally for offline review. Returning within
 30 minutes resumes the session. Optional limits of 10 cards, 20 cards or 5 minutes
-end with a summary. In **Approve**, long press to request an AI revision.
+end with a summary. On the phone, both the app and the browser count time spent
+looking at cards you grade. Switching apps or hiding the tab pauses the timer.
+In **Approve**, the proposal stays on screen when new cards arrive. Long press
+to request an AI revision.
 
 ### The phone as a remote
 

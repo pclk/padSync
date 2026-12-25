@@ -150,6 +150,7 @@ final class MacChatModel {
     private(set) var prices: [String: JSONValue] = [:]
     var openCitation: ((JSONValue) -> Void)?
     var draft: String = ""
+    var focusRequested = false
     var searchQuery: String = ""
     var showAllThreads: Bool = false
     var contextScope: ContextScope = .activePage
@@ -238,11 +239,12 @@ final class MacChatModel {
     func start() {
         guard !active else { return }
         active = true
+        let catalogLoad = Task { await loadCatalogAndPrefs() }
+        self.catalogLoad = catalogLoad
         Task {
             async let pricing = try? client.json("/api/chat/pricing")
-            async let catTask: Void = loadCatalogAndPrefs()
             async let threadsTask: Void = refreshThreads(selectFirstIfNeeded: true)
-            _ = await (catTask, threadsTask)
+            _ = await (catalogLoad.value, threadsTask)
             startPolling()
             prices = await pricing?["prices"]?.object ?? [:]
         }
@@ -297,6 +299,56 @@ final class MacChatModel {
     // MARK: - Threads & Catalog
 
     @ObservationIgnored private var choicesLoaded = false
+    @ObservationIgnored private var catalogLoad: Task<Void, Never>?
+    @ObservationIgnored private var claudePick: Task<Void, Never>?
+    private enum ModelSource { case saved, usage, manual }
+    @ObservationIgnored private var modelSource = ModelSource.saved
+
+    /// One reading per new notebook draft. Typing never waits for the bridge or a hidden
+    /// panel's catalog. An immediate Send joins the same lookup before creating the turn.
+    func beginNotebookDraft() {
+        guard draft.isEmpty, modelSource != .manual, outgoing == nil else { return }
+        start()
+        claudePick?.cancel()
+        claudePick = Task { [catalogLoad] in
+            let usage = try? await client.json("/api/chat/usage", timeout: 3)
+            await catalogLoad?.value
+            guard !Task.isCancelled, let choice = bestClaude(usage) else { return }
+            applyChoice(choice)
+            modelSource = .usage
+        }
+    }
+
+    /// As in bridge/usage-windows.ts, the fullest applicable window limits a model.
+    /// Prefer a measured login over an unknown one, then keep the current model on ties.
+    private func bestClaude(_ usage: JSONValue?, now: Date = .now) -> CatalogChoice? {
+        let accounts = usage?["accounts"]?.array ?? []
+        let nowMS = now.timeIntervalSince1970 * 1000
+        var best: CatalogChoice?
+        var bestScore = (-2.0, 0, 0)
+        for choice in catalog where choice.agent == "claude" {
+            let reading = accounts.first { $0["agent"]?.string == "claude" && $0["account"]?.string == choice.account }
+            let windows = reading?["windows"]?.array ?? []
+            func active(_ window: JSONValue) -> Bool { (window["resetsAt"]?.jsNumber ?? .infinity) > nowMS }
+            if reading?["limited"]?.bool == true {
+                let full = windows.filter { ($0["usedPercent"]?.jsNumber ?? 0) >= 98 }
+                if windows.isEmpty || (full.isEmpty ? windows : full).contains(where: active) { continue }
+            }
+            let peak = windows.compactMap { window -> Double? in
+                guard active(window) else { return nil }
+                let id = window["id"]?.string ?? ""
+                for family in ["opus", "sonnet"] where id.hasSuffix("_" + family) {
+                    if !choice.model.lowercased().contains(family) { return nil }
+                }
+                return window["usedPercent"]?.jsNumber
+            }.max()
+            if let peak, peak >= 98 { continue }
+            let same = selectedAgent == choice.agent && selectedModel == choice.model
+            let score = (peak.map { 100 - $0 } ?? -1, same ? (choice.account == selectedAccount ? 2 : 1) : 0, choice.more ? 0 : 1)
+            if score > bestScore { best = choice; bestScore = score }
+        }
+        return best
+    }
 
     func loadCatalogAndPrefs() async {
         async let prefsReq = try? client.getPrefs()
@@ -335,17 +387,22 @@ final class MacChatModel {
 
     /// The model for the next message. Kept when the saved default arrives a moment later.
     func choose(_ choice: CatalogChoice) {
+        claudePick?.cancel()
+        claudePick = nil
+        modelSource = .manual
+        applyChoice(choice)
+    }
+
+    private func applyChoice(_ choice: CatalogChoice) {
         selectedAgent = choice.agent
         selectedModel = choice.model
         selectedAccount = choice.account
         if let effort = selectedEffort, !choice.efforts.contains(effort) { selectedEffort = nil }
-        modelPicked = true
     }
-    @ObservationIgnored private var modelPicked = false
 
     private func applyDefault(_ value: JSONValue?) {
         defaultModel = value
-        guard !modelPicked else { return }
+        guard modelSource == .saved else { return }
         if let def = value?.object {
             selectedAgent = def["agent"]?.string ?? "claude"
             selectedModel = def["options"]?["model"]?.string ?? ""
@@ -401,7 +458,9 @@ final class MacChatModel {
 
     func startNewThread() {
         wantsNewThread = true
-        modelPicked = false
+        claudePick?.cancel()
+        claudePick = nil
+        modelSource = .saved
         if defaultModel?.object != nil { applyDefault(defaultModel) }
         branchedFrom = nil
         selectedThreadId = nil
@@ -489,7 +548,7 @@ final class MacChatModel {
     func ask(_ question: String) async {
         guard outgoing == nil else { return error = "Wait for the last question to be sent, then ask again." }
         if !choicesLoaded { await loadCatalogAndPrefs() }
-        let picked = modelPicked, choice = (selectedAgent, selectedModel, selectedAccount, selectedEffort)
+        let picked = modelSource == .manual, choice = (selectedAgent, selectedModel, selectedAccount, selectedEffort)
         startNewThread()
         if picked { (selectedAgent, selectedModel, selectedAccount, selectedEffort) = choice }
         let kept = draft
@@ -519,15 +578,20 @@ final class MacChatModel {
 
         do {
             var bundle = try await contextProvider?(contextScope) ?? Attachment()
+            await claudePick?.value
             guard conversation == selectedThreadId else { throw MacChatClient.Failure.server("The conversation changed. Check the draft and send again.") }
             bundle.files += files
             let ctx = try bundle.metadata()
+            let agent = selectedAgent, options = selectedOptions
+            var turnOptions = options
+            turnOptions["allowEdits"] = .bool(bundle.allowEdits)
+            if modelSource != .saved { turnOptions["pinnedAgent"] = .string(agent) }
             let tid: String
             if let existing = selectedThreadId {
                 tid = existing
             } else {
                 outgoing?.stage = "Creating chat…"
-                let created = try await client.createThread(notebookId: scopeId, agent: selectedAgent, options: selectedOptions)
+                let created = try await client.createThread(notebookId: scopeId, agent: agent, options: options)
                 guard let newId = created["id"]?.string else {
                     throw MacChatClient.Failure.server("Server did not return a thread id.")
                 }
@@ -539,7 +603,7 @@ final class MacChatModel {
 
             outgoing?.stage = "Sending…"
             let turn = try await client.sendTurn(threadId: tid, question: question, files: bundle.files,
-                context: ctx, options: selectedOptions.merging(["allowEdits": .bool(bundle.allowEdits)]) { _, new in new })
+                context: ctx, options: turnOptions)
             attachments.removeAll { files.contains($0) }
             guard selectedThreadId == tid else { outgoing = nil; return }
             if dialogue.active { spokenJob = turn["jobId"]?.string }

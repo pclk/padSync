@@ -228,30 +228,32 @@ device's work. See `mac/PadSyncMacTests/NotebookEditingTests.swift`.
   The gear opens the course settings. **Study** has Topics. The **⋯** in **AI activity** opens the
   inspector and the run log. A proposed change to pages you already have adds a count to **Sources**,
   where **Preview changes** opens it. Without one there is nothing to review and no tab for it.
-  Choose **All weeks** to browse teaching weeks. Right-click a course in the sidebar to open **Sources**
-  directly. ⌘K → **Sources** returns to the last
-  course. The amber number beside a course counts its new, changed and failed files
+  Right-click a course in the sidebar to open **Sources** directly. ⌘K → **Sources** returns to
+  the last course, and a week's name there scrolls to that week. The amber number beside a course counts
+  its new, changed and failed files
   (`MacSourcesModel.pendingFiles`). A spinner replaces it while a job runs.
   When a published Lesson includes runnable exercises, **Code practice** on the course
   overview lists them by week. Checked Lesson previews also open the player.
-  In **Sources**, choose a week to open its published **Overview** or **Lesson**.
-  Right-click either page to move just that notebook and its annotations to
-  **Recently Deleted** after confirmation. Tick files in the table. **Next run**
-  shows the scope and selection. Open the file count to check names, page
-  ranges or whole groups. Selecting files to reread never starts a job.
-  **Overview** is separate. **Lesson** selects both **Notebooks** and
-  **Activities**. You can also tick either one by itself. With only **Activities**
-  selected, the file count gives way to the saved Lesson for the week. If several
-  weeks are in scope, choose one. **Update Activities** uses the saved Lesson
-  without rereading files. The AI decides which sections would benefit from
-  practice. Review all the proposed activities together. The model, effort and processing preset are course defaults. **Settings** opens
-  the full course settings, including source scope and publishing. Expand
-  **Edit or rebuild this lesson** for revisions, rebuilds and rewrites with usage
-  estimates. The topics section lets you plan one week or find additions
-  across the course. **Last course update** holds the last results and source
-  notes across all weeks. File errors stay visible when the section is closed.
-  **Preview changes** opens the pending proposal
-  for this week, or names the next one waiting if this week has none.
+  **Sources** lists every file under its teaching week, the latest first, in the rows of the Overview's list
+  (`MacSourceList.swift`). There is no week to choose first. Each week's heading opens its **Overview** and
+  **Lesson**, and its tick takes all its files. Files without a week come next, then textbooks and the
+  syllabus under **Whole course**. A course with more than four weeks has a row of week numbers to jump by.
+  The list opens at the latest week the next run would read. Only files that are new, revised, failed or
+  missing carry a label, and filters for those appear above the list. Drop files on the list to import them.
+  **Scan folder** and **Select all files** are beside the course title.
+  **Next run** says what is ticked and for which weeks. With nothing ticked it shows only the course
+  defaults, or offers the files that wait. Ticking never starts a job.
+  **Overview** is separate. **Lesson** selects both **Notebooks** and **Activities**. You can also tick
+  either one by itself. With only **Activities** selected, the run works from the saved Lesson of a ticked
+  week without rereading files. **Update Activities…** in a week's **⋯** does the same with nothing ticked.
+  The AI decides which sections would benefit from practice. Review all the proposed activities together.
+  The model, effort and processing preset are course defaults. **Settings** opens the full course settings,
+  including source scope and publishing.
+  A week's **⋯** also edits, rebuilds or rewrites its lesson with usage estimates, works out its topics again,
+  and moves a page and its annotations to **Recently Deleted** after confirmation.
+  **Topics** looks for additions across the course and updates page layouts. The run log starts with
+  **Last course update**, its results and source notes. File errors stay visible in Sources.
+  **Preview changes**, above **Next run**, opens the next proposal waiting and names its week.
   Run previews remain in **AI activity**.
   When signed in, the app also uploads scanned course PDFs under 50 MB each.
   It checks the file against the scan first. This runs on launch, on reconnect
@@ -276,6 +278,10 @@ device's work. See `mac/PadSyncMacTests/NotebookEditingTests.swift`.
   up to 120 updates per second and fetch shared PDFs from this Mac. The orange outline shows which part is on
   the iPad. The chat starts with that part, wherever this window has scrolled
   (`MacNotebookModel.iPadScreen`). Scroll here to pause following, then use Resume to rejoin it.
+- **Type from the page** to ask a question. A letter or digit opens Chat and goes at the end
+  of the draft. If the iPad is in this notebook, the Mac resumes following it. Text fields
+  and keyboard shortcuts keep their usual behaviour. Check the [model choice](#md-chat-sub-agents-and-voice)
+  and press ⌘Return to send.
 - **Review AI results** in the chat. Inspect proposed card and page changes before applying
   them. If another device edited an item, reload the review before trying again.
 - **Open a drop-down** by clicking its line. What it holds opens in the page, here and on the iPad
@@ -339,7 +345,8 @@ cards due.
 shortcut, or none, in **Settings → Keyboard**. A change that doesn't need the window leaves you where you
 were and shows its Undo in the panel.
 
-**On the iPad.** **Open this page on the iPad** saves a request the iPad follows once. See
+**On the iPad.** **Open this page on the iPad** saves a request the iPad follows once. A notebook's
+⋯ menu in the Library, a book's, and an open notebook's have the same command. See
 [Sync](#md-sync), "Presence and following".
 
 `PaletteTests` covers matching, order, keys, the page index, plans and routines.

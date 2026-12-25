@@ -58,6 +58,13 @@ and effort for the next question. After sending, the message details show the co
 actually sent. Open a citation to jump to its notebook page, inspect a highlighted PDF region
 or open a recording at the cited time. Close the source to return to the conversation. The activity line expands to show helper progress, timing and cost when available.
 
+When you start typing a notebook question on the Mac, it compares the enabled Claude models
+across logins. Each model gets the lowest percentage left across its five-hour, weekly and
+model-specific limits. The Mac skips expired readings and treats 98% used as full. It prefers
+a measured choice and keeps the current one on a tie. Pick a model yourself to override the
+suggestion. The automatic choice travels with the turn as `pinnedAgent`, so even a chat started
+with another provider can use Claude without changing your saved default.
+
 ### Reading math
 
 Notebook chat and the iPad reply viewer share the browser’s Markdown and [[KaTeX|katex]]

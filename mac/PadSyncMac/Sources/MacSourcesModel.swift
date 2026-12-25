@@ -448,10 +448,9 @@ struct MacSourceSelection: Equatable {
         includes(item) && (row?.included != false || requested[item.id] == item.fingerprint || item.state == "processed")
     }
 
-    func batch(_ rows: [SourceInspectionData.Row], browsing week: Int?) -> [SourceInspectionData.Row] {
+    func batch(_ rows: [SourceInspectionData.Row]) -> [SourceInspectionData.Row] {
         rows.filter { row in
             guard row.reason != "Not selected", !excluded.contains(row.id) else { return false }
-            if let week, row.week != week { return false }
             return row.included || requested[row.id] == row.fingerprint || reprocess[row.id] == row.fingerprint
         }
     }

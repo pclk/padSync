@@ -50,6 +50,22 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
+    /// The end of the responder chain. Fields, menus and the page get their keys first.
+    override func keyDown(with event: NSEvent) {
+        guard shellMode == .native, !parked, !appModel.paletteOpen, !appModel.showSetup,
+              appModel.tool == nil, appModel.notice == nil, !appModel.shortcutsOpen,
+              let window, event.window === window, window.attachedSheet == nil,
+              (window.firstResponder as? NSText)?.isEditable != true,
+              event.modifierFlags.isDisjoint(with: [.command, .control, .option]),
+              let text = event.characters, text.count == 1, let key = text.first,
+              key.isLetter || key.isNumber, let book = appModel.currentNotebook,
+              book.editor.draft == nil else {
+            super.keyDown(with: event)
+            return
+        }
+        book.typeInChat(text)
+    }
+
     func setShellMode(_ mode: ShellMode) {
         guard mode != shellMode else { return }
         let currentWebPath = appModel.webPath

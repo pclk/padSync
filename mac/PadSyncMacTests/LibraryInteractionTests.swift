@@ -475,6 +475,42 @@ final class LibraryInteractionTests: XCTestCase {
         XCTAssertEqual(app.libraryDialog, .newNotebook(under: "p0"), "an empty folder's button")
     }
 
+    /// A notebook's ⋯, a book's and an open notebook's each send it to the iPad, like ⌘K.
+    func testOpenOnTheIPadFromEveryMenu() async throws {
+        let database = app.store.database
+        func sent(_ notebook: String, _ page: String?, _ place: String, line: UInt = #line) throws {
+            let row = try XCTUnwrap(database.writer.read { try Entity.fetchOne($0, key: OpenRequest.prefix + database.device) }, place, line: line)
+            let found = OpenRequest.pending([row], me: "the iPad", handled: 0, now: Int64(Date.now.timeIntervalSince1970 * 1000))
+            XCTAssertEqual(found?.notebookId, notebook, place, line: line)
+            XCTAssertEqual(found?.sectionId, page, place, line: line)
+        }
+        for view in ["grid", "list"] {
+            try await show(view)
+            let id = view == "grid" ? "n00" : "n01"
+            await bring(id)
+            try await pick("Open on the iPad", from: XCTUnwrap(at(id, .more)))
+            try sent(id, nil, view)
+        }
+        open(.books)
+        await pump(300)
+        try await pick("Open on the iPad", from: XCTUnwrap(spots { $0.help == "More actions" }.first).point)
+        try sent("book", nil, "books")
+
+        // An open notebook sends the page on screen.
+        try database.save([Entity(id: "page", kind: .section, notebookId: "n02", parentId: "",
+                                  data: .object(["title": .string("Page"), "order": .string("a0"), "width": .number(1000), "height": .number(1400)]),
+                                  hlc: "", deleted: false, dirty: false)])
+        app.openNotebook("n02")
+        let host = NSHostingView(rootView: MacShellView(app: app, onSignIn: {}).defaultAppStorage(defaults))
+        host.sizingOptions = []
+        window.contentView = host
+        app.showSetup = false
+        await pump(800)
+        let more = try XCTUnwrap(spots { $0.label == "More" }.first, "\(spots { !$0.label.isEmpty }.map(\.label))").point
+        try await pick("Open This Page on the iPad", from: more)
+        try sent("n02", "page", "notebook")
+    }
+
     func testBooksArchiveAndDeleted() async throws {
         func press(_ what: String, line: UInt = #line) async throws {
             await click(try XCTUnwrap(spots { $0.label == what || $0.help == what }.max { $0.point.x < $1.point.x }, "\(what), not \(spots { !$0.label.isEmpty }.map(\.label))", line: line).point)

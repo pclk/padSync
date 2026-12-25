@@ -35,7 +35,7 @@
     {
       "ts": "src/lib/follow-ups.ts",
       "swift": "ios/Packages/PadModel/Sources/PadModel/StudySession.swift",
-      "sha256": "84ed3abfcbc7ca909a40bdf442a3a3041029685f8d9527a21fdae7076a6c8bb5"
+      "sha256": "ffe2a0f7f242af327433ef7e64273c840740d66549ba54faecf2ffd25a285aba"
     },
     {
       "ts": "src/lib/epub.ts",

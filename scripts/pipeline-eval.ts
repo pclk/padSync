@@ -36,11 +36,18 @@ import { COURSE_RE, defaultSourcesRoot, scanCourse } from "../bridge/sources.ts"
 import { pipelineMeter, type PipelineUsage } from "../bridge/pipeline-tokens.ts";
 import { compareMetrics, metricsOf, scoreCoverage, type EvalMetrics } from "../bridge/report.ts";
 import { agreement, checkJudgement, compareJudgements, judgeMeans, judgePrompt, sectionsOf, type Judgement } from "../bridge/judge.ts";
+import { limitEvaluation } from "./eval-limit.ts";
 import { scoreTree, stability, TREE_BAR } from "../bridge/tree-eval.ts";
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
   options: {
+    root: { type: "string" },
+    maxCalls: { type: "string" },
+    maxTokens: { type: "string" },
+    writerHint: { type: "string" },
+    lightBreakdown: { type: "boolean" },
+    smallParts: { type: "boolean" },
     out: { type: "string" },
     only: { type: "string" },
     weeks: { type: "string" },
@@ -99,7 +106,8 @@ function makeTask(agent: Agent): AgentTask {
         await writeFile(join(dir, name), data);
       }
       await mkdir(join(dir, "out"));
-      const command = agentCommand(agent, {}, images?.length ? images : false, { ...o, allowEdits: true, allowCode: false, webSearch: false });
+      const options = values.lightBreakdown && phase === "breakdown" ? { ...o, effort: "low" as const } : o;
+      const command = agentCommand(agent, {}, images?.length ? images : false, { ...options, allowEdits: true, allowCode: false, webSearch: false });
       const r = await runAgent({ cwd: dir, prompt: prompt(dir), command, timeoutMs: 30 * 60_000, onLine: meter.begin(agent, phase), onText: stream, onThinking: stream, env: agentEnv() as NodeJS.ProcessEnv });
       if (values.stream && shown) process.stdout.write("\n");
       if (r.status !== "done") throw new Error(`${label}: ${r.error ?? r.status}`);
@@ -272,8 +280,9 @@ const state: State = JSON.parse(await readFile(statePath, "utf8").catch(() => '{
 if (state.course && state.course !== course) throw new Error(`This output belongs to ${state.course}. Choose a different --out directory.`);
 state.course = course;
 
-const scan = await scanCourse(course);
-if (!scan.found) throw new Error(`no folder ${course} under ${defaultSourcesRoot()}`);
+const root = values.root ? home(values.root) : defaultSourcesRoot();
+const scan = await scanCourse(course, { root });
+if (!scan.found) throw new Error(`no folder ${course} under ${root}`);
 const sources: PipelineSource[] = scan.files.map((f) => ({
   id: `ps-${createHash("sha256").update(f.path).digest("hex").slice(0, 16)}`, path: f.path, name: f.path.split("/").pop()!, fingerprint: f.sha256, class: f.class, modifiedAt: f.mtime,
   ...(state.processed[f.path] === f.sha256 ? { state: "processed" as const, processed: f.sha256 } : { state: "new" as const }),
@@ -282,9 +291,11 @@ const sources: PipelineSource[] = scan.files.map((f) => ({
 const agent = chooseAgent("claude");
 const task = makeTask(agent);
 const deps = (cacheDir: string) => ({
-  root: defaultSourcesRoot(),
+  root,
   cacheDir,
-  agent: task,
+  agent: values.maxCalls || values.maxTokens || values.writerHint
+    ? limitEvaluation(task, meter.result, Number(values.maxCalls), Number(values.maxTokens), values.writerHint)
+    : task,
   layouts: async (file: string, numbers: number[]) => JSON.parse(await runExtract(["layouts", file, ...numbers.map(String)], "uv")),
   pdfPages: (file: string, numbers: number[], side?: number, crops?: Map<number, number>) => renderPdfPages(file, numbers, undefined, undefined, side, crops),
   extract: (file: string) => extractPages(file),
@@ -328,6 +339,7 @@ const res = await runPipeline(
     ...(step === "process" ? { only: sources.filter((s) => !only || only.test(s.path)).filter((s) => s.class !== "video").map((s) => s.id) } : {}),
     weeksToRender,
     ...(values.note ? { note: values.note } : {}),
+    ...(values.smallParts ? { smallParts: true } : {}),
   },
   deps(join(out, "cache")),
 );
