@@ -14,7 +14,7 @@ import { buildCourseDifficultyBundle, savePractice } from "@/lib/inferred-practi
 import { applyUpdate, closeItem, conceptOf, courseStudy, getStudy, parseUpdate, studyContext } from "@/lib/study";
 import { pendingTools, requestPractice } from "@/lib/study-jobs";
 import { createNotebook, liveSections, newEntity, putEntities } from "@/lib/store";
-import { applyTransferAssessment, findPracticeProblem, parseAssessment, saveTransferProblem } from "@/lib/transfer-practice";
+import { applyTransferAssessment, assessTransferAttempt, findPracticeProblem, parseAssessment, saveTransferProblem } from "@/lib/transfer-practice";
 import type { FolderEntity, StudyData } from "@/lib/types";
 
 vi.mock("@/lib/sync", () => ({ requestSync: vi.fn(), requestEditSync: vi.fn() }));
@@ -120,6 +120,29 @@ describe("practice on it", () => {
     expect(active(await record())).toHaveLength(0);
     expect(await db.events.where("[sectionId+type]").equals([page.id, "transfer_assessed"]).count()).toBe(0);
     expect(await applyTransferAssessment("L", page, verdict("full", true, [...criteria].reverse()), 3 * DAY)).toEqual([WRONG]);
+  });
+
+  it("is marked knowing what's open, so a known mistake isn't recorded again in other words", async () => {
+    await closeItem("L", C, "gaps", "g1", true);
+    // A problem that wasn't written for a gap: the marker still knows them.
+    const [page] = await liveSections(await saveTransferProblem(await course(), C, problem));
+    await assessTransferAttempt(page, "png", submit);
+    const sent = submit.mock.calls[0][0] as { question: string; files: { path: string; text?: string }[] };
+    expect(JSON.parse(sent.files.find((f) => f.path === "known_gaps.json")!.text!)).toEqual([{ id: "g2", text: WRONG }]);
+    expect(sent.question).toContain("`recurred`");
+    const missed = (recurred: string[]) => ({ ...verdict("none", false), recurred });
+    await applyTransferAssessment("L", page, missed(["g2"]), 2 * DAY);
+    expect((await record()).gaps.map((g) => g.id)).toEqual(["g1", "g2"]);
+    // Missed without showing one of them: that it wasn't carried over is worth recording.
+    await applyTransferAssessment("L", page, missed([]), 3 * DAY);
+    expect((await record()).gaps).toHaveLength(3);
+    // Nothing open: nothing to tell.
+    await closeItem("L", C, "gaps", "g2", true);
+    await closeItem("L", C, "gaps", (await record()).gaps[2].id, true);
+    await assessTransferAttempt(page, "png", submit);
+    const later = submit.mock.calls[1][0] as typeof sent;
+    expect(later.files.map((f) => f.path)).not.toContain("known_gaps.json");
+    expect(later.question).not.toContain("known_gaps.json");
   });
 
   it("closes it when solved, with one check to come, and isn't offered again", async () => {

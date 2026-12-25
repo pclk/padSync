@@ -272,7 +272,7 @@ async function planted() {
   write(`### The attempt (attempt.png)\n\n${working}`);
   const verdict = parseAssessment(await timed("Checking the attempt", async () => job(await assessTransferAttempt(practice.section, png.toString("base64")), "assessment.json")));
   if (!verdict) throw new Error("The assessment couldn't be read");
-  write(`Assessed: ${verdict.transferred}. ${verdict.feedback}\n\nNew gaps: ${verdict.newGaps.join("; ") || "none"}`);
+  write(`Assessed: ${verdict.transferred}. ${verdict.feedback}\n\nNew gaps: ${verdict.newGaps.join("; ") || "none"}\n\nShown again: ${verdict.recurred.join(", ") || "none"}`);
   const closed = await applyTransferAssessment(COURSE, practice.section, verdict);
   check(!closed.length, "an attempt that still holds it doesn't close it", `${verdict.transferred}: ${verdict.feedback}`);
   d = await record(id);

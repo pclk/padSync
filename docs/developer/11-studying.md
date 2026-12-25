@@ -259,7 +259,9 @@ The following modules implement practice and assessment.
    wrong idea lead to a wrong answer and mustn't hint at it. The page keeps the gap's id
    (`targetGaps`). Until you try it, asking again opens that page rather than writing another.
 3. **Check transfer** with the idea carried over and every checkpoint met closes the gap and says so.
-   A miss leaves the one gap open. An attempt closes it only once.
+   A miss leaves the one gap open. The marker is given the concept's open gaps (`known_gaps.json`) and
+   returns the ids of any the attempt showed again (`recurred`), so a known mistake isn't added in
+   other words. An attempt closes a gap only once.
 4. Closing it schedules the delayed check. A check is recorded once, however often its page is opened.
 5. If the misconception comes back, the same entry opens again.
 
@@ -300,7 +302,9 @@ compare like with like. The attempt is drawn in a handwriting font, which is eas
 With `--recording` your own voice replaces the played student, one recording per turn. The run stops
 after the reading, and the transcript shows what went on your record.
 
-This uses your Claude and Codex plans and is never part of `npm test` or the verifier.
+This uses your Claude and Codex plans and is never part of `npm test` or the verifier. Ten cases in
+about an hour ended at Claude's 5-hour limit, which stops your own dialogues on that login too. Run one
+case unless a change needs them all.
 
 ### Practice from what went wrong
 
