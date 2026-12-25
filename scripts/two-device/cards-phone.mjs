@@ -73,12 +73,20 @@ export async function run(roomArg) {
       { front: "Proposed one", back: "Kept", status: "pending", concept: "C1", why: "Tests the idea." },
       { front: "Proposed two", back: "Dropped", status: "pending", concept: "C1" },
     ]);
+    await pad.clock.install();
     await pad.goto(`${room.base}/cards?notebook=${notebook}`);
 
     // No Mac anywhere: the phone reviews straight away, nothing about a remote in the way.
     await review("Question 1", tap, () => swipe(true));
     await review("Question 2", tap, () => swipe(false)); // Again
     await card.getByText("Question 3", { exact: true }).waitFor();
+    // A minute later question 2 is due again. It waits: the card being read keeps its place and its answer.
+    await tap();
+    await card.getByText("Answer 3", { exact: true }).waitFor();
+    await pad.clock.fastForward(90_000);
+    await pad.getByText("3 left").waitFor();
+    assert.match(await card.innerText(), /Answer 3/, "the card on screen stays when another comes due");
+    // Undo shows the card it takes back.
     await button(pad, "Undo").click();
     await review("Question 2", tap, () => swipe(true));
     await card.getByText("Question 3", { exact: true }).waitFor();

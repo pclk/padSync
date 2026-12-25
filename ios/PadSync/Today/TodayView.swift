@@ -5,8 +5,11 @@ import SwiftUI
 /// Mac or iPhone left off. Due cards are information here: the iPhone reviews them.
 struct TodayView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.scenePhase) private var scenePhase
     @State private var notice: String?
     @State private var lastOpen: String?
+
+    private var showing: Bool { model.openNotebook == nil && scenePhase == .active }
 
     var body: some View {
         let today = model.today
@@ -69,7 +72,10 @@ struct TodayView: View {
                     }
             }
         }
-        .task {
+        // Again when the notebook over it closes and when you come back to the app: Continue is the
+        // notebook you just left, and the plan is the day's.
+        .task(id: showing) {
+            guard showing else { return }
             lastOpen = try? await model.database.writer.read { try AppDatabase.lastOpenNotebookId($0) }
             await today.refresh(newPerDay: model.cards.newPerDay)
         }

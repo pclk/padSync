@@ -123,6 +123,8 @@ remaining FSRS state. Editing content and grading update separate rows.
   in creation order. Count first answers across decks since local midnight
   (default 20 per day). Skip pending, excluded and suspended cards. Treat
   cards predating approval status as approved.
+- **The prompt on screen stays.** It keeps its place until it's answered. One that comes due
+  meanwhile waits behind it (`Cards.holding`, `useReview`). Undo brings back the prompt it reverses.
 - **Browser.** Space or Enter reveals. Keys 1–4 grade Again, Hard, Good or
   Easy. Space also grades Good. Z undoes. Buttons show the next review time.
 - **Settings.** Adjust daily new cards and target recall (default 90%).
@@ -197,7 +199,8 @@ reveal. **Undo** reverses the last answer.
 
 Only graded cards count. Grades save locally for offline review. Returning within
 30 minutes resumes the session. Optional limits of 10 cards, 20 cards or 5 minutes
-end with a summary. In **Approve**, long press to request an AI revision.
+end with a summary. In the iPhone app the minutes are time with a card on screen: a call or
+another app doesn't count, and Undo is still offered when you come back. In **Approve**, long press to request an AI revision.
 
 ### The phone as a remote
 

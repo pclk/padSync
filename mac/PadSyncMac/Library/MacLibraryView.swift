@@ -656,6 +656,7 @@ struct MacLibraryView: View {
         if let one {
             Button { open(one) } label: { Label("Open", systemImage: one.isFolder ? "folder" : "book.closed") }
             if case .notebook(let nb) = one {
+                Button { app.openOnIPad(notebook: nb.id, section: nil) } label: { Label("Open on the iPad", systemImage: "ipad.landscape") }
                 let pinned = model.presentation.pins.contains(nb.id)
                 let home = model.parentOf(.notebook(nb))
                 if place != Place(folder: home) {

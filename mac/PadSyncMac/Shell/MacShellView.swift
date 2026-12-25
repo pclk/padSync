@@ -193,6 +193,7 @@ struct MacShellView: View {
                     webController: app.webController,
                     onBackToLibrary: { app.goBack() },
                     onOpenWebEditor: { app.openWeb("/notebook?id=\(nb)", title: "Write on this Mac") },
+                    onOpenOnIPad: { page, offset in app.openOnIPad(notebook: nb, section: page, offset: offset) },
                     onOpenReview: { job in app.tool = .review(job, nb, "") }
                 )
                 .id(nb)

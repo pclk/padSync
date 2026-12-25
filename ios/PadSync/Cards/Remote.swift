@@ -218,6 +218,8 @@ final class RemoteDisplayModel {
     private(set) var error: String?
     @ObservationIgnored private var shownAt = CardsModel.clock()
     @ObservationIgnored private var step = ""
+    /// The prompt on this screen (its `stateId`).
+    @ObservationIgnored private var asked: String?
     var active = true
     /// How long a spent token waits for its step to move on before the step is offered again.
     @ObservationIgnored var rearmAfter: Duration = .seconds(2)
@@ -225,6 +227,8 @@ final class RemoteDisplayModel {
     init(cards: CardsModel, send: @escaping ([String: Any]) -> Void) {
         self.cards = cards
         self.send = send
+        asked = cards.queue.queue.first?.stateId
+        cards.hold(asked)
         step = currentStep()
     }
 
@@ -255,6 +259,13 @@ final class RemoteDisplayModel {
 
     /// The step on screen changed (an answer, a reveal, sync): the old token ends, a new one is offered.
     func refresh() {
+        let item = cards.queue.queue.first?.stateId
+        if item != asked {
+            // Another card, whatever moved it on: its answer waits for a tap.
+            asked = item
+            revealed = false
+            cards.hold(item)
+        }
         let now = currentStep()
         guard now != step else { return }
         step = now

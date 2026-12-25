@@ -69,6 +69,10 @@ struct UndoToast: Identifiable, Equatable {
 
 struct UndoToastView: View {
     @Binding var toast: UndoToast?
+    @Environment(\.scenePhase) private var scenePhase
+
+    /// The six seconds start again when you come back to the app.
+    private struct Showing: Equatable { var id: UUID; var active: Bool }
 
     var body: some View {
         if let toast {
@@ -84,8 +88,8 @@ struct UndoToastView: View {
             .glassEffect(.regular, in: .capsule)
             .padding(.bottom, 16)
             .transition(.move(edge: .bottom).combined(with: .opacity))
-            .task(id: toast.id) {
-                try? await Task.sleep(for: .seconds(6))
+            .task(id: Showing(id: toast.id, active: scenePhase == .active)) {
+                guard scenePhase == .active, (try? await Task.sleep(for: .seconds(6))) != nil else { return }
                 if self.toast?.id == toast.id { withAnimation { self.toast = nil } }
             }
         }

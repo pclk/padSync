@@ -15,6 +15,8 @@ struct MacNotebookView: View {
     let webController: WebController
     let onBackToLibrary: () -> Void
     let onOpenWebEditor: () -> Void
+    /// Sends a page, at an offset into it, to the iPad.
+    let onOpenOnIPad: (String, Double) -> Void
     var onOpenReview: (String) -> Void = { _ in }
 
     @State private var scrollTarget: MacNotebookCanvas.ScrollTarget?
@@ -368,6 +370,9 @@ struct MacNotebookView: View {
     private var moreMenu: some View {
         PadMenu {
             Group {
+                Button("Open This Page on the iPad") {
+                    if let page = model.activePage { onOpenOnIPad(page.id, model.innerOffset(page.id)) }
+                }
                 Button("Copy Page as Image") { Task { await model.copySectionPNGToClipboard(sectionId: model.activeSectionId) } }
                 Button("Export as PDF…") { Task { await model.exportVectorPDFWithSavePanel() } }
             }.disabled(model.sections.isEmpty)

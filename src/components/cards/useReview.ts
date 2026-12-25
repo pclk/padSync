@@ -22,13 +22,24 @@ export function useReview(cards: CardEntity[], states: Map<string, CardStateEnti
   }, [states, now]);
   const { queue, counts } = useMemo(() => buildQueue(cards, states, now, newPerDay, global), [cards, states, now, newPerDay, global]);
   const [last, setLast] = useState<{ id: string; previous: CardStateEntity | undefined } | null>(null);
-  const item: QueueItem | undefined = (initialCard && !last ? queue.find(({ card }) => card.id === initialCard) : undefined) ?? queue[0];
+  // The prompt on screen stays until it's answered: a learning step that comes due sorts ahead of a new
+  // card, and would replace the one being read (Cards.holding in the native apps).
+  const [held, setHeld] = useState<string>();
+  // The prompt Undo took back goes first once the queue has it again.
+  const [returning, setReturning] = useState<string>();
+  const find = (id: string | undefined) => (id ? queue.find((q) => stateId(q.card.id, q.n) === id) : undefined);
+  const item: QueueItem | undefined = (initialCard && !last ? queue.find(({ card }) => card.id === initialCard) : undefined)
+    ?? find(returning) ?? find(held) ?? queue[0];
+  const current = item && stateId(item.card.id, item.n);
+  if (current !== held) setHeld(current);
+  if (returning && returning === current) setReturning(undefined);
 
   const rate = useCallback(async (it: QueueItem, rating: Rating, tookMs: number) => {
     const id = stateId(it.card.id, it.n);
     const previous = (await cardRow(id)) as CardStateEntity | undefined;
     await answer(it, rating, { retention, tookMs });
     setLast({ id, previous });
+    setReturning(undefined);
     setNow(Date.now());
   }, [retention]);
 
@@ -37,6 +48,8 @@ export function useReview(cards: CardEntity[], states: Map<string, CardStateEnti
     await restoreState(last.previous, last.id);
     await logCardEvent((await cardRow(last.id))?.notebookId ?? "", null, "card_review_undo", { state: last.id });
     setLast(null);
+    // The card taken back is the one to answer now, wherever it sorts.
+    setReturning(last.id);
     setNow(Date.now());
   }, [last]);
 

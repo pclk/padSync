@@ -61,4 +61,17 @@ struct RemoteDisplayTests {
         let undone = try await db.writer.read { try Entity.filter(key: "c0:0").fetchOne($0) }
         #expect(undone?.deleted == true)
     }
+
+    /// Another device takes the card away while its answer shows: the next one is a question.
+    @Test func theNextCardNeverArrivesWithItsAnswerShowing() async throws {
+        let (display, _, cards, db) = try await setup()
+        display.received(["kind": "act", "token": display.token, "action": "tap"])
+        #expect(display.revealed)
+        var gone = try #require(try await db.writer.read { try Entity.filter(key: "c0").fetchOne($0) })
+        gone.deleted = true
+        try db.save([gone])
+        while cards.queue.queue.first?.card.id != "c1" { try await Task.sleep(for: .milliseconds(10)) }
+        display.refresh()
+        #expect(!display.revealed && display.offer().stage == "question")
+    }
 }

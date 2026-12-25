@@ -63,7 +63,10 @@ struct MacCardsView: View {
         .background(Pad.chrome)
         .disabled(!active)
         .onChange(of: model.request, initial: true) { _, request in answer(request) }
-        .onChange(of: model.queueResult.queue.first?.stateId) { _, _ in revealed = false }
+        .onChange(of: model.queueResult.queue.first?.stateId, initial: true) { _, id in
+            model.hold(id)
+            revealed = false
+        }
         .onChange(of: tab) { _, _ in revealed = false }
         .onChange(of: remoteStep, initial: true) { _, step in
             model.remote.show(step) { action in

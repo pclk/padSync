@@ -339,7 +339,8 @@ cards due in that course.
 shortcut, or none, in **Settings → Keyboard**. A change that doesn't need the window leaves you where you
 were and shows its Undo in the panel.
 
-**On the iPad.** **Open this page on the iPad** saves a request the iPad follows once. See
+**On the iPad.** **Open this page on the iPad** saves a request the iPad follows once. A notebook's
+⋯ menu in the Library, a book's, and an open notebook's have the same command. See
 [Sync](#md-sync), "Presence and following".
 
 `PaletteTests` covers matching, order, keys, the page index, plans and routines.

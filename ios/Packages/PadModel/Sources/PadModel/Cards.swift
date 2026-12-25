@@ -143,6 +143,15 @@ public enum Cards {
         return (due + picked, QueueCounts(due: due.count, fresh: picked.count, unseen: fresh.count, later: later, newToday: newToday))
     }
 
+    /// The queue with the prompt a review is showing kept first while it's still in it. A learning step that
+    /// comes due sorts ahead of a new card, and would otherwise replace the one being read (`useReview`).
+    public static func holding(_ shown: String?, in queue: [QueueItem]) -> [QueueItem] {
+        guard let shown, queue.first?.stateId != shown, let i = queue.firstIndex(where: { $0.stateId == shown }) else { return queue }
+        var held = queue
+        held.insert(held.remove(at: i), at: 0)
+        return held
+    }
+
     /// New prompts first answered today in these states (all notebooks: the shared allowance).
     public static func introducedToday(_ states: some Sequence<CardSchedule>, now: Int64, zone: TimeZone = .current) -> Int {
         let today = dayStart(now, in: zone)
