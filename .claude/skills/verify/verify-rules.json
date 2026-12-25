@@ -77,7 +77,7 @@
     { "why": "local verification and deploy",  "paths": "^(\\.github/workflows/|\\.claude/skills/verify/|tests/.*\\.test\\.ts$)", "checks": ["unit-related", "unit"] },
     { "why": "Native Mac following",         "paths": "^mac/PadSyncMac/Notebook/(NotebookFollow|MacNotebookCanvas|MacNotebookView)\\.swift$", "checks": ["dev:check", "dev:live"] },
     { "why": "Mac app",                       "paths": "^(mac/(?!.*\\.md$)|scripts/two-device/mac-app\\.mjs$|bridge/course-wake\\.ts$)",                                  "checks": ["mac-build", "mac-unit", "mac-app"] },
-    { "why": "Swift the Mac app shares with iOS", "paths": "^ios/(PadSync/(Chat/ChatAnswer|Library/HandwritingReview|Settings/NotebookConnection)\\.swift|Packages/)", "checks": ["mac-build", "mac-unit"] },
+    { "why": "Swift the Mac app shares with iOS", "paths": "^ios/(PadSync/(Chat/ChatAnswer|Settings/NotebookConnection)\\.swift|Packages/)", "checks": ["mac-build", "mac-unit"] },
     { "why": "the Mac app's web side",        "paths": "^src/lib/mac-(app|native|materials|sources|course-tools)\\.ts$",                             "checks": ["mac-app"] },
     { "why": "page-awake gating",             "paths": "^src/", "diff": "pageAwake\\(",                                        "checks": ["mac-app"] },
     { "why": "card device checks",            "paths": "^scripts/two-device/cards(-phone(-deck)?)?\\.mjs$", "checks": ["dev:cards"] },

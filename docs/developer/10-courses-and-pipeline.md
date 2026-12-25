@@ -892,15 +892,15 @@ reread is separate. Page rebuilds reuse the cached steps and decisions.
 
 ![In this example one reader sees minus three and another sees plus three. Compare the sign with the original before using the answer to grade.](figures/handwriting.svg)
 
-Open **Review handwriting** in Mac Materials or the iPad course folder,
-or **Handwriting** in web Sources. Compare the crop with the question,
+Open **Review handwriting** in Mac Materials or **Handwriting** in web Sources.
+Compare the crop with the question,
 enlarge a step and select or edit the disputed symbol. Confirm suggested
 signs against the original and require a passing local check. Approve the
 solution or keep only the image.
 
 The Mac rechecks supported edits and answers. Failure returns them to review.
-Unknown means unverified. For **Reread selection**, circle the symbol with
-Pencil under **Mark a detail** on iPad or drag a rectangle on the web.
+Unknown means unverified. For **Reread selection**, turn on **Mark a detail** on
+the Mac and circle the symbol, or drag a rectangle on the web.
 The model receives the surrounding question and returns a proposal for review.
 
 Other questions and weeks can proceed. **Render reviewed weeks** on Mac or web
@@ -1337,9 +1337,9 @@ Use `/create 5 build a quiz about partitions` from Sources chat or enter the bri
 for the selected section of a published notebook. Web chat can
 offer a suggested command to run. Sending a command directly executes it.
 
-The iPad course bar opens **Preview study pages** for the most recent pipeline job.
-It can prioritize a week, send instructions and approve or hold a checked page during
-the run. The read-only draft uses an isolated web view without scripts. Study and ink
+On the iPhone, a job in Jobs opens **Preview study pages**. It can approve, hold or
+reject a checked page during the run. The read-only draft uses an isolated web view
+without scripts. Study and ink
 belong in the synced notebook. The Mac and browser use the same sanitized HTML column
 as the notebook, scaled to fit. Drafts can change or disappear during checking.
 

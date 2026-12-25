@@ -39,7 +39,6 @@ targets:
       - path: ../src/notebook/Notebook.xcassets
       - path: PadSyncMac
       - path: ../ios/PadSync/Chat/ChatAnswer.swift
-      - path: ../ios/PadSync/Library/HandwritingReview.swift
       - path: ../ios/PadSync/Library/CodePractice.swift
       - path: ../ios/PadSync/Render/PageRenderer.swift
       - path: ../ios/PadSync/Settings/NotebookConnection.swift

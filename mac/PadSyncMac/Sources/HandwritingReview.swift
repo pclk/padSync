@@ -1,21 +1,11 @@
 import SwiftUI
 import ImageIO
 import PadModel
-#if os(macOS)
 import AppKit
-#else
-import UIKit
-#endif
 
-#if os(macOS)
 private extension ButtonStyle where Self == PadButtonStyle {
     static var reviewPrimary: PadButtonStyle { .padPrimary }
 }
-#else
-private extension PrimitiveButtonStyle where Self == BorderedProminentButtonStyle {
-    static var reviewPrimary: BorderedProminentButtonStyle { .borderedProminent }
-}
-#endif
 
 struct HandwritingRecord: Decodable, Identifiable {
     struct Question: Decodable, Identifiable {
@@ -83,17 +73,10 @@ struct HandwritingReview: View {
                 ContentUnavailableView("No handwritten solutions", systemImage: "pencil.and.list.clipboard",
                     description: Text("Process a question sheet with its handwritten solutions on the Mac."))
             } else {
-                #if os(macOS)
                 PadSegmented(selection: $all, items: [
                     .init(value: false, label: "Needs review (\(rows.filter(\.pending).count))", icon: nil, help: "Needs review"),
                     .init(value: true, label: "All (\(rows.count))", icon: nil, help: "All solutions")
                 ]).accessibilityLabel("Review")
-                #else
-                Picker("Review", selection: $all) {
-                    Text("Needs review (\(rows.filter(\.pending).count))").tag(false)
-                    Text("All (\(rows.count))").tag(true)
-                }.pickerStyle(.segmented)
-                #endif
                 if rows.contains(where: \.waiting) {
                     Text("Changes saved. Render on the Mac to update study pages and grading.").foregroundStyle(.secondary)
                     if let render { Button("Render reviewed weeks") { dismiss(); render() }.buttonStyle(.reviewPrimary) }
@@ -112,9 +95,7 @@ struct HandwritingReview: View {
                 }
             }
         }.padding(22).task { await reload() }
-        #if os(macOS)
         .frame(minWidth: 620, idealWidth: 750, minHeight: 500, idealHeight: 720)
-        #endif
     }
 }
 
@@ -144,19 +125,11 @@ private struct HandwritingCard: View {
         }
     }
     @ViewBuilder private func formula(_ value: String) -> some View {
-        #if os(macOS)
         MacRichTextView(markdown: value)
-        #else
-        RichText(markdown: value)
-        #endif
     }
     private var source: Image? {
         guard let data = Data(base64Encoded: row.image) else { return nil }
-        #if os(macOS)
         return NSImage(data: data).map { Image(nsImage: $0) }
-        #else
-        return UIImage(data: data).map { Image(uiImage: $0) }
-        #endif
     }
     private func detail(_ rect: CGRect) -> Image? {
         guard let data = Data(base64Encoded: row.image),
@@ -188,11 +161,7 @@ private struct HandwritingCard: View {
                     selection = steps[i].focus
                     marking = false
                 }
-                #if os(macOS)
                 .buttonStyle(.pad(.secondary, small: true))
-                #else
-                .buttonStyle(.bordered).tint(steps[i].status == "confirmed" ? Color.accentColor : .orange)
-                #endif
             }
         }
         if let i = selectedStep, steps.indices.contains(i) {
@@ -241,37 +210,20 @@ private struct HandwritingCard: View {
             }
             HStack {
                 Toggle("Mark a detail", isOn: $marking)
-                    #if os(iOS)
-                    .toggleStyle(.button)
-                    #endif
                 if marking { Text("Circle the area to read again.").font(.caption) }
                 if selection != nil { Button("Clear") { selection = nil } }
             }
             if let steps = row.steps, !steps.isEmpty { stepReview(steps) }
-            #if os(macOS)
             PadSelect(selection: $target, options: [("", "Choose question")] + row.questions.enumerated().map { i, q in
                 (q.id, "Page \(q.page) · \(i+1) · \(q.quote.prefix(72))")
             }, title: "Link to question", expands: true, menuWidth: 380)
-            #else
-            Picker("Link to question", selection: $target) {
-                Text("Choose question").tag("")
-                ForEach(Array(row.questions.enumerated()), id:\.element.id) { i,q in
-                    Text("Page \(q.page) · \(i+1) · \(q.quote.prefix(72))").tag(q.id)
-                }
-            }
-            #endif
             if let question = row.questions.first(where: { $0.id == target }) { formula(question.quote) }
             if let draft = row.draft { Button("Restore steps") { text = draft } }
             HStack {
                 ForEach(row.choices.indices,id:\.self) { i in Button("Reading \(i+1)") { text = row.choices[i] } }
             }
-            #if os(macOS)
             PadTextArea(placeholder: "Edit solution", text: $text, minHeight: 85, font: .system(.body, design: .monospaced))
                 .accessibilityLabel("Edit solution")
-            #else
-            TextEditor(text:$text).font(.system(.body,design:.monospaced)).frame(minHeight:85)
-                .overlay(RoundedRectangle(cornerRadius:6).stroke(.secondary.opacity(0.35))).accessibilityLabel("Edit solution")
-            #endif
             if !text.isEmpty { formula(text) }
             if let error { Text(error).foregroundStyle(.red) }
             HStack {

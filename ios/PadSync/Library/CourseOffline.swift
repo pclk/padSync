@@ -69,8 +69,6 @@ final class CourseOffline: Identifiable {
     private(set) var fetching: String?
     private(set) var jobs: [Job] = []
     private(set) var activities: [Activity] = []
-    /// Sources opens ready to tick files.
-    @ObservationIgnored var opensChoosing = false
     @ObservationIgnored private var task: Task<Void, Never>?
     /// More was asked for while a download was running.
     @ObservationIgnored private var again = false
@@ -375,14 +373,13 @@ final class CourseOffline: Identifiable {
     }
 }
 
-/// On a course folder: what's on this device, choosing files to download, what's missing and why,
+/// On a course folder: what's on this device, what's missing and why, the way into Sources,
 /// and recent Mac jobs for the course.
 struct CourseBar: View {
     @Environment(AppModel.self) private var model
     let courseId: String
     @State private var course: CourseOffline?
     @State private var activity: CourseOffline.Activity?
-    @State private var previewJob: CourseOffline.Job?
     @State private var showMissing = false
 
     var body: some View {
@@ -415,16 +412,9 @@ struct CourseBar: View {
                     .accessibilityLabel("Course options")
                 }
                 if let current = course.progress?.current { Text("Downloading \(current)…").font(.caption).foregroundStyle(.secondary) }
-                HStack(spacing: 10) {
-                    Button("Sources (\(course.sources.count))", systemImage: "doc.on.doc") { open(course, choosing: false) }
-                        .buttonStyle(.bordered)
-                        .accessibilityIdentifier("course-sources")
-                    if !course.sources.isEmpty {
-                        Button("Choose downloads", systemImage: "arrow.down.circle") { open(course, choosing: true) }
-                            .buttonStyle(.borderedProminent)
-                            .accessibilityIdentifier("course-choose")
-                    }
-                }
+                Button("Sources (\(course.sources.count))", systemImage: "doc.on.doc") { model.sourceCourse = course }
+                    .buttonStyle(.bordered)
+                    .accessibilityIdentifier("course-sources")
                 let coding = course.activities.filter { $0.practice != nil }.sorted { ($0.practice?.week ?? 0) < ($1.practice?.week ?? 0) }
                 if !coding.isEmpty {
                     Menu {
@@ -440,9 +430,6 @@ struct CourseBar: View {
                             Button(item.title) { activity = item }
                         }
                     } label: { Label("Study activities (\(ordinary.count))", systemImage: "slider.horizontal.3") }
-                }
-                if let pipeline = course.jobs.first(where: { $0.kind == "pipeline" }) {
-                    Button("Preview study pages", systemImage: "doc.text.magnifyingglass") { previewJob = pipeline }
                 }
                 let active = course.jobs.filter { ["queued", "running"].contains($0.status) }
                 ForEach(active) { j in
@@ -469,9 +456,6 @@ struct CourseBar: View {
                     .toolbar { Button("Done") { activity = nil } }
             }
         }
-        .sheet(item: $previewJob) { job in
-            CoursePipelinePreview(job: job)
-        }
         .sheet(isPresented: $showMissing) {
             NavigationStack {
                 List(course?.readiness?.missing ?? []) { p in
@@ -494,11 +478,6 @@ struct CourseBar: View {
             }
         }
         .task(id: model.sync.lastSyncedAt) { await course?.inspect() }
-    }
-
-    private func open(_ course: CourseOffline, choosing: Bool) {
-        course.opensChoosing = choosing
-        model.sourceCourse = course
     }
 
     private func icon(_ s: CourseOffline.Readiness.Status) -> String {
@@ -541,12 +520,9 @@ struct CoursePipelinePreview: View {
     }
     @Environment(\.dismiss) private var dismiss
     let job: CourseOffline.Job
-    var showWeekControls = true
     @State private var pages: [String: Snapshot] = [:]
     @State private var selection: String?
     @State private var controls = Controls()
-    @State private var week = 1
-    @State private var note = ""
     @State private var message = ""
     @State private var sendingReview = false
     @State private var cursor = 0
@@ -557,13 +533,6 @@ struct CoursePipelinePreview: View {
     var body: some View {
         NavigationStack {
             VStack(alignment: .leading) {
-                if showWeekControls && ["queued", "running"].contains(job.status) {
-                    HStack {
-                        Stepper("Week \(week)", value: $week, in: 1...100)
-                        Button("Write next") { Task { await direct() } }.buttonStyle(.bordered)
-                    }
-                    TextField("Optional instructions for upcoming weeks", text: $note).textFieldStyle(.roundedBorder)
-                }
                 if !message.isEmpty { Text(message).font(.footnote) }
                 if let item = selection.flatMap({ pages[$0] }) ?? pages.values.sorted(by: { $0.page.doc < $1.page.doc }).first {
                     Menu {
@@ -575,15 +544,9 @@ struct CoursePipelinePreview: View {
                         .font(.footnote).foregroundStyle(.secondary)
                     ForEach(item.warnings, id: \.self) { Text($0).font(.footnote).foregroundStyle(.orange) }
                     let canReview = ["queued", "running"].contains(job.status) && item.ready
-                    if showWeekControls && canReview {
-                        ViewThatFits(in: .horizontal) {
-                            HStack { reviewButtons(item.page.doc) }
-                            VStack { reviewButtons(item.page.doc) }
-                        }.buttonStyle(.bordered).disabled(sendingReview)
-                    }
                     CourseDraftView(html: RunPictures.page(item.page.html, with: pictures))
                         .task(id: item.page.html) { await loadPictures(item.page.html) }
-                    if !showWeekControls && canReview {
+                    if canReview {
                         Divider()
                         ViewThatFits(in: .horizontal) {
                             HStack(spacing: 8) { phoneActions(item.page.doc) }
@@ -605,11 +568,6 @@ struct CoursePipelinePreview: View {
                 } while !Task.isCancelled
             }
         }
-    }
-
-    @ViewBuilder private func reviewButtons(_ doc: String) -> some View {
-        Button("Approve page") { Task { await review(doc, "approve") } }
-        Button("Hold for review") { Task { await review(doc, "hold") } }
     }
 
     @ViewBuilder private func phoneActions(_ doc: String) -> some View {
@@ -670,19 +628,6 @@ struct CoursePipelinePreview: View {
         if let (_, response) = try? await URLSession.shared.data(for: request), (response as? HTTPURLResponse)?.statusCode == 200 {
             message = "Decision sent. Changes to existing notebooks require review in Sources."
         } else { message = "Run unavailable. Review changes in Sources." }
-    }
-
-    private func direct() async {
-        var request = await Server.request(path)
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        var patch: [String: Any] = ["priority": week]
-        if !note.isEmpty { patch["instructions"] = note }
-        request.httpBody = try? JSONSerialization.data(withJSONObject: patch)
-        if let (_, response) = try? await URLSession.shared.data(for: request), (response as? HTTPURLResponse)?.statusCode == 200 {
-            message = "Requested week \(week) next if still queued."
-            note = ""
-        } else { message = "Could not change this run. It may have finished." }
     }
 }
 
