@@ -1,3 +1,4 @@
+import type { BundleFile } from "./context";
 import { pipelineJobModel } from "./task-models";
 
 // A job for the Mac's AI that writes a JSON file in `out/` (practice, diagnostics, transfer
@@ -11,10 +12,13 @@ export const submitJob: Submit = async (body) => {
   return { id: d.job.id };
 };
 
+/** The bridge gives only a job that came with files an `out/` to write in. */
+const NO_FILES: BundleFile = { path: "README.md", mime: "text/markdown", text: "No other files come with this question." };
+
 /** Asks for `question` with `files`; the answer is expected in `out/<name>`. */
 export async function askForJson(notebookId: string, question: string, files: unknown[], submit: Submit = submitJob): Promise<string> {
   const model = await pipelineJobModel();
-  return (await submit({ kind: "ask", notebookId, agent: model.agent, options: { ...model.options, allowEdits: true }, question, files })).id;
+  return (await submit({ kind: "ask", notebookId, agent: model.agent, options: { ...model.options, allowEdits: true }, question, files: files.length ? files : [NO_FILES] })).id;
 }
 
 /** An invalid answer cannot be fixed by retrying a local save. */

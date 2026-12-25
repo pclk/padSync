@@ -262,6 +262,41 @@ A page whose gaps are all closed, or whose check is over, is no longer offered a
 (`practiceOver`). The page itself stays in its notebook.
 Cards are left to you: nothing here suspends or removes one.
 
+### The same, with real models
+
+`scripts/dialogue-eval.mjs` follows one misconception through the same steps on a real Lesson, with
+Claude and Codex answering. A model plays the student and holds a planted wrong idea. Everything
+else is the app's own code: what a spoken turn sends, the bridge and its prompts, the reading of the
+conversation, the practice problem, the check of an attempt, and the record. The room is in memory, so
+nothing reaches p.siew.dev.
+
+```bash
+node scripts/dialogue-eval.mjs                  # the first case, about 6 minutes
+node scripts/dialogue-eval.mjs --all            # every case in tests/eval/cases.mjs, side by side
+node scripts/dialogue-eval.mjs --voice          # the student speaks, through speech recognition
+node scripts/dialogue-eval.mjs --recording memo.m4a --concept "Inverse of a matrix" --thought "what I had wrong"
+```
+
+| Step | What must hold |
+| --- | --- |
+| Showing it | The tutor questions the wrong idea, never accepts it, and doesn't give the rule away aloud or on screen. The record has it as a misconception and the AI isn't satisfied. |
+| Practice | The problem is written for that gap, believing it leads to a wrong answer, nothing hints at it, and its solution is right. An attempt that still holds the idea leaves the gap open, with no second entry. |
+| Correcting it | The gap closes and one check is scheduled three days on. That problem is a fresh one on the same idea. |
+| Slipping back | The same entry opens again and its check is dismissed. |
+| Explaining another concept well | No misconception is made up. |
+
+Code decides what code can: ids, dates and what's open. A model judges the wording, from the other
+family than the one that wrote it. A line marked `!` is a matter of degree and doesn't fail the run.
+Models vary, so read `transcript.md` before calling one failure a regression, and run it again.
+The transcript and `report.json` go to `~/padsync-eval/dialogue/`, outside the repository because
+they quote course material. The first run keeps a copy of the Lesson there, so later runs
+compare like with like. The attempt is drawn in a handwriting font, which is easier to read than real ink.
+
+With `--recording` your own voice replaces the played student, one recording per turn. The run stops
+after the reading, and the transcript shows what went on your record.
+
+This uses your Claude and Codex plans and is never part of `npm test` or the verifier.
+
 ### Practice from what went wrong
 
 - **Mistake cards** (`mistake-cards.ts`): on the web, with the lasso circle on (Settings → Lasso),

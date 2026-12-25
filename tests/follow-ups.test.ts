@@ -63,6 +63,8 @@ describe("on the study record", () => {
     const submit = vi.fn(async (_: unknown) => ({ id: "job1" }));
     await materializeFollowUp("C", "C3.1", check.id, submit);
     expect((submit.mock.calls[0][0] as { question: string }).question).toContain("converse of an implication");
+    // With no files the bridge makes no out/, and the problem could never come back.
+    expect((submit.mock.calls[0][0] as { files: unknown[] }).files).toHaveLength(1);
     const course = (await db.entities.get("C")) as FolderEntity;
     const { notebookId, sectionId } = await saveFollowUpProblem(course, "C3.1", check.id, JSON.stringify({ title: "Odd squares", prompt: "Prove: if n² is odd then n is odd.", solution: "Contrapositive…" }));
     const [page] = await liveSections(notebookId);

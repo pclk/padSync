@@ -65,6 +65,7 @@ edit stops the older run it replaces. Pass `--fresh` to repeat everything.
 | Change | What to run and look for |
 | --- | --- |
 | Web, bridge or Worker logic | `npx vitest run tests/<name>.test.ts` runs the tests for the module. The suite uses [[Vitest|vitest]] with fake model programs, in-process Worker API tests using Node SQLite and the import/export corpus in `tests/fixtures/corpus/`. |
+| What the tutor says, or how a dialogue is recorded and practised | `node scripts/dialogue-eval.mjs` asks real models, so run it on request. See [Studying](#md-studying). |
 | Browser routes, offline assets or this guide | `npm run build` writes the production site to `out/`. Check the manifest generator and guide assets with `npm test -- tests/offline-build.test.ts tests/developer-guide.test.ts`. |
 | Web ink | `npm run test:pencil` compares recordings and synthetic input to stored [[baselines|baseline]]. |
 | Shared TypeScript and Swift logic | Run `npm run check:golden`, `npm run check:ported` and the Swift tests below. Inspect differences before updating fixtures or the port manifest. |
