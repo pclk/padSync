@@ -6,6 +6,8 @@ import { updateData } from "@/lib/store";
 import { formatEdited } from "@/lib/library";
 import { bookProgress, placeOf, type BookState } from "@/lib/reading";
 import type { NotebookData, NotebookEntity, ReadingData, SectionData } from "@/lib/types";
+import type { Classic } from "@/lib/classics";
+import { Classics } from "./Classics";
 import { Icon } from "./Icons";
 import { NotebookThumb } from "./NotebookThumb";
 import { ItemMenu, type MenuEntry } from "./Library";
@@ -25,7 +27,7 @@ const setReading = (id: string, patch: (r: ReadingData) => ReadingData) =>
 /** What the shelf needs from a book's pages: where the reader is, and a picture for a cover. */
 interface Pages { place: string; pdf?: SectionData["pdf"]; picture?: string }
 
-export function Bookshelf({ books, counts, edited, opened, now, onOpen, onImport, onRename, onDelete, onExport }: {
+export function Bookshelf({ books, counts, edited, opened, now, onOpen, onImport, onAddClassic, onRename, onDelete, onExport }: {
   books: NotebookEntity[];
   /** Sections per notebook. */
   counts: Map<string, number> | undefined;
@@ -34,6 +36,7 @@ export function Bookshelf({ books, counts, edited, opened, now, onOpen, onImport
   now: number;
   onOpen: (book: NotebookEntity, newTab?: boolean) => void;
   onImport: () => void;
+  onAddClassic: (book: Classic) => void;
   onRename: (book: NotebookEntity) => void;
   onDelete: (ids: string[]) => void;
   onExport: (ids: string[]) => void;
@@ -222,6 +225,8 @@ export function Bookshelf({ books, counts, edited, opened, now, onOpen, onImport
           )}
         </>
       )}
+
+      {!term && filter === "all" && <Classics books={books} onAdd={onAddClassic} />}
 
       {menu && <ItemMenu x={menu.x} y={menu.y} from={menu.from} entries={entries(menu.book)} onPick={(a) => run(a, menu.book)} onClose={() => setMenu(null)} />}
     </div>

@@ -400,8 +400,9 @@ export async function run(roomArg) {
       "✓ Draft preview, checked notebook and working sandboxed activity on iPad, independent revision queued during the run",
     );
 
-    // A saved Lesson can get a new activity even with no source files ticked, in Assisted mode.
-    const before = (await rows(ipad.page, notebook, "section")).find(s => s.data.html?.concept === "C1");
+    // A single Assisted review can update multiple activities without selecting source files.
+    const before = (await rows(ipad.page, notebook, "section")).filter(s => ["C1", "C2"].includes(s.data.html?.concept));
+    assert.equal(before.length, 2);
     await mac.page.goto(room.base + "/sources?course=" + id + "&panel=pages");
     await checklist.getByLabel("New files", { exact: true }).uncheck({ timeout: 20000 });
     await checklist.getByLabel("Overview", { exact: true }).uncheck();
@@ -413,25 +414,30 @@ export async function run(roomArg) {
     assert.deepEqual(update.sources, []);
     assert.deepEqual(update.weeksToRender, [1]);
     assert.equal(update.step, "pages");
-    const target = update.activityLessons[0].sections.find(s => s.concept === "C1");
-    assert.equal(target.id, before.id);
+    const targets = update.activityLessons[0].sections.map(({ id, hlc, concept }) => ({ id, hlc, concept }));
+    assert.deepEqual(targets.map(t => t.id).sort(), before.map(s => s.id).sort());
     const activityJob = (await claimPipeline()).value;
-    const tool = "<button>New activity</button>";
+    const tools = { C1: "<button>New activity</button>", C2: "<button>Another activity</button>" };
+    const activityPreview = targets.map(t => `<section data-concept="${t.concept}"><p>New activity</p></section>`).join("");
     await api("/api/bridge/jobs/" + activityJob.id, {
       claimId: activityJob.claimId, status: "done", output: "Activities ready.",
       files: [{ path: "result.json", mime: "application/json", text: JSON.stringify({
         version: 1, course: "CS1231S", step: "pages", processed: [], failed: [], skipped: [], deferredWeeks: [], touched: [], warnings: [],
-        pages: [{ ...page, title: "Week 1 Activities", html: "", onlySection: "C1", tools: { C1: tool },
-          activityTarget: { id: target.id, hlc: target.hlc, preview: '<section data-concept="C1"><p>New activity</p></section>' } }],
+        pages: [{ ...page, title: "Week 1 Activities", html: "", onlySection: "__activities__", tools,
+          activityTarget: { sections: targets, preview: activityPreview } }],
       }) }],
     }, token);
     await mac.page.locator("[data-refresh-pending]").getByText("Preview changes").click({ timeout: 20000 });
+    await mac.page.locator("[data-refresh-summary]").filter({ hasText: "2 page sections" }).waitFor({ timeout: 10000 });
     await mac.page.getByRole("button", { name: "Apply changes", exact: true }).click();
     assert.ok(await until(async () => {
-      const after = (await rows(ipad.page, notebook, "section")).find(s => s.id === before.id);
-      return after?.data.html?.tool === tool && after.data.html.body === before.data.html.body;
+      const after = await rows(ipad.page, notebook, "section");
+      return before.every(old => {
+        const saved = after.find(s => s.id === old.id);
+        return saved?.data.html?.tool === tools[old.data.html.concept] && saved.data.html.body === old.data.html.body;
+      });
     }, 20000));
-    console.log("✓ Activities alone updates a saved exercise across devices with the original Lesson text intact");
+    console.log("✓ Activities alone updates two exercises in one review across devices with the original Lesson text intact");
 
     // Old bridges marked a file processed even when nothing matched its topics.
     const course = id + "-reread", file = course + "-lab";

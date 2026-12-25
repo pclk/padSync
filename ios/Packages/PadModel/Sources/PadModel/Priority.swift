@@ -1,8 +1,7 @@
 import Foundation
 
 // Priority's pure parts (src/lib/priority.ts): each concept's card recall now (for study.md's
-// Concept Context and Today's `recall`), and importance and urgency, which Today's plan ranks
-// its diagnostic and practice slots by.
+// Concept Context), and importance and urgency, which rank what to study next.
 
 public enum Priority {
     static let day = 86_400_000.0
@@ -69,7 +68,7 @@ public enum Priority {
         return out
     }
 
-    /// The recall map study.md's Concept Context and Today's plan read (concept → mastery).
+    /// The recall map study.md's Concept Context reads (concept → mastery).
     public static func recall(concepts: [JSONValue], cards: [ReviewCard], states: [String: CardSchedule], now: Int64) -> JSONValue {
         .object(cardMastery(concepts: concepts, cards: cards, states: states, now: now).mapValues { .number($0.mastery) })
     }

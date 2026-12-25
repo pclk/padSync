@@ -36,6 +36,9 @@ export interface RunOutputs {
 
 export const allOutputs: RunOutputs = { lesson: true, overview: true, practice: true };
 
+/** Share the activity planner's text budget across the whole week, including late sections. */
+export const activityExcerptLength = (count: number) => Math.max(1, Math.min(1800, Math.floor(43_200 / count)));
+
 export function activitiesOnly(value?: RunOutputs) {
   return !!value?.practice && !value.lesson && !value.overview;
 }

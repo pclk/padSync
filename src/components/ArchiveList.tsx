@@ -16,7 +16,7 @@ export function ArchiveList({ folders, all, inside, busy, onOpen, onUnarchive }:
   return (
     <section aria-labelledby="archive-title">
       <h1 id="archive-title" className="workspace-title text-slate-900">Archive</h1>
-      <p className="mb-5 mt-1 text-sm text-slate-500">Hidden from Library, search and Today. Their cards stay in review.</p>
+      <p className="mb-5 mt-1 text-sm text-slate-500">Hidden from Library and search. Their cards stay in review.</p>
       {!folders.length ? <EmptyLine title="Nothing archived" message="Archive a folder from its menu when you're done with it." /> : (
         <ul aria-label="Archived folders" className="card overflow-hidden">
           {sortFolders(folders).map((f) => {
