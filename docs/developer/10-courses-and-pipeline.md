@@ -1272,7 +1272,10 @@ discarding use the saved result and cost no AI tokens.
   Replace print, title, sources and solution while retaining section id,
   pad and ink. Add sections for new concepts. A removed concept goes to the
   orphan tray if its section has live strokes, text boxes, pictures or pad blocks.
-  It can return if reintroduced. Soft-delete empty sections. Personal pages
+  Soft-delete empty sections with the same `orphaned` marker. If the first
+  stroke arrives later from an offline device, the section appears in the tray.
+  When a concept returns, reuse its section id even if that stroke is still
+  offline. Sections deleted by hand stay deleted. Personal pages
   follow their surviving neighbours or move to the end if their neighbour leaves.
 - **Sources.** Mark successes processed unless a newer scan supersedes them.
   Record failure reasons for **Process** retries. Expand a filename in Sources
