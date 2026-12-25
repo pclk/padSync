@@ -711,6 +711,8 @@ with the next enabled choice. Image calls skip Antigravity. With no eligible cho
 even if the list is empty, the job waits for the earliest known reset or retries after
 five minutes for an unknown reset. You can cancel while it waits. Completed model calls
 are checkpointed on the Mac until delivery so the same bridge can resume a reclaimed job.
+The bridge counts a call just before launch. If it stops mid-call, the reserved call still
+counts toward the limit on restart. Raise the limit in **Direct** to allow another attempt.
 
 ## Reading live progress
 
@@ -1170,8 +1172,10 @@ A week's pictures come to several megabytes, more than the 2 MB one result can c
 **travel apart from the page** (`bridge/pictures.ts`). The page names each picture by its content
 (`src="#picture-…"`). The bridge sends it once to `/api/bridge/jobs/:id/pictures`, and the app puts
 it back through `/api/jobs/:id/pictures` (`src/lib/run-pictures.ts`) before the page is previewed
-or saved. The notebook then holds every picture itself, offline too. If one can't be had, the page
-isn't saved without it: the job reports it and can be tried again.
+or saved. The notebook then holds every picture itself, offline too. A page waits for all its
+pictures. If the connection drops while the app collects a finished run, the result stays
+in **Review** in Sources. Reopen the review once online to apply it without another model run.
+If the pictures have expired, render the week again.
 
 A picture in sight is a JPEG up to 1,100 pixels wide, because the page's printed PDF can keep a
 JPEG as it is. One that starts in a drop-down is a smaller WebP. A section over 2 MB continues in
@@ -1487,7 +1491,9 @@ in progress as *<step>: problem reported: …*.
   by label. Use unique labels per run, such as `Week 5: write C5.1, C5.2`
   and `Read the maths again, to compare: L09.pdf, pages 3, 4`.
 - **Store.** `POST /api/bridge/jobs/:id/steps` writes to `job_subtasks`
-  alongside chat helper cards. Finished runs retain steps for 30 days.
+  alongside chat helper cards. On reclaim, the Worker marks interrupted calls as cancelled
+  and the bridge continues numbering after the last saved step. Finished runs retain steps
+  for 30 days.
 - **Refresh.** For non-chat updates, claims, progress lines and cancellations,
   `jobHint` in `worker/src/api/jobs.ts` sends `{t: "job", jobId}` over the
   sync socket. Chat uses `{t: "chat"}`. `PipelineRun.tsx` coalesces hints for
