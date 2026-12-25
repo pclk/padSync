@@ -162,10 +162,18 @@ to reread** ticks them. **Reprocess 2 files** starts the work. In Assisted mode,
 In a browser, open **Study pages** to see the checklist. Expand a group to check
 names and page ranges. Previously processed files appear under **Read again**.
 
-Choose **Overview**, **Lesson** or both. They share a writing pass. A page you
-leave unchecked keeps its published version. **Code practice & activities** lets
-the AI add an exercise when it helps. This needs a Lesson and a preset with
-explanations. Turning it off keeps existing code practice on retained concepts.
+Choose **Overview** independently. **Lesson** selects or clears both of its
+children. **Notebooks** updates the written pages. **Activities** lets the AI
+add a coding exercise or interactive practice. Clearing **Activities** keeps
+the exercises on sections that remain in the notebook.
+
+For a new exercise on an existing Lesson, leave only **Activities** checked.
+Choose a saved Lesson if several weeks are in scope, then click **Update
+Activities**. You can do this with no files selected, even in Saver or Assisted
+mode. Review the change before applying it. The Overview, notebook text,
+annotations, cards and file reading status stay as they were. If you have no
+published Lesson for that week, select **Notebooks** to make one first.
+
 An assisted plan and any follow-up writing keep the run’s choices. They reset for
 the next run. Scheduled updates still use the course settings.
 
@@ -1379,11 +1387,15 @@ requests or external libraries. Closing a studio activity resets its working sta
 
 ### Code practice from a Lesson
 
-With **Code practice & activities** enabled, the AI decides whether a Lesson calls for running or debugging code.
+With **Notebooks** and **Activities** enabled, the AI decides whether a Lesson calls for running or debugging code.
 For example, learning to filter a log can call for a short exercise. Reading an example
 of how a log works can stay in the Lesson. This choice also works for a single week.
 In **AI activity**, look for the reason in the writing step and the separate check of the tests.
-A cached Lesson from before this feature needs a rewrite to get a new decision.
+For an older Lesson, run **Activities** alone to get a fresh exercise.
+`bridge/lesson-activities.ts` uses excerpts of the published sections and sends
+the exercise for review. The result names the target section and its version.
+A change to that section invalidates the result. Publishing updates just its
+activity. This also works alongside **Overview** for weeks with saved Lessons.
 
 The writer cites the relevant sources. `bridge/code-practice.ts` takes the first supported
 request for the week, asks for questions and test cases and has a reviewer trace them.

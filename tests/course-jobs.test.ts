@@ -8,7 +8,7 @@ import { courseWarnings } from "@/lib/course-warnings";
 import { finishedPages } from "@/lib/pipeline-workspace";
 import { cancelCourseJob, clearNotices, courseKeys, currentNotices, pipelineCompletionNotice, pollCourseJobs, queueReview, startPipeline, startScan, writeValue } from "@/lib/course-jobs";
 import { processButtonLabel } from "@/components/sources/layout";
-import type { PipelineResult } from "@/lib/pipeline";
+import { applyPage, type PipelineResult } from "@/lib/pipeline";
 import { courseNotebooks, courseSources } from "@/lib/sources";
 import { createFolder, newEntity, putEntities } from "@/lib/store";
 import type { FolderEntity, SourceData } from "@/lib/types";
@@ -260,6 +260,27 @@ describe("course jobs", () => {
     await expect(macMaterials({ ...review, action: "process", picked: ["gone"] })).rejects.toThrow("file list changed");
     expect(pull).toHaveBeenCalledTimes(2);
     expect(posted).toEqual([]);
+  });
+
+  it("queues Activities on the Mac with one published week and no file reads or source plan", async () => {
+    const { id: courseId } = await makeCourse("LinAlg");
+    const keys = courseKeys(courseId);
+    writeValue(keys.workflow, { ...defaultWorkflow, mode: "assisted" });
+    const run = () => macMaterials({ courseId, action: "activities", week: 1 });
+    await expect(run()).rejects.toThrow("Publish a Lesson");
+    expect(posted).toHaveLength(0);
+    for (const week of [1, 2]) await applyPage(courseId, {
+      doc: `linalg/w0${week}/reference`, week, kind: "reference", title: "MATLAB", solutions: {},
+      html: `<section data-concept="C${week}"><p>Week ${week} vectors</p></section>`,
+    });
+    await run();
+    expect(posted[0].pipeline).toMatchObject({
+      step: "pages", weekScope: [1], weeksToRender: [1], sources: [],
+      outputs: { lesson: false, overview: false, practice: true },
+      activityLessons: [{ week: 1, sections: [{ concept: "C1", text: "Week 1 vectors" }] }],
+    });
+    expect(posted[0].pipeline?.planning).toBeUndefined();
+    await cancelCourseJob(inFlight()[0].id);
   });
 
   it("retries the unchanged lecture files directly without including a pending book or changing the schedule", async () => {

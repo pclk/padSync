@@ -92,12 +92,14 @@ export interface PipelineSource {
 export type PipelineStep = "concepts" | "assign" | "plan" | "process" | "pages";
 
 import { studioPage, type StudioRequest } from "./studio.ts";
-import { runOutputs, type RunOutputs } from "./course-workflow.ts";
+import { createActivity, lessonActivity, type ActivityLesson } from "./lesson-activities.ts";
+import { activitiesOnly, runOutputs, type RunOutputs } from "./course-workflow.ts";
 import { codeActivity } from "./code-practice.ts";
 import { keptWriting } from "./kept.ts";
 import type { Revision } from "./revise.ts";
 export interface PipelineRequest {
   outputs?: RunOutputs;
+  activityLessons?: ActivityLesson[];
   studio?: StudioRequest;
   version: 1 | 2 | 3;
   roles?: RoleSettings;
@@ -209,6 +211,7 @@ export interface PageOut {
   kind: "overview" | "reference" | `custom-${string}`;
   tools?: Record<string,string>;
   keepPractice?: true;
+  activityTarget?: { id: string; hlc: string; preview: string };
   onlySection?: string;
   title: string;
   html: string;
@@ -1175,6 +1178,15 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
   const folder = join(deps.root, req.course);
   const work = deps.cacheDir ?? workDir(folder);
   const result: PipelineResult = { version: 1, step: req.step, course: req.course, processed: [], failed: [], skipped: [], pages: [], deferredWeeks: [], touched: [], warnings: [] };
+  const savedLesson = (week: number) => req.activityLessons?.find(l => l.week === week && l.doc === docId(req.course, week, "reference"));
+  if (activitiesOnly(outputs)) {
+    const week = req.weeksToRender?.[0];
+    const lesson = week !== undefined && savedLesson(week);
+    if (req.step !== "pages" || req.weeksToRender?.length !== 1 || !lesson || (req.weekScope && !req.weekScope.includes(lesson.week)))
+      throw new Error("Choose a week with a published Lesson to update Activities.");
+    result.pages.push(await lessonActivity(lesson, deps));
+    return result;
+  }
   const aborted = () => {
     if (deps.signal?.aborted) throw new Error("cancelled");
   };
@@ -2504,7 +2516,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
       for (const item of plan.weeks) {
         if (!item || !weekOrder.includes(item.week) || planned.has(item.week)) continue;
         planned.add(item.week);
-        if (outputs.practice && typeof item.activity==="string" && item.activity.trim()) activities.set(item.week,item.activity.slice(0,1000));
+        if (outputs.lesson && outputs.practice && typeof item.activity==="string" && item.activity.trim()) activities.set(item.week,item.activity.slice(0,1000));
         decisions.push("Week " + item.week + " · " + String(item.reason ?? "").slice(0,500));
       }
       weekOrder = urgencyOrder(weekOrder,[...planned,...weekOrder]);
@@ -2685,7 +2697,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     // Works for single-week updates and the writing pass that follows plain pages.
     // Resolve flexible lecture headings to the same stable anchor as the printed lesson.
     let codingTools: Record<string, string> | undefined;
-    for (const [id, section] of outputs.practice ? writing?.composed ?? [] : []) {
+    for (const [id, section] of outputs.lesson && outputs.practice ? writing?.composed ?? [] : []) {
       const brief = section.codePractice ?? section.readings?.find(r => r.codePractice)?.codePractice;
       if (!brief || section.report?.outlineOnly || !section.body.length) continue;
       try {
@@ -2699,6 +2711,21 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     }
     deps.progress(`${label}: pages`);
     const priority = req.priority?.length ? new Map(req.priority.map((p, rank) => [p.id, { rank, level: p.level }])) : undefined;
+    // Saver normally skips generation. An explicit Activities choice still works without
+    // turning explanations back on or paying for a full notebook writing pass.
+    if (req.outputs?.practice && outputs.lesson && req.commentary === false && !cacheOnly) {
+      const sections = concepts.flatMap(({ id }) => {
+        const text = writable(id).filter(u => u.visual !== "answer").map(u => u.quote).join("\n").slice(0, 1800);
+        return text ? [{ concept: id, text, hasActivity: false }] : [];
+      }).slice(0, 24);
+      try {
+        const { target, tool } = await createActivity(docId(req.course, week, "reference"), week, sections, deps);
+        codingTools = { [sections[target].concept]: tool };
+      } catch (e) {
+        aborted();
+        result.warnings.push(`Week ${week} Activities: ${(e as Error).message}`);
+      }
+    }
     const ctx = { course: req.course, week, writing, extras, report: weekReport, ...(book ? { book } : {}), ...(forYou?.size ? { forYou } : {}), byId: unitById, weekInfo: req.weeks.find((w) => w.n === week), concepts, tree: byId, units: byConcept, ...(priority ? { priority } : {}), cutouts: outputs.lesson ? await cutDrawings(writing?.composed.values() ?? []) : undefined };
     const own = (html: string) => (pictures ? html : inlinePictures(html));
     let gaps: string[] = [];
@@ -2715,7 +2742,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
         pages.push({ doc, week, kind, title: pageTitle(req.course, week, kind, req.weeks), html: own(page.html),
           solutions: page.solutions, semantic: semantics(page.sections),
           ...(lesson && codingTools ? { tools: codingTools } : {}),
-          ...(lesson && !outputs.practice ? { keepPractice: true } : {}) });
+          ...(lesson && (!outputs.practice || !codingTools) ? { keepPractice: true } : {}) });
       }
       return pages;
     };
@@ -2753,6 +2780,21 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     result.warnings.push(...gaps.slice(0, 6), ...(gaps.length > 6 ? [`${label}: ${gaps.length - 6} more like these`] : []));
     if (deps.snapshot) for (const page of pages) await deps.snapshot(page, "ready", result.warnings.slice(warningsFrom));
     result.pages.push(...pages);
+    // An Overview may be requested alongside Activities while the lesson text stays fixed.
+    if (outputs.practice && !outputs.lesson && !cacheOnly && !req.plainFirst) {
+      const lesson = savedLesson(week);
+      if (!lesson) result.warnings.push(`Week ${week}: publish a Lesson before updating Activities.`);
+      else try {
+        const patch = await lessonActivity(lesson, deps);
+        const bytes = pageCost([patch]);
+        if (size + bytes > PAGE_BUDGET) throw new Error("Run Activities separately to fit this update.");
+        size += bytes;
+        result.pages.push(patch);
+      } catch (e) {
+        aborted();
+        result.warnings.push(`Week ${week} Activities: ${(e as Error).message}`);
+      }
+    }
     const activity = activities.get(week);
     if (activity && !cacheOnly) {
       try { await design({instruction:activity,kind:"custom-activity"},week); }

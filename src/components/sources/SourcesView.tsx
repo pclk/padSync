@@ -90,9 +90,10 @@ function CourseSources({ courseId, params }: { courseId: string; params: URLSear
   const [removing, setRemoving] = useState<SourceEntity | null>(null);
   // Undefined follows the pending files. An empty set is a deliberate "read nothing".
   const [picked, setPicked] = useState<Set<string>>();
-  const [outputs, setOutputs] = useState(allOutputs);
+  const [chosenOutputs, setOutputs] = useState<typeof allOutputs>();
   const review = useSourceSelection(courseId, folder, sources, picked);
-  const resetRun = () => { setPicked(undefined); setOutputs(allOutputs); };
+  const outputs = chosenOutputs ?? { ...allOutputs, practice: review?.processing.commentary ?? true };
+  const resetRun = () => { setPicked(undefined); setOutputs(undefined); };
   const [error, setError] = useState("");
   // Problems from the course's last finished job, wherever you were when it finished (course-jobs.ts).
   const [notes, setNotes] = useCourseValue<string | null>(courseKeys(courseId).notes, null);
@@ -141,9 +142,9 @@ function CourseSources({ courseId, params }: { courseId: string; params: URLSear
     setStarting(true);
     setError("");
     try {
-      const requested = runOutputs({ ...outputs, practice: !!review?.processing.commentary && outputs.practice });
+      const requested = runOutputs(outputs);
       await processFilesNow(folder, Object.fromEntries(files.map(s=>[s.id,s.data.fingerprint])), undefined, requested);
-      setOutputs(allOutputs);
+      setOutputs(undefined);
       setPicked(current => {
         const rest = [...(current ?? [])].filter(id => !files.some(s => s.id === id));
         return rest.length ? new Set(rest) : undefined;

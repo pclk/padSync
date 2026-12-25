@@ -7,6 +7,7 @@ import XCTest
 final class SourceWeekTests: XCTestCase {
     @MainActor func testTopicRunsCheckForAnUpdatedCourseServiceBeforeSubmitting() {
         XCTAssertTrue(WebController.startsRun(["action": "weekTopics"]))
+        XCTAssertTrue(WebController.startsRun(["action": "activities"]))
         XCTAssertTrue(WebController.startsRun(["action": "approve", "rewrite": true]))
         XCTAssertFalse(WebController.startsRun(["action": "approve", "rewrite": false]))
     }
@@ -43,7 +44,19 @@ final class SourceWeekTests: XCTestCase {
         XCTAssertEqual(draft.action(assisted: false), "Reprocess 2 files")
         draft.clear(&selection)
         XCTAssertEqual(selection, MacSourceSelection())
-        XCTAssertEqual(MacRunOutputs(lesson: false).request(commentary: true)["practice"], false)
+        var outputs = MacRunOutputs(lesson: false, overview: false)
+        XCTAssertTrue(outputs.valid)
+        XCTAssertTrue(outputs.activitiesOnly)
+        XCTAssertFalse(outputs.allLesson)
+        XCTAssertEqual(outputs.summary, "Activities")
+        XCTAssertEqual(outputs.request(), ["lesson": false, "overview": false, "practice": true])
+        outputs.allLesson = true
+        XCTAssertTrue(outputs.lesson && outputs.practice)
+        outputs.allLesson = false
+        XCTAssertFalse(outputs.valid)
+        outputs.lesson = true
+        XCTAssertEqual(outputs.summary, "Notebooks")
+        XCTAssertFalse(outputs.practice)
 
         for (name, width, data, selection) in [("sources-next-run", CGFloat(406), data, selection), ("sources-ready", 336, ready, picked)] {
             let panel = MacMaterialsView(model: model, web: WebController(), active: false, showEstimate: .constant(false),

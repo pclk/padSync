@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import type { RunOutputs } from "../../../bridge/course-workflow";
+import { activitiesOnly, type RunOutputs } from "../../../bridge/course-workflow";
 import type { SourceEntity } from "@/lib/types";
 import { checklistFiles } from "@/lib/source-plan";
 import { sourceStatus } from "@/lib/supplementary";
@@ -29,12 +29,13 @@ function Check({ value, label, toggle, disabled, children }: {
   );
 }
 
-export function RunChecklist({ review, sources, outputs, change, pick, children }: {
+export function RunChecklist({ review, sources, outputs, change, pick, savedLesson, children }: {
   review: SourceReview;
   sources: SourceEntity[];
   outputs: RunOutputs;
   change(value: RunOutputs): void;
   pick(ids: Set<string> | undefined): void;
+  savedLesson: ReactNode;
   children: ReactNode;
 }) {
   const [open, expand] = useState<string[]>([]);
@@ -51,11 +52,10 @@ export function RunChecklist({ review, sources, outputs, change, pick, children 
     for (const id of ids) { if (on) next.add(id); else next.delete(id); }
     pick(next);
   };
-  const canPractice = outputs.lesson && review.processing.commentary;
+  const standalone = activitiesOnly(outputs);
   function output(key: keyof RunOutputs, title: string, hint: string) {
-    const disabled = key === "practice" && !canPractice;
     return (
-      <Check label={title} value={outputs[key] && !disabled} disabled={disabled}
+      <Check label={title} value={outputs[key]}
         toggle={on => change({ ...outputs, [key]: on })}>
         <span className="block font-medium">{title}</span>
         <span className="block text-xs leading-5 text-slate-500">{hint}</span>
@@ -71,64 +71,69 @@ export function RunChecklist({ review, sources, outputs, change, pick, children 
         </span>
         <div className="min-w-0">
           <h2 id="pipeline" className="text-lg font-semibold tracking-tight">Next run</h2>
-          <div className="text-xs text-slate-500">{review.label} · {review.preset}</div>
+          <div className="text-xs text-slate-500">{standalone ? "From a saved Lesson" : review.label + " · " + review.preset}</div>
         </div>
       </div>
-      <div className="flex items-center gap-2">
-        <h3 className="font-semibold">Files to read</h3>
-        <span className="rounded-full bg-brand-50 px-2 py-0.5 text-xs font-medium tabular-nums text-brand-700" aria-live="polite">
-          {selected.size}
-        </span>
-        <button className="ml-auto text-xs font-medium text-brand-700 hover:underline"
-          disabled={!selected.size && !options.some(s => s.state !== "processed")}
-          onClick={() => pick(selected.size ? new Set() : undefined)}>
-          {selected.size ? "Clear" : "Select pending"}
-        </button>
-      </div>
-      {!!options.length ? (
-        <div className="rounded-xl border border-slate-100 bg-slate-50 p-1">
-          {states.map(([state, title]) => {
-            const files = options.filter(s => s.state === state);
-            if (!files.length) return null;
-            const count = files.filter(s => selected.has(s.id)).length;
-            const expanded = open.includes(state);
-            return (
-              <div key={state}>
-                <div className="flex items-center gap-1">
-                  <Check label={title} value={!count ? false : count === files.length ? true : "mixed"}
-                    toggle={on => toggle(files.map(s => s.id), on)}>
-                    <span className="font-medium">{title}</span>
-                  </Check>
-                  <button className="flex items-center gap-1.5 rounded-md px-2 py-2 text-xs tabular-nums text-slate-600 hover:bg-white"
-                    aria-label={`${expanded ? "Hide" : "Show"} ${title}`} aria-expanded={expanded}
-                    onClick={() => expand(expanded ? open.filter(s => s !== state) : [...open, state])}>
-                    {count} / {files.length}<Icon name={expanded ? "chevronUp" : "chevronDown"} />
-                  </button>
-                </div>
-                {expanded && (
-                  <div className="ml-4 max-h-44 overflow-auto border-l border-slate-200 pl-1">
-                    {files.map(file =>
-                      <Check key={file.id} label={file.path} value={selected.has(file.id)} toggle={on => toggle([file.id], on)}>
-                        <span className="block truncate text-xs" title={file.path}>{file.name}</span>
-                        {file.pages && <span className="text-xs text-slate-500">Pages {file.pages}</span>}
-                      </Check>)}
+      {standalone ? savedLesson : <>
+        <div className="flex items-center gap-2">
+          <h3 className="font-semibold">Files to read</h3>
+          <span className="rounded-full bg-brand-50 px-2 py-0.5 text-xs font-medium tabular-nums text-brand-700" aria-live="polite">
+            {selected.size}
+          </span>
+          <button className="ml-auto text-xs font-medium text-brand-700 hover:underline"
+            disabled={!selected.size && !options.some(s => s.state !== "processed")}
+            onClick={() => pick(selected.size ? new Set() : undefined)}>
+            {selected.size ? "Clear" : "Select pending"}
+          </button>
+        </div>
+        {!!options.length ? (
+          <div className="rounded-xl border border-slate-100 bg-slate-50 p-1">
+            {states.map(([state, title]) => {
+              const files = options.filter(s => s.state === state);
+              if (!files.length) return null;
+              const count = files.filter(s => selected.has(s.id)).length;
+              const expanded = open.includes(state);
+              return (
+                <div key={state}>
+                  <div className="flex items-center gap-1">
+                    <Check label={title} value={!count ? false : count === files.length ? true : "mixed"}
+                      toggle={on => toggle(files.map(s => s.id), on)}>
+                      <span className="font-medium">{title}</span>
+                    </Check>
+                    <button className="flex items-center gap-1.5 rounded-md px-2 py-2 text-xs tabular-nums text-slate-600 hover:bg-white"
+                      aria-label={`${expanded ? "Hide" : "Show"} ${title}`} aria-expanded={expanded}
+                      onClick={() => expand(expanded ? open.filter(s => s !== state) : [...open, state])}>
+                      {count} / {files.length}<Icon name={expanded ? "chevronUp" : "chevronDown"} />
+                    </button>
                   </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      ) : <p className="text-xs text-slate-500">No eligible files. Check the week selection or scan the folder.</p>}
+                  {expanded && (
+                    <div className="ml-4 max-h-44 overflow-auto border-l border-slate-200 pl-1">
+                      {files.map(file =>
+                        <Check key={file.id} label={file.path} value={selected.has(file.id)} toggle={on => toggle([file.id], on)}>
+                          <span className="block truncate text-xs" title={file.path}>{file.name}</span>
+                          {file.pages && <span className="text-xs text-slate-500">Pages {file.pages}</span>}
+                        </Check>)}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        ) : <p className="text-xs text-slate-500">No eligible files. Check the week selection or scan the folder.</p>}
+      </>}
       <h3 className="pt-1 font-semibold">What to update</h3>
       <div className="-mx-2">
         {output("overview", "Overview", "Key ideas and recall questions")}
-        {output("lesson", "Lesson", review.processing.commentary ? "Explanations and worked examples" : "Cited passages from your files")}
+        <Check label="Lesson" value={outputs.lesson === outputs.practice ? outputs.lesson : "mixed"}
+          toggle={on => change({ ...outputs, lesson: on, practice: on })}>
+          <span className="font-medium">Lesson</span>
+        </Check>
         <div className="ml-4 border-l border-slate-200 pl-1">
-          {output("practice", "Code practice & activities", !outputs.lesson ? "Select Lesson to include practice" :
-            !review.processing.commentary ? "Enable explanations in the processing preset" : "AI adds these where useful")}
+          {output("lesson", "Notebooks", review.processing.commentary ? "Explanations and worked examples" : "Cited passages from your files")}
+          {output("practice", "Activities", "Coding exercises and interactive practice")}
         </div>
       </div>
-      {!outputs.lesson && !outputs.overview && <p role="alert" className="text-xs text-amber-800">Choose at least one page to update.</p>}
+      {!outputs.lesson && !outputs.overview && !outputs.practice && <p role="alert" className="text-xs text-amber-800">Choose what to update.</p>}
       {children}
     </section>
   );

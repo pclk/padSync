@@ -17,7 +17,7 @@ import type { FolderEntity } from "./types";
 
 type Request = ({ action: "courseRequests" } | {
   courseId: string;
-  action: "weekTopics" | "nativeTool" | "renderInk" | "ink" | "decideInk" | "models" | "workflow" | "approveReading" | "dismissReading" | "assign" | "sourcePlan" | "inspect" | "workspace" | "command" | "configure" | "review" | "scan" | "concepts" | "approve" | "dismiss" | "processFiles" | "process" | "cancel" | "pages";
+  action: "weekTopics" | "nativeTool" | "renderInk" | "ink" | "decideInk" | "models" | "workflow" | "approveReading" | "dismissReading" | "assign" | "sourcePlan" | "inspect" | "workspace" | "command" | "configure" | "review" | "scan" | "concepts" | "approve" | "dismiss" | "activities" | "processFiles" | "process" | "cancel" | "pages";
 }) & {
   workflow?: Workflow;
   outputs?: import("../../bridge/course-workflow").RunOutputs;
@@ -159,6 +159,11 @@ export async function macMaterials(request: Request) {
       const target=[...new Set((await courseInk(courseId)).filter(e=>waiting(e.data) && inLectureGroup(plan,e.data.path??e.data.file) && (!scope || scope.includes(e.data.week))).map(e=>e.data.week))];
       if(!target.length)throw new Error("No edits in the selected weeks. Check your week selection.");
       return await startPipeline(folder,"pages",{applyHandwriting:true,weeksToRender:target,weekScope:target});
+    }
+    if (action === "activities") {
+      if (proposal || refresh || read(keys.readingPlan, null)) throw new Error("Review the pending course changes first.");
+      if (request.week == null) throw new Error("Choose a saved Lesson.");
+      return await startPipeline(folder, "pages", { weeksToRender: [request.week], outputs: { overview: false, lesson: false, practice: true } });
     }
     if (action === "pages") {
       if (!weeks.length || refresh || proposal) throw new Error("Reload to review changes before rendering.");

@@ -152,6 +152,8 @@ extension WebController {
                     // Check before dispatch so a submission is never replayed.
                     if ((request.action === "processFiles" || request.action === "review") &&
                         !window.padsyncMaterials.courseModels) return {outdated: "yes"};
+                    if ((request.action === "activities" || (request.outputs?.practice && !request.outputs.lesson)) &&
+                        !window.padsyncMaterials.lessonActivities) return {outdated: "yes"};
                     // An older collector cannot see phone requests with explicit file selections.
                     if (request.action === "courseRequests" && !window.padsyncMaterials.courseFileSelection)
                         return {outdated: "yes"};
@@ -202,7 +204,7 @@ extension WebController {
             return ["processFile", "render", "create", "rewrite", "revise", "scratch", "improve"].contains(request["op"] as? String ?? "")
         }
         if action == "approve" { return request["rewrite"] as? Bool == true }
-        return ["processFiles", "process", "pages", "renderInk", "concepts", "assign", "approveReading", "command", "weekTopics"].contains(action)
+        return ["processFiles", "process", "pages", "activities", "renderInk", "concepts", "assign", "approveReading", "command", "weekTopics"].contains(action)
     }
 
     /// A plain reload can still be served by the old worker. Use the same activation
@@ -297,9 +299,13 @@ struct MacMaterialsView: View {
     @State private var showTopics = false
     @State private var showHistory = false
 
+    private var publishedWeeks: Set<Int> {
+        Set(model.currentMaterials.documents.values.filter { $0.kind == .reference }.map(\.week))
+    }
+
     private var hasLesson: Bool {
         guard let browsingWeek else { return false }
-        return model.currentMaterials.documents.values.contains { $0.week == browsingWeek && $0.kind == .reference }
+        return publishedWeeks.contains(browsingWeek)
     }
 
     var body: some View {
@@ -381,7 +387,7 @@ struct MacMaterialsView: View {
                     .padding(18).padCard(radius: 14).id(proposal.id).disabled(busy || error != nil || !matches(data))
             } else if data.orchestration?.pending != nil {
                 Button("Review source plan…") { reviewingPlan = true }.buttonStyle(.padPrimary).disabled(busy)
-            } else if needsScan || (model.sourcesByCourse[course] ?? []).isEmpty {
+            } else if needsScan || ((model.sourcesByCourse[course] ?? []).isEmpty && publishedWeeks.isEmpty) {
                 VStack(alignment: .leading, spacing: 12) {
                     Text(needsScan ? "Scan the folder to include your imports." : "Have files in the course folder already?")
                     Button("Scan folder") { send("scan") }.buttonStyle(.padPrimary).disabled(busy)
@@ -395,11 +401,11 @@ struct MacMaterialsView: View {
                 }.padding(18).padCard(radius: 14)
             } else if let inspection = data.inspection {
                 runPlan(data, inspection)
-                if let retry = data.retry, !retry.isEmpty {
+                if !outputs.activitiesOnly, let retry = data.retry, !retry.isEmpty {
                     VStack(alignment: .leading, spacing: 5) {
                         Button(data.orchestration?.config.mode == "assisted" ? "Plan retry…" : retry.count == 1 ? "Retry file" : "Retry \(retry.count) files") {
                             let files = Dictionary(retry.map { ($0.id, $0.fingerprint) }, uniquingKeysWith: { a, _ in a })
-                            send("processFiles", ["files": files, "outputs": outputs.request(commentary: data.writesExplanations)])
+                            send("processFiles", ["files": files, "outputs": outputs.request()])
                         }.buttonStyle(.padSecondary).disabled(busy || !outputs.valid)
                         ForEach(retry, id: \.id) { file in
                             Text(file.path).lineLimit(1).truncationMode(.middle).font(Pad.xs).foregroundStyle(Pad.textMuted)
@@ -413,11 +419,17 @@ struct MacMaterialsView: View {
     private func runPlan(_ data: MaterialsReview, _ inspection: SourceInspectionData) -> some View {
         let draft = MacRunDraft(files: model.sourcesByCourse[course] ?? [], inspection: inspection,
                                 week: browsingWeek, selection: selection)
-        let blocked = !matches(data) || busy || error != nil
+        let blocked = (!outputs.activitiesOnly && !matches(data)) || busy || error != nil
+        let lessonWeeks = publishedWeeks.filter { week in
+            if let browsingWeek { return week == browsingWeek }
+            return inspection.mode == "all" || week == inspection.week ||
+                (inspection.mode == "through" && week < inspection.week)
+        }.sorted()
         return MacRunChecklist(draft: draft, commentary: data.writesExplanations,
                                assisted: data.orchestration?.config.mode == "assisted", busy: blocked,
-                               selection: $selection, outputs: $outputs, inspect: { inspecting = true }, start: {
-            let requested = outputs.request(commentary: data.writesExplanations)
+                               selection: $selection, outputs: $outputs, inspect: { inspecting = true },
+                               lessonWeeks: lessonWeeks, start: {
+            let requested = outputs.request()
             if directBatch {
                 let ids = Dictionary(draft.rows.map { ($0.id, $0.fingerprint) }, uniquingKeysWith: { a, _ in a })
                 var args: [String: Any] = ["files": ids, "outputs": requested]
@@ -427,6 +439,8 @@ struct MacMaterialsView: View {
                 send("process", ["preset": data.selected, "pending": data.pending, "picked": picked,
                                  "reprocess": selection.reprocess, "outputs": requested])
             }
+        }, updateActivities: { week in
+            send("activities", ["week": week])
         }) { defaults(data) }
         .disabled(submitting)
         .padding(18).padCard(radius: 14)
@@ -460,7 +474,7 @@ struct MacMaterialsView: View {
                     self.review = try JSONDecoder().decode(MaterialsReview.self, from: Data(json.utf8))
                 }.id(course)
             }
-            if let preset = data.presets.first(where: { $0.id == data.selected }) {
+            if !outputs.activitiesOnly || model.workspaceTab == "Settings", let preset = data.presets.first(where: { $0.id == data.selected }) {
                 let hasEstimate = (data.estimateScope?.ids.count ?? data.inspection?.count ?? 0) > 0
                 Button { showEstimate = true } label: {
                     HStack(spacing: 9) {
@@ -686,7 +700,10 @@ struct MacMaterialsView: View {
                 if returnsReview {
                     review = try JSONDecoder().decode(MaterialsReview.self, from: Data(json.utf8))
                 } else {
-                    if action == "process" || action == "processFiles" || action == "approveReading" { selection = MacSourceSelection(); outputs = MacRunOutputs() }
+                    if ["activities", "process", "processFiles", "approveReading"].contains(action) {
+                        selection = MacSourceSelection()
+                        outputs = MacRunOutputs(practice: review?.writesExplanations ?? true)
+                    }
                     revision += 1
                 }
             } catch { self.error = error.localizedDescription }

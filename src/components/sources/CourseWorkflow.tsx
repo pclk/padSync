@@ -61,7 +61,7 @@ function Approval({
     <section aria-label="Review source plan" className="space-y-3 rounded-xl border border-brand-200 bg-brand-50 p-3">
       <strong>Review source plan · {plan.scope}</strong>
       {plan.outputs && <p className="text-sm font-medium text-brand-700">
-        {[plan.outputs.overview && "Overview", plan.outputs.lesson && "Lesson", plan.outputs.practice && "Practice when useful"].filter(Boolean).join(" · ")}
+        {[plan.outputs.overview && "Overview", plan.outputs.lesson && "Notebooks", plan.outputs.practice && "Activities"].filter(Boolean).join(" · ")}
       </p>}
       <PlanDetails report={plan} />
       {plan.estimate && (
