@@ -85,11 +85,6 @@ struct MacWeekAction: View {
 
 /// The queue can hold several weeks or just changes to source records.
 struct MacReviewImpact {
-    static func pending(_ queue: [JSONValue], week: Int?) -> JSONValue? {
-        if let week, let match = queue.first(where: { $0.rows("weeks").contains(.int(Int64(week))) }) { return match }
-        return queue.first
-    }
-
     static func scope(_ proposal: JSONValue) -> String {
         let weeks = proposal.rows("weeks").compactMap(\.int).filter { $0 > 0 }.sorted()
         guard let first = weeks.first else { return "Course" }

@@ -1,35 +1,24 @@
 import SwiftUI
 
-/// The two planning actions use different sources. Neither submits a page-writing job.
-struct MacTopicActions: View {
-    let data: MaterialsReview
-    let week: Int?
-    let send: (String, [String: Any]) -> Void
-    @State private var choice: Choice?
-    @State private var pickedWeek: Int?
-
-    private enum Choice: String, Identifiable {
-        case week, course
-        var id: String { rawValue }
+extension MaterialsReview {
+    /// The names and prices of the two planning actions: one week's topics, or (nil) the whole course's.
+    func topicTitle(_ week: Int?) -> String {
+        guard let week else { return topics == 0 ? "Propose concepts" : "Look for new concepts" }
+        return "Work out Week \(week) topics" + (weeks.contains(week) ? " again" : "")
     }
 
-    private var weeks: [Int] { (data.topicWeeks ?? data.weeks).filter { $0 > 0 } }
-    private var courseTitle: String { data.topics == 0 ? "Propose concepts" : "Look for new concepts" }
-    private func weekTitle(_ n: Int) -> String {
-        "Work out Week \(n) topics" + (data.weeks.contains(n) ? " again" : "")
-    }
-    private func estimate(_ n: Int?) -> MaterialsReview.TopicEstimate? {
-        guard let n else { return data.courseProposal }
-        return data.weekProposals?.first { $0.week == n }
+    func topicEstimate(_ week: Int?) -> TopicEstimate? {
+        guard let week else { return courseProposal }
+        return weekProposals?.first { $0.week == week }
     }
 
-    private func price(_ n: Int?) -> MacWeekPrice {
-        let input = estimate(n)
+    func topicPrice(_ week: Int?) -> MacWeekPrice {
+        let input = topicEstimate(week)
         if input?.eligible == 0 {
-            return .init(label: "No eligible files", detail: n == nil
+            return .init(label: "No eligible files", detail: week == nil
                 ? "Scan a syllabus, slides or problem sheets first." : "Assign slides or notes to this week first.")
         }
-        let reason = n == nil
+        let reason = week == nil
             ? "Usage depends on the syllabus and samples from course files."
             : "Usage depends on slide text. Gaps in coverage can trigger a second AI check."
         if let used = input?.previous {
@@ -38,61 +27,78 @@ struct MacTopicActions: View {
         }
         return .init(label: "Tokens vary by file", detail: "No matching usage report yet. \(reason)")
     }
+}
+
+/// The two planning actions use different sources. Neither submits a page-writing job.
+struct MacTopicActions: View {
+    let data: MaterialsReview
+    let send: (String, [String: Any]) -> Void
+    @State private var choice: Choice?
+
+    private enum Choice: String, Identifiable {
+        case week, course
+        var id: String { rawValue }
+    }
+
+    private var weeks: [Int] { (data.topicWeeks ?? data.weeks).filter { $0 > 0 } }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            if week == nil {
-                Text("Topics and concepts").font(Pad.font(17, .semibold))
-                Text("\(plural(data.topics, "approved topic")) in this course").font(Pad.sm).foregroundStyle(Pad.textMuted)
-            }
-            if let week, data.orchestration?.pending == nil {
-                MacWeekAction(title: weekTitle(week), icon: "list.number",
-                              summary: "Use Week \(week) files to plan the topics in teaching order. Review slide coverage before approving.",
-                              price: price(week)) { pickedWeek = week; choice = .week }
-                Divider().padding(.leading, 34)
-            }
-            MacWeekAction(title: courseTitle, icon: "point.3.connected.trianglepath.dotted",
+            Text("Topics and concepts").font(Pad.font(17, .semibold))
+            Text("\(plural(data.topics, "approved topic")) in this course").font(Pad.sm).foregroundStyle(Pad.textMuted)
+            MacWeekAction(title: data.topicTitle(nil), icon: "point.3.connected.trianglepath.dotted",
                           summary: data.topics == 0
                             ? "Use the syllabus and course files to suggest a first set of topics."
                             : "Find gaps across the whole course. Pick what to add and keep your approved topics.",
-                          price: price(nil)) { choice = .course }
-            if week == nil && !weeks.isEmpty && data.orchestration?.pending == nil {
-                Button("Work out a week’s topics…") {
-                    pickedWeek = weeks.first { estimate($0)?.eligible != 0 } ?? weeks.first
-                    choice = .week
-                }.buttonStyle(PadRowStyle(link: true))
+                          price: data.topicPrice(nil)) { choice = .course }
+            if !weeks.isEmpty && data.orchestration?.pending == nil {
+                Button("Work out a week’s topics…") { choice = .week }.buttonStyle(PadRowStyle(link: true))
             }
         }
         .padSheet(item: $choice) { item in
-            let n = item == .week ? pickedWeek : nil
-            let input = estimate(n)
-            let cost = price(n)
-            VStack(alignment: .leading, spacing: 16) {
-                Text(n.map(weekTitle) ?? courseTitle).font(Pad.font(20, .semibold))
-                if item == .week && week == nil {
-                    PadSelect(selection: $pickedWeek, options: weeks.map { (Optional($0), "Week \($0)") }, expands: true)
-                }
-                Text(n == nil
-                     ? "AI reads the syllabus and samples course files across all weeks, regardless of the files selected here. You choose which suggestions to add."
-                     : "AI samples the start of each slide in the week’s assigned files, including files you haven’t selected. You can review how the new topics replace the old ones.")
-                    .foregroundStyle(Pad.textBody)
-                if let input {
-                    Label(plural(input.eligible, "eligible file"), systemImage: "doc.on.doc").font(Pad.smMedium)
-                }
-                MacPriceNote(price: cost)
-                Text("Nothing changes until you approve. Writing pages is a separate step.")
-                    .foregroundStyle(Pad.textMuted)
-                HStack {
-                    Button("Cancel") { choice = nil }.keyboardShortcut(.cancelAction)
-                    Spacer()
-                    Button(n == nil ? "Propose concepts" : "Propose topics") {
-                        choice = nil
-                        if let n { send("weekTopics", ["week": n]) }
-                        else { send("concepts", [:]) }
-                    }.buttonStyle(.padPrimary).disabled(input?.eligible == 0 || (item == .week && n == nil))
-                }
-            }.font(Pad.sm).padding(24).frame(width: 455)
+            let first = weeks.first { data.topicEstimate($0)?.eligible != 0 } ?? weeks.first
+            MacTopicPlan(data: data, week: item == .week ? first : nil, weeks: item == .week ? weeks : [], send: send) { choice = nil }
         }
+    }
+}
+
+/// What planning topics reads and costs, before it starts.
+struct MacTopicPlan: View {
+    let data: MaterialsReview
+    /// nil plans the whole course.
+    @State var week: Int?
+    /// The weeks to choose from, when none was named.
+    var weeks: [Int] = []
+    let send: (String, [String: Any]) -> Void
+    let close: () -> Void
+
+    var body: some View {
+        let input = data.topicEstimate(week)
+        VStack(alignment: .leading, spacing: 16) {
+            Text(data.topicTitle(week)).font(Pad.font(20, .semibold))
+            if !weeks.isEmpty {
+                PadSelect(selection: $week, options: weeks.map { (Optional($0), "Week \($0)") }, expands: true)
+            }
+            Text(week == nil
+                 ? "AI reads the syllabus and samples course files across all weeks, regardless of the files selected here. You choose which suggestions to add."
+                 : "AI samples the start of each slide in the week’s assigned files, including files you haven’t selected. You can review how the new topics replace the old ones.")
+                .foregroundStyle(Pad.textBody)
+            if let input {
+                Label(plural(input.eligible, "eligible file"), systemImage: "doc.on.doc").font(Pad.smMedium)
+            }
+            MacPriceNote(price: data.topicPrice(week))
+            Text("Nothing changes until you approve. Writing pages is a separate step.")
+                .foregroundStyle(Pad.textMuted)
+            HStack {
+                Button("Cancel", action: close).keyboardShortcut(.cancelAction)
+                Spacer()
+                Button(week == nil ? "Propose concepts" : "Propose topics") {
+                    close()
+                    if let week { send("weekTopics", ["week": week]) }
+                    else { send("concepts", [:]) }
+                }.buttonStyle(.padPrimary).disabled(input?.eligible == 0)
+            }
+        }.font(Pad.sm).padding(24).frame(width: 455)
     }
 }
 
