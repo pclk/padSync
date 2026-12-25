@@ -42,6 +42,7 @@ import {
   harnessWorkspace,
   HARNESS_TOOL_TIMEOUT_S,
   inlineTexts,
+  isTransient,
   launchdPlist,
   deliverFinal,
   MAX_OUTPUT,
@@ -492,7 +493,7 @@ function progressReporter(api: BridgeApi, jobId: string, abort: AbortController)
 const PIPELINE_AGENT_MS = 20 * 60_000;
 
 /** Processes a course's sources (bridge/pipeline.ts) and returns result.json. Runs beside other jobs. */
-async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: ClaimedJob) {
+async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: ClaimedJob, scheduleReclaim: () => void) {
   let resume: Awaited<ReturnType<typeof resumablePipeline>> | undefined;
   const abort = new AbortController();
   const onShutdown = () => abort.abort();
@@ -512,14 +513,14 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
     const policy = harness && job.subagents ? resolvePolicy(catalog.accounts, job.subagents.pref, job.subagents.disabled) : null;
     // Every model call is a step padSync shows as it streams (bridge/steps.ts).
     const steps = new StepLog({
+      lastStep: job.lastStep,
       post: (list) => api.steps(job.id, list),
       log: (l) => log(`job ${job.id}: ${l}`),
       model: { agent: job.agent, account: o.account ?? job.agent, model: o.model ?? "default", ...(o.effort ? { effort: o.effort } : {}) },
     });
     const exchange = async (key?: string, data?: unknown) => {
       try {
-        const response = await api.workspace(job.id, key, data === undefined ? undefined : JSON.stringify(data));
-        return response.rows[0]?.data;
+        return await api.workspace(job.id, key, data === undefined ? undefined : JSON.stringify(data));
       } catch (e) {
         log(`job ${job.id}: workspace${key ? ` ${key}` : ""}: ${(e as Error).message}`);
         return undefined;
@@ -532,10 +533,15 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
     // Parallel OCR workers share one in-flight read. Don't launch a call if
     // the control channel is offline or a different bridge took the lease.
     let fetching: Promise<boolean> | undefined;
-    const refresh = () => fetching ??= api.workspace(job.id).then(({ rows }) => {
-      if (rows[0]) control = { routing: req.routing, ...JSON.parse(rows[0].data) };
+    let revision = 0;
+    const readControls = ({ rows }: Awaited<ReturnType<BridgeApi["workspace"]>>) => {
+      if (rows[0] && rows[0].revision >= revision) {
+        control = { routing: req.routing, ...JSON.parse(rows[0].data) };
+        revision = rows[0].revision;
+      }
       return true;
-    }, (e) => {
+    };
+    const refresh = () => fetching ??= api.workspace(job.id).then(readControls, (e) => {
       if (e instanceof ApiError && (e.status === 409 || e.status === 401)) abort.abort();
       return false;
     }).finally(() => { fetching = undefined; });
@@ -592,6 +598,7 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
       return control;
     };
     const attempt = async (choice: Choice, { files: inputsForTask, prompt, outFile, label, recipe, images, phase, onDraft, source, reviewEffort, bookParts }: Parameters<AgentTask>[0], fileMode = false) => {
+      const routing = JSON.stringify(control.routing);
       const files = readingFiles(inputsForTask, phase);
       const { agent: provider, options: baseOptions } = choice;
       const supportedEfforts = catalog.accounts
@@ -640,9 +647,6 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
           { ...o, allowEdits: !directJson, allowCode: false, webSearch: false },
           hx ? { url: hx.url, token: hx.token } : undefined,
         );
-        // Concurrent writers may have reserved the last call while files were prepared.
-        if (exhausted() || control.paused) throw new RouteChanged();
-        const capture = meter.begin(provider, phase, choice === primary || (choice.role && !choice.fallback) ? undefined : [o.model, login(choice), o.effort].filter(Boolean).join(" · "), bookParts);
         const taskPrompt = directJson
           ? buildDirectJsonPrompt(prompt(dir), dir, files, outFile, cleanText)
           : onDraft
@@ -657,7 +661,16 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
           : `${taskPrompt}${guide}\n\n${runLimitNote(PIPELINE_AGENT_MS)}\n${PROBLEMS_NOTE}`;
         const inputs = Object.fromEntries(Object.entries(files).map(([k,v]) => [k, typeof v === "string" ? v : {bytes: v.byteLength}]));
         const artifact = { prompt: instruction, inputs };
-        await exchange("call/" + step, artifact);
+        const posted = await exchange("call/" + step, artifact);
+        // Recheck after a possible sleep during preparation. A full artifact
+        // store also gives 409, so confirm the lease with a read in that case.
+        if (posted) readControls(posted);
+        else if (!await refresh()) throw new RouteChanged();
+        if (exhausted() || control.paused || routing !== JSON.stringify(control.routing)) throw new RouteChanged();
+        abort.signal.throwIfAborted();
+        const capture = meter.begin(provider, phase, choice === primary || (choice.role && !choice.fallback) ? undefined : [o.model, login(choice), o.effort].filter(Boolean).join(" · "), bookParts);
+        // A hard stop after launch still consumes this call on reclaim.
+        await resume!.persistUsage();
         let sending: Promise<void> | undefined;
         let lastDraft = "", nextDraft = 0;
         const preview = (t: string) => {
@@ -734,12 +747,15 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
             progress.line(label + ": problem reported: " + p);
         }
         if(reserve && provider==="codex") await refreshCodexUsage(cfg,login(choice),15_000).catch(()=>{});
-        await exchange("call/" + step, { ...artifact, output: parsed });
-        await sendUsage();
+        // A slow or broken reporting channel must not delay the local checkpoint.
+        reporting = reporting.then(async () => {
+          await exchange("call/" + step, { ...artifact, output: parsed });
+          await sendUsage();
+        });
         end({ status: "done", raw: parsed });
         return parsed;
       } catch (e) {
-        if (!abort.signal.aborted && !(e instanceof RouteChanged)) await sendUsage();
+        if (!abort.signal.aborted && !(e instanceof RouteChanged)) reporting = reporting.then(async () => { await sendUsage(); });
         end(abort.signal.aborted || e instanceof RouteChanged ? { status: "cancelled" } : { status: "error", error: (e as Error).message });
         throw e;
       } finally {
@@ -769,6 +785,23 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
       },
     });
     const agent = resume.agent;
+    const deliver = async ({ output, text }: { output: string; text: string }) => {
+      progress.stop();
+      const receipt = await deliverFinal(api, job.id, {
+        output, status: "done", files: [{ path: "result.json", mime: "application/json", text }],
+      }, { signal: shutdown.signal, attempts: 9, delayMs: FINAL_RETRY_MS }).catch((e: Error) => {
+        log(`job ${job.id}: couldn't deliver the result: ${e.message}`);
+        scheduleReclaim();
+      });
+      if (!receipt) return;
+      await resume!.clear().catch(() => {});
+      log(`job ${job.id} ${receipt.cancelled ? "cancelled" : "done"}`);
+    };
+    if (resume.final) {
+      await controls();
+      log(`job ${job.id}: delivering saved result`);
+      return await deliver(resume.final);
+    }
     const restored = meter.result().calls;
     if (restored) log("job " + job.id + ": restored usage for " + restored + " calls");
     // Better no pages than an hour's work without its pictures and the textbook. One under way finishes.
@@ -802,7 +835,22 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
       pdfPages: !supportsImages ? undefined : (file, pages, side, crops) => renderPdfPages(file, pages, cfg.speech ? cfg.speech.uvBin : undefined, abort.signal, side, crops),
       extract: (file) => extractPages(file, cfg.speech ? cfg.speech.uvBin : undefined, abort.signal),
       extractBatch: (files) => extractOfficeBatch(files, cfg.speech ? cfg.speech.uvBin : undefined, abort.signal),
-      pictures: { send: (pics) => sendPictures(() => api.pictures(job.id, pics), abort.signal), shrink: shrinkPictures(uvBin, abort.signal) },
+      pictures: {
+        send: async pics => {
+          try {
+            await sendPictures(() => api.pictures(job.id, pics), abort.signal);
+          } catch (e) {
+            if (!abort.signal.aborted && isTransient(e)) {
+              // Don't let an extended outage turn a complete week into a
+              // failure or a new billable run. Keep this job's checkpoints.
+              abort.abort("picture transfer interrupted");
+              scheduleReclaim();
+            }
+            throw e;
+          }
+        },
+        shrink: shrinkPictures(uvBin, abort.signal),
+      },
       books: bookTools(uvBin, abort.signal),
       figure: (file, page, out) => renderFigure(file, page, out, cfg.speech ? cfg.speech.uvBin : undefined, abort.signal),
       frame: (file, t, out) => keyFrame(file, t, out, "ffmpeg", abort.signal),
@@ -826,32 +874,31 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
       calendarOff: cal === false ? "turned off on this Mac" : !cal ? "not set up on this Mac" : "not signed in on this Mac",
       signal: abort.signal,
     });
+    const names = new Map((req.sources ?? []).map((s) => [s.id, s.name]));
     abort.signal.throwIfAborted();
-    progress.stop();
+    const final = {
+      output: resultSummary(result, names),
+      text: JSON.stringify({ ...result, ...(control.routing ? { routing: control.routing } : {}), tokenUsage: meter.result() }),
+    };
+    // Save before waiting for any further network I/O. If the disk is full,
+    // still give the Worker the result while we have it in memory.
+    await resume.saveFinal(final).catch(e => log(`job ${job.id}: couldn't checkpoint result: ${e.message}`));
     await steps.close();
     await reporting;
-    const names = new Map((req.sources ?? []).map((s) => [s.id, s.name]));
-    // A course's whole run: retried until the Worker has it, and never reported as an error after it finished.
-    const delivered = await deliverFinal(api, job.id, { output: resultSummary(result, names), status: "done", files: [{ path: "result.json", mime: "application/json", text: JSON.stringify({ ...result, ...(control.routing ? { routing: control.routing } : {}), tokenUsage: meter.result() }) }] }, { signal: shutdown.signal, attempts: 9, delayMs: FINAL_RETRY_MS })
-      .then(() => true, (e: Error) => (log(`job ${job.id}: couldn't deliver the result: ${e.message}`), false));
-    if (delivered) await resume?.clear().catch(() => {});
-    if (delivered) log(`job ${job.id} done: ${result.processed.length} processed, ${result.failed.length} failed, ${result.pages.length} page(s)`);
+    await deliver(final);
     if (job.agent === "codex") void refreshCodexUsage(cfg, o.account).catch(() => {});
   } catch (e) {
     progress.stop();
     if (abort.signal.aborted) {
-      if (shutdown.signal.aborted) {
-        // Leave resumable work running on the Worker for lease reclamation.
-        if (!resume) await reportStopped(api, job.id);
-      } else {
+      if (!shutdown.signal.aborted) {
         if (abort.signal.reason === "user cancelled") await resume?.clear().catch(() => {});
-        log(`job ${job.id} cancelled`);
+        log(`job ${job.id} stopped: ${typeof abort.signal.reason === "string" ? abort.signal.reason : "claim lost"}`);
       }
       return;
     }
-    await resume?.clear().catch(() => {});
     log(`job ${job.id}: pipeline failed: ${(e as Error).message}`);
-    await deliverFinal(api, job.id, { status: "error", error: (e as Error).message }, { signal: shutdown.signal, delayMs: FINAL_RETRY_MS }).catch(() => {});
+    const receipt = await deliverFinal(api, job.id, { status: "error", error: (e as Error).message }, { signal: shutdown.signal, delayMs: FINAL_RETRY_MS }).catch(() => scheduleReclaim());
+    if (receipt) await resume?.clear().catch(() => {});
   } finally {
     progress.stop();
     shutdown.signal.removeEventListener("abort", onShutdown);
@@ -986,8 +1033,8 @@ async function handleJob(api: BridgeApi, cfg: BridgeConfig, job: ClaimedJob, tra
     if (planKey) {
       const hit = await readCachedPlan(planKey).catch(() => null);
       if (hit) {
-        await deliverFinal({ update: (_id, x) => update(x) }, job.id, { status: "done", output: "Solution plan ready (from this Mac's cache).", files: [{ path: PLAN_OUT_FILE, mime: "application/json", text: hit }] }, { signal: shutdown.signal, delayMs: FINAL_RETRY_MS });
-        log(`job ${job.id}: solution plan from the cache`);
+        await deliverFinal({ update: (_id, x) => update(x) }, job.id, { status: "done", output: "Solution plan ready (from this Mac's cache).", files: [{ path: PLAN_OUT_FILE, mime: "application/json", text: hit }] }, { signal: shutdown.signal, delayMs: FINAL_RETRY_MS })
+          .then(() => log(`job ${job.id}: solution plan from the cache`), e => log(`job ${job.id}: couldn't deliver the cached plan: ${e.message}`));
         return;
       }
     }
@@ -1395,17 +1442,19 @@ async function run() {
   /** The first catalog with every login's models: a pipeline run picks its models from it, so it waits for that. */
   let firstCatalog: Promise<void> = Promise.resolve();
   const runCourseJob = (job: ClaimedJob) => {
+    const claim = api.forClaim(job);
     const run = async () => {
-      if (job.kind !== "pipeline") return handleSourcesJob(api, cfg, job);
+      if (job.kind !== "pipeline") return handleSourcesJob(claim, cfg, job);
       await firstCatalog;
-      return shutdown.signal.aborted ? reportStopped(api, job.id) : handlePipelineJob(api, cfg, job);
+      // Even a job stopped during catalog discovery may have checkpoints.
+      if (!shutdown.signal.aborted) await handlePipelineJob(claim, cfg, job, scheduleReclaim);
     };
     // An older server ignores `busy` and may hand over a second job for a running course: it
     // waits its turn here, kept alive meanwhile so it isn't taken for stale and handed out again.
     const before = courseRuns.get(job.notebookId);
     let next: Promise<void>;
     if (before) {
-      const keepAlive = setInterval(() => void api.update(job.id, { output: "Waiting for this course's other job on the Mac…" }).catch(() => {}), 60_000);
+      const keepAlive = setInterval(() => void claim.update(job.id, { output: "Waiting for this course's other job on the Mac…" }).catch(() => {}), 60_000);
       next = before.then(run, run).finally(() => clearInterval(keepAlive));
     } else next = run();
     const tracked: Promise<void> = next.catch(() => {}).finally(() => {
@@ -1528,11 +1577,18 @@ async function run() {
   let lastJobAt = 0;
   // A restarted bridge may have missed its old job by seconds. Check again
   // after the Worker's ten-minute lease even if no new jobs wake the socket.
-  const reclaimAfter = Date.now() + 610_000;
+  let reclaimAfter = Date.now() + 610_000;
   // A second restart during the lease must not restart the full wait. For a
   // Mac with unfinished work, check once a minute until the lease has aged out.
-  const restoring = cfg.sources !== false && await readdir(join(dirname(configPath()), "pipeline-checkpoints"))
+  let restoring = cfg.sources !== false && await readdir(join(dirname(configPath()), "pipeline-checkpoints"))
     .then(entries => entries.some(n => /^[0-9a-f]{64}$/.test(n)), () => false);
+  // A lost claim response or exhausted delivery retries can strand a lease
+  // without a restart. A live socket otherwise sleeps for half an hour.
+  function scheduleReclaim() {
+    restoring = true;
+    reclaimAfter = Date.now() + 610_000;
+    endNap?.();
+  }
   await readCatalog();
   firstCatalog = refreshCatalog();
   while (!shutdown.signal.aborted) {
@@ -1555,8 +1611,9 @@ async function run() {
         // A long wait shows in the log, with the claim's own share of it. (From the ask, so with any upload.)
         const waited = serverTime && job.createdAt ? serverTime - Date.parse(job.createdAt) : 0;
         if (waited > SLOW_CLAIM_MS) log(`job ${job.id}: claimed ${(waited / 1000).toFixed(1)} s after it was asked (the claim took ${((claimed - claimSent) / 1000).toFixed(1)} s)`);
-        if (shutdown.signal.aborted) await reportStopped(api, job.id);
-        else if (job.kind === "pipeline" || job.kind === "sources") runCourseJob(job);
+        if (shutdown.signal.aborted) {
+          if (job.kind !== "pipeline") await reportStopped(api, job.id);
+        } else if (job.kind === "pipeline" || job.kind === "sources") runCourseJob(job);
         else await handleJob(api, cfg, job, trace);
         return true;
       });
@@ -1571,6 +1628,7 @@ async function run() {
         log("device token was rejected (revoked or wrong server). Create a new one in padSync → Settings, then run setup again.");
         process.exit(2);
       }
+      scheduleReclaim();
       log(`poll failed: ${(e as Error).message}; retrying in ${Math.round(backoff / 1000)}s`);
       await sleep(backoff);
       backoff = Math.min(backoff * 2, MAX_BACKOFF_MS);
@@ -1580,7 +1638,7 @@ async function run() {
     const dialogue = Date.now() < dialogueUntil;
     const wait = dialogue ? (live ? DIALOGUE_LIVE_POLL_MS : DIALOGUE_POLL_MS) : live ? LIVE_POLL_MS : Date.now() - lastJobAt < FOLLOW_UP_MS ? FOLLOW_UP_POLL_MS : POLL_MS;
     const reclaimIn = reclaimAfter - Date.now();
-    const recoveryWait = restoring && !courseRuns.size ? 60_000 : wait;
+    const recoveryWait = restoring ? 60_000 : wait;
     await nap(reclaimIn > 0 ? Math.min(wait, recoveryWait, reclaimIn) : wait);
   }
 }

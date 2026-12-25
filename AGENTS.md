@@ -115,3 +115,8 @@ Each script ends by printing one JSON line.
 | `cf-usage` | real Cloudflare usage and cost against the plan and the sync presets' forecast |
 | `screenshot-tour` | real screenshots of each device's screens, in one HTML sheet |
 | `dev-docs-sync` | keeping `docs/developer` (/doc) and `terms.json` true after a change |
+| `ux-audit` | compare screenshots, review student goals and confirm visual regressions |
+| `perf-guard` | measure repeatable regressions and compare actions on matching hardware |
+| `student-journey` | run a named signed-in scenario and explore the UI in a private room |
+| `learning-eval` | blind A/B review of generated lessons on bounded, local course excerpts |
+| `quality-report` | nightly run protocol, repair eligibility, local history and morning digest |

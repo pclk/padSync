@@ -15,7 +15,8 @@ Printed pages use shared [[layout artifacts|artifact]] or native layouts.
 
 ## How the app is put together
 
-The iPad sidebar opens Library, Books, Today, Cards and folders. Touch and hold a folder
+The iPad sidebar opens Library, Cards, Books and folders. The top of Library offers
+the page your Mac or iPhone was on in the last twelve hours (`HandoffModel`). Touch and hold a folder
 to archive it. **Archive** then appears in the sidebar, and at the end of the iPhone's
 read-only Library. The iPhone opens on Cards with tabs for Capture and Jobs. `NotebookScreen` hosts the
 full-screen notebook. Both use the same native account and PadData store
@@ -24,7 +25,7 @@ exchange files and state through the app group.
 
 Every way in (a notification, a widget, an App Shortcut, a citation, a `padsync://` link) goes
 through **one route**, `AppModel.route`: `padsync://notebook/<id>?section=…&offset=…`,
-`padsync://cards`, `padsync://capture`, `padsync://today`, and the web's own paths. Mac-only destinations are handled separately from notebook links.
+`padsync://cards`, `padsync://capture`, and the web's own paths. Mac-only destinations are handled separately from notebook links.
 
 | Path | What's there |
 | --- | --- |
@@ -32,7 +33,7 @@ through **one route**, `AppModel.route`: `padsync://notebook/<id>?section=…&of
 | `Packages/PadModel/` | Pure logic shared with the web, ported to Swift and checked against the TypeScript with golden fixtures (below). |
 | `Packages/PadData/` | The store (`AppDatabase`, `Entity`, `HLC`, queries, page history), `SyncEngine` (a port of `src/lib/sync.ts`), `SyncSocket` (the room socket) and `PDFFiles` (where PDFs live, their checked download). No UIKit, WebKit or app code: the app passes in how to reach the server (`HTTPTransport`, the socket ticket), so `swift test` runs it on macOS, including the upgrade of a store written before the package existed (`Tests/PadDataTests/Fixtures/store-v6.sqlite`). |
 | `PadSync/Shell/` | The iPad sidebar and the iPhone tabs. |
-| `PadSync/Library/` | Library, Books, Recently deleted, new notebooks, PDF and EPUB import. |
+| `PadSync/Library/` | Library, Books with the classic novels to add (`ClassicBook`, shared with the Mac), Recently deleted, new notebooks, PDF and EPUB import, and where another device left off (`HandoffModel`). |
 | `PadSync/Notebook/` | The editor: `NotebookViewController` (the scrolling column, folding "Questions only" runs), `SectionView` (one page), `SolutionOverlay` (reveal, earlier correction, delayed checks), `MaterialSheet`, `PaperSheet`, `ExamBar`, `Contents`, `PageHistorySheet`, `TextBoxes` (incl. voice-note playback), `PDFStore`, and the rest. |
 | `PadSync/Cards/` | `CardsModel` (queue, answers, approvals, edits), the iPhone's review and approval (`PhoneCards`), the iPad's browse and edit (`CardsBrowser`), `CardReminders`, `JobCollector`. |
 | `PadSync/Jobs/` | The signed-in job list, new course requests, progress, recovery and cancellation. |
@@ -49,7 +50,7 @@ through **one route**, `AppModel.route`: `padsync://notebook/<id>?section=…&of
 ![Fixed inputs run in TypeScript to produce expected results. Swift runs the same cases and compares its output with the fixtures.](figures/golden-parity.svg)
 
 `PadModel` ports TypeScript logic for flashcard scheduling and review queues, library
-sorting, Today's plan, prompt context, streamed replies, citations, the exam
+sorting, study sessions, prompt context, streamed replies, citations, the exam
 clock and EPUB import.
 
 - `tests/golden/*.golden.ts` writes fixed-input TypeScript results to
@@ -388,14 +389,17 @@ A request can wait for the desktop even after you put the phone away.
 
 Before you start, Jobs shows whether the Mac bridge has been active in the
 last two minutes. For processing, it counts new, changed and failed files
-in the phone’s synced copy. The desktop applies its own week and file filters,
+in the phone’s synced copy. The count and picker both leave out textbooks
+and files marked supplementary. The desktop applies its own week and file filters,
 so the final count can differ for **Process pending files**.
 
 For a specific set, tap **Process selected files → Choose files**. Search by
 name, folder or status. **Pending** shows work still to do. **All files** also
 lets you reprocess a file. **Select all shown** applies to the current search.
 Check **Selected**, tap **Done**, then confirm the file count on the start button.
-If a file has changed or disappeared, sync and choose again.
+If a file changed, disappeared or became supplementary, the run waits for you
+to review the selection. **Remove unavailable selections** keeps your other
+picks. Choose a replacement in **All files** to include the new version.
 
 | In Jobs | What you can do |
 | --- | --- |

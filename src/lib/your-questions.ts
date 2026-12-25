@@ -7,6 +7,7 @@
 // fallback's room, and opens in the page like every other line (page-opening.ts). Without a record (the iPad's
 // snapshot renderer, an exported page) the hint stays, at the same height.
 
+import { sameWords } from "./study-file";
 import type { StudyData } from "./types";
 
 export interface SlotQuestion {
@@ -69,4 +70,31 @@ export function fillQuestionSlots(root: ParentNode, lookup: (concept: string) =>
     filled++;
   }
   return filled;
+}
+
+/** The words of what's closed on a concept's record (and not open under another entry), for `markSettled`. */
+export function settledItems(d: StudyData | undefined): Set<string> {
+  const all = [...(d?.gaps ?? []), ...(d?.questions ?? [])];
+  const out = new Set(all.filter((x) => x.closedAt).map((x) => sameWords(x.text)));
+  for (const x of all) if (!x.closedAt) out.delete(sameWords(x.text));
+  return out;
+}
+
+/**
+ * The For-you block (bridge/pages.ts forYouNode) lists what was open when the Mac wrote it, and is
+ * written again at most every few hours. Until then, what you've settled since is struck through,
+ * and the block is dimmed once all of it is. Only attributes change, so nothing on the page moves.
+ */
+export function markSettled(root: ParentNode, settled: ReadonlySet<string> | undefined) {
+  for (const block of root.querySelectorAll("aside.for-you[data-personal]")) {
+    const items = [...block.querySelectorAll(".basis > li")];
+    const done = items.filter((li) => {
+      // Its text without "You thought:" or "You asked:" before it.
+      const said = (li.textContent ?? "").slice(li.querySelector("b")?.textContent?.length ?? 0);
+      const is = !!settled?.has(sameWords(said));
+      li.toggleAttribute("data-settled", is);
+      return is;
+    });
+    block.toggleAttribute("data-settled", items.length > 0 && done.length === items.length);
+  }
 }

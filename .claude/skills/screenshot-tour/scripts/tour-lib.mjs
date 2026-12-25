@@ -1,7 +1,7 @@
 // Which screens exist where, for screenshot-tour.mjs (tested in tests/agent-skills.test.ts).
 
 export const WEB_SCREENS = { library: "/", notebook: "/notebook?id={notebook}", cards: "/cards", sources: "/sources?course=tour-course", settings: "/settings", doc: "/doc", "pencil-lab": "/pencil-lab" };
-export const NATIVE_SCREENS = { library: "/", notebook: null, cards: "/cards", today: "/today", capture: "/?capture=1" };
+export const NATIVE_SCREENS = { library: "/", notebook: null, cards: "/cards", capture: "/?capture=1" };
 
 /** The course the Sources screen opens (Sources always belong to one), as /api/sync rows: files in each state. */
 export function tourCourse(now = Date.now()) {

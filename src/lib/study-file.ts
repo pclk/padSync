@@ -1,6 +1,7 @@
 import type { BundleFile } from "./context";
 import { conceptContextBlock, getConceptContextSummary, masteryFrom } from "./concept-context";
-import type { FolderEntity, NotebookEntity, SectionEntity, StudyData, StudyPhase } from "./types";
+import { isActive } from "./follow-up-schedule";
+import type { FolderEntity, NotebookEntity, SectionData, SectionEntity, StudyData, StudyPhase } from "./types";
 
 // The parts of the study record (study.ts) that need no database: the phases and `study.md`. The
 // iPad app's renderer (ios/renderer/main.tsx) builds the same file from its own store with these.
@@ -44,7 +45,10 @@ export const STUDY_PHASES: Record<StudyPhase, { name: string; guide: string }> =
   },
 };
 
-const CONCEPT_ID = /^C\d{1,3}(\.\d{1,3}){0,3}$/;
+export const CONCEPT_ID = /^C\d{1,3}(\.\d{1,3}){0,3}$/;
+
+/** On problems written from the course's conversations (inferred-practice.ts), beside their concept's id. */
+export const PRACTICE_TAG = "practice";
 
 /** The course concept a section is about: a generated page's, or a problem's (its practice meta, follow-up or tag). */
 export function conceptOf(section: Pick<SectionEntity, "data">): string | null {
@@ -67,6 +71,45 @@ export function phaseOf(nb: Pick<NotebookEntity, "data">, section: Pick<SectionE
 export const emptyStudy = (concept: string): StudyData => ({ concept, questions: [], gaps: [], conversations: [], recorded: [], updatedAt: 0 });
 
 export const open = <T extends { closedAt?: number }>(xs: T[]) => xs.filter((x) => !x.closedAt);
+
+type Gap = StudyData["gaps"][number];
+
+/** What two wordings of one thing share: letters and digits of any script, and the maths signs that tell them apart. */
+export const sameWords = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}\p{Sm}]+/gu, " ").trim();
+
+/**
+ * A gap noticed (in place). One said before stays one entry: still open, it's left; closed, it opens
+ * again under its own id, so its checks are dismissed and its practice counts. `settled`: ids the
+ * same reading closed, which stay closed.
+ */
+export function noteGap(gaps: Gap[], g: { text: string; misconception?: boolean }, id: () => string, now: number, settled?: Set<string>) {
+  const same = gaps.filter((x) => sameWords(x.text) === sameWords(g.text));
+  const had = same.find((x) => !x.closedAt) ?? same.at(-1);
+  if (!had) return void gaps.push({ id: id(), text: g.text, at: now, ...(g.misconception ? { misconception: true } : {}) });
+  if (settled?.has(had.id)) return;
+  if (g.misconception) had.misconception = true;
+  if (had.closedAt) reopenGap(had, now);
+}
+
+export function reopenGap(g: Gap, now: number) {
+  delete g.closedAt;
+  g.at = now;
+}
+
+/** What practice on a concept is aimed at: the gap asked for, else the misconception noticed last. */
+export function practiceTarget(d: StudyData | null | undefined, gapId?: string): Gap | null {
+  const live = open(d?.gaps ?? []);
+  if (gapId) return live.find((g) => g.id === gapId) ?? null;
+  return live.filter((g) => g.misconception).sort((a, b) => b.at - a.at)[0] ?? null;
+}
+
+/** Whether a page was written for something still open on the record. */
+export const aimedAtOpen = (data: SectionData, d: StudyData | null | undefined) =>
+  open(d?.gaps ?? []).some((g) => data.targetGaps?.includes(g.id));
+
+/** Whether a page's reason is gone: its delayed check was recorded or dismissed, or all it was written for is closed. */
+export const practiceOver = (data: SectionData, d: StudyData | null | undefined) =>
+  data.followUp ? !isActive(d?.followUps?.find((c) => c.id === data.followUp!.checkId)) : !!data.targetGaps?.length && !aimedAtOpen(data, d);
 
 /** What else study.md's Concept Context reads: the course's other study records and its cards' recall by concept. */
 export interface StudyExtras {

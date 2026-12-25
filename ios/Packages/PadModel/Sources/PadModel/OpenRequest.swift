@@ -1,7 +1,7 @@
 import Foundation
 
 /// "Open on the iPad" from the Mac's ⌘K: a presence row the iPad acts on once. Its `deviceKind` is
-/// "open", so nothing that reads where the iPad or the Mac is (Today, capture, following) sees it.
+/// "open", so nothing that reads where the iPad or the Mac is (resuming, capture, following) sees it.
 public struct OpenRequest: Equatable, Sendable {
     public static let prefix = "ipadopen-"
     /// An iPad that comes back later than this keeps the page it was on.
