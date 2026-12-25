@@ -44,6 +44,7 @@
     "upgrade":          { "cmd": "npm run check:upgrade", "simulator": true, "cost": 6, "mac": true }
   },
   "rules": [
+    { "why": "nightly quality automation", "paths": "^(scripts/(eval-limit|pipeline-eval)\\.ts$|\\.claude/skills/(quality-report|ux-audit|perf-guard|student-journey|learning-eval)/scripts/)", "checks": ["typecheck", "lint", "unit-related"] },
     { "why": "web app code",                  "paths": "^src/",                                              "checks": ["typecheck", "unit-related", "unit", "lint", "build"] },
     { "why": "local Worker preview",          "paths": "^worker/vite\\.config\\.ts$", "checks": ["dev:check"] },
     { "why": "Live course publication", "paths": "^(src/(lib/(pipeline-workspace|mac-sources|course-jobs)|components/(sources/PipelineWorkspace|CourseTool))|scripts/two-device/pipeline-workspace|bridge/(pipeline|studio|course-wake)\\.ts)", "checks": ["dev:pipeline-workspace", "dev:check"] },
