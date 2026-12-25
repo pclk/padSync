@@ -494,6 +494,33 @@ describe("course jobs", () => {
     writeValue(courseKeys(courseId).schedule,"");
   });
 
+  it("prices a Mac week selection separately from the course scope without editing it or starting a run", async () => {
+    const folder = await makeCourse("LinAlg");
+    const courseId = folder.id;
+    const weeks = [1, 3];
+    const concepts = weeks.map(week => ({ id: "C" + week, label: "Topic " + week, week }));
+    const sources = weeks.map(week => newEntity<"source", SourceData>("source", courseId, "", {
+      path: "Week " + week + "/Notes.txt", name: "Notes.txt", class: "readable", origin: "folder",
+      fingerprint: "f" + week, size: 4000 * week, state: "new", modifiedAt: 1, addedAt: 1, seenAt: 1,
+    }, "s" + week));
+    await putEntities([...sources, { ...folder, data: { ...folder.data, course: { code: "LinAlg", concepts } } }]);
+    const review = { courseId, action: "review" as const };
+    const weekOne = { ...review, draft: { week: 1, explicit: {} } };
+    expect(await macMaterials(weekOne)).toMatchObject({
+      inspection: { label: "All weeks", count: 2 },
+      estimateScope: { label: "Only Week 1", ids: ["s1"] },
+      presets: expect.arrayContaining([expect.objectContaining({ estimate: expect.objectContaining({ sourceTokens: 1000 }) })]),
+    });
+    await macMaterials({ courseId, action: "sourcePlan", edit: { mode: "only", week: 3 } });
+    expect(await macMaterials(weekOne)).toMatchObject({ estimateScope: { ids: [] } });
+    expect(await macMaterials({ ...review, draft: { week: 1, explicit: { s1: "f1" } } })).toMatchObject({
+      estimateScope: { label: "Only Week 1", ids: ["s1"] },
+      inspection: { label: "Only Week 3", count: 1 },
+    });
+    expect(await macMaterials(review)).toMatchObject({ inspection: { label: "Only Week 3", count: 1 } });
+    expect(posted).toEqual([]);
+  });
+
   it("prices the selected files and sends the saved Mac login, model, effort and reading options", async () => {
     const original = fetch;
     vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {

@@ -47,70 +47,82 @@ struct CourseModelPanel: View {
     let flow: MacWorkflowData
     let code: String
     let busy: Bool
-    let running: Bool
     let save: @MainActor ([String: Any]) async throws -> Void
-    private struct EditorTarget: Identifiable {
-        let task: MacWorkflowData.Role?
-        var id: String { task?.id ?? "base" }
-    }
-    @State private var editor: EditorTarget?
-    @State private var hovering = false
+    @State private var editor = false
     @State private var error: String?
 
     var body: some View {
         let base = route.config.base
         let model = base.resolved(in: flow.models, role: nil)
-        let allCustom = flow.defaults.allSatisfy { route.config.roles[$0.id] != nil }
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text(running ? "Model for new runs" : "Course model").font(Pad.smMedium)
-                Spacer()
-                Text(route.inherited ? "Pipeline default" : "This course").font(Pad.xs).foregroundStyle(Pad.textMuted)
-            }
-            Button { open(nil) } label: {
-                HStack(spacing: 11) {
-                    PadIconTile(icon: "sparkles", fill: Pad.current, size: 36)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(model?.name ?? route.summary).font(Pad.baseMedium).foregroundStyle(Pad.text)
-                        Text(allCustom ? "Every task has its own model" : model?.account ?? "Choose a model and effort")
-                            .font(Pad.xs).foregroundStyle(Pad.textMuted)
-                    }
-                    Spacer(minLength: 0)
-                    Image(systemName: "chevron.right").foregroundStyle(Pad.brand700)
-                }.padding(11).contentShape(Rectangle()).padCard(radius: 11)
-                    .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(hovering ? Pad.brand500 : .clear))
-            }.buttonStyle(.plain).onHover { hovering = $0 }.accessibilityLabel("Course model, " + route.summary)
-            if let model, !allCustom {
-                SourceEffort(model: model, value: base.effort ?? "", compact: true) { level in
-                    var next = route.config
-                    next.base.effort = level.isEmpty ? nil : level
-                    Task {
-                        error = nil
-                        do { try await save(next.edit()) }
-                        catch { self.error = error.localizedDescription }
-                    }
+        let allCustom = !flow.defaults.isEmpty && flow.defaults.allSatisfy { route.config.roles[$0.id] != nil }
+        let name = allCustom ? "By task" : model?.name ?? route.summary
+        let count = route.config.roles.count
+        let account = allCustom ? nil : model?.account
+        let detail = [account, count > 0 ? plural(count, "custom task") : nil]
+            .compactMap { $0 }.joined(separator: " · ")
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                Button { editor = true } label: {
+                    HStack(spacing: 9) {
+                        Image(systemName: "sparkles").foregroundStyle(Pad.brand700).frame(width: 20)
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack(spacing: 6) {
+                                Text(name).font(Pad.smMedium).foregroundStyle(Pad.text)
+                                Image(systemName: "chevron.right").font(Pad.font(10, .semibold)).foregroundStyle(Pad.textMuted)
+                            }
+                            if !detail.isEmpty {
+                                ViewThatFits(in: .horizontal) {
+                                    Text(detail).fixedSize()
+                                    if let account, count > 0 {
+                                        Text(account + " · \(count) custom").fixedSize()
+                                    }
+                                    Text(account ?? detail)
+                                }.font(Pad.xs).foregroundStyle(Pad.textMuted)
+                            }
+                        }.lineLimit(1).truncationMode(.middle)
+                        Spacer(minLength: 0)
+                    }.frame(minHeight: 38).contentShape(Rectangle())
+                }.buttonStyle(PadRowStyle())
+                    .accessibilityLabel("Course model, " + route.summary)
+                    .help(([name, detail].filter { !$0.isEmpty }.joined(separator: " · ")) +
+                          "\nChange model, task overrides and fallbacks for future runs")
+                if let model, !allCustom, !model.effortOptions.isEmpty || base.effort?.isEmpty == false {
+                    effortPicker(model, value: base.effort ?? "")
                 }
             }
-            Button { open(flow.defaults.first) } label: {
-                HStack {
-                    Label("Model & effort by task", systemImage: "slider.horizontal.3")
-                    Spacer()
-                    if !route.config.roles.isEmpty { Text("\(route.config.roles.count) custom").font(Pad.xs) }
-                    Image(systemName: "chevron.right").font(Pad.xs)
-                }.font(Pad.smMedium).foregroundStyle(Pad.brand700)
-                    .frame(minHeight: 32).contentShape(Rectangle())
-            }.buttonStyle(.plain)
             if let error { PadInlineError(message: error) }
-        }.padding(12).background(Pad.slate50, in: RoundedRectangle(cornerRadius: 13))
-            .disabled(busy)
-            .padSheet(item: $editor) { target in
-                CourseModelEditor(flow: flow, code: code, route: route, draft: route.config, role: target.task, save: save)
+        }.disabled(busy)
+            .padSheet(isPresented: $editor) {
+                CourseModelEditor(flow: flow, code: code, route: route, draft: route.config, save: save)
             }
     }
 
-    private func open(_ role: MacWorkflowData.Role?) {
-        error = nil
-        editor = EditorTarget(task: role)
+    private func effortPicker(_ model: MacWorkflowData.Model, value: String) -> some View {
+        let levels = [""] + model.effortOptions
+        let label = SourceEffort.name(value)
+        return PadDropdown(items: levels.map { level in
+            PadDropdownItem(id: level, title: SourceEffort.name(level),
+                            detail: level.isEmpty ? model.defaultEffort.map { "Model default · " + SourceEffort.name($0) } : nil,
+                            heading: level.isEmpty ? "Reasoning effort" : nil, selected: value == level) {
+                guard value != level else { return }
+                var next = route.config
+                next.base.effort = level.isEmpty ? nil : level
+                Task {
+                    error = nil
+                    do { try await save(next.edit()) }
+                    catch { self.error = error.localizedDescription }
+                }
+            }
+        }) {
+            HStack(spacing: 6) {
+                if !levels.contains(value) { Image(systemName: "exclamationmark.triangle").foregroundStyle(Pad.amber700) }
+                Text(label)
+                Image(systemName: "chevron.down").font(Pad.font(10, .semibold))
+            }.font(Pad.smMedium).foregroundStyle(Pad.brand700)
+                .padding(.horizontal, 10).frame(height: 32).fixedSize()
+                .background(Pad.brand50, in: RoundedRectangle(cornerRadius: 8))
+        }.accessibilityLabel("Reasoning effort, " + label)
+            .help(levels.contains(value) ? "Reasoning effort for this course" : "Effort unavailable. Choose another level.")
     }
 }
 

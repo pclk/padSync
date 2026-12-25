@@ -16,131 +16,212 @@ struct MacRunOutputs: Decodable {
     }
 }
 
-struct MacRunChecklist: View {
+/// Keep the summary, the expandable file list and the submitted batch in agreement.
+/// A directly ticked file can be outside the automatic scope. Never offer to add it
+/// implicitly, or carry a selection from a different week into this run.
+struct MacRunDraft {
     typealias File = MacSourcesModel.SourceItem
-    let files: [File]
-    let inspection: SourceInspectionData
-    let week: Int?
-    let commentary: Bool
-    let count: Int
-    @Binding var selection: MacSourceSelection
-    @Binding var outputs: MacRunOutputs
-    @State private var expanded = Set<String>()
-
-    private struct Item: Identifiable {
+    struct Item: Identifiable {
         let file: File
         let pages: String?
         let selected: Bool
         var id: String { file.id }
     }
 
-    private var choices: [Item] {
-        let rows = Dictionary(inspection.rows.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+    let items: [Item]
+    let rows: [SourceInspectionData.Row]
+    let ready: Bool
+    let rereading: Bool
+    let scope: String
+    let week: Int?
+
+    init(files: [File], inspection: SourceInspectionData, week: Int?, selection: MacSourceSelection) {
+        self.week = week
+        let batch = selection.batch(inspection.rows, browsing: week)
+        let selected = Set(batch.map(\.id))
+        let current = Dictionary(files.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let rowsByID = Dictionary(inspection.rows.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         let available = Dictionary((inspection.runFiles ?? []).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        return files.compactMap { file in
+        rows = batch
+        ready = batch.allSatisfy {
+            current[$0.id]?.fingerprint == $0.fingerprint && inspection.refused?[$0.id] == nil
+        }
+        rereading = !batch.isEmpty && batch.allSatisfy { selection.reprocess[$0.id] == $0.fingerprint }
+        scope = week.map { "Week \($0)" } ?? (batch.contains { !$0.included } ? "Selected files" : inspection.label)
+        items = files.compactMap { file in
             guard file.selectable, inspection.refused?[file.id] == nil else { return nil }
-            let info = available[file.id], row = rows[file.id]
+            let info = available[file.id], row = rowsByID[file.id]
             if let week, (info?.week ?? row?.week) != week { return nil }
             let checked = selection.checked(file, row: row)
-            guard checked || info?.reason.isEmpty == true || (info == nil && row?.reason == "Not selected") else { return nil }
+            guard week != nil || selected.contains(file.id) || checked || info?.reason.isEmpty == true ||
+                    (info == nil && row?.reason == "Not selected") else { return nil }
             return Item(file: file, pages: info?.pages, selected: checked)
         }
     }
 
-    var body: some View {
-        let items = choices
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("Files to read").font(Pad.baseMedium)
-                PadChip(text: "\(count)")
-                Spacer(minLength: 4)
-                if !items.isEmpty {
-                    Button(count > 0 ? "Clear" : "Select pending") {
-                        if count == 0 && week == nil { selection = MacSourceSelection(); return }
-                        var next = selection
-                        for item in items {
-                            next.set(item.file, selected: count == 0 && item.file.needsProcessing)
-                        }
-                        selection = next
-                    }
-                    .buttonStyle(PadRowStyle(link: true))
-                    .disabled(count == 0 && !items.contains(where: { $0.file.needsProcessing }))
-                }
-            }
-            if items.isEmpty {
-                Text("No eligible files here. Check the scope or scan the folder for changes.")
-                    .font(Pad.sm).foregroundStyle(Pad.textMuted).fixedSize(horizontal: false, vertical: true)
-            } else {
-                VStack(spacing: 2) {
-                    group("New files", state: "new", in: items)
-                    group("Changed files", state: "changed", in: items)
-                    group("Retry failed files", state: "failed", in: items)
-                    group("Read again", state: "processed", in: items)
-                }
-                .padding(.vertical, 5).padding(.horizontal, 10)
-                .background(Pad.slate50, in: RoundedRectangle(cornerRadius: 10))
-            }
-            Text("What to update").font(Pad.baseMedium).padding(.top, 4)
-            VStack(alignment: .leading, spacing: 8) {
-                output("Overview", detail: "Key ideas and recall questions", value: $outputs.overview)
-                output("Lesson", detail: commentary ? "Explanations and worked examples" : "Cited passages from your files", value: $outputs.lesson)
-                let canPractice = outputs.lesson && commentary
-                output("Code practice & activities",
-                       detail: !outputs.lesson ? "Select Lesson to include practice" :
-                        !commentary ? "Enable explanations in Processing & estimate" : "AI adds these where useful",
-                       value: Binding(get: { canPractice && outputs.practice }, set: { outputs.practice = $0 }))
-                    .disabled(!canPractice).padding(.leading, 18)
-            }
-            if !outputs.valid {
-                Text("Choose at least one page to update.").font(Pad.smMedium).foregroundStyle(Pad.amber700)
+    func clear(_ selection: inout MacSourceSelection) {
+        for row in rows {
+            if selection.reprocess.removeValue(forKey: row.id) == nil {
+                selection.requested[row.id] = nil
+                selection.excluded.insert(row.id)
             }
         }
     }
 
-    @ViewBuilder private func group(_ title: String, state: String, in items: [Item]) -> some View {
-        let members = items.filter { $0.file.state == state }
+    var suggested: [File] {
+        let pending = items.filter { $0.file.needsProcessing }
+        return (pending.isEmpty ? items : pending).map(\.file)
+    }
+
+    func selectSuggested(_ selection: inout MacSourceSelection) {
+        let files = suggested
+        if week == nil && files.first?.needsProcessing == true {
+            // Restore automatic pending selection without turning it into a direct run.
+            selection = MacSourceSelection()
+        } else {
+            selection.set(files, selected: true, refused: [:])
+        }
+    }
+
+    var summary: String {
+        if !rows.isEmpty { return plural(rows.count, "file") + " selected" }
+        if items.isEmpty { return "No eligible files" }
+        if items.allSatisfy({ $0.file.state == "processed" }) { return plural(items.count, "file") + " already read" }
+        return "No files selected"
+    }
+
+    func action(assisted: Bool) -> String {
+        if rows.isEmpty {
+            let files = suggested
+            guard let first = files.first else { return "Inspect sources" }
+            return first.needsProcessing ? "Select pending files" : "Select \(plural(files.count, "file")) to reread"
+        }
+        return (assisted ? "Plan" : rereading ? "Reprocess" : "Process") + " " + plural(rows.count, "file")
+    }
+}
+
+struct MacRunChecklist<Defaults: View>: View {
+    let draft: MacRunDraft
+    let commentary: Bool
+    let assisted: Bool
+    let busy: Bool
+    @Binding var selection: MacSourceSelection
+    @Binding var outputs: MacRunOutputs
+    let inspect: () -> Void
+    let start: () -> Void
+    @ViewBuilder let defaults: Defaults
+    @State private var expanded = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text("Next run").font(Pad.font(17, .semibold)).accessibilityAddTraits(.isHeader)
+                    Spacer(minLength: 6)
+                    Text(draft.scope).font(Pad.xs).foregroundStyle(Pad.textMuted)
+                        .lineLimit(1).help(draft.scope)
+                }
+                fileSummary
+            }
+            Divider()
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Pages to update").font(Pad.smMedium).foregroundStyle(Pad.textMuted).padding(.bottom, 4)
+                output("Overview", detail: "Key ideas and recall questions", value: $outputs.overview)
+                output("Lesson", detail: commentary ? "Explanations and worked examples" : "Cited passages from your files", value: $outputs.lesson)
+                if outputs.lesson {
+                    if commentary {
+                        output("Code practice & activities", detail: "Let AI add exercises where useful",
+                               value: $outputs.practice).padding(.leading, 29)
+                    } else {
+                        Text("Enable explanations in the preset to add practice.")
+                            .font(Pad.xs).foregroundStyle(Pad.textMuted).padding(.leading, 29)
+                    }
+                }
+                if !outputs.valid {
+                    Text("Choose at least one page.").font(Pad.smMedium).foregroundStyle(Pad.amber700)
+                }
+            }
+            Divider()
+            defaults
+            VStack(alignment: .leading, spacing: 6) {
+                if !draft.ready {
+                    Text("Files changed. Clear the selection and choose again.").foregroundStyle(Pad.amber700)
+                } else if assisted && !draft.rows.isEmpty {
+                    Text("You’ll review the plan before processing.").foregroundStyle(Pad.textMuted)
+                }
+                Button(action: act) {
+                    Text(draft.action(assisted: assisted)).frame(maxWidth: .infinity, minHeight: 40)
+                }
+                .buttonStyle(.padPrimary)
+                .disabled(busy || !draft.ready || (!outputs.valid && !draft.rows.isEmpty))
+            }.font(Pad.xs)
+        }
+        .onChange(of: draft.week) { _, _ in expanded = false }
+    }
+
+    private func act() {
+        if !draft.rows.isEmpty { start() }
+        else if draft.items.isEmpty { inspect() }
+        else { draft.selectSuggested(&selection) }
+    }
+
+    @ViewBuilder private var fileSummary: some View {
+        HStack {
+            Button { expanded.toggle() } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "doc.on.doc").frame(width: 20)
+                    Text(draft.summary)
+                    if !draft.items.isEmpty {
+                        Image(systemName: expanded ? "chevron.up" : "chevron.down").font(Pad.font(10, .semibold))
+                    }
+                }
+            }.buttonStyle(PadRowStyle()).disabled(draft.items.isEmpty)
+                .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+                .help("Choose individual files or a whole group")
+            Spacer(minLength: 4)
+            if !draft.rows.isEmpty {
+                Button("Clear") { draft.clear(&selection) }.buttonStyle(PadRowStyle(link: true))
+            }
+        }
+        if expanded && !draft.items.isEmpty {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 2) {
+                    group("New files", state: "new")
+                    group("Changed files", state: "changed")
+                    group("Retry failed files", state: "failed")
+                    group("Read again", state: "processed")
+                }.padding(8)
+            }.frame(maxHeight: 210).fixedSize(horizontal: false, vertical: true)
+                .background(Pad.slate50, in: RoundedRectangle(cornerRadius: 10))
+        }
+    }
+
+    @ViewBuilder private func group(_ title: String, state: String) -> some View {
+        let members = draft.items.filter { $0.file.state == state }
         if !members.isEmpty {
             let selected = members.filter(\.selected).count
-            let open = expanded.contains(state)
-            HStack(spacing: 4) {
-                Toggle(isOn: Binding(get: { selected == members.count }, set: { on in
-                    var next = selection
-                    next.set(members.map(\.file), selected: on, refused: inspection.refused ?? [:])
-                    selection = next
-                })) {
-                    Text(title).font(Pad.smMedium).frame(maxWidth: .infinity, alignment: .leading)
-                }.toggleStyle(PadToggleStyle(mixed: selected > 0 && selected < members.count))
-                Button {
-                    if open { expanded.remove(state) } else { expanded.insert(state) }
-                } label: {
-                    HStack(spacing: 7) {
-                        Text("\(selected) / \(members.count)").font(Pad.xs).monospacedDigit()
-                        Image(systemName: open ? "chevron.up" : "chevron.down").font(Pad.font(10, .semibold))
-                    }.foregroundStyle(Pad.textMuted).padding(.horizontal, 4)
-                }.buttonStyle(PadRowStyle()).accessibilityLabel("\(open ? "Hide" : "Show") \(title), \(selected) selected")
-            }
-            if open {
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 2) {
-                        ForEach(members) { item in
-                            Toggle(isOn: Binding(get: { item.selected }, set: { selection.set(item.file, selected: $0) })) {
-                                Text(item.file.name + (item.pages.map { " · pp. " + $0 } ?? ""))
-                                    .font(Pad.xs).lineLimit(1).truncationMode(.middle)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                            }.toggleStyle(PadToggleStyle()).help(item.file.path)
-                        }
-                    }.padding(.leading, 18)
-                }.frame(height: CGFloat(min(5, members.count)) * 34)
+            Toggle(isOn: Binding(get: { selected == members.count }, set: { on in
+                selection.set(members.map(\.file), selected: on, refused: [:])
+            })) {
+                HStack {
+                    Text(title).font(Pad.smMedium)
+                    Spacer()
+                    Text("\(selected) / \(members.count)").font(Pad.xs).monospacedDigit().foregroundStyle(Pad.textMuted)
+                }
+            }.toggleStyle(PadToggleStyle(mixed: selected > 0 && selected < members.count))
+            ForEach(members) { item in
+                Toggle(isOn: Binding(get: { item.selected }, set: { selection.set(item.file, selected: $0) })) {
+                    Text(item.file.name + (item.pages.map { " · pp. " + $0 } ?? ""))
+                        .font(Pad.xs).lineLimit(1).truncationMode(.middle)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }.toggleStyle(PadToggleStyle()).padding(.leading, 18).help(item.file.path)
             }
         }
     }
 
     private func output(_ title: String, detail: String, value: Binding<Bool>) -> some View {
         Toggle(isOn: value) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(Pad.smMedium)
-                Text(detail).font(Pad.xs).foregroundStyle(Pad.textMuted).fixedSize(horizontal: false, vertical: true)
-            }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 3)
-        }.toggleStyle(PadToggleStyle())
+            Text(title).font(Pad.smMedium).frame(maxWidth: .infinity, alignment: .leading)
+        }.toggleStyle(PadToggleStyle()).help(detail).accessibilityHint(detail)
     }
 }

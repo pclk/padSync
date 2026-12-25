@@ -39,6 +39,8 @@ type Request = ({ action: "courseRequests" } | {
   pending?: string[];
   picked?: string[];
   reprocess?: Record<string, string>;
+  /** A manual run can have a narrower week or explicit picks outside the saved scope. */
+  draft?: { week?: number; explicit: Record<string, string> };
   files?: Record<string, string>;
   change?: ProcessingChange;
   refreshCatalog?: boolean;
@@ -228,7 +230,14 @@ export async function macMaterials(request: Request) {
       }
       writeValue(keys.processing, prefs);
     }
-    const estimate = sourceSelection(all,plan,course,request.picked);
+    const {rows,files,label,candidates} = sourceSelection(all,plan,course,request.picked,processingFor(prefs).excludeBookPdfs);
+    // Price the same batch as MacSourceSelection.batch and processFilesNow. Leave
+    // the inspector and saved plan alone, including picks parked in other weeks.
+    const draft = request.draft;
+    const estimatePlan = draft?.week ? { ...plan, mode: "only" as const, week: draft.week } : plan;
+    const ids = draft ? rows.filter(r => (!draft.week || r.week === draft.week) && r.reason !== "Not selected" &&
+      (!r.reason || draft.explicit[r.id] === r.fingerprint)).map(r => r.id) : request.picked;
+    const estimate = sourceSelection(all, estimatePlan, course, ids, false, !!draft);
     const report = read<ReadingReport|null>(keys.readingReport,null);
     const last = read<string|null>(keys.pipelineLast,null);
     const notes = read<string | null>(keys.notes, null);
@@ -239,12 +248,12 @@ export async function macMaterials(request: Request) {
     const retry = report?.proposal.files.filter(f=>f.use==="read" && !f.pages && all.some(s=>
       s.id===f.id && s.data.state!=="deleted" && s.data.path===f.path && s.data.fingerprint===f.fingerprint &&
       lines.some(line=>line.startsWith(s.data.name + legacy)))).map(f=>({id:f.id, fingerprint:f.fingerprint, path:f.path}));
-    const {rows,files,label,candidates} = sourceSelection(all,plan,course,request.picked,processingFor(prefs).excludeBookPdfs);
     const route = courseModels(courseId);
     const pipeline = pipelineModels();
     const topicOptions = topicWeeks(folder, all);
     return {
       courseModels: { ...route, summary: modelSummary(route.config, models), pipelineSummary: modelSummary(pipeline, models) },
+      estimateScope: draft && { label: estimate.label, ids: estimate.files.map(s => s.id) },
       ...processingReview(catalog, prefs, estimateFiles(estimate), selectedTopics(concepts,estimate.scope), runs, plan.teaching==="faithful", route.config),
       orchestration: {config:read(keys.workflow,defaultWorkflow), models,
         defaults:roles.map(id => ({id,...roleDefaults[id],label:taskLabels[id]})), pending:read(keys.readingPlan,null), report},

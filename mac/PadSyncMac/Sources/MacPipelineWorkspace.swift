@@ -24,8 +24,7 @@ struct MacPipelineWorkspace: View {
     let original: AnyView
     let selectedWeek: MacTeachingWeek?
     let sourceFiles: AnyView
-    let updatePlan: AnyView
-    let runScope: String
+    let updatePlan: (Bool?) -> MacMaterialsView
     let showFile: (String) -> Void
     let cite: (String, Int?, Double?) -> Void
 
@@ -984,6 +983,9 @@ struct MacPipelineWorkspace: View {
 
     private var settings: some View {
         PadForm {
+            PadFormSection("Sources and processing") {
+                updatePlan(nil)
+            }
             PadFormSection("Publication") {
                 Toggle("Require my approval before publishing new pages", isOn: $manual)
                 Text("Existing work always gets an impact review. Checked new pages can open while the run continues.")
@@ -1270,10 +1272,7 @@ private extension MacPipelineWorkspace {
             HStack(alignment: .top, spacing: workspaceWidth > 960 ? 26 : 14) {
                 if !singlePane || !compactPlan { sourceFiles.frame(maxWidth: .infinity) }
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 20) {
-                        updateCard
-                        recentActivity
-                    }.padding(2)
+                    updateCard.padding(2)
                 }.frame(width: singlePane ? (compactPlan ? nil : 0) : min(410, max(340, workspaceWidth * 0.32)))
                     .clipped().allowsHitTesting(!singlePane || compactPlan).accessibilityHidden(singlePane && !compactPlan)
             }
@@ -1282,18 +1281,6 @@ private extension MacPipelineWorkspace {
 
     private var updateCard: some View {
         VStack(alignment: .leading, spacing: 16) {
-            HStack(spacing: 10) {
-                Image(systemName: "checklist").font(Pad.font(18, .semibold)).foregroundStyle(Pad.brand700)
-                    .frame(width: 36, height: 36).background(Pad.brand50, in: RoundedRectangle(cornerRadius: 10))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(live ? "Current run" : "Next run").font(Pad.font(20, .semibold))
-                    Text(runScope)
-                        .lineLimit(1).font(Pad.xs).foregroundStyle(Pad.textMuted)
-                }
-                Spacer()
-                Button { app.showCourse(course, panel: "Settings") } label: { Image(systemName: "slider.horizontal.3") }
-                    .buttonStyle(.padIcon).help("Course settings")
-            }
             if let pending = MacReviewImpact.pending(data.rows("queue"), week: selectedWeek?.id) {
                 let scope = MacReviewImpact.scope(pending)
                 let otherWeek = selectedWeek.map { !pending.rows("weeks").contains(.int(Int64($0.id))) } ?? false
@@ -1307,26 +1294,14 @@ private extension MacPipelineWorkspace {
                 }.padding(.horizontal, 12).background(Pad.brand50, in: RoundedRectangle(cornerRadius: 12))
                     .disabled(busy)
             }
-            updatePlan.disabled(busy)
-            if !live && initialized && data.rows("queue").isEmpty {
-                Toggle(isOn: Binding(get: { data.yes("manual") }, set: { enabled in
-                    guard let policy = data["policy"] else { return }
-                    perform("settings", ["policy": policy.any, "manual": enabled, "time": data.str("time")])
-                })) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Review before publishing").font(Pad.smMedium)
-                        Text("Course default").font(Pad.xs).foregroundStyle(Pad.textMuted)
-                    }.frame(maxWidth: .infinity, alignment: .leading)
-                }.toggleStyle(PadToggleStyle(isSwitch: true)).disabled(busy)
-            }
+            updatePlan(initialized ? data.yes("manual") : nil).disabled(busy)
             if let n = selectedWeek?.id {
-                Divider()
                 HStack(spacing: 10) { pageLinks(n) }
                 if lesson(n) != nil {
                     DisclosureGroup("Edit or rebuild this lesson") { weekActions(n) }
                 }
             }
-        }.padding(20).padCard(radius: 14)
+        }
     }
 
     private func weekActions(_ n: Int) -> some View {
@@ -1401,36 +1376,6 @@ private extension MacPipelineWorkspace {
                     }
                 }
         }
-    }
-
-    var recentActivity: some View {
-        VStack(alignment: .leading, spacing: 15) {
-            HStack {
-                Text("Recent activity").font(Pad.baseMedium)
-                Spacer()
-                Button("Full history ↗") { model.workspaceTab = "Activity" }.buttonStyle(PadRowStyle(link: true))
-            }
-            if data.rows("steps").isEmpty {
-                Text("No calls recorded for this run.").font(Pad.sm).foregroundStyle(Pad.textMuted)
-            }
-            ForEach(data.rows("steps").suffix(3).reversed(), id: \.rowID) { row in
-                Button {
-                    model.workspaceTab = "Activity"
-                    step = row.rowID
-                    compactDetail = true
-                } label: {
-                    HStack(spacing: 12) {
-                        Image(systemName: "clock.arrow.circlepath").frame(width: 30, height: 30).background(Pad.surface, in: Circle())
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(row.str("title")).font(Pad.smMedium).lineLimit(2)
-                            Text([row.str("status").capitalized, row.str("model")].filter { !$0.isEmpty }.joined(separator: " · "))
-                                .font(Pad.xs).foregroundStyle(Pad.textMuted).lineLimit(1)
-                        }
-                        Spacer()
-                    }.contentShape(Rectangle())
-                }.buttonStyle(.plain)
-            }
-        }.padding(.horizontal, 6)
     }
 
     var activityWorkspace: some View {

@@ -1,3 +1,4 @@
+import PadData
 import PadModel
 import SwiftUI
 import XCTest
@@ -8,6 +9,84 @@ final class SourceWeekTests: XCTestCase {
         XCTAssertTrue(WebController.startsRun(["action": "weekTopics"]))
         XCTAssertTrue(WebController.startsRun(["action": "approve", "rewrite": true]))
         XCTAssertFalse(WebController.startsRun(["action": "approve", "rewrite": false]))
+    }
+
+    /// A fully processed week should have a useful action without implicitly
+    /// signing up for a reread. The next click must name the exact batch.
+    @MainActor func testNextRunForAnAlreadyReadWeek() async throws {
+        let db = try AppDatabase.inMemory()
+        let files = ["Chapter1_2026_YIWS Week 1.pdf", "MATLAB Week 1_YISS-1.pdf", "Held.pdf", "Week 3.pdf"]
+        try db.save(files.enumerated().map { i, name in
+            Entity(id: "s\(i)", kind: .source, notebookId: "course", parentId: "",
+                   data: .object(["path": .string(name), "state": .string("processed"), "fingerprint": .string("f\(i)")]),
+                   hlc: "", deleted: false, dirty: false)
+        })
+        let model = MacSourcesModel(database: db)
+        model.selectedCourseId = "course"
+        for _ in 0..<100 where model.sourcesByCourse["course"] == nil { try await Task.sleep(for: .milliseconds(10)) }
+        let sources = try XCTUnwrap(model.sourcesByCourse["course"])
+        let data = try nextRunReview(selected: false)
+        let inspection = try XCTUnwrap(data.inspection)
+        var selection = MacSourceSelection()
+        let empty = MacRunDraft(files: sources, inspection: inspection, week: nil, selection: selection)
+        XCTAssertEqual(empty.summary, "2 files already read")
+        XCTAssertEqual(empty.action(assisted: false), "Select 2 files to reread")
+        XCTAssertTrue(empty.rows.isEmpty)
+        empty.selectSuggested(&selection)
+        XCTAssertEqual(selection.reprocess, ["s0": "f0", "s1": "f1"])
+        // A new review returns the exact fingerprints before the action can start a job.
+        let ready = try nextRunReview(selected: true)
+        let picked = selection
+        let draft = MacRunDraft(files: sources, inspection: try XCTUnwrap(ready.inspection), week: 1, selection: selection)
+        XCTAssertTrue(draft.ready)
+        XCTAssertEqual(draft.action(assisted: true), "Plan 2 files")
+        XCTAssertEqual(draft.action(assisted: false), "Reprocess 2 files")
+        draft.clear(&selection)
+        XCTAssertEqual(selection, MacSourceSelection())
+        XCTAssertEqual(MacRunOutputs(lesson: false).request(commentary: true)["practice"], false)
+
+        for (name, width, data, selection) in [("sources-next-run", CGFloat(406), data, selection), ("sources-ready", 336, ready, picked)] {
+            let panel = MacMaterialsView(model: model, web: WebController(), active: false, showEstimate: .constant(false),
+                                         selection: .constant(selection), outputs: .constant(.init(overview: false)), needsScan: false,
+                                         showSettings: {}, manual: false, review: .constant(data), browsingWeek: nil)
+                .foregroundStyle(Pad.text).padControls()
+            let host = NSHostingController(rootView: panel)
+            let size = host.sizeThatFits(in: CGSize(width: 336, height: 1600))
+            XCTAssertLessThanOrEqual(size.width, 336)
+            XCTAssertGreaterThan(size.height, 300)
+            XCTAssertLessThanOrEqual(size.height, 540, "Past results and course setup must stay out of the draft")
+            if let path = ProcessInfo.processInfo.environment["PADSYNC_SHELL_SHOTS"] {
+                let view = panel.frame(width: width).padding(12).background(Pad.chrome).environment(\.colorScheme, .dark)
+                let image = ImageRenderer(content: view)
+                image.scale = 2
+                let png = try XCTUnwrap(image.cgImage)
+                let bytes = try XCTUnwrap(NSBitmapImageRep(cgImage: png).representation(using: .png, properties: [:]))
+                try bytes.write(to: URL(fileURLWithPath: path).appendingPathComponent(name + ".png"))
+            }
+        }
+    }
+
+    private func nextRunReview(selected: Bool) throws -> MaterialsReview {
+        let rows = """
+        [{"id":"s0","path":"slides","fingerprint":"f0","reason":"","size":1,"week":1,"inferred":1,"choice":{},"warnings":[],"pdf":true,"duplicate":false},
+         {"id":"s1","path":"lab","fingerprint":"f1","reason":"","size":1,"week":1,"inferred":1,"choice":{},"warnings":[],"pdf":true,"duplicate":false}]
+        """
+        return try JSONDecoder().decode(MaterialsReview.self, from: Data("""
+        {"courseModels":{"config":{"base":{"model":"opus","effort":"xhigh"},"roles":{"planner":{}},"fallbacks":[],"escalate":true},
+           "inherited":false,"summary":"Opus 5.6 + 1","pipelineSummary":"Automatic"},
+         "accounts":[],"recent":[],"fallback":false,"selected":"moderate","topics":80,"weeks":[1,3],"pending":[],"refresh":false,
+         "orchestration":{"config":{"mode":"auto","strategy":"","instructions":"","roles":{},"useRoles":false,"escalate":true,
+           "locked":false,"rounds":0,"criteria":[]},"defaults":[],"models":[{"id":"opus","label":"Opus","name":"Opus 5.6",
+           "account":"Claude · Personal","quota":"","effortOptions":["low","medium","high","xhigh","max"],"defaultEffort":"medium"}]},
+         "presets":[{"id":"moderate","label":"Moderate","model":"opus","effort":"xhigh","efforts":[],"commentary":true,
+           "fullBooks":false,"smallParts":false,"plainFirst":false,"custom":false,"estimate":{"minutes":[],"calls":[],
+           "inputTokens":[3500,20100],"outputTokens":[1500,5900],"sourceTokens":0,"writingCalls":0,"mathsTokens":{"input":0,"output":0}}}],
+         "inspection":{"mode":"only","label":"Only Week 1","week":1,"count":\(selected ? 2 : 0),"lectures":false,"available":[1,3],
+           "rows":\(selected ? rows : "[]"),"refused":{"s2":"On hold"},"runFiles":[{"id":"s0","week":1,"reason":""},{"id":"s1","week":1,"reason":""},
+           {"id":"s2","week":1,"reason":"On hold"},{"id":"s3","week":3,"reason":"Outside selected weeks"}]},
+         "scan":"2 new · 5 as before","last":"Week 3 Lesson unchanged",
+         "warningSummary":{"issues":[],"advice":["Source notes for 1 topic."],"details":["Week 3 note"]}}
+        """.utf8))
     }
 
     @MainActor func testTopicsAndApprovalFitTheNarrowUpdatePanel() throws {

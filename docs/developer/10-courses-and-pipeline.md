@@ -50,9 +50,9 @@ settings, selected inputs and model choices together.
 ![The course code connects a synced library folder to a directory on the Mac. The course folder stores topics and weeks while the Mac holds originals.](figures/course-roots.svg)
 
 **Mac.** Choose **New course…** from the + beside **Collections**, then open
-the course's Sources. Use **Import files** to copy originals to the default
-folder. Replace existing files in Finder. **Scan folder**, check the course model, then propose and approve syllabus topics.
-Tick pending files to adjust the estimate and select **Update pages**. The board
+the course's Sources. Use **Add files** to copy originals to the default
+folder. Replace existing files in Finder. Choose **Scan folder**, check the course model, then propose and approve syllabus topics.
+Tick pending files, choose the pages to update and select **Process** or **Plan**. The board
 lists weekly notebooks and files needing attention. Repeat the scan and update
 for new lectures.
 
@@ -152,11 +152,15 @@ for dates and the concept tree; problem files for problems and solutions.
 
 ### The Sources page
 
-In **Sources**, use **Next run** on the right to choose what to read and update.
-In a browser, open **Study pages** to see the same checklist. Each file group
-shows how many files are selected. Expand it to check names and PDF page ranges.
-Tick a whole group or individual files. Previously processed files appear under
-**Read again**. **Clear** leaves the run empty until you pick files or choose **Select pending**.
+On the Mac, tick files in **Sources**. **Next run** shows how many files are
+selected and which weeks the run covers. Open the file count to review names
+and PDF page ranges or tick a whole group. **Clear** removes the selection
+for this run. If the week's two files have already been read, **Select 2 files
+to reread** ticks them. **Reprocess 2 files** starts the work. In Assisted mode,
+**Plan 2 files** asks for a reading plan first.
+
+In a browser, open **Study pages** to see the checklist. Expand a group to check
+names and page ranges. Previously processed files appear under **Read again**.
 
 Choose **Overview**, **Lesson** or both. They share a writing pass. A page you
 leave unchecked keeps its published version. **Code practice & activities** lets
@@ -168,8 +172,14 @@ the next run. Scheduled updates still use the course settings.
 On Mac, choose **Inspect with study page** from a file’s **…** menu to compare it
 with a page. The checkbox above the file list ticks every file shown, including
 processed files, which are read again. Held files, other lecture groups and
-duplicates stay out. **Processing & estimate** sets reading depth. Expand
-**Models, scope & strategy** to change the course defaults or inspect sources.
+duplicates stay out. Open the preset to set reading depth or compare estimates.
+The token range shows estimated input and output for the selected files. If
+you browse one week, the estimate follows that week. The saved schedule
+keeps its own scope.
+The model, effort and preset apply to future runs too. **Settings** opens
+source scope, inspection, handwriting, strategy and publishing controls.
+**Last course update** includes the previous scan, results and source notes
+for the whole course. **AI activity** has the detailed history.
 The browser panel also has the inspector, run controls, plan, chat and orphan tray.
 
 The native Mac reads available originals from disk. Its SwiftUI views use PDFKit,
@@ -283,7 +293,7 @@ ranges. A held file, reuse, retry or missing usage report can change the result.
 
 ### Choosing weeks and checking files
 
-On the Mac, open **Source scope** to choose weeks or **Inspect sources** to review individual files.
+On the Mac, open **Settings** under **Course defaults**, then **Source scope** to choose weeks or **Inspect sources** to review individual files.
 In the browser use **Study pages → Inspect sources**. Select **Only Week 1** to read that week's files. **Through Week 3** also collects
 late additions from weeks 1 and 2. **All weeks** is the initial setting. These choices stay
 with the course on this device, including scheduled updates. Ticking files narrows one update.
@@ -447,14 +457,16 @@ or the browser’s **Controls** to resume.
 **Assisted** requires approval before reading. **Autonomous** (default) runs
 immediately. All three use the same course model settings.
 
-Open **Course model** to search by model or account. Choose a model, select
+Open the model under **Course defaults** on Mac or **Course model** in the browser
+to search by model or account. Choose a model, select
 **Reasoning effort** and save. **Auto** uses the model's own effort setting.
 The buttons reflect the levels available for that model and login. When the
 provider reports a default, it appears next to **Reasoning effort**.
-The effort buttons on the update panel save immediately for this course.
+The effort menu beside the model in **Next run** saves immediately for this course.
 **Automatic** uses the task assignments below.
 
-Open **Model & effort by task** to change one task, such as **Transcribe maths**.
+Use **By task** in the Mac model editor or **Model & effort by task** in the
+browser to change one task, such as **Transcribe maths**.
 Pinned tasks keep their own model and effort when you change the course default.
 Choose **Use course default** to remove one override or **Use for all tasks**
 to remove all task overrides and their fallbacks. Use **Fallback** for
