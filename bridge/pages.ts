@@ -940,11 +940,20 @@ function weekMadeNode(r: WeekReport | undefined): PageNode {
   const shared = r.concepts.filter(c => c.sharedWith?.length).length;
   const notes = ["AI wrote this summary from the previews of the concepts below, each shown with the source it rests on."];
   if (r.rejected.length) notes.push(`The check rejected ${plural(r.rejected.length, "sentence")} of this summary, left out here.`);
-  for (const b of r.book ?? []) notes.push(`From ${b.name}: ${b.sections.join(", ")}, matched to this week by what your files share with it. All ${plural(b.pages, "page")} of it are in the Lesson${b.parts ? `, and ${plural(b.parts, "part")} AI picked from them` : ""}, as printed.`);
   return madeDetails(`How this page was made · ${written} of ${plural(r.concepts.length, "concept")} written${shared ? " · " + shared + " covered jointly" : ""}${r.rejected.length ? ` · ${plural(r.rejected.length, "sentence")} rejected` : ""}`, notes);
 }
 
 export const weekMadeBlock = (r: WeekReport | undefined) => toHtml(weekMadeNode(r));
+
+/**
+ * Where the Lesson's textbook pages come from. It is said there and not on the Overview, which is
+ * sent before the textbook is looked at (bridge/pipeline.ts).
+ */
+function bookMadeNode(r: WeekReport | undefined): PageNode {
+  if (!r?.book?.length) return "";
+  return madeDetails("How the textbook was matched", r.book.map((b) =>
+    `From ${b.name}: ${b.sections.join(", ")}, matched to this week by what your files share with it. All ${plural(b.pages, "page")} of it are in this Lesson${b.parts ? `, and ${plural(b.parts, "part")} AI picked from them` : ""}, as printed.`));
+}
 
 /**
  * Where the questions you asked about a concept appear (plan 2.2): padSync fills the slot from your
@@ -1031,6 +1040,7 @@ function reviewNode(ctx: PageContext): PageEl {
     "\n", asked.length ? [h3("Can you do these now?"), "\n", joined(asked.map(({ c, u }) => fold("src", `${problemTitle(u) || "Problem"} (${c.id})`, "source", [problem(u, ctx.pictures !== false, false, undefined, true)], { "data-source": u.sourceId })), "\n")] : "",
     "\n", ctx.extras?.interleave.length ? [h3("From earlier weeks"), "\n", joined(ctx.extras.interleave.map((u) => problem(u, ctx.pictures !== false)), "\n")] : "",
     "\n", ctx.pictures !== false && ctx.book?.rest.length ? [h3("The rest of this week in the book"), "\n", joined(ctx.book.rest.map(bookPagesFold), "\n")] : "",
+    "\n", bookMadeNode(ctx.report),
     "\n");
 }
 

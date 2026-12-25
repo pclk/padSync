@@ -22,7 +22,7 @@ import { changedPassages, type ChangedPassage } from "./evidence.ts";
 import { slideResults, slideTitle } from "./parts.ts";
 import { lectureClips, mapPassages, nearbySources, topicLeaves, visualTopics, protectedSource, protectedText, type Inspect, type ReadPage } from "./source-library.ts";
 import { lectureDecks } from "./lecture-decks.ts";
-import { teachingReviewer, cachedComposed, writeForYou, writeWeek, type Composed, type ForYou, type StudyOpen, type WeekWriting } from "./compose.ts";
+import { teachingReviewer, cachedComposed, writeForYou, writeWeek, WRITERS, type Composed, type ForYou, type StudyOpen, type WeekWriting } from "./compose.ts";
 import { pageEntry, pageKeys, prosePrefix, type PageEntry, type PageLayout } from "./page-reuse.ts";
 import { batchReadings } from "./reading-batches.ts";
 import { attachInk, handwriting, packReviews, type InkRun, type InkReview, type InkDecision, type VerificationMode } from "./handwriting.ts";
@@ -2591,10 +2591,13 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     }
     // The student's own block, from what their dialogues left open (plan 2.3): its own pass, cache and check.
     let forYou: Map<string, ForYou> | undefined;
-    if (outputs.lesson && writeNow && req.study && Object.keys(req.study).length) {
-      forYou = await writeForYou({ teaching, concepts, tree: byId, units: (id) => byConcept.get(id) ?? [], study: req.study, agent: deps.agent, cacheDir: work, reviewer: deps.reviewer ?? JSON.stringify(req.roles?.reviewer), label, warnings: result.warnings, outcome: deps.outcome, progress: deps.progress, cacheOnly, missing })
-        .catch((e: Error) => (aborted(), result.warnings.push(`${label}: no For you (${e.message})`), undefined));
-    }
+    const writePersonal = async (warnings: string[]) => {
+      if (!outputs.lesson || !writeNow || !req.study || !Object.keys(req.study).length) return;
+      forYou = await writeForYou({ teaching, concepts, tree: byId, units: (id) => byConcept.get(id) ?? [], study: req.study, agent: deps.agent, cacheDir: work, reviewer: deps.reviewer ?? JSON.stringify(req.roles?.reviewer), label, warnings, outcome: deps.outcome, progress: deps.progress, cacheOnly, missing })
+        .catch((e: Error) => (aborted(), warnings.push(`${label}: no For you (${e.message})`), undefined));
+    };
+    // From the cache it says what is missing, which decides whether the week waits. Written afresh, it runs beside the textbook below.
+    if (cacheOnly) await writePersonal(result.warnings);
     for (const [id, also] of writing?.alsoIn ?? []) {
       const u = unitById.get(id);
       if (u) u.alsoIn = also;
@@ -2671,14 +2674,45 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
       concepts: concepts.map((c) => conceptReport(c, { writing: writing?.concepts.find((x) => x.concept === c.id), composed: writing?.composed.get(c.id), units: byConcept.get(c.id) ?? [], byId: unitById, near: near(c) })),
       rejected: weekRejected(writing?.week.report),
     };
+    const priority = req.priority?.length ? new Map(req.priority.map((p, rank) => [p.id, { rank, level: p.level }])) : undefined;
+    const base = { course: req.course, week, writing, extras, report: weekReport, byId: unitById, weekInfo: req.weeks.find((w) => w.n === week), concepts, tree: byId, units: byConcept, ...(priority ? { priority } : {}) };
+    const pageOut = (kind: "reference" | "overview", page: { html: string; solutions: PageOut["solutions"]; sections: PageSection[] }, more: Partial<PageOut> = {}): PageOut =>
+      ({ doc: docId(req.course, week, kind), week, kind, title: pageTitle(req.course, week, kind, req.weeks), html: pictures ? page.html : inlinePictures(page.html), solutions: page.solutions, semantic: semantics(page.sections), ...more });
+    // Anything a page would still leave you to look up is a fault of the run, said with its other notes.
+    const lookUps = (name: string, page: { sections: PageSection[] }) =>
+      selfContainedGaps(page.sections.map(({ semantic, tree }) => ({ semantic, html: toHtml(tree) }))).map((g) => `${label}: ${name}: ${g}`);
+    const tell = (gaps: string[]) => result.warnings.push(...gaps.slice(0, 6), ...(gaps.length > 6 ? [`${label}: ${gaps.length - 6} more like these`] : []));
+    // The Overview is whole once the writing is checked. It goes out now, to be read while the Lesson
+    // gets its textbook, For you and code practice: minutes, none of which change it. The very same
+    // page is in the result, so nothing about it changes when the run ends. A change to a week you
+    // have is reviewed as one, and without pictures sent apart the pages' size decides what they show.
+    let cutouts: Map<string, string> | undefined;
+    let early: PageOut | undefined;
+    if (pictures && deps.snapshot && !cacheOnly && !change && pageKinds.includes("overview") && pageKinds.length > 1) {
+      cutouts = await cutDrawings(writing?.composed.values() ?? []);
+      const made = overviewPage({ ...base, cutouts, doc: docId(req.course, week, "overview"), pictures: true });
+      const page = pageOut("overview", { ...made, solutions: {} });
+      try {
+        page.html = await pictures.page(page.html);
+        early = page;
+      } catch {
+        // Tried again with the Lesson's, which says so if they still can't be sent.
+        aborted();
+      }
+      if (early) {
+        tell(lookUps("Overview", made));
+        await deps.snapshot(early, "ready", result.warnings.slice(warningsFrom));
+      }
+    }
     // The textbook, last: what the week's own files and the writing already cover decides what it adds.
     let book: WeekBook | undefined;
-    if (outputs.lesson && books?.size && pictures) {
+    const addTextbook = async () => {
+      if (!outputs.lesson || !books?.size || !pictures) return;
       try {
         const reports = new Map(weekReport.concepts.map((r) => [r.concept, r]));
         book = await books.week({
           week, label, agent: deps.agent, cacheOnly: !writeNow || cacheOnly, progress: deps.progress, outcome: deps.outcome,
-          kept, estimate, ...(change ? { parts: req.rewrite?.textbook ? "again" as const : "keep" as const } : {}),
+          kept, estimate, writers: writers ?? WRITERS, ...(change ? { parts: req.rewrite?.textbook ? "again" as const : "keep" as const } : {}),
           texts: await weekTexts(week), add: (data, mime) => pictures.add(data, mime),
           concepts: concepts.map((c) => ({ id: c.id, label: c.label, missing: [...(reports.get(c.id)?.missing ?? []), ...(reports.get(c.id)?.lacks ?? [])], taught: taught(writing?.composed.get(c.id), primary(c.id)) })),
         });
@@ -2686,31 +2720,39 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
         aborted();
         result.warnings.push(`${label}: the textbook's pages are missing (${(e as Error).message})`);
       }
-      if (book?.waiting && cacheOnly && !reviewOnly) {
-        result.deferredWeeks.push(week);
-        deps.progress(`${label}: waits for the next job (the run's writing time is used up)`);
-        continue;
-      }
-      if (book) weekReport.book = book.used.map(({ name, sections, pages, parts }) => ({ name, sections, pages, parts }));
-    }
-    if (estimate) return result;
+    };
     // Works for single-week updates and the writing pass that follows plain pages.
     // Resolve flexible lecture headings to the same stable anchor as the printed lesson.
     let codingTools: Record<string, string> | undefined;
-    for (const [id, section] of outputs.lesson && outputs.practice ? writing?.composed ?? [] : []) {
-      const brief = section.codePractice ?? section.readings?.find(r => r.codePractice)?.codePractice;
-      if (!brief || section.report?.outlineOnly || !section.body.length) continue;
-      try {
-        const tool = await codeActivity(week, id, brief, unitById, work, cacheOnly, deps, inspect);
-        if (tool) codingTools = { [id]: tool };
-      } catch (e) {
-        aborted();
-        result.warnings.push(`${label} · ${id} code practice omitted: ${(e as Error).message}`);
+    const addPractice = async (warnings: string[]) => {
+      if (estimate) return;
+      for (const [id, section] of outputs.lesson && outputs.practice ? writing?.composed ?? [] : []) {
+        const brief = section.codePractice ?? section.readings?.find(r => r.codePractice)?.codePractice;
+        if (!brief || section.report?.outlineOnly || !section.body.length) continue;
+        try {
+          const tool = await codeActivity(week, id, brief, unitById, work, cacheOnly, deps, inspect);
+          if (tool) codingTools = { [id]: tool };
+        } catch (e) {
+          aborted();
+          warnings.push(`${label} · ${id} code practice omitted: ${(e as Error).message}`);
+        }
+        break;
       }
-      break;
+    };
+    // None of the three reads another's result, so they run side by side. All of them end before
+    // anything goes on: a run that stops leaves no call behind it.
+    const notesFor = { personal: [] as string[], practice: [] as string[] };
+    const beside = await Promise.allSettled([addTextbook(), cacheOnly ? undefined : writePersonal(notesFor.personal), addPractice(notesFor.practice)]);
+    for (const r of beside) if (r.status === "rejected") throw r.reason;
+    result.warnings.push(...notesFor.personal, ...notesFor.practice);
+    if (book?.waiting && cacheOnly && !reviewOnly) {
+      result.deferredWeeks.push(week);
+      deps.progress(`${label}: waits for the next job (the run's writing time is used up)`);
+      continue;
     }
+    if (book) weekReport.book = book.used.map(({ name, sections, pages, parts }) => ({ name, sections, pages, parts }));
+    if (estimate) return result;
     deps.progress(`${label}: pages`);
-    const priority = req.priority?.length ? new Map(req.priority.map((p, rank) => [p.id, { rank, level: p.level }])) : undefined;
     // Saver normally skips generation. An explicit Activities choice still works without
     // turning explanations back on or paying for a full notebook writing pass.
     if (req.outputs?.practice && outputs.lesson && req.commentary === false && !cacheOnly) {
@@ -2726,23 +2768,22 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
         result.warnings.push(`Week ${week} Activities: ${(e as Error).message}`);
       }
     }
-    const ctx = { course: req.course, week, writing, extras, report: weekReport, ...(book ? { book } : {}), ...(forYou?.size ? { forYou } : {}), byId: unitById, weekInfo: req.weeks.find((w) => w.n === week), concepts, tree: byId, units: byConcept, ...(priority ? { priority } : {}), cutouts: outputs.lesson ? await cutDrawings(writing?.composed.values() ?? []) : undefined };
-    const own = (html: string) => (pictures ? html : inlinePictures(html));
+    if (outputs.lesson) cutouts ??= await cutDrawings(writing?.composed.values() ?? []);
+    const ctx = { ...base, ...(book ? { book } : {}), ...(forYou?.size ? { forYou } : {}), cutouts };
     let gaps: string[] = [];
     const render = (refPictures: boolean, overviewPictures: boolean, drawings?: number): PageOut[] => {
       const pages: PageOut[] = [];
       gaps = [];
       for (const kind of pageKinds) {
         const lesson = kind === "reference";
+        if (!lesson && early) { pages.push(early); continue; }
         const doc = docId(req.course, week, kind);
         const page = lesson ? referencePage({ ...ctx, doc, pictures: refPictures, drawings })
           : { ...overviewPage({ ...ctx, doc, pictures: overviewPictures }), solutions: {} };
-        const issues = selfContainedGaps(page.sections.map(({ semantic, tree }) => ({ semantic, html: toHtml(tree) })));
-        gaps.push(...issues.map(g => `${label}: ${lesson ? "Lesson" : "Overview"}: ${g}`));
-        pages.push({ doc, week, kind, title: pageTitle(req.course, week, kind, req.weeks), html: own(page.html),
-          solutions: page.solutions, semantic: semantics(page.sections),
+        gaps.push(...lookUps(lesson ? "Lesson" : "Overview", page));
+        pages.push(pageOut(kind, page, {
           ...(lesson && codingTools ? { tools: codingTools } : {}),
-          ...(lesson && (!outputs.practice || !codingTools) ? { keepPractice: true } : {}) });
+          ...(lesson && (!outputs.practice || !codingTools) ? { keepPractice: true } : {}) }));
       }
       return pages;
     };
@@ -2750,7 +2791,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     if (pictures) {
       // Every picture arrives before its page does: a page is never shown without them.
       try {
-        for (const page of pages) page.html = await pictures.page(page.html);
+        for (const page of pages) if (page !== early) page.html = await pictures.page(page.html);
       } catch (e) {
         aborted();
         if (!result.pages.length) throw new Error(`${label}: its pictures couldn't be sent (${(e as Error).message})`);
@@ -2776,9 +2817,8 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
       continue;
     }
     size += cost;
-    // Anything a page would still leave you to look up is a fault of the run, said with its other notes.
-    result.warnings.push(...gaps.slice(0, 6), ...(gaps.length > 6 ? [`${label}: ${gaps.length - 6} more like these`] : []));
-    if (deps.snapshot) for (const page of pages) await deps.snapshot(page, "ready", result.warnings.slice(warningsFrom));
+    tell(gaps);
+    if (deps.snapshot) for (const page of pages) if (page !== early) await deps.snapshot(page, "ready", result.warnings.slice(warningsFrom));
     result.pages.push(...pages);
     // An Overview may be requested alongside Activities while the lesson text stays fixed.
     if (outputs.practice && !outputs.lesson && !cacheOnly && !req.plainFirst) {
