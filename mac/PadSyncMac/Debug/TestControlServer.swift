@@ -143,6 +143,11 @@ final class TestControlServer {
         ]
     }
 
+    /// A menu, popover or sheet, which has a window of its own.
+    private var openMenu: NSWindow? {
+        NSApp.windows.last { $0.isVisible && ($0.isSheet || String(describing: type(of: $0)).contains("Popover")) }
+    }
+
     private func act(_ app: AppDelegate, _ body: [String: Any]) async -> (Int, Any) {
         switch body["type"] as? String {
         case "park":
@@ -366,8 +371,8 @@ final class TestControlServer {
                 },
             ])
         case "click":
-            // {x, y, right?}: a click in the window, from its top left, without moving this Mac's pointer.
-            guard let window = app.window.window, let content = window.contentView,
+            // {x, y, right?, menu?}: a click in the window, or in the open menu or sheet, from its top left. This Mac's pointer stays put.
+            guard let window = body["menu"] as? Bool == true ? openMenu : app.window.window, let content = window.contentView,
                   let x = (body["x"] as? NSNumber)?.doubleValue, let y = (body["y"] as? NSNumber)?.doubleValue else { return (400, ["error": "no window or point"]) }
             let right = body["right"] as? Bool == true
             for kind in right ? [NSEvent.EventType.rightMouseDown, .rightMouseUp] : [.leftMouseDown, .leftMouseUp] {
@@ -378,9 +383,8 @@ final class TestControlServer {
             return (200, state(app))
         case "snapshot":
             // The window drawn in-process to a PNG at {path}: screenshots without Screen Recording permission.
-            // `menu` draws the open menu or popover, which has a window of its own.
-            let menu = NSApp.windows.last { $0.isVisible && String(describing: type(of: $0)).contains("Popover") }
-            guard let path = body["path"] as? String, let content = (body["panel"] as? Bool == true ? GlobalPalette.shared.shown : body["menu"] as? Bool == true ? menu : app.window.window)?.contentView else { return (400, ["error": "no path or window"]) }
+            // `menu` draws the open menu or sheet instead.
+            guard let path = body["path"] as? String, let content = (body["panel"] as? Bool == true ? GlobalPalette.shared.shown : body["menu"] as? Bool == true ? openMenu : app.window.window)?.contentView else { return (400, ["error": "no path or window"]) }
             let view = content.superview ?? content
             view.layoutSubtreeIfNeeded()
             guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return (500, ["error": "no bitmap"]) }

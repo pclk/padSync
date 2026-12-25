@@ -22,6 +22,7 @@ Git history contains the original design notes and implementation sequence.
 | 21 Dec | The native Mac canvas added paste and drop for text and images, with resizing and image cropping. |
 | 23 Dec | Study pages became complete by themselves: their pictures travel apart from the 2 MB result that used to drop them, each sentence opens its source in place, and the textbook joins each week in blocks of its own. |
 | 23 Dec | The iPhone gained Jobs. It can start scans and processing and control work on the Mac while the desktop continues to publish results. |
+| 25 Dec | Today, the planned daily session, left every device. Continuing where another device stopped stayed, in the Library. Books gained eight classic novels to start with. |
 
 ## Why it is built this way
 

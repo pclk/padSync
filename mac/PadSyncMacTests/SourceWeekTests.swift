@@ -7,6 +7,7 @@ import XCTest
 final class SourceWeekTests: XCTestCase {
     @MainActor func testTopicRunsCheckForAnUpdatedCourseServiceBeforeSubmitting() {
         XCTAssertTrue(WebController.startsRun(["action": "weekTopics"]))
+        XCTAssertTrue(WebController.startsRun(["action": "activities"]))
         XCTAssertTrue(WebController.startsRun(["action": "approve", "rewrite": true]))
         XCTAssertFalse(WebController.startsRun(["action": "approve", "rewrite": false]))
     }
@@ -41,7 +42,19 @@ final class SourceWeekTests: XCTestCase {
         var cleared = picked
         draft.clear(&cleared)
         XCTAssertEqual(cleared, MacSourceSelection())
-        XCTAssertEqual(MacRunOutputs(lesson: false).request(commentary: true)["practice"], false)
+        var outputs = MacRunOutputs(lesson: false, overview: false)
+        XCTAssertTrue(outputs.valid)
+        XCTAssertTrue(outputs.activitiesOnly)
+        XCTAssertFalse(outputs.allLesson)
+        XCTAssertEqual(outputs.summary, "Activities")
+        XCTAssertEqual(outputs.request(), ["lesson": false, "overview": false, "practice": true])
+        outputs.allLesson = true
+        XCTAssertTrue(outputs.lesson && outputs.practice)
+        outputs.allLesson = false
+        XCTAssertFalse(outputs.valid)
+        outputs.lesson = true
+        XCTAssertEqual(outputs.summary, "Notebooks")
+        XCTAssertFalse(outputs.practice)
 
         var heights: [CGFloat] = []
         for (name, width, data, selection) in [("sources-nothing-ticked", CGFloat(406), data, selection), ("sources-ready", 336, ready, picked)] {
@@ -91,7 +104,7 @@ final class SourceWeekTests: XCTestCase {
         XCTAssertEqual(MacRunDraft.weeks([1, 2]), "Weeks 1–2")
     }
 
-    /// Files sit under their week. A textbook belongs to the course whatever its name says, and a week
+    /// Files sit under their week, the latest first. A textbook belongs to the course whatever its name says, and a week
     /// with a page keeps its heading once its files are gone.
     func testFilesAreGroupedByWeek() {
         func file(_ id: String, _ data: [String: JSONValue] = [:], kind: String = "readable") -> MacSourcesModel.SourceItem {
@@ -102,9 +115,9 @@ final class SourceWeekTests: XCTestCase {
                      file("extra", ["supplementary": .bool(true)])]
         let weeks = [MacTeachingWeek(id: 1, label: "Vectors", from: ""), MacTeachingWeek(id: 10, label: "Week 10", from: "")]
         let groups = MacSourceGroup.all(files, weeks: weeks, assigned: ["slides": 10, "lab": 1, "book": 1, "loose": 0, "extra": 1], pages: [2])
-        XCTAssertEqual(groups.map(\.title), ["Week 1", "Week 2", "Week 10", "No week yet", "Whole course"])
-        XCTAssertEqual(groups.map(\.detail), ["Vectors", "", "", "", ""])
-        XCTAssertEqual(groups.map { $0.files.map(\.id) }, [["lab", "extra"], [], ["slides"], ["loose"], ["book", "syllabus"]])
+        XCTAssertEqual(groups.map(\.title), ["Week 10", "Week 2", "Week 1", "No week yet", "Whole course"])
+        XCTAssertEqual(groups.map(\.detail), ["", "", "Vectors", "", ""])
+        XCTAssertEqual(groups.map { $0.files.map(\.id) }, [["slides"], [], ["lab", "extra"], ["loose"], ["book", "syllabus"]])
         XCTAssertTrue(MacSourceGroup.all([], weeks: weeks, assigned: [:]).isEmpty)
     }
 

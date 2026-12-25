@@ -6,7 +6,8 @@ import UIKit
 /// 1. the revision's **canonical artifact** if there is one, here or on the Worker: the vector PDF
 ///    of the layout every device with ink on this revision draws;
 /// 2. otherwise, for a page of HTML, the one this device makes with the same renderer as the Mac
-///    (`make`, PageMaker), offered to the Worker (kept and offered later when offline);
+///    (`make`, PageMaker), offered to the Worker (kept and offered later when offline). Its skeleton
+///    shows meanwhile (`outline`, PageSkeleton);
 /// 3. otherwise this device's own layout (NativePageLayout), and, once the page has ink, that
 ///    layout becomes the revision's artifact in the same way.
 ///
@@ -27,10 +28,12 @@ enum PrintedContent {
     }
 
     /// A notebook opened: its pages' revisions worked out and their artifacts read off the main thread,
-    /// so scrolling to any page draws it at once.
+    /// so scrolling to any page draws it at once. Then its lessons that aren't here yet are fetched, in
+    /// order, so only the first one read is waited for.
     static func warm(_ sections: [Entity]) {
         let items = sections.enumerated().map { (i, s) in (s.id, s.hlc, i, s.data) }
-        Task.detached(priority: .utility) {
+        warming?.cancel()
+        warming = Task.detached(priority: .utility) {
             var made: [(String, String)] = []
             for (id, hlc, i, data) in items where LayoutRevision.hasPrintedContent(data) {
                 made.append(("\(id)|\(hlc)|\(i)", LayoutRevision.revision(data, index: i)))
@@ -42,17 +45,46 @@ enum PrintedContent {
                 for (k, r) in made { revisions[k] = r }
                 for r in made.map(\.1) { if let a = LayoutArtifacts.cached(r) { noteContentHeight(a) } }
             }
+            let lessons = Set(items.filter { $0.3["html"]?["body"]?.string != nil }.map { "\($0.0)|\($0.1)|\($0.2)" })
+            for (key, rev) in made where lessons.contains(key) && LayoutArtifacts.cached(rev) == nil {
+                guard !Task.isCancelled else { return }
+                guard let art = await artifact(rev) else { continue }
+                ArtifactView.Document.prepare([art.pdf])
+                // One on screen by now knows its height, with its lines open.
+                await MainActor.run { if heights[rev] == nil { noteContentHeight(art) } }
+            }
         }
     }
+    private static var warming: Task<Void, Never>?
 
     static func hasContent(_ section: Entity) -> Bool { LayoutRevision.hasPrintedContent(section.data) }
 
     /// The revision's artifact: kept here, or fetched when signed in. Nil when there's none yet.
     static func artifact(_ rev: String) async -> LayoutArtifact? {
         if let here = LayoutArtifacts.cached(rev) { return here }
-        guard await Server.signedIn() else { return nil }
-        return await LayoutArtifacts.load(rev, transport: HTTPTransport())
+        // Once, for a page on screen and the same one fetched ahead.
+        if let task = fetching[rev] { return await task.value }
+        let task = Task<LayoutArtifact?, Never> {
+            guard await Server.signedIn() else { return nil }
+            return await LayoutArtifacts.load(rev, transport: HTTPTransport())
+        }
+        fetching[rev] = task
+        defer { fetching[rev] = nil }
+        return await task.value
     }
+    private static var fetching: [String: Task<LayoutArtifact?, Never>] = [:]
+
+    /// The shape of a page of HTML, to show and to lay the notebook out by until it has a layout.
+    static func outline(_ section: Entity, index: Int) -> PageOutline? {
+        guard let html = section.data["html"], let body = html["body"]?.string else { return nil }
+        let rev = revision(section, index: index)
+        if let hit = outlines[rev] { return hit }
+        let made = PageOutline(body: body, css: html["css"]?.string ?? "", column: FoldSheet.column(of: section.data))
+        if outlines.count >= 200 { outlines.removeAll() }
+        outlines[rev] = made
+        return made
+    }
+    private static var outlines: [String: PageOutline] = [:]
 
     /// Whether this device lays the page out as the Mac would (PageMaker): a page of HTML.
     static func makesHere(_ section: Entity) -> Bool { section.data["html"]?["body"]?.string != nil }
@@ -87,7 +119,7 @@ enum PrintedContent {
 
     /// The native layout to draw now, when the page has no artifact (made once per revision).
     static func nativeOwn(_ section: Entity, index: Int, rev: String) -> LayoutArtifact? {
-        if let kept = LayoutArtifacts.own(rev) { return kept }
+        if let kept = LayoutArtifacts.own(rev), kept.geometry.producer == NativePageLayout.producer(of: section) { return kept }
         guard let made = NativePageLayout.make(section, index: index) else { return nil }
         return try? LayoutArtifacts.storeOwn(rev, pdf: made.pdf, geometry: made.geometry)
     }

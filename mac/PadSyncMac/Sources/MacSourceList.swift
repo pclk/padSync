@@ -14,7 +14,8 @@ struct MacSourceGroup: Identifiable {
     var dates = ""
     let files: [File]
 
-    /// `pages` are the weeks with a published page. They keep their heading without any files.
+    /// The latest week first, as on the Overview. `pages` are the weeks with a published page: they keep their
+    /// heading without any files.
     static func all(_ files: [File], weeks: [MacTeachingWeek], assigned: [String: Int], pages: Set<Int> = []) -> [MacSourceGroup] {
         let places = Dictionary(grouping: files) { file -> Place in
             if file.textbook { return .course }
@@ -24,7 +25,7 @@ struct MacSourceGroup: Identifiable {
         let numbers = places.keys.reduce(into: pages) { all, place in
             if case .week(let n) = place { all.insert(n) }
         }
-        var groups = numbers.filter { $0 > 0 }.sorted().map { n in
+        var groups = numbers.filter { $0 > 0 }.sorted(by: >).map { n in
             let week = weeks.first { $0.id == n }, name = "Week \(n)"
             return MacSourceGroup(id: .week(n), title: name, detail: week.map { $0.label == name ? "" : $0.label } ?? "",
                                   dates: week?.dates ?? "", files: places[.week(n)] ?? [])
@@ -83,7 +84,7 @@ struct MacSourceList<Links: View, WeekMenu: View, FileMenu: View>: View {
                                 Color.clear.frame(height: 18)
                             } header: { heading(group) }
                         }
-                    }
+                    }.padding(.bottom, 22)
                 }.scrollBounceBehavior(.basedOnSize).onGeometryChange(for: Bool.self) { $0.size.width < 480 } action: { narrow = $0 }
             }
             .onChange(of: reachable, initial: true) { _, week in
@@ -107,7 +108,7 @@ struct MacSourceList<Links: View, WeekMenu: View, FileMenu: View>: View {
     private func strip(_ go: @escaping (MacSourceGroup.Place) -> Void) -> some View {
         HStack(spacing: 2) {
             Text("Week").font(Pad.xs).foregroundStyle(Pad.textMuted).padding(.leading, 12).padding(.trailing, 4)
-            ForEach(weeks) { group in
+            ForEach(weeks.reversed()) { group in
                 if case .week(let n) = group.id {
                     let waiting = group.files.contains(where: \.needsProcessing)
                     Button { go(group.id) } label: {

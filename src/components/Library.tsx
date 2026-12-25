@@ -33,11 +33,11 @@ import { jobLabels, useCourseJobs } from "@/lib/course-jobs";
 import { ARCHIVE, BOOKS, CourseBanner, FOLDER_KEY, LibrarySidebar, sourcesHref } from "./LibraryNav";
 import { ArchiveList } from "./ArchiveList";
 import { Bookshelf } from "./Bookshelf";
+import { classicFile } from "@/lib/classics";
 import { onShelf } from "@/lib/reading";
 import { updateData } from "@/lib/store";
 import { ResumeBanner, useResumeSession } from "./ResumeBanner";
 const PhoneCapture = lazy(() => import("./PhoneCapture").then((m) => ({ default: m.PhoneCapture })));
-import { DailySession } from "./DailySession";
 
 /** How long the "Undo" toast stays; a notebook delete is only written after it. */
 export const UNDO_MS = 6000;
@@ -1045,10 +1045,9 @@ export default function Library() {
 
         </>}
 
-        {/* One compact home strip (P-15): today's next step, and where another device left off. */}
+        {/* One compact home strip (P-15): where another device left off. */}
         {!current && !shelf && !archive && (
-          <div data-home-strip className="mb-4 flex flex-col gap-3 empty:hidden">
-            <DailySession onNewCourse={() => setCreatingCourse({ under: "" })} />
+          <div data-home-strip className="mb-4 empty:hidden">
             <ResumeBanner hideNotebook={sidebarResume ? follow?.id : undefined} />
           </div>
         )}
@@ -1058,6 +1057,7 @@ export default function Library() {
         {shelf ? (
           <Bookshelf books={books ?? []} counts={counts} edited={edited} opened={opened} now={now}
             onOpen={(b, newTab) => open(b, newTab)} onImport={() => pdf.current?.open()}
+            onAddClassic={(c) => void pdf.current?.importFiles([{ name: `${c.title}.epub`, load: () => classicFile(c) }], "", true)}
             onRename={setRenaming} onDelete={setDeleting} onExport={exportPdf} />
         ) : archive ? <>
           {error && <p role="alert" className="mb-4 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">{error}</p>}

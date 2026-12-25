@@ -9,10 +9,13 @@ import UIKit
 ///
 /// The web's look, not its exact lines: an artifact from the Mac replaces this the moment one exists
 /// and the page has no ink, so a difference here never moves ink. An HTML page is laid out by
-/// PageMaker; until it has been, its text shows here, plainly.
+/// PageMaker, with its skeleton (PageSkeleton) shown meanwhile; only when that fails or takes too long
+/// do its words show here, plainly, in the column they'll have.
 @MainActor
 enum NativePageLayout {
     static let producer = "native-ios:1"
+    /// Which layout of a page this is. An HTML page's words once ran the whole page's width (1).
+    static func producer(of section: Entity) -> String { PrintedContent.makesHere(section) ? "native-ios:2" : producer }
     private static let width: CGFloat = 1376
     private static let padX: CGFloat = 56, padTop: CGFloat = 32, padBottom: CGFloat = 24
     private static let prose: CGFloat = 20
@@ -34,7 +37,8 @@ enum NativePageLayout {
         let margin = d["margin"]
         let marginW = margin.map { (width * CGFloat($0["width"]?.double ?? 0.3)).rounded() } ?? 0
         let left = margin?["side"]?.string == "left" ? marginW : 0
-        let columnW = width - marginW - padX * 2
+        let html = PrintedContent.makesHere(section)
+        let columnW = (html ? CGFloat(FoldSheet.column(of: d)) : width - marginW) - padX * 2
         var pieces: [Piece] = []
         if let header = header(d, index: index) { pieces.append(Piece(view: header, chip: nil, index: -1)) }
         if let html = d["html"]?["body"]?.string {
@@ -121,7 +125,7 @@ enum NativePageLayout {
             let t = words.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression).trimmingCharacters(in: .whitespaces)
             if !t.isEmpty { text.append(.init(x: left + padX, y: top, w: size.width, h: size.height, t: String(t.prefix(4000)))) }
         }
-        let geometry = ArtifactGeometry(producer: producer, width: width, contentHeight: contentHeight, snapshotHeight: height, blocks: blocks, actions: actions, text: text)
+        let geometry = ArtifactGeometry(producer: producer(of: section), width: width, contentHeight: contentHeight, snapshotHeight: height, blocks: blocks, actions: actions, text: text)
         return Made(pdf: data as Data, geometry: geometry)
     }
 
@@ -284,7 +288,7 @@ enum NativePageLayout {
         }
     }
 
-    /// An HTML page's text, plainly, until the Mac lays it out.
+    /// An HTML page's text, plainly, when its layout is long in coming.
     private static func htmlText(_ html: String) -> some View {
         var text = html.replacingOccurrences(of: "<(script|style)[^>]*>[\\s\\S]*?</\\1>", with: "", options: .regularExpression)
         text = text.replacingOccurrences(of: "</(p|div|h[1-6]|li|section|blockquote)>|<br\\s*/?>", with: "\n\n", options: .regularExpression)
@@ -292,7 +296,7 @@ enum NativePageLayout {
         for (e, c) in [("&amp;", "&"), ("&lt;", "<"), ("&gt;", ">"), ("&quot;", "\""), ("&#39;", "'"), ("&nbsp;", " ")] { text = text.replacingOccurrences(of: e, with: c) }
         text = text.replacingOccurrences(of: "\n{3,}", with: "\n\n", options: .regularExpression).trimmingCharacters(in: .whitespacesAndNewlines)
         return VStack(alignment: .leading, spacing: 12) {
-            Text("Laying this page out. Its text meanwhile:")
+            Text("This page is still being laid out. Its words meanwhile:")
                 .font(.system(size: 14)).foregroundStyle(.secondary)
             RichText(markdown: text, fontSize: 18)
         }

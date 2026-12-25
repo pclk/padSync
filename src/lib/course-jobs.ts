@@ -4,7 +4,7 @@ import { useLiveQuery } from "dexie-react-hooks";
 import { courseWarnings } from "./course-warnings";
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { defaultPlan, handwritingSettings, isTextbook, learningSettings, inLectureGroup, selectedTopics, skippedBooks, sourceSelection, syllabusKey } from "./source-plan";
-import { runOutputs, type RunOutputs } from "../../bridge/course-workflow";
+import { activitiesOnly, runOutputs, type RunOutputs } from "../../bridge/course-workflow";
 import { DEFAULT_PROCESSING, processingFor, type Processing } from "./course-processing";
 import { describeEstimate, estimateRun, lessonUsage, topicInputs, type LessonUsage } from "./pipeline-estimate";
 import { effectiveModels, modelChoiceFor, refreshPipelineModels, savePipelineModels, singleModel, taskSettings, validateModels,
@@ -15,7 +15,7 @@ import { db, deviceKind, getMeta } from "./db";
 import { progressLines, runFraction, type PipelineProgress } from "./pipeline-progress";
 export { runFraction } from "./pipeline-progress";
 import { readWorkspace, type Controls } from "./pipeline-workspace";
-import { planPage, writePagePlan, applyResult, applySummary, parseResult, patchCourse, pipelineJobBody, requestPipeline, weeksWithInk, type ApplySummary, type ReadingReceipt, type PipelineResult, type PipelineStep } from "./pipeline";
+import { activityLessons, planPage, writePagePlan, applyResult, applySummary, parseResult, patchCourse, pipelineJobBody, requestPipeline, weeksWithInk, type ApplySummary, type ReadingReceipt, type PipelineResult, type PipelineStep } from "./pipeline";
 import { courseNotebooks, courseSources, downloadSummary, parseScanJob, requestScan, scanJobBody, saveScan, summary } from "./sources";
 import { cardStates, liveCards } from "./cards";
 import { courseStudy } from "./study";
@@ -146,7 +146,9 @@ const CHANGES: Record<NonNullable<CourseJob["change"]>, (typeof LABELS)[CourseJo
   revise: { running: "Revising the lesson", done: "Lesson revised", failed: "Could not revise the lesson" },
   rewrite: { running: "Rewriting the lesson", done: "Lesson rewritten", failed: "Could not rewrite the lesson" },
 };
-export const jobLabels = (job: Pick<CourseJob, "kind" | "change">) => (job.change ? CHANGES[job.change] : LABELS[job.kind]);
+export const jobLabels = (job: Pick<CourseJob, "kind" | "change" | "outputs">) => activitiesOnly(job.outputs)
+  ? { running: "Updating Activities", done: "Activities updated", failed: "Could not update Activities" }
+  : (job.change ? CHANGES[job.change] : LABELS[job.kind]);
 
 // ── Stored values: per-course results the panels show ────────────────────────────────────────
 
@@ -492,6 +494,14 @@ async function preparePipeline(folder: FolderEntity, step: PipelineStep, extra: 
       if (selected.holdScans) extra.holdScans = true;
     }
   }
+  if (activitiesOnly(outputs)) {
+    const weeks = extra.weeksToRender;
+    if (step !== "pages" || weeks?.length !== 1) throw new Error("Choose a saved Lesson in Next run to update Activities.");
+    const lessons = await activityLessons(folder.id, weeks);
+    if (lessons.length !== 1) throw new Error("Publish a Lesson with Notebooks before updating Activities.");
+    return { step, processing, workflow, sources: [], review: undefined, count: undefined,
+      extra: { ...extra, weekScope: weeks, activityLessons: lessons, policy: read(keys.policy, defaultPolicy) } };
+  }
   // The pages come out in priority order (the Overview reads most important first).
   if (step !== "concepts" && !extra.priority) extra = { ...extra, priority: await coursePriority(folder).catch(() => undefined) };
   // What each studied concept has open, for its For-you block (src/lib/for-you.ts).
@@ -567,6 +577,10 @@ async function preparePipeline(folder: FolderEntity, step: PipelineStep, extra: 
     }
   }
   if (planning) step = "plan";
+  if (outputs?.practice && !outputs.lesson && (step === "pages" || step === "process")) {
+    const selectedWeeks = Object.values(extra.sourceWeeks ?? {}).filter(Boolean);
+    extra.activityLessons = await activityLessons(folder.id, extra.weeksToRender ?? (selectedWeeks.length ? selectedWeeks : extra.weekScope));
+  }
   if((step==="process" || step==="pages") && (plan.teaching==="faithful" || extra.applyHandwriting)){
     Object.assign(extra, handwritingSettings(plan));
     extra.inkRetries=plan.inkRetries;
@@ -814,6 +828,14 @@ async function finish(job: CourseJob, done: ServerJob) {
     await processScheduled(job, folder);
     return;
   }
+  if (activitiesOnly(job.outputs) && !result.pages.length) {
+    // A deliberate empty recommendation has nothing to apply or review. Leave any
+    // deferred notebook work and the course's previous activities in place.
+    const note = result.warnings[0] ?? "No new activities recommended.";
+    writeValue(keys.pipelineLast, note);
+    showNotice({ tone: "done", message: job.code + " · " + note, href: sourcesHref(job.courseId, "pages"), action: "Open" });
+    return;
+  }
   // What the run left (weeks past its time budget, plain pages to write, stale writing) goes to the
   // next job at once, whatever happens to this result (plan 3.1, 3.2, 3.4).
   const next = job.kind === "concepts" ? [] : chainedWeeks(result).filter(n=>!job.weekScope || job.weekScope.includes(n));
@@ -831,7 +853,7 @@ async function finish(job: CourseJob, done: ServerJob) {
     return;
   }
   const reviews = done.control?.reviews ?? {};
-  const written = result.change === "revise" ? undefined : lessonUsage(result.tokenUsage, new Set(result.pages.map((p) => p.week)).size);
+  const written = activitiesOnly(job.outputs) || result.change === "revise" ? undefined : lessonUsage(result.tokenUsage, new Set(result.pages.map((p) => p.week)).size);
   if (written) {
     const known = read<Record<number, LessonUsage>>(keys.lessonUsage, {});
     // A run that found part of a week already written says less than what the whole of it takes.
@@ -865,7 +887,7 @@ async function markTextbooks(courseId: string, books: { id: string; fingerprint:
 /** After a result is applied (at once, or once its preview is accepted): what the panels show. Returns the problems. */
 export async function recordApplied(courseId: string, applied: ApplySummary, result: PipelineResult): Promise<string[]> {
   const keys = courseKeys(courseId);
-  writeValue(keys.deferred, result.deferredWeeks);
+  if (!result.pages.some(p => p.activityTarget) || result.pages.some(p => !p.activityTarget)) writeValue(keys.deferred, result.deferredWeeks);
   const names = new Map((await courseSources(courseId)).map((s) => [s.id, s.data.name]));
   const summary = [`${applySummary(applied, result)} · ${new Date().toLocaleString()}`];
   for (const s of result.skipped.slice(0, 6)) summary.push(`${names.get(s.id) ?? s.id} · ${s.reason}`);

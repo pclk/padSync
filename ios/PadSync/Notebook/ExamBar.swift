@@ -28,6 +28,20 @@ enum ExamWrites {
         }
     }
 
+    /// The notebooks inside a course's folder at any depth, books aside; none for a course that is
+    /// archived or deleted.
+    static func courseNotebooks(_ db: Database, courseId: String) throws -> [String] {
+        var folders: [String: LibraryFolder] = [:]
+        for row in try Row.fetchAll(db, sql: "SELECT id, data FROM entity WHERE kind = 'folder' AND deleted = 0") {
+            folders[row["id"]] = LibraryFolder(id: row["id"], data: (try? JSONValue.parse(row["data"] as Data)) ?? .null)
+        }
+        guard folders[courseId]?.courseCode != nil, !Library.archivedFolders(folders).contains(courseId) else { return [] }
+        return try Row.fetchAll(db, sql: "SELECT id, data FROM entity WHERE kind = 'notebook' AND deleted = 0 ORDER BY id")
+            .map { LibraryNotebook(id: $0["id"], data: (try? JSONValue.parse($0["data"] as Data)) ?? .null) }
+            .filter { !$0.onShelf && Library.isWithin($0.folderId ?? "", courseId, folders: folders) }
+            .map(\.id)
+    }
+
     /// `submitExam`: the time, the grades so far, and the summary of what to revisit.
     static func submit(_ database: AppDatabase, notebookId: String) throws {
         var logged: (courseId: String, mode: String, summary: JSONValue)?
@@ -41,7 +55,7 @@ enum ExamWrites {
             let misconceived = Set(study.filter { r in (r.data["gaps"]?.array ?? []).contains { $0["misconception"]?.bool == true && ($0["closedAt"]?.double ?? 0) == 0 } }
                 .compactMap { $0.data["concept"]?.string })
             var refs: [String: (notebookId: String, sectionId: String)] = [:]
-            let inCourse = try TodayModel.inputs(db).notebooks[courseId] ?? []
+            let inCourse = try courseNotebooks(db, courseId: courseId)
             for nb in inCourse {
                 guard let doc = try Entity.filter(key: nb).fetchOne(db)?.data["doc"]?.string, doc.hasSuffix("/reference") else { continue }
                 for row in try Row.fetchAll(db, sql: "SELECT id, json_extract(data, '$.html.concept') AS c FROM entity WHERE kind = 'section' AND deleted = 0 AND notebookId = ? ORDER BY id", arguments: [nb]) {

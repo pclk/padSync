@@ -5,14 +5,19 @@ struct MacRunOutputs: Decodable {
     var lesson = true
     var overview = true
     var practice = true
-    var valid: Bool { lesson || overview }
+    var valid: Bool { lesson || overview || practice }
+    var activitiesOnly: Bool { practice && !lesson && !overview }
+    var allLesson: Bool {
+        get { lesson && practice }
+        set { lesson = newValue; practice = newValue }
+    }
     var summary: String {
-        [overview ? "Overview" : nil, lesson ? "Lesson" : nil, lesson && practice ? "Practice when useful" : nil]
+        [overview ? "Overview" : nil, lesson ? "Notebooks" : nil, practice ? "Activities" : nil]
             .compactMap { $0 }.joined(separator: " · ")
     }
 
-    func request(commentary: Bool) -> [String: Bool] {
-        ["lesson": lesson, "overview": overview, "practice": lesson && commentary && practice]
+    func request() -> [String: Bool] {
+        ["lesson": lesson, "overview": overview, "practice": practice]
     }
 }
 
@@ -91,8 +96,17 @@ struct MacRunChecklist<Defaults: View>: View {
     @Binding var selection: MacSourceSelection
     @Binding var outputs: MacRunOutputs
     let inspect: () -> Void
+    /// The ticked weeks with a published Lesson, which Activities alone work from.
+    let lessonWeeks: [Int]
     let start: () -> Void
+    let updateActivities: (Int) -> Void
     @ViewBuilder let defaults: Defaults
+    @State private var chosenWeek: Int?
+
+    private var activityWeek: Int? {
+        if lessonWeeks.count == 1 { return lessonWeeks.first }
+        return chosenWeek.flatMap { lessonWeeks.contains($0) ? $0 : nil }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -105,6 +119,7 @@ struct MacRunChecklist<Defaults: View>: View {
                     }
                 }.frame(minHeight: 30)
                 if draft.rows.isEmpty { nothing }
+                else if outputs.activitiesOnly { savedLesson }
                 else { Text(draft.summary).font(Pad.sm).foregroundStyle(Pad.textMuted).lineLimit(1).help(draft.summary) }
             }
             Divider()
@@ -115,7 +130,19 @@ struct MacRunChecklist<Defaults: View>: View {
             defaults
             if !draft.rows.isEmpty { run }
         }
-        .onChange(of: draft.rows.isEmpty) { _, empty in if empty { outputs = MacRunOutputs() } }
+        .onChange(of: draft.rows.isEmpty) { _, empty in if empty { outputs = MacRunOutputs(practice: commentary) } }
+    }
+
+    @ViewBuilder private var savedLesson: some View {
+        if lessonWeeks.isEmpty {
+            Text("Select Notebooks to publish a Lesson first.").font(Pad.sm).foregroundStyle(Pad.textMuted)
+        } else if lessonWeeks.count == 1, let week = lessonWeeks.first {
+            Text("From the saved Week \(week) Lesson").font(Pad.sm).foregroundStyle(Pad.textMuted)
+        } else {
+            PadSelect(selection: Binding(get: { activityWeek ?? -1 }, set: { chosenWeek = $0 }),
+                      options: [(-1, "Choose a saved Lesson")] + lessonWeeks.map { ($0, "Week \($0) Lesson") },
+                      small: true, expands: true).accessibilityLabel("Saved Lesson")
+        }
     }
 
     private var nothing: some View {
@@ -137,34 +164,37 @@ struct MacRunChecklist<Defaults: View>: View {
 
     private var pages: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text("Pages to update").font(Pad.smMedium).foregroundStyle(Pad.textMuted).padding(.bottom, 4)
             output("Overview", detail: "Key ideas and recall questions", value: $outputs.overview)
-            output("Lesson", detail: commentary ? "Explanations and worked examples" : "Cited passages from your files", value: $outputs.lesson)
-            if outputs.lesson {
-                if commentary {
-                    output("Code practice & activities", detail: "Let AI add exercises where useful",
-                           value: $outputs.practice).padding(.leading, 29)
-                } else {
-                    Text("Enable explanations in the preset to add practice.")
-                        .font(Pad.xs).foregroundStyle(Pad.textMuted).padding(.leading, 29)
-                }
-            }
+            Toggle(isOn: $outputs.allLesson) {
+                Text("Lesson").font(Pad.smMedium).frame(maxWidth: .infinity, alignment: .leading)
+            }.toggleStyle(PadToggleStyle(mixed: outputs.lesson != outputs.practice))
+            Group {
+                output("Notebooks", detail: commentary ? "Explanations and worked examples" : "Cited passages from your files",
+                       value: $outputs.lesson)
+                output("Activities", detail: "Coding exercises and interactive practice", value: $outputs.practice)
+            }.padding(.leading, 29)
             if !outputs.valid {
-                Text("Choose at least one page.").font(Pad.smMedium).foregroundStyle(Pad.amber700)
+                Text("Choose what to update.").font(Pad.smMedium).foregroundStyle(Pad.amber700)
             }
         }
     }
 
     private var run: some View {
         VStack(alignment: .leading, spacing: 6) {
-            if !draft.ready {
-                Text("Files changed. Clear the selection and choose again.").foregroundStyle(Pad.amber700)
-            } else if assisted {
-                Text("You’ll review the plan before processing.").foregroundStyle(Pad.textMuted)
+            if outputs.activitiesOnly {
+                Button { if let activityWeek { updateActivities(activityWeek) } } label: {
+                    Text("Update Activities").frame(maxWidth: .infinity, minHeight: 40)
+                }.buttonStyle(.padPrimary).disabled(busy || activityWeek == nil)
+            } else {
+                if !draft.ready {
+                    Text("Files changed. Clear the selection and choose again.").foregroundStyle(Pad.amber700)
+                } else if assisted {
+                    Text("You’ll review the plan before processing.").foregroundStyle(Pad.textMuted)
+                }
+                Button(action: start) {
+                    Text(draft.action(assisted: assisted)).frame(maxWidth: .infinity, minHeight: 40)
+                }.buttonStyle(.padPrimary).disabled(busy || !draft.ready || !outputs.valid)
             }
-            Button(action: start) {
-                Text(draft.action(assisted: assisted)).frame(maxWidth: .infinity, minHeight: 40)
-            }.buttonStyle(.padPrimary).disabled(busy || !draft.ready || !outputs.valid)
         }.font(Pad.xs)
     }
 

@@ -74,7 +74,7 @@ struct MacSourcesView: View {
                 VStack(spacing: 0) {
                     header
                     MacPipelineWorkspace(app: app, model: model, web: web, active: active, openNotebook: openNotebook,
-                                         original: AnyView(preview), sourceFiles: { AnyView(sourceList($0)) },
+                                         original: AnyView(preview), sourceFiles: { AnyView(sourceList($0)) }, sourceActions: AnyView(listActions),
                                          updatePlan: updatePanel, topicWeek: $topicWeek, canPlanTopics: canPlanTopics,
                                          showFile: { id in selectFile(id, inspect: false); panel = .preview }) { id, page, time in
                         if model.selectedSourceId != id { model.selectedSourceId = id }
@@ -85,7 +85,6 @@ struct MacSourcesView: View {
                         #endif
                         seconds = time
                     }.id(model.selectedCourseId)
-                    if browsing { footer }
                 }
             }
         }
@@ -101,6 +100,9 @@ struct MacSourcesView: View {
             selection = MacSourceSelection()
             outputs = MacRunOutputs()
             showEstimate = false
+        }
+        .onChange(of: materials?.writesExplanations) { _, enabled in
+            if let enabled, outputs.lesson && outputs.overview { outputs.practice = enabled }
         }
         .onChange(of: files) { _, files in selection.reconcile(files) }
         .onChange(of: materials == nil) { _, loading in
@@ -289,27 +291,21 @@ struct MacSourcesView: View {
         } isTargeted: { dropping = $0 }
     }
 
-    /// The Library's footer: how much is here or picked, and what acts on all of it.
-    private var footer: some View {
+    /// What acts on the whole list.
+    private var listActions: some View {
         let shown = model.filteredSources.filter { $0.selectable && refused[$0.id] == nil }
-        let ticked = shown.filter { selection.checked($0, row: rows[$0.id]) }.count
-        return HStack(spacing: 14) {
-            if ticked > 0 { Text("\(ticked) selected").font(Pad.numbers(13, .medium)).foregroundStyle(Pad.text) }
-            else { Text(plural((filtering ? model.filteredSources : files).filter { $0.state != "deleted" }.count, "file")) }
+        let all = shown.allSatisfy { selection.checked($0, row: rows[$0.id]) }
+        return HStack(spacing: 18) {
+            if needsScan.contains(model.selectedCourseId) { Text("New files to scan").font(Pad.sm).foregroundStyle(Pad.amber700) }
             if !shown.isEmpty {
-                Button(ticked == shown.count ? "Clear selection" : filtering ? "Select these files" : "Select all files") {
-                    selection.set(shown, selected: ticked < shown.count, refused: refused)
+                Button(all ? "Clear selection" : filtering ? "Select these files" : "Select all files") {
+                    selection.set(shown, selected: !all, refused: refused)
                 }.disabled(running)
             }
-            Spacer(minLength: 8)
-            if needsScan.contains(model.selectedCourseId) { Text("New files to scan").foregroundStyle(Pad.amber700) }
             Button { Task { await scanFolder(model.selectedCourseId) } } label: {
                 Label(scanning ? "Scanning…" : "Scan folder", systemImage: "arrow.clockwise")
             }.disabled(scanning || importing || running).help("Look for new and changed files in ~/padSync/Courses/\(code)")
-        }
-        .buttonStyle(PadRowStyle(link: true)).lineLimit(1).font(Pad.sm).foregroundStyle(Pad.slate500)
-        .padding(.horizontal, LibraryGridMetrics.courseInset(width)).frame(height: 48)
-        .overlay(alignment: .top) { Rectangle().fill(Pad.border).frame(height: 1) }
+        }.buttonStyle(PadRowStyle(link: true)).fixedSize()
     }
 
     @ViewBuilder
@@ -360,15 +356,16 @@ struct MacSourcesView: View {
 
     private func processFile(_ item: MacSourcesModel.SourceItem) {
         guard startingFile == nil, item.courseId == model.selectedCourseId else { return }
-        guard outputs.valid else { message = "Choose a Lesson, an Overview or both in Next run."; return }
-        let requested = outputs.request(commentary: materials?.writesExplanations ?? true)
+        guard outputs.valid else { message = "Choose what to update in Next run."; return }
+        guard !outputs.activitiesOnly else { message = "Use Update Activities in Next run to work from a saved Lesson."; return }
+        let requested = outputs.request()
         startingFile = item.id
         Task {
             defer { startingFile = nil }
             do {
                 _ = try await web.materials(["action": "processFiles", "courseId": item.courseId,
                                              "outputs": requested, "files": [item.id: item.fingerprint]])
-                if item.courseId == model.selectedCourseId { outputs = MacRunOutputs() }
+                if item.courseId == model.selectedCourseId { outputs = MacRunOutputs(practice: materials?.writesExplanations ?? true) }
                 model.materialsRevision += 1
             } catch { message = error.localizedDescription }
         }

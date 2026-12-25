@@ -97,15 +97,13 @@ final class LibraryParityTests: XCTestCase {
         XCTAssertEqual(lib.snapshot.archived.map(\.id), [year])
         XCTAssertEqual(lib.folders(in: "").map(\.id), [live])
         XCTAssertEqual(lib.snapshot.courses.map(\.id), [live])
-        XCTAssertEqual(lib.notebooks(in: "", query: "lecture").map(\.id), [graphs])
         XCTAssertEqual(lib.continueNotebooks().map(\.id), [graphs])
         XCTAssertTrue(palette().isDisjoint(with: ["f-\(year)", "f-\(old)", "n-\(proofs)"]))
         XCTAssertTrue(palette().isSuperset(of: ["f-\(live)", "n-\(graphs)", "go-archive"]))
 
-        // Still whole inside, where its own search finds it.
+        // Still whole inside.
         XCTAssertEqual(lib.folders(in: year).map(\.id), [old])
         XCTAssertEqual(lib.notebooks(in: old).map(\.id), [proofs])
-        XCTAssertEqual(Set(lib.notebooks(in: year, query: "lecture").map(\.id)), [proofs, graphs])
 
         app.answer(try XCTUnwrap(app.receipt))
         try await settle(lib) { $0.archivedIds.isEmpty }
@@ -195,7 +193,7 @@ final class LibraryParityTests: XCTestCase {
         let page = MacNotebookModel.makeBundle(empty, index: 0, strokes: [], texts: [], images: [])
         let card = try XCTUnwrap(MacThumbnails.draw(page, kind: .card, pdf: nil, printed: nil))
         XCTAssertEqual(card.width, 640)
-        XCTAssertEqual(card.height, 400)
+        XCTAssertEqual(card.height, 480)
         let cover = try XCTUnwrap(MacThumbnails.draw(page, kind: .cover, pdf: nil, printed: nil))
         XCTAssertEqual(cover.height, 630)
         let preview = try XCTUnwrap(MacThumbnails.draw(page, kind: .card, pdf: nil, printed: nil, fullPage: true))

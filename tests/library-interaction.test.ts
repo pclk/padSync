@@ -16,7 +16,6 @@ vi.mock("@/lib/course-jobs", async (actual) => ({ ...(await actual<typeof import
 vi.mock("@/components/SyncBadge", () => ({ SyncBadge: () => null }));
 vi.mock("@/components/NotebookThumb", () => ({ NotebookThumb: () => null }));
 vi.mock("@/components/ResumeBanner", () => ({ ResumeBanner: () => null, useResumeSession: () => null }));
-vi.mock("@/components/DailySession", () => ({ DailySession: () => null }));
 vi.mock("@/components/LibraryNav", async (actual) => ({ ...(await actual<typeof import("@/components/LibraryNav")>()), LibrarySidebar: () => null, CourseBanner: () => null }));
 
 import Library from "@/components/Library";

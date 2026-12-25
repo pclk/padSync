@@ -137,6 +137,7 @@ browsers. Scenarios with screenshot support write to `SHOTS=<dir>`.
 | `check`, `live`, `ink`, `resume` | Following, saved settings, live positions and strokes, edits after reconnecting |
 | `subagents`, `citations` | Model requests, stops, replies and links to the quoted material |
 | `cards`, `cards-phone`, `cards-phone-deck` | Proposals, grades and deck choices on desktop and phone |
+| `course-refresh` | Offline handwriting and erasures when a Lesson revision removes and then restores a concept |
 | `course-offline`, `capture`, `problem-sheet`, `study-questions`, `handwriting` | Downloaded material, captures, problems, questions and corrections to recognised handwriting |
 
 Live publication has its own check outside the suite. Run the verifier with
