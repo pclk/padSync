@@ -122,7 +122,9 @@ remaining FSRS state. Editing content and grading update separate rows.
 - **Queue.** Show due prompts (most overdue first), then new prompts
   in creation order. Count first answers across decks since local midnight
   (default 20 per day). Skip pending, excluded and suspended cards. Treat
-  cards predating approval status as approved.
+  cards predating approval status as approved. Suspending a card after
+  its first answer still uses a slot for that day. Today, the Cards badge
+  and phone reminders use the same daily allowance as Review.
 - **Browser.** Space or Enter reveals. Keys 1–4 grade Again, Hard, Good or
   Easy. Space also grades Good. Z undoes. Buttons show the next review time.
 - **Settings.** Adjust daily new cards and target recall (default 90%).

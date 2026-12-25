@@ -1,4 +1,4 @@
-import { buildQueue } from "./cards";
+import { buildQueue, countIntroducedToday } from "./cards";
 import { SOLID, blendMastery, dialogueMastery } from "./concept-context";
 import { importance, urgency } from "./priority";
 import { getMeta, setMeta, db } from "./db";
@@ -77,6 +77,7 @@ export function planActivities(input: DailyInputs, now: number, newPerDay = 20):
   // The gap concept of each course, held until the diagnostic is chosen (it mustn't be the same one).
   const gapLists: { course: FolderEntity; code: string; nbs: { id: string }[]; open: { concept: string; open: number; reopened: boolean }[] }[] = [];
   let dueCards = 0;
+  const introduced = countIntroducedToday(input.states.values(), now);
   for (const course of courses) {
     const code = course.data.course!.code;
     const nbs = byId(input.notebooks[course.id] ?? []);
@@ -87,7 +88,7 @@ export function planActivities(input: DailyInputs, now: number, newPerDay = 20):
       followUps.push({ id: `fu:${check.id}`, kind: "follow-up", courseId: course.id, courseCode: code, conceptId: concept, title: `${code} · Check on ${concept}`, reason: `Misconception check due (${Math.max(1, Math.round((now - check.correctedAt) / DAY))} days since corrected)`, estimatedMinutes: 10,
         target: check.notebookId ? { route: `/notebook?id=${check.notebookId}#section-${check.sectionId}`, notebookId: check.notebookId, sectionId: check.sectionId, checkId: check.id } : { route: `/sources?course=${course.id}`, checkId: check.id }, status: "pending" });
     }
-    const { counts } = buildQueue(input.cards.filter((c) => !c.deleted && ids.has(c.notebookId)), input.states, now, newPerDay);
+    const { counts } = buildQueue(input.cards.filter((c) => !c.deleted && ids.has(c.notebookId)), input.states, now, newPerDay, introduced);
     dueCards += counts.due;
     const n = counts.due + counts.fresh;
     if (n) due.push({ id: `cards:${course.id}`, kind: "cards", courseId: course.id, courseCode: code, title: `${code} · Review cards`, reason: `${counts.due} due${counts.fresh ? `, ${counts.fresh} new` : ""}`, estimatedMinutes: Math.min(15, Math.max(3, Math.ceil(n * 0.5))), target: { route: "/cards" }, status: "pending" });

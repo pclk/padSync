@@ -12,7 +12,7 @@
         "ios/Packages/PadModel/Sources/PadModel/Cards.swift",
         "ios/Packages/PadModel/Sources/PadModel/FSRS.swift"
       ],
-      "sha256": "397915675b6eadf9d20602d35f80dade6c51f9b2d036fe8dc9a26df0c5346306"
+      "sha256": "a88f4f11a5988a8ed2a74bbae93db19d352b60938354c2bf66c7a0cf36e9e07e"
     },
     {
       "ts": "src/lib/library.ts",
@@ -30,7 +30,7 @@
     {
       "ts": "src/lib/daily-session.ts",
       "swift": "ios/Packages/PadModel/Sources/PadModel/Today.swift",
-      "sha256": "7cadcdb266b8bdf98605e5d80e0e60780f41dca58c3f8145c9cb0ca2822264d1"
+      "sha256": "47c8607e4675d23594a291411269148d35e7238e016f5c492d935ed5d6b1233a"
     },
     {
       "ts": "src/lib/study-session.ts",

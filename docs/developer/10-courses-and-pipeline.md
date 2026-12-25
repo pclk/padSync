@@ -103,7 +103,10 @@ can block processing. Assisted mode produces a plan to approve in Sources.
 
 For a single run, **Process selected files → Choose files** works like the
 desktop’s direct file action. Choose up to 1,000 synced files, including
-previously processed ones. The choice can override a scheduled week filter.
+previously processed ones. The phone leaves textbooks and supplementary
+files out of both lists. The desktop checks their use again when it prepares
+a selection, since you can change a file’s use without changing its contents.
+The choice can override a scheduled week filter.
 The desktop still checks holds, page ranges, duplicate handling and the
 lecture group. It stops the request if any selected version is missing,
 changed or blocked. Existing course evidence can still inform page writing.

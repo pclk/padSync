@@ -192,7 +192,10 @@ The harness covers these scenarios.
 For a lighter check, `npm run check:native-web` supplies the local Worker
 address and session required by `NativeWebSyncTests`. The Mac must see a
 PencilKit stroke sent through `StrokeCodec`, `SyncEngine` and the socket,
-then see its erasure.
+then see its erasure. The same check uses `tests/fixtures/device-parity.json`
+to compare the native Jobs picker, saved prompts and review counts with the web.
+The desktop browser prepares a selected-file request from the native client,
+which pauses the queue, skips a week and cancels the job before any model runs.
 
 Some things need a physical iPad and are checked by hand: drawing, locking for 30 seconds and
 unlocking; drawing in Airplane Mode and reconnecting; and switching networks while drawing. Every

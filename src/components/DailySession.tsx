@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import { Icon } from "./Icons";
 import { buildDailySession, markActivity, type DailySessionPlan } from "@/lib/daily-session";
+import { useCardsPerDay } from "@/lib/settings";
 
 // Today's study session (FT-040) in the library's one home strip: the next thing to do and roughly
 // how long, with Start; the whole day, each with why, on request. Start opens it (and the chat
@@ -12,7 +13,15 @@ export function DailySession({ onNewCourse }: { onNewCourse?: () => void }) {
   const [plan, setPlan] = useState<DailySessionPlan | null>(null);
   // One line at rest (P-15): the next thing to do; the whole day on request.
   const [open, setOpen] = useState(false);
-  useEffect(() => { void buildDailySession().then(setPlan, () => setPlan(null)); }, []);
+  const [newPerDay] = useCardsPerDay();
+  useEffect(() => {
+    let current = true;
+    void buildDailySession(Date.now(), { newPerDay }).then(
+      (next) => { if (current) setPlan(next); },
+      () => { if (current) setPlan(null); },
+    );
+    return () => { current = false; };
+  }, [newPerDay]);
   if (!plan) return null;
   const left = plan.activities.filter((a) => a.status !== "done" && a.status !== "skipped");
   const next = left.find((a) => a.status === "active") ?? left[0];

@@ -543,6 +543,10 @@ async function preparePipeline(folder: FolderEntity, step: PipelineStep, extra: 
       const rows = selection.rows.filter(r=>Object.hasOwn(direct,r.id));
       if (!ids.length || rows.length !== ids.length || rows.some(r=>!r.fingerprint || direct[r.id] !== r.fingerprint))
         throw new Error("A selected file changed or is no longer available. Check the file list and try again.");
+      // A file can become a textbook or supplementary without a new fingerprint. Check the
+      // phone's selection again here, leaving desktop-only chapter actions available in Sources.
+      if (opts.request && sources.some(s => Object.hasOwn(direct, s.id) && sourceStatus(s.data) === "supplementary"))
+        throw new Error("A selected file is now a textbook or supplementary. Sync and choose the files again.");
       const blocked = rows.find(r=>r.reason);
       if (blocked) throw new Error(blocked.name + " · " + blocked.reason);
     }

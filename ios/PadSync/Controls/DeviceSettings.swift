@@ -272,14 +272,14 @@ struct ChatPrompt: Equatable, Sendable, Identifiable {
         var out: [ChatPrompt] = []
         for r in list {
             guard let id = r["id"]?.string, !seen.contains(id), let text = r["text"]?.string else { continue }
-            seen.insert(id)
             let voice = r["voice"]?.bool == true
             // The retired "Voice message" starter leaves lists saved with it (`retired` in prompts.ts).
             if id == "voice", voice, r["label"]?.string == "Voice message", text.allSatisfy(\.isWhitespace) { continue }
-            let label = r["label"]?.string.flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 } ?? "Prompt"
+            seen.insert(id)
+            let label = r["label"]?.string.flatMap { $0.allSatisfy(\.isWhitespace) ? nil : $0 } ?? "Prompt"
             out.append(ChatPrompt(id: id, label: label, text: text, send: voice || r["send"]?.bool != false, voice: voice,
                                   context: r["context"]?.string.flatMap(Context.init(rawValue:)) ?? .chat,
-                                  icon: r["icon"]?.string ?? "message"))
+                                  icon: r["icon"]?.string.flatMap { icons.contains($0) ? $0 : nil } ?? "message"))
         }
         return Array(out.prefix(maxPrompts))
     }

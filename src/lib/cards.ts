@@ -140,7 +140,8 @@ export async function saveCards(cards: CardEntity[]) {
 /** Live cards, in one notebook or (no id) every notebook, oldest first. */
 export async function liveCards(notebookId?: string): Promise<CardEntity[]> {
   const rows = await rowsOfKind("card", notebookId);
-  return (rows.filter((r) => !r.deleted) as CardEntity[]).sort((a, b) => a.data.createdAt - b.data.createdAt || a.id.localeCompare(b.id));
+  // A batch can share a timestamp. Match both native queues' UTF-16 tie break across locales.
+  return (rows.filter((r) => !r.deleted) as CardEntity[]).sort((a, b) => a.data.createdAt - b.data.createdAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 }
 
 /** The notebooks with at least one live card: index keys only in the web store (no card is read). */
@@ -151,9 +152,14 @@ export async function notebookIdsWithCards(): Promise<Set<string>> {
 
 /** New prompts first answered today, in every notebook (the shared daily allowance). */
 export async function introducedToday(now = Date.now()): Promise<number> {
+  return countIntroducedToday((await rowsOfKind("cardstate")) as CardStateEntity[], now);
+}
+
+/** Use the same allowance when the caller has already read all decks' states. */
+export function countIntroducedToday(states: Iterable<CardStateEntity>, now: number): number {
   const today = dayStart(now);
   let n = 0;
-  for (const s of (await rowsOfKind("cardstate")) as CardStateEntity[]) if (!s.deleted && s.data.reps && s.data.firstAt >= today) n++;
+  for (const s of states) if (!s.deleted && s.data.reps > 0 && s.data.firstAt >= today) n++;
   return n;
 }
 

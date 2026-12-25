@@ -388,14 +388,17 @@ A request can wait for the desktop even after you put the phone away.
 
 Before you start, Jobs shows whether the Mac bridge has been active in the
 last two minutes. For processing, it counts new, changed and failed files
-in the phone’s synced copy. The desktop applies its own week and file filters,
+in the phone’s synced copy. The count and picker both leave out textbooks
+and files marked supplementary. The desktop applies its own week and file filters,
 so the final count can differ for **Process pending files**.
 
 For a specific set, tap **Process selected files → Choose files**. Search by
 name, folder or status. **Pending** shows work still to do. **All files** also
 lets you reprocess a file. **Select all shown** applies to the current search.
 Check **Selected**, tap **Done**, then confirm the file count on the start button.
-If a file has changed or disappeared, sync and choose again.
+If a file changed, disappeared or became supplementary, the run waits for you
+to review the selection. **Remove unavailable selections** keeps your other
+picks. Choose a replacement in **All files** to include the new version.
 
 | In Jobs | What you can do |
 | --- | --- |
