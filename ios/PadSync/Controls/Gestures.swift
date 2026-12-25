@@ -305,10 +305,14 @@ final class HoldRingView: UIView {
 @MainActor
 final class NoteView: PaddedLabel {
     private var hide: Task<Void, Never>?
+    private var undo: (() -> Void)?
+    /// The page locator, which a note goes under rather than over.
+    weak var locator: UIView?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
         insets = UIEdgeInsets(top: 6, left: 14, bottom: 6, right: 14)
+        addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped)))
         font = .systemFont(ofSize: 14, weight: .semibold)
         textColor = .white
         backgroundColor = UIColor(hex: "#0f172a")!.withAlphaComponent(0.85)
@@ -320,16 +324,33 @@ final class NoteView: PaddedLabel {
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
-    /// No text takes away the one showing.
-    func show(_ text: String, seconds: TimeInterval = 0.9) {
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool { bounds.insetBy(dx: -8, dy: -6).contains(point) }
+
+    @objc private func tapped() {
+        undo?()
+        show("")
+    }
+
+    /// No text takes away the one showing. With `undo` the note offers it, and a tap on it takes it.
+    func show(_ text: String, seconds: TimeInterval = 0.9, undo: (() -> Void)? = nil) {
+        self.undo = undo
+        isUserInteractionEnabled = undo != nil
+        accessibilityTraits = undo == nil ? .staticText : .button
+        accessibilityLabel = undo == nil ? nil : "\(text). Undo"
         guard !text.isEmpty else {
             hide?.cancel()
             return UIView.animate(withDuration: 0.2) { self.alpha = 0 }
         }
         self.text = text
+        if undo != nil {
+            let offer = NSMutableAttributedString(string: text + "   ")
+            offer.append(NSAttributedString(string: "Undo", attributes: [.foregroundColor: UIColor(hex: "#b2bcff")!]))
+            attributedText = offer
+        }
         let s = sizeThatFits(CGSize(width: 600, height: 40))
         bounds.size = CGSize(width: s.width, height: 32)
         if let sv = superview { center = CGPoint(x: sv.bounds.midX, y: sv.safeAreaInsets.top + 28) }
+        if let locator, !locator.isHidden, locator.frame.intersects(frame) { center.y = locator.frame.maxY + 8 + bounds.height / 2 }
         alpha = 1
         hide?.cancel()
         hide = Task { [weak self] in

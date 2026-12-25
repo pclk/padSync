@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The Contents popover, from the tool circle's More: where things are in this notebook (an
+/// The Contents panel, from the page locator: where things are in this notebook (an
 /// annotation pack's questions, a book's chapters), the notebooks used last, and the ways to the
 /// library and the cards. Choosing nothing leaves the page exactly where it was.
 struct ContentsSheet: View {
@@ -23,6 +23,8 @@ struct ContentsSheet: View {
     let load: () async -> [NotebookContents.Entry]
     let currentId: ([NotebookContents.Entry]) -> NotebookContents.Entry.ID?
     let recents: () async -> [Recent]
+    /// Folds the notebook's other pages away too, beside this panel.
+    let onQuestionsOnly: (Bool) -> Void
     let onJump: (String) -> Void
     let onOpen: (String) -> Void
     let onLibrary: () -> Void
@@ -121,7 +123,7 @@ struct ContentsSheet: View {
                 }
                 if hasQuestions {
                     Toggle("Questions only", isOn: $questionsOnly)
-                        .onChange(of: questionsOnly) { _, on in UserDefaults.standard.set(on, forKey: questionsKey) }
+                        .onChange(of: questionsOnly) { _, on in onQuestionsOnly(on) }
                 }
                 let here = currentId(shown)
                 let results = shown.filter { matches($0.title) }

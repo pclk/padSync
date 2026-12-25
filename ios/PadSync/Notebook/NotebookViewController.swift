@@ -144,6 +144,8 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
     /// Copied ink (section coordinates, with its box), kept while the app runs, so it can be
     /// pasted into another section or notebook.
     private static var clipboard: (strokes: [PKStroke], images: [JSONValue], box: CGRect)?
+    /// The system clipboard's count when `clipboard` was filled: another since is a newer copy.
+    private static var clipboardCount = 0
     /// While pasting, a tap (finger or Pencil) on the page puts the copied ink there.
     private let pasteTap = UITapGestureRecognizer()
     private let pasteBar = UIButton(configuration: .filled())
@@ -1205,7 +1207,10 @@ extension NotebookViewController {
             close: { [unowned self] in self.onClose() },
             contents: { [unowned self] in self.showContents() },
             syncTrouble: { [unowned self] in self.syncTrouble },
-            pageMenu: { [unowned self] in self.pageMenu() },
+            newPage: { [unowned self] in self.addSectionAfterCurrent() },
+            page: { [unowned self] in self.pageStatus },
+            doPage: { [unowned self] in self.doPage($0) },
+            layersMenu: { [unowned self] in self.layersMenu() },
             sectionSpan: { [unowned self] in self.settings.settings.sectionSpan },
             setSectionSpan: { [unowned self] in self.settings.setSectionSpan($0) },
             switchLassoShape: { [unowned self] in self.switchLassoShape() },
@@ -1323,7 +1328,7 @@ extension NotebookViewController {
         overlay.insertSubview(hoverRing, at: 0)
     }
 
-    /// Why edits aren't saving to the server: shown under More, which says nothing while they are.
+    /// Why edits aren't reaching the server: shown under More, which says nothing while they are.
     private var syncTrouble: String? {
         switch context.sync.status {
         case .offline: "Offline"
@@ -1754,7 +1759,7 @@ extension NotebookViewController {
     /// Copies the selected ink and pictures as they are, to place with a tap and still edit. A
     /// rectangle holding neither copies that part of the page as a picture to place instead
     /// (printed content, text). Either way the system clipboard gets a picture of it, for other
-    /// apps and the page menu's Paste image.
+    /// apps.
     private func copySelection() {
         guard let sel = context.selection, let v = views[sel.sectionId] else { return }
         let strokes = v.canvas.drawing.strokes.filter { sel.keys.contains(StrokeCodec.key($0)) }
@@ -1766,6 +1771,7 @@ extension NotebookViewController {
             return
         }
         Self.clipboard = (strokes, pictures, sel.box)
+        Self.clipboardCount = UIPasteboard.general.changeCount
         clearSelection()
         setPasting(true)
     }
@@ -1873,6 +1879,12 @@ extension NotebookViewController {
         note("Cropped", seconds: 1.2)
     }
 
+    /// Whichever was copied last: ink and pictures from a notebook, or a picture from another app.
+    private func paste() {
+        if UIPasteboard.general.hasImages, Self.clipboard == nil || UIPasteboard.general.changeCount != Self.clipboardCount { return pasteImage() }
+        setPasting(true)
+    }
+
     /// The clipboard's picture, to be placed with a tap like copied ink (`placeImage` in
     /// src/lib/page-images.ts: half its pixel size, so a copied area keeps its size, at most 900 wide).
     private func pasteImage(_ copied: UIImage? = nil) {
@@ -1882,6 +1894,7 @@ extension NotebookViewController {
         let w = max(24, min(900, px.width / 2)), h = w * px.height / max(1, px.width)
         let data: JSONValue = .object(["x": .double(0), "y": .double(0), "w": .double(w.rounded()), "h": .double(h.rounded()), "src": .string(src)])
         Self.clipboard = ([], [data], CGRect(x: 0, y: 0, width: w.rounded(), height: h.rounded()))
+        Self.clipboardCount = UIPasteboard.general.changeCount
         clearSelection()
         setPasting(true)
     }
@@ -2553,6 +2566,10 @@ extension NotebookViewController {
                 let rows = (try? await db.writer.read { try AppDatabase.recentNotebooks($0, limit: 12) }) ?? []
                 return rows.map { ContentsSheet.Recent(id: $0.id, title: $0.title, edited: $0.edited) }
             },
+            onQuestionsOnly: { [weak self] on in
+                guard let self, on != questionsOnly else { return }
+                setQuestionsOnly(on)
+            },
             onJump: { [weak self] id in
                 self?.dismiss(animated: true)
                 self?.jump(toSection: id)
@@ -2792,49 +2809,29 @@ extension NotebookViewController {
         mountAllInRange()
     }
 
-    // MARK: Page menu
+    // MARK: The dial's Page ring
 
-    /// The page's actions, for the dial: a ring there, where `.keepsMenuPresented` ones leave it open.
-    private func pageMenu() -> UIMenu {
+    private var pageStatus: PageStatus {
         let (i, count) = position
-        let page = UIMenu(title: count > 0 ? "Page \(i + 1) of \(count)" : "Page", options: .displayInline, children: [
-            UIAction(title: "Blank page after", image: UIImage(systemName: "plus.rectangle.portrait")) { [weak self] _ in self?.addSectionAfterCurrent() },
-            UIAction(title: "Move up", image: UIImage(systemName: "arrow.up"), attributes: i <= 0 ? [.disabled, .keepsMenuPresented] : .keepsMenuPresented) { [weak self] _ in self?.moveCurrentSection(by: -1) },
-            UIAction(title: "Move down", image: UIImage(systemName: "arrow.down"), attributes: i >= count - 1 ? [.disabled, .keepsMenuPresented] : .keepsMenuPresented) { [weak self] _ in self?.moveCurrentSection(by: 1) },
-        ])
-        let paste = UIAction(title: "Paste copied ink", image: UIImage(systemName: "doc.on.clipboard"),
-                             attributes: Self.clipboard == nil ? .disabled : []) { [weak self] _ in
-            self?.overlay.closeFans()
-            self?.setPasting(true)
-        }
-        let history = UIAction(title: "Page history…", image: UIImage(systemName: "clock.arrow.circlepath")) { [weak self] _ in self?.showPageHistory() }
-        let material = UIAction(title: "Material…", image: UIImage(systemName: "text.book.closed"),
-                                attributes: current?.data["pdf"]?["documentId"]?.string == nil ? .disabled : []) { [weak self] _ in self?.showMaterial() }
-        let questions = UIAction(title: "Questions only", image: UIImage(systemName: "questionmark.square"),
-                                 attributes: current?.data["pdf"]?["documentId"]?.string == nil ? .disabled : [],
-                                 state: questionsOnly ? .on : .off) { [weak self] _ in self.map { $0.setQuestionsOnly(!$0.questionsOnly) } }
-        let paper = UIAction(title: "Paper…", image: UIImage(systemName: "doc.richtext"), attributes: context.readOnly ? .disabled : []) { [weak self] _ in self?.showPaper() }
-        let layers = layersMenu()
-        let delete = UIAction(title: "Delete page…", image: UIImage(systemName: "trash"),
-                              attributes: Sections.canDelete(count: count) ? .destructive : [.destructive, .disabled]) { [weak self] _ in
-            self?.confirmDelete()
-        }
-        let pasteImage = UIAction(title: "Paste image", image: UIImage(systemName: "photo.badge.plus"),
-                                  attributes: UIPasteboard.general.hasImages ? [] : .disabled) { [weak self] _ in
-            self?.overlay.closeFans()
-            self?.pasteImage()
-        }
-        return UIMenu(children: [page, UIMenu(options: .displayInline, children: [paste, pasteImage]), layers, UIMenu(options: .displayInline, children: [material, questions]), paper, history, delete])
+        return PageStatus(title: count > 0 ? "Page \(i + 1) of \(count)" : "Page", canMoveUp: i > 0, canMoveDown: i < count - 1,
+                          canDelete: Sections.canDelete(count: count), hasPDF: current?.data["pdf"]?["documentId"]?.string != nil,
+                          canPaste: Self.clipboard != nil || UIPasteboard.general.hasImages)
     }
 
-    private func confirmDelete() {
-        let alert = UIAlertController(title: "Delete this page?", message: "Its ink is kept, and two-finger tap undoes it.", preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-        alert.addAction(UIAlertAction(title: "Delete page", style: .destructive) { [weak self] _ in
-            self?.overlay.closeFans()
-            if self?.deleteCurrentSection() != nil { self?.note("Page deleted", seconds: 1.5) }
-        })
-        present(alert, animated: true)
+    private func doPage(_ action: PageAction) {
+        switch action {
+        case .paper: showPaper()
+        case .history: showPageHistory()
+        case .material: showMaterial()
+        case .paste: paste()
+        case .moveUp: moveCurrentSection(by: -1)
+        case .moveDown: moveCurrentSection(by: 1)
+        case .delete:
+            // No question first: its ink is kept, and the note's Undo brings the page back.
+            guard let id = deleteCurrentSection() else { return }
+            overlay.note.show("Page deleted", seconds: 5) { [weak self] in self?.restoreSection(id: id) }
+        case .layers: break // its own menu
+        }
     }
 }
 

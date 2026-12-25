@@ -206,13 +206,15 @@ synced device settings (`padsync.rail`, `prompts`, `gestures`, `lasso`, `tool`):
 - **The tool circle**: one circle, at the middle of the left edge unless Settings → Writing docks it
   elsewhere, that grows into a dial (`Dial.swift`). The first ring picks *what*: a tool, Ask AI,
   Dialogue or More. The second ring picks *which*: that tool's colours and sizes, a prompt, or one of
-  More's actions (Library, Page, Redo, Undo). Contents is on the page locator at the top, and joins
-  More only while an exam's clock takes the locator's place.
-  - **Page** grows a third ring with the page's own actions, and the name under the circle says which
-    page they're for. Moving the page leaves the ring open. A window too small for it opens them as a
-    menu. Both come from `pageMenu()` in `NotebookViewController.swift`.
-  - More says when edits aren't reaching the server (Offline, Signed out, Sync error), and nothing
-    while they are.
+  More's actions (Library, Page, New page, Redo, Undo).
+  - More holds only what you want while writing, each in a fixed place, with the everyday ones nearest.
+    Contents is on the page locator at the top, and joins More only while an exam's clock takes the
+    locator's place. More also says when edits aren't reaching the server (Offline, Signed out, Sync
+    error), and nothing while they are.
+  - **Page** opens in More's place, so the dial never grows past two rings: Delete, Paper, Layers,
+    History and the moves, plus Material on a PDF's page and Paste when something was copied. What can't
+    apply isn't there. The name under the circle says which page it's for. Moving the page leaves the
+    ring open, and tapping More goes back.
   - Tap it and the dial stays open to be tapped. Hold or drag and it follows your finger, so a tool
     and its colour are one stroke. Both show the same layout.
   - A quick flick picks from the first ring only, however far it goes. The second ring opens to the
@@ -232,8 +234,9 @@ synced device settings (`padsync.rail`, `prompts`, `gestures`, `lasso`, `tool`):
 - **Apple Pencil**: double tap and squeeze follow Settings → Apple Pencil (previous tool, eraser, or
   the tools: a fan where the Pencil hovers, or the dial when it doesn't). Hover previews the nib. The
   last tool, colour and width are remembered across launches.
-- **Pages**: the dial's Page adds a blank page after the current one, moves pages, and deletes one with
-  confirmation. A two-finger tap undoes deletion. The section's ink stays in the store.
+- **Pages**: the dial adds a blank page after the current one, moves pages, and deletes one at once. The
+  note that says so offers Undo for five seconds, and a two-finger tap undoes it too. The section's ink
+  stays in the store. **Questions only** is in Contents, and folds the notebook's other pages with it.
 - **Any window size**: portrait, landscape, Split View and Stage Manager. When the width changes, the
   zoom refits if the page filled the old width, and the point at the top of the screen stays put.
 - **Text boxes**: the text tool adds a box where you tap, edited with a native text view (Scribble
