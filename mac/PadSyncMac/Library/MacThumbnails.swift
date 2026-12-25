@@ -123,11 +123,15 @@ final class MacThumbnails {
     private var boxes: [String: Box] = [:]
     private var inFlight: [String: (stamp: Int64, callbacks: [(CGImage) -> Void])] = [:]
     private let limiter = RenderLimiter(width: 3)
+    /// Lays out a printed first page no device has opened yet. One at a time, so an open notebook keeps a slot.
+    @ObservationIgnored private let maker: ArtifactMaker?
+    private let making = RenderLimiter(width: 1)
 
     nonisolated static let cardPixelWidth: CGFloat = 640
 
-    init(store: MacStore) {
+    init(store: MacStore, maker: ArtifactMaker? = nil) {
         self.store = store
+        self.maker = maker
     }
 
     /// Core Animation can display the same surface every time a cached page scrolls into view.
@@ -212,9 +216,8 @@ final class MacThumbnails {
             box.cgImage = image
             box.stamp = stamp
         }
-        if let pending, pending.stamp == stamp {
-            for cb in pending.callbacks { cb(image) }
-        }
+        let callbacks = pending.flatMap { $0.stamp == stamp ? $0.callbacks : nil } ?? []
+        for cb in callbacks { cb(image) }
         if !complete && attempt < 6 {
             let nextAttempt = attempt + 1
             Task { [weak self] in
@@ -222,7 +225,8 @@ final class MacThumbnails {
                 guard let self else { return }
                 self.disk.remove(key)
                 if self.inFlight[key] == nil {
-                    self.inFlight[key] = (stamp: stamp, callbacks: [])
+                    // The cards still show the unfinished one: they want the next.
+                    self.inFlight[key] = (stamp: stamp, callbacks: callbacks)
                     self.startQuartzRender(key: key, notebookId: notebookId, stamp: stamp, kind: kind, attempt: nextAttempt)
                 }
             }
@@ -230,13 +234,8 @@ final class MacThumbnails {
     }
 
     private func startQuartzRender(key: String, notebookId: String, stamp: Int64, kind: Kind, attempt: Int) {
-        let database = store.database
-        let store = store
-        let limiter = limiter
         Task { [weak self] in
-            let rendered = await limiter.run {
-                await Self.renderFresh(notebookId: notebookId, stamp: stamp, kind: kind, database: database, store: store)
-            }
+            let rendered = await self?.rendered(notebookId, stamp: stamp, kind: kind)
             guard let self else { return }
             if let rendered {
                 self.disk.store(CacheEntry(image: rendered.image, stamp: stamp, complete: rendered.complete), key: key)
@@ -250,12 +249,28 @@ final class MacThumbnails {
 
     /// Section previews share the render limit, but never replace first-page thumbnails.
     func preview(_ id: String, index: Int) async -> Rendered? {
-        let store = store
-        let database = store.database
-        return await limiter.run {
-            guard !Task.isCancelled else { return nil }
-            return await Self.renderFresh(notebookId: id, stamp: 0, kind: .card, database: database, store: store, section: index)
+        await rendered(id, stamp: 0, kind: .card, section: index)
+    }
+
+    /// Draws a page. A printed one needs its layout first: the Worker's, or one made here when the page was never
+    /// opened anywhere. That can take a second or two, so it waits outside the render limit.
+    private func rendered(_ id: String, stamp: Int64, kind: Kind, section: Int? = nil) async -> Rendered? {
+        let store = store, limiter = limiter
+        func draw() async -> Rendered? {
+            await limiter.run {
+                guard !Task.isCancelled else { return nil }
+                return await Self.renderFresh(notebookId: id, stamp: stamp, kind: kind, database: store.database, store: store, section: section)
+            }
         }
+        let first = await draw()
+        guard let page = first?.unprinted else { return first }
+        let maker = maker
+        let laidOut = await making.run { () -> Bool in
+            guard !Task.isCancelled else { return false }
+            if let maker { return await store.produceArtifactIfMissing(for: page, index: section ?? 0, using: maker) != nil }
+            return await store.artifact(for: page, index: section ?? 0) != nil
+        }
+        return laidOut ? await draw() : first
     }
 
     /// Drops every preview (a sign-out, a reset).
@@ -270,11 +285,15 @@ final class MacThumbnails {
     struct Rendered: @unchecked Sendable {
         let image: CGImage
         let complete: Bool
+        /// The printed page this shows as bare paper, because its layout isn't on this Mac yet.
+        var unprinted: Entity?
     }
 
     nonisolated static let cacheFolder: URL = {
         let base = (try? FileManager.default.url(for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: true)) ?? FileManager.default.temporaryDirectory
-        let dir = base.appendingPathComponent("padSync/thumbs", isDirectory: true)
+        // The first folder also kept bare paper for printed pages that had no layout yet, as if they were finished.
+        try? FileManager.default.removeItem(at: base.appendingPathComponent("padSync/thumbs", isDirectory: true))
+        let dir = base.appendingPathComponent("padSync/thumbs-2", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
     }()
@@ -339,18 +358,14 @@ final class MacThumbnails {
             if pdf == nil { complete = false }
         }
         var printed: SendablePDFDoc?
+        var unprinted: Entity?
         if bundle.pdfRef == nil, let rev = bundle.layoutRevision {
-            // Only the explicitly selected page can fetch a missing print layout.
-            let art = if section != nil {
-                await store.artifact(for: bundle.entity, index: bundle.index)
-            } else {
-                LayoutArtifacts.cached(rev)
-            }
-            if let art {
+            if let art = LayoutArtifacts.cached(rev) {
                 printed = CGPDFDocument(art.pdf as CFURL).map(SendablePDFDoc.init)
                 bundle.height = max(bundle.height, ceil(art.geometry.contentHeight + 80))
-            }
-            if section != nil && printed == nil { complete = false }
+            } else { unprinted = bundle.entity }
+            // Never kept as finished: the card would show an empty page from then on.
+            if printed == nil { complete = false }
         }
         guard !Task.isCancelled else { return nil }
         let image: CGImage? = await Task.detached(priority: .utility) { [bundle] in
@@ -367,7 +382,7 @@ final class MacThumbnails {
                 try? jpeg.write(to: cached, options: .atomic)
             }
         }
-        return Rendered(image: image, complete: complete)
+        return Rendered(image: image, complete: complete, unprinted: unprinted)
     }
 
     /// The notebook's first live page with its own strokes, text boxes and images only.

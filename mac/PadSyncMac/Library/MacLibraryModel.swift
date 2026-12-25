@@ -29,6 +29,9 @@ final class MacLibraryModel {
         var notebookMap: [String: LibraryNotebook] = [:]
         var foldersByParent: [String: [LibraryFolder]] = [:]
         var notebooksByFolder: [String: [LibraryNotebook]] = [:]
+        /// The Overviews and Lessons the course pipeline published, and the teaching week of each notebook in a course.
+        var weekPages: [String: MacWeekPage] = [:]
+        var weeks: [String: Int] = [:]
         var books: [LibraryNotebook] = []
         /// The courses in use: archived ones are left out.
         var courses: [LibraryFolder] = []
@@ -220,6 +223,7 @@ final class MacLibraryModel {
                 continue
             }
             s.notebooks.append(notebook)
+            s.weekPages[notebook.id] = data["doc"]?.string.flatMap(MacWeekPage.init(doc:))
             let st = statsByNb[notebook.id]
             if let newest = st?.newest, let wall = HLC.decode(newest)?.0 {
                 s.edited[notebook.id] = wall
@@ -254,6 +258,10 @@ final class MacLibraryModel {
             } else {
                 let p = Library.folderOf(nb.folderId, folders: fmap)
                 if !s.archivedIds.contains(p) { nonBooks.append(nb) }
+                if fmap[p]?.courseCode != nil {
+                    // A notebook of your own belongs to the week its title names.
+                    s.weeks[nb.id] = s.weekPages[nb.id].map { $0.week > 0 ? $0.week : nil } ?? MacTeachingWeek.fileWeek(nb.title, lectures: false)
+                }
                 nByFolder[p, default: []].append(nb)
             }
         }

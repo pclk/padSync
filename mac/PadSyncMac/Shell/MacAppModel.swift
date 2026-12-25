@@ -288,7 +288,7 @@ final class MacAppModel {
         self.settings = MacSettingsModel(store: store)
         self.sources = MacSourcesModel(database: store.database)
         self.today = MacTodayModel(database: store.database, sync: store.sync)
-        self.thumbs = MacThumbnails(store: store)
+        self.thumbs = MacThumbnails(store: store, maker: webController.artifacts)
 
         webController.onCourseJobs = { [weak self] in self?.sources.updateJobs($0) }
         sources.onFilesChanged = { [weak store] in store?.courseFilesChanged() }

@@ -18,11 +18,12 @@ enum LibraryGridMetrics {
 
     static func courseColumns(_ inner: CGFloat) -> Int { min(3, max(1, Int((inner + 23) / (284 + 23)))) }
 
-    /// How the gallery lays out its courses, folders and notebooks, for the arrow keys.
-    static func sections(width: CGFloat, counts: [Int], inset: CGFloat, inFolder: Bool) -> [(count: Int, columns: Int)] {
-        [(counts[0], courseColumns(min(maxWidth, max(200, width - inset * 2)))),
-         (counts[1], columns(width: width, count: max(3, counts[1]))),
-         (counts[2], columns(width: width, count: counts[2], inFolder: inFolder))]
+    /// How the gallery lays out its courses, folders and groups of notebooks, for the arrow keys. The fullest group
+    /// sets the columns of them all, so a course's weeks line up.
+    static func sections(width: CGFloat, courses: Int, folders: Int, notebooks: [Int], inset: CGFloat, inFolder: Bool) -> [(count: Int, columns: Int)] {
+        let across = columns(width: width, count: notebooks.max() ?? 0, inFolder: inFolder)
+        return [(courses, courseColumns(min(maxWidth, max(200, width - inset * 2)))),
+                (folders, columns(width: width, count: max(3, folders)))] + notebooks.map { ($0, across) }
     }
 
     enum Arrow { case left, right, up, down }
@@ -63,6 +64,42 @@ enum LibraryGridMetrics {
     static func daysRemaining(deletedAt: Int64, now: Int64) -> Int {
         let day: Int64 = 86_400_000
         return max(0, 30 - Int(max(0, now - deletedAt) / day))
+    }
+}
+
+/// A course's notebooks under one heading: a teaching week's, or the ones that belong to none.
+struct LibraryWeek: Equatable, Identifiable {
+    /// The week's number. Nil for the other notebooks.
+    let number: Int?
+    /// What the week is about, from the titles the pipeline gave its pages.
+    var topic = ""
+    var notebooks: [LibraryNotebook] = []
+
+    var id: String { number.map { "week-\($0)" } ?? "notebooks" }
+    var label: String { number.map { "Week \($0)" } ?? "Other notebooks" }
+
+    /// How a course lists its notebooks (its Sort by menu), beside the Library's own orders.
+    static let sort = "week"
+
+    /// The latest week first. In a week, its Overview, its Lesson, then your own notebooks in the order given.
+    /// Empty when no notebook has a week: there is nothing to separate.
+    static func groups(_ notebooks: [LibraryNotebook], weeks: [String: Int], pages: [String: MacWeekPage]) -> [Self] {
+        var byWeek: [Int: Self] = [:]
+        var others = Self(number: nil)
+        for nb in notebooks {
+            guard let n = weeks[nb.id] else { others.notebooks.append(nb); continue }
+            byWeek[n, default: Self(number: n)].notebooks.append(nb)
+        }
+        guard !byWeek.isEmpty else { return [] }
+        func rank(_ nb: LibraryNotebook) -> Int { pages[nb.id].flatMap { MacWeekPage.Kind.allCases.firstIndex(of: $0.kind) } ?? .max }
+        let weeks = byWeek.values.sorted { ($0.number ?? 0) > ($1.number ?? 0) }.map { week in
+            var week = week
+            // By place as well, which keeps the order given between equals.
+            week.notebooks = week.notebooks.enumerated().sorted { (rank($0.element), $0.offset) < (rank($1.element), $1.offset) }.map(\.element)
+            week.topic = week.notebooks.lazy.compactMap { pages[$0.id]?.topic(in: $0.title) }.first { !$0.isEmpty } ?? ""
+            return week
+        }
+        return weeks + (others.notebooks.isEmpty ? [] : [others])
     }
 }
 

@@ -54,7 +54,7 @@ notifications, menus and Handoff outside notebooks. Live ink works before
 | `PadSyncMac/Data/` | `MacAccount` (Keychain PKCE `Session-Token` + WebKit cookie fallback), `MacStore` (GRDB `AppDatabase`, `SyncEngine`, `SyncSocket`, live `ink`/`view` frames, native pending-card badge). |
 | `PadSyncMac/Shell/` | `MacAppModel` (routing and history) and `MacShellView` (sidebar and adaptive content). |
 | `PadSyncMac/Palette/` | ⌘K. `PaletteCatalog` makes the rows, `PaletteMatcher` scores them, `PaletteSearch` and `PaletteLookup` find pages, cards, chats and help, `PaletteActions` changes things, `PalettePlan` asks the AI for steps, `PaletteRoutine` keeps routines and `GlobalPalette` opens it over other apps. |
-| `PadSyncMac/Library/` | `MacLibraryModel` and `MacLibraryView` (Library, Books, Recently Deleted, native PDFKit/EPUB import), drawn to match `src/components/Library.tsx` and `Bookshelf.tsx`: page previews (`MacThumbnails`, Quartz, cached per edit in `~/Library/Caches/padSync/thumbs`), Courses/Folders/Notebooks groups, selection with its action bar, Move/Cut/Paste/Group, drag onto folders, delete with Undo (`MacLibraryActions`), and the dialogs in `LibraryDialogs`. |
+| `PadSyncMac/Library/` | `MacLibraryModel` and `MacLibraryView` (Library, Books, Recently Deleted, native PDFKit/EPUB import), drawn to match `src/components/Library.tsx` and `Bookshelf.tsx`: page previews (`MacThumbnails`, Quartz, cached per edit in `~/Library/Caches/padSync/thumbs-2`), Courses/Folders/Notebooks groups, selection with its action bar, Move/Cut/Paste/Group, drag onto folders, delete with Undo (`MacLibraryActions`), and the dialogs in `LibraryDialogs`. |
 | `PadSyncMac/Design/` | `PadTheme`: the web's palette (`src/globals.css`, light and dark) and its cards, buttons, fields, segmented controls and dialogs in SwiftUI. Native screens use these, not system defaults, so they look like their web pages. |
 | `PadSyncMac/Render/MacPaper.swift` | Every paper pattern, colour, line weight and size of `src/lib/paper.ts` (as `ios/PadSync/Notebook/Paper.swift`), for the New notebook dialog, previews and `QuartzRenderer.drawPaper`. |
 | `PadSyncMac/Today/` | `MacTodayModel`: Today's study session and the "Continue where you were" banner, planned with PadModel `Today` as the iPad does. |
@@ -209,6 +209,8 @@ device's work. See `mac/PadSyncMacTests/NotebookEditingTests.swift`.
 - **Library** keeps top-level notebooks in the grid. **Continue** shows shortcuts into
   other folders, skipping pinned notebooks. **All recent** includes the whole library.
   Blank notebooks use a title cover until content arrives. A cover you choose stays in place.
+  Other cards show the top of the first page. If no device has laid out a printed page yet, the Mac does it for
+  the card (`MacThumbnails`), and a preview still missing its page is never kept as finished.
 - **Selecting** follows Finder in Gallery, List, Preview and search: a click selects, a double-click or
   Return opens, ⌘-click adds or removes one and ⇧-click takes a range. An item's ⋯ and a right-click show
   the same menu. It acts on the whole selection when the item is part of it. The selection's actions, Undo and a
@@ -217,11 +219,17 @@ device's work. See `mac/PadSyncMacTests/NotebookEditingTests.swift`.
 - **Archive** a folder by right-clicking it in the Library or the sidebar. Select several to archive a
   semester at once. `LibraryArchive.swift` lists them with **Unarchive**.
 - **Courses** open on **Overview**, with the course notebooks and the usual Library sidebar.
-  Switch to **Sources**, **AI activity**, **Review** or **Study** above the course title.
+  Notebooks are grouped by teaching week, the latest first, in Gallery, List and Preview
+  (`LibraryWeek`). The week comes from the notebook's `doc`, or from a title that names one week.
+  Notebooks without a week follow under **Other notebooks**. **By week** in the sort menu is the
+  courses' own setting, so choosing another order there leaves the rest of the Library alone.
+  Switch to **Sources**, **AI activity** or **Study** above the course title.
   The path, tabs and title stay in place as you switch: both screens use `LibraryBar` and
   `CourseHeader` (`CourseHeader.swift`). Only the buttons on the right change.
-  **Tools** opens Topics, the inspector, the run log and settings. Choose **All weeks**
-  to browse teaching weeks. Right-click a course in the sidebar to open **Sources**
+  The gear opens the course settings. **Study** has Topics. The **⋯** in **AI activity** opens the
+  inspector and the run log. A proposed change to pages you already have adds a count to **Sources**,
+  where **Preview changes** opens it. Without one there is nothing to review and no tab for it.
+  Choose **All weeks** to browse teaching weeks. Right-click a course in the sidebar to open **Sources**
   directly. ⌘K → **Sources** returns to the last
   course. The amber number beside a course counts its new, changed and failed files
   (`MacSourcesModel.pendingFiles`). A spinner replaces it while a job runs.

@@ -13,6 +13,8 @@ struct MacLibraryView: View {
 
     @State private var query = ""
     @AppStorage("padsync.library.sort") private var sortRaw = LibrarySort.recent.rawValue
+    /// A course's own order: by week, until you choose one of the Library's.
+    @AppStorage("padsync.library.courseSort") private var courseSort = LibraryWeek.sort
     @AppStorage("padsync.library.view") private var defaultView = "grid"
     @State private var recentOnly = false
     @State private var previewExpanded = false
@@ -68,7 +70,7 @@ struct MacLibraryView: View {
     /// The open course, on its Overview.
     private var course: LibraryFolder? { searching ? nil : model.snapshot.folderMap[current].flatMap { $0.courseCode == nil ? nil : $0 } }
     private var inset: CGFloat { course == nil ? 32 : LibraryGridMetrics.courseInset(width) }
-    private var sort: LibrarySort { LibrarySort(rawValue: sortRaw) ?? .recent }
+    private var sort: LibrarySort { LibrarySort(rawValue: course == nil ? sortRaw : courseSort) ?? .recent }
     private var searching: Bool { !query.trimmingCharacters(in: .whitespaces).isEmpty }
     private var place: Place { Place(folder: current, recent: recentOnly, query: query) }
     private var now: Int64 { Int64(Date.now.timeIntervalSince1970 * 1000) }
@@ -128,7 +130,11 @@ struct MacLibraryView: View {
         let notebooks = isRecent ? model.continueNotebooks(limit: model.snapshot.nonShelfCount)
             : model.notebooks(in: current, query: query.trimmingCharacters(in: .whitespaces), sort: sort)
         let created = !searching && view == "grid" && !current.isEmpty ? notebooks.first { $0.id == createdID } : nil
-        let order = courses.map(\.id) + plain.map(\.id) + notebooks.filter { $0.id != created?.id }.map(\.id)
+        let listed = notebooks.filter { $0.id != created?.id }
+        let weeks = course != nil && courseSort == LibraryWeek.sort
+            ? LibraryWeek.groups(listed, weeks: model.snapshot.weeks, pages: model.snapshot.weekPages) : []
+        let shown = weeks.isEmpty ? listed : weeks.flatMap(\.notebooks)
+        let order = courses.map(\.id) + plain.map(\.id) + shown.map(\.id)
         let nothingAtAll = model.snapshot.loaded && model.snapshot.nonShelfCount == 0 && model.snapshot.folders.isEmpty
         let home = current.isEmpty && !searching && !isRecent
         let showEmpty = !model.snapshot.loaded || nothingAtAll || (order.isEmpty && created == nil && !(home && model.snapshot.nonShelfCount > 0))
@@ -163,12 +169,13 @@ struct MacLibraryView: View {
             )
         }
         let currentNow = now
-        let notebookItems = notebooks.filter { $0.id != created?.id }.map { nb in
+        let notebookItems = shown.map { nb in
             let edited = Library.edited(model.snapshot.edited[nb.id] ?? nb.createdAt, now: currentNow).text
             let metaText = "\(plural(model.snapshot.pages[nb.id] ?? 0, "page")) · \(edited)"
             return LibraryGridSnapshot.NotebookItem(
                 id: nb.id,
                 title: nb.title,
+                name: weeks.isEmpty ? nb.title : nameInWeek(nb),
                 meta: metaText,
                 location: searching ? model.location(.notebook(nb)) : nil,
                 stamp: stamp(nb),
@@ -183,6 +190,9 @@ struct MacLibraryView: View {
             courses: courseItems,
             plainFolders: plainItems,
             notebooks: notebookItems,
+            groups: weeks.isEmpty
+                ? [.init(key: "notebooks", label: created != nil ? "Other notebooks" : "Notebooks", topic: "", count: shown.count)]
+                : weeks.map { .init(key: $0.id, label: $0.label, topic: $0.topic, count: $0.notebooks.count) },
             order: order,
             isListView: view == "list",
             searching: searching,
@@ -197,8 +207,7 @@ struct MacLibraryView: View {
             dropTarget: dropTarget,
             bottomPadding: 40,
             folderID: current,
-            isPlainFolder: isPlainFolder,
-            hasNewNotebook: created != nil
+            isPlainFolder: isPlainFolder
         )
 
         let callbacks = LibraryGridCallbacks(
@@ -240,7 +249,6 @@ struct MacLibraryView: View {
             if !nothingAtAll && !searching && course == nil && (!home || view == "list") { sectionTitle(order: order) }
             if home && !nothingAtAll && view == "grid" { highlights(order: order) }
             if let created { newNotebookSummary(created) }
-            else if !current.isEmpty { banners }
         }
         .padding(.top, course == nil ? 14 : 0)
         .frame(maxWidth: LibraryGridMetrics.maxWidth, alignment: .leading)
@@ -280,7 +288,7 @@ struct MacLibraryView: View {
         return VStack(spacing: 0) {
             navigationBar(first: order.first)
             if let course {
-                CourseHeader(app: app, course: course, width: width) { sortMenu }.padding(.horizontal, inset)
+                CourseHeader(app: app, course: course) { sortMenu }.padding(.horizontal, inset)
                 CoursePracticeMenu(course: course.id, database: app.store.database, sync: app.store.sync)
                     .padding(.horizontal, inset)
             }
@@ -301,7 +309,7 @@ struct MacLibraryView: View {
             importRow.padding(.horizontal, inset)
             Group {
                 if inPreview && !showEmpty {
-                    browser(notebooks: notebooks, folders: courses + plain, order: order)
+                    browser(notebooks: shown, weeks: weeks, folders: courses + plain, order: order)
                 } else {
                     MacLibraryScrollView(
                         snapshot: gridSnap, thumbs: app.thumbs, callbacks: callbacks, reveal: reveal, headerView: headerView,
@@ -314,8 +322,10 @@ struct MacLibraryView: View {
             .focused($gridFocused)
             .focusEffectDisabled()
             .onKeyPress(phases: .down) { press in
-                handleKey(press, order: order, sections: [courses.count, plain.count, order.count - folders.count],
-                          preview: inPreview ? notebooks.first?.id : nil)
+                handleKey(press, order: order, preview: inPreview ? shown.first?.id : nil,
+                          sections: LibraryGridMetrics.sections(width: width, courses: courses.count, folders: plain.count,
+                                                                notebooks: weeks.isEmpty ? [shown.count] : weeks.map(\.notebooks.count),
+                                                                inset: inset, inFolder: isPlainFolder))
             }
             // The Edit menu's items, which take their keys before a key press gets here.
             .onCommand(#selector(NSText.selectAll(_:)), perform: order.isEmpty ? nil : { selected = Set(order) })
@@ -390,10 +400,19 @@ struct MacLibraryView: View {
     }
 
     private var sortMenu: some View {
-        PadSelect(selection: $sortRaw, options: [
-            (LibrarySort.recent.rawValue, "Recently edited"), (LibrarySort.newest.rawValue, "Newest first"),
-            (LibrarySort.oldest.rawValue, "Oldest first"), (LibrarySort.title.rawValue, "Title A–Z")
-        ], small: true).help("Sort by")
+        PadSelect(selection: course == nil ? $sortRaw : $courseSort,
+                  options: (course == nil ? [] : [(LibraryWeek.sort, "By week")]) + sortOptions, small: true).help("Sort by")
+    }
+
+    private var sortOptions: [(String, String)] {
+        [(LibrarySort.recent.rawValue, "Recently edited"), (LibrarySort.newest.rawValue, "Newest first"),
+         (LibrarySort.oldest.rawValue, "Oldest first"), (LibrarySort.title.rawValue, "Title A–Z")]
+    }
+
+    /// Under its week's heading an Overview or Lesson needs only that name. Your own titles stay as you wrote them.
+    private func nameInWeek(_ nb: LibraryNotebook) -> String {
+        guard model.snapshot.weeks[nb.id] != nil, let page = model.snapshot.weekPages[nb.id], page.topic(in: nb.title) != nil else { return nb.title }
+        return page.kind.label
     }
 
     private func sectionTitle(order: [String]) -> some View {
@@ -431,18 +450,7 @@ struct MacLibraryView: View {
         }
     }
 
-    // MARK: Banners
-
-    @ViewBuilder
-    private var banners: some View {
-        let path = current.isEmpty ? [] : model.breadcrumb(for: current)
-        if let course = path.last(where: { $0.courseCode != nil }) {
-            CourseBanner(course: course, inside: course.id != path.last?.id,
-                         sources: app.sources.sourcesByCourse[course.id] ?? (app.sources.courses.isEmpty ? nil : []),
-                         job: app.sources.runningJob(courseId: course.id)) { app.openSources(courseId: course.id) }
-                .padding(.bottom, 16)
-        }
-    }
+    // MARK: Imports
 
     @ViewBuilder
     private var importRow: some View {
@@ -576,7 +584,7 @@ struct MacLibraryView: View {
 
     // MARK: - Keys (the web's: arrows, Space, Enter, F2, Delete, ⌘↑, ⌘↓, Esc; ⌘A, ⌘X and ⌘V come from the Edit menu)
 
-    private func handleKey(_ press: KeyPress, order: [String], sections: [Int], preview: String?) -> KeyPress.Result {
+    private func handleKey(_ press: KeyPress, order: [String], preview: String?, sections: [(count: Int, columns: Int)]) -> KeyPress.Result {
         let cmd = press.modifiers.contains(.command)
         let sel = order.filter(selected.contains)
         /// Where the keyboard is.
@@ -616,8 +624,7 @@ struct MacLibraryView: View {
             guard !order.isEmpty, !cmd else { return .ignored }
             let from = at.flatMap { order.firstIndex(of: $0) }
             let step: LibraryGridMetrics.Arrow = press.key == .leftArrow ? .left : press.key == .rightArrow ? .right : press.key == .upArrow ? .up : .down
-            let grid = view == "list" || inPreview ? [(order.count, 1)]
-                : LibraryGridMetrics.sections(width: width, counts: sections, inset: inset, inFolder: isPlainFolder)
+            let grid = view == "list" || inPreview ? [(order.count, 1)] : sections
             let id = order[from.map { LibraryGridMetrics.step(from: $0, step, in: grid) } ?? 0]
             if press.modifiers.contains(.shift), let from {
                 if anchor.map(order.contains) != true { anchor = order[from] }
@@ -941,8 +948,7 @@ private extension MacLibraryView {
     }
 
     @ViewBuilder var sortMenuItems: some View {
-        ForEach([("recent", "Recently edited"), ("newest", "Newest first"),
-                 ("oldest", "Oldest first"), ("title", "Title A–Z")], id: \.0) { value, label in
+        ForEach(sortOptions, id: \.0) { value, label in
             Button { sortRaw = value } label: {
                 HStack {
                     Text(label)
@@ -991,7 +997,7 @@ private extension MacLibraryView {
 // MARK: - Preview and scoped search
 
 private extension MacLibraryView {
-    func browser(notebooks: [LibraryNotebook], folders: [LibraryFolder], order: [String]) -> some View {
+    func browser(notebooks: [LibraryNotebook], weeks: [LibraryWeek], folders: [LibraryFolder], order: [String]) -> some View {
         let ids = order.filter(selected.contains)
         let focus = LibraryPersonalization.previewID(order: notebooks.map(\.id), selection: selected, anchor: anchor)
         let folder = ids.count == 1 ? model.snapshot.folderMap[ids[0]] : nil
@@ -1034,6 +1040,11 @@ private extension MacLibraryView {
                                         browserLabel("Elsewhere in Library · \(split.elsewhere.count)")
                                         notebookRows(split.elsewhere, focus: focus, order: order)
                                     }
+                                } else if !weeks.isEmpty {
+                                    ForEach(weeks) { week in
+                                        browserLabel([week.label, week.topic].filter { !$0.isEmpty }.joined(separator: " · ")).lineLimit(1)
+                                        notebookRows(week.notebooks, focus: folder == nil ? focus : nil, order: order, inWeek: true)
+                                    }
                                 } else {
                                     if !notebooks.isEmpty { browserLabel("Notebooks") }
                                     notebookRows(notebooks, focus: folder == nil ? focus : nil, order: order)
@@ -1042,13 +1053,6 @@ private extension MacLibraryView {
                         }
                         .onChange(of: reveal?.step) { _, _ in if let reveal { proxy.scrollTo(reveal.id) } }
                         .onChange(of: query) { _, _ in if let first = notebooks.first { proxy.scrollTo(first.id, anchor: .top) } }
-                    }
-                    if !searching, let course = model.breadcrumb(for: current).last(where: { $0.courseCode != nil }) {
-                        Divider()
-                        Button { app.openSources(courseId: course.id) } label: {
-                            Label("Course sources", systemImage: "doc.on.doc").frame(maxWidth: .infinity, alignment: .leading)
-                            Image(systemName: "chevron.right")
-                        }.buttonStyle(.plain).padding(.horizontal, 10).padding(.bottom, 14)
                     }
                 }.padding(.top, course == nil ? 16 : 0).frame(width: min(328, max(214, width * 0.29)))
             }
@@ -1117,11 +1121,11 @@ private extension MacLibraryView {
         .opacity(cut?.contains(f.id) == true ? 0.45 : 1)
     }
 
-    func notebookRows(_ books: [LibraryNotebook], focus: String?, order: [String]) -> some View {
+    func notebookRows(_ books: [LibraryNotebook], focus: String?, order: [String], inWeek: Bool = false) -> some View {
         ForEach(books) { book in
             let id = book.id
             let detail = plural(model.snapshot.pages[id] ?? 0, "page")
-            LibraryBrowserRow(title: book.title, subtitle: searching || recentOnly ? "\(subject(book)) · \(detail)" : detail,
+            LibraryBrowserRow(title: inWeek ? nameInWeek(book) : book.title, subtitle: searching || recentOnly ? "\(subject(book)) · \(detail)" : detail,
                               active: selected.count > 1 ? selected.contains(id) : focus == id, check: check(id, order)) {
                 Group {
                     if let style = model.presentation.cover(for: id, blank: model.snapshot.blankNotebooks.contains(id)) {
