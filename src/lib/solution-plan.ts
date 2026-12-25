@@ -1,5 +1,6 @@
 import { askForJson, readJob, type Fetch, type Submit } from "./ask-job";
 import type { BundleFile } from "./context";
+import { PRACTICE_TAG } from "./study-file";
 import type { SectionEntity } from "./types";
 
 // A problem's hidden solution plan (docs/developer/11-studying.md, "Coaching a problem"). When a
@@ -76,9 +77,9 @@ export function contentHash(text: string): string {
 
 export const planHash = (section: Pick<SectionEntity, "data">) => contentHash(`${problemText(section)}\n---\n${section.data.solution ?? ""}`);
 
-/** Problems worth planning: a problem page with a concept and some text. */
+/** Problems worth planning: a problem page with a concept and some text. Practice from your conversations comes with its solution, and opening it asks the Mac for nothing. */
 export function wantsPlan(section: Pick<SectionEntity, "data">, conceptId: string | null): conceptId is string {
-  return section.data.kind === "problem" && !!conceptId && problemText(section).trim().length > 0;
+  return section.data.kind === "problem" && !!conceptId && !section.data.tags?.includes(PRACTICE_TAG) && problemText(section).trim().length > 0;
 }
 
 // ── This device's cache ─────────────────────────────────────────────────────────────────────

@@ -751,6 +751,12 @@ describe("course jobs", () => {
     const book = file("Linear algebra.pdf", { textbook: "f-Linear algebra.pdf" });
     await putEntities([slides, sheet, book]);
     expect(pendingFiles(await courseSources(course.id))).toEqual({ count: 1, reasons: ["1 new"] });
+    // Both versions still match, but the desktop has since recognized one as a textbook.
+    const direct = { [slides.id]: slides.data.fingerprint, [book.id]: book.data.fingerprint };
+    await expect(startPipeline(save, "process", { only: Object.keys(direct) }, {
+      direct, request: { id: "phone", courseId: course.id, kind: "pipeline", target: "browser" },
+    })).rejects.toThrow("textbook or supplementary");
+    expect(inFlight()).toEqual([]);
     await nativeSources({ courseId: course.id, op: "use", use: "supplementary", file: sheet.id });
 
     const sent = () => posted.at(-1)!.pipeline as { only?: string[]; sources: { id: string; state: string; processed?: string }[] };
@@ -835,6 +841,33 @@ describe("course jobs", () => {
     expect(course.data.course?.applied).toEqual([id]);
     expect(await db.events.where("notebookId").equals(a.id).filter((e) => e.type === "pipeline_apply").count()).toBe(1);
     expect(stored(courseKeys(a.id).deferred)).toEqual([3]);
+  });
+
+  it("keeps a finished run for review if picture transfer fails before publication", async () => {
+    const { nativeSources } = await import("@/lib/mac-sources");
+    const { pendingReviews } = await import("@/lib/course-jobs");
+    const folder = await makeCourse("CS1231S");
+    const courseId = folder.id;
+    const jobId = await startPipeline(folder, "pages");
+    const picture = "c".repeat(32);
+    const page = { doc: "CS1231S/w01/reference", week: 1, kind: "reference" as const, title: "Logic", solutions: {},
+      html: `<section data-concept="C1"><h2>Logic</h2><p>Proofs</p><img src="#picture-${picture}" alt="Diagram"></section>` };
+    finish(jobId, { ...proposal([]), proposal: undefined, step: "pages", pages: [page] });
+    const api = fetch;
+    let online = false;
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => url.includes("/pictures?")
+      ? online ? Response.json({ pictures: { [picture]: { mime: "image/png", data: "QUJD" } } }) : new Response("", { status: 503 })
+      : api(url, init));
+    await pollCourseJobs();
+    expect(inFlight()).toEqual([]);
+    expect(await pendingReviews(courseId)).toMatchObject([{ jobId, result: { pages: [page] } }]);
+    expect(await courseNotebooks(courseId)).toHaveLength(0);
+    online = true;
+    const { signature } = await nativeSources({ courseId, op: "reviewPlan", jobId }) as { signature: string };
+    await nativeSources({ courseId, op: "apply", jobId, signature });
+    expect(await courseNotebooks(courseId)).toHaveLength(1);
+    expect(await pendingReviews(courseId)).toEqual([]);
+    expect(posted).toHaveLength(1);
   });
 
   it("keeps a failure's reason for the course's Sources page", async () => {

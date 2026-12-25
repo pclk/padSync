@@ -1,0 +1,35 @@
+{
+  "sources": {
+    "notes":       { "state": "new",       "fingerprint": "v1" },
+    "replacement": { "state": "changed",   "fingerprint": "v2", "textbook": "v1" },
+    "ordinary":    { "state": "failed",    "fingerprint": "v3", "textbook": "v3", "isBook": false },
+    "read":        { "state": "processed", "fingerprint": "v4" },
+    "book":        { "state": "new",       "fingerprint": "v5", "textbook": "v5" },
+    "edition":     { "state": "changed",   "fingerprint": "v6", "textbook": "old", "isBook": true },
+    "extra":       { "state": "failed",    "fingerprint": "v7", "supplementary": true, "isBook": false },
+    "reference":   { "state": "processed", "fingerprint": "v8", "supplementary": true },
+    "manual":      { "state": "processed", "fingerprint": "v9", "isBook": true },
+    "missing":     { "state": "deleted",   "fingerprint": "v10" }
+  },
+  "pending": ["notes", "ordinary", "replacement"],
+  "rereads": ["read"],
+  "picks": { "replacement": "v2", "read": "v4" },
+  "prompts": [
+    { "id": "voice", "label": "Voice message", "voice": true, "text": "" },
+    { "id": "voice", "label": "\n ", "voice": true, "send": false, "icon": "unknown", "text": "Explain", "context": "section" }
+  ],
+  "normalized": [
+    { "id": "voice", "label": "Prompt", "voice": true, "send": true, "icon": "message", "text": "Explain", "context": "section" }
+  ],
+  "cards": {
+    "a": { "type": "basic", "front": "Later", "back": "A", "createdAt": 1 },
+    "Z": { "type": "cloze", "front": "{{c1::one}} {{c1::same}} {{c2::unfinished", "back": "", "createdAt": 1 },
+    "paused": { "type": "basic", "front": "Seen today", "back": "B", "createdAt": 0, "suspended": true }
+  },
+  "now": 1796612400000,
+  "states": {
+    "paused:0": { "reps": 1, "firstAt": 1796612400000, "lastAt": 1796612400000, "due": 1796612400000, "lapses": 0, "fsrs": {} }
+  },
+  "newPerDay": 2,
+  "queue": ["Z:1"]
+}

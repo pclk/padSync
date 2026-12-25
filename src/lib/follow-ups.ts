@@ -1,5 +1,5 @@
 import { askForJson, InvalidJobResult, type Submit } from "./ask-job";
-import { CONFIRM_DAYS, DAY, FIRST_CHECK_DAYS } from "./follow-up-schedule";
+import { CONFIRM_DAYS, DAY, FIRST_CHECK_DAYS, isActive } from "./follow-up-schedule";
 import { db } from "./db";
 import { courseStudy, saveStudy } from "./study";
 import { createNotebook, logEvent, newEntity, putEntities } from "./store";
@@ -15,7 +15,7 @@ export interface DueCheck { concept: string; check: MisconceptionCheck }
 
 /** The checks due by `now`, oldest first. */
 export function dueFollowUps(rows: Pick<StudyEntity, "data">[], now: number): DueCheck[] {
-  return rows.flatMap((r) => (r.data.followUps ?? []).filter((c) => (c.status === "scheduled" || c.status === "ready") && c.dueAt <= now).map((check) => ({ concept: r.data.concept, check })))
+  return rows.flatMap((r) => (r.data.followUps ?? []).filter((c) => isActive(c) && c.dueAt <= now).map((check) => ({ concept: r.data.concept, check })))
     .sort((a, b) => a.check.dueAt - b.check.dueAt);
 }
 
@@ -25,11 +25,14 @@ export const FOLLOW_UP_QUESTION = (gap: string, earlier: string[]) => [
   'Write `out/follow-up.json`: { "title", "prompt", "solution" }. Markdown, maths in LaTeX inside \\( … \\).',
 ].join("\n");
 
+const OVER = "That check is over: it was recorded, or the misconception is open again.";
+
 /** Asks the Mac for the fresh problem; the check remembers the job. */
 export async function materializeFollowUp(courseId: string, concept: string, checkId: string, submit?: Submit): Promise<string> {
   const row = (await courseStudy(courseId)).find((r) => r.data.concept === concept);
   const check = row?.data.followUps?.find((c) => c.id === checkId);
   if (!check) throw new Error("That check isn't there any more.");
+  if (!isActive(check)) throw new Error(OVER);
   const earlier = await Promise.all((row!.data.followUps ?? []).filter((c) => c.gapId === check.gapId && c.sectionId).map(async (c) => ((await db.entities.get(c.sectionId!))?.data as SectionData | undefined)?.blocks.map((b) => ("text" in b ? b.text : "")).join(" ") ?? ""));
   const jobId = await askForJson(courseId, FOLLOW_UP_QUESTION(check.gapText, earlier.filter(Boolean)), [], submit);
   await saveStudy(courseId, concept, (d) => ({ ...d, followUps: (d.followUps ?? []).map((c) => (c.id === checkId ? { ...c, status: "ready", jobId } : c)) }));
@@ -42,6 +45,8 @@ export async function saveFollowUpProblem(course: FolderEntity, concept: string,
   try { raw = JSON.parse(json); } catch { throw new InvalidJobResult("The Mac's problem couldn't be read."); }
   const prompt = typeof raw?.prompt === "string" ? raw.prompt.trim() : "", solution = typeof raw?.solution === "string" ? raw.solution.trim() : "";
   if (!prompt || !solution) throw new InvalidJobResult("The Mac's problem had no question or no solution.");
+  // Opened again while the Mac wrote: a page for it would test something already known to be wrong.
+  if (!isActive((await courseStudy(course.id)).find((r) => r.data.concept === concept)?.data.followUps?.find((c) => c.id === checkId))) throw new InvalidJobResult(OVER);
   const title = typeof raw.title === "string" && raw.title.trim() ? raw.title.trim().slice(0, 120) : "Follow-up check";
   const data: Omit<SectionData, "order" | "createdAt"> = { kind: "problem", title, template: "dots", minHeight: 1032, blocks: [{ type: "markdown", text: prompt }, { type: "space", size: "xl" }], solution, revealAfterAttempt: true, followUp: { courseId: course.id, concept, checkId } };
   const existing = ((await db.entities.where("kind").equals("notebook").toArray()) as NotebookEntity[]).find((n) => !n.deleted && n.data.folderId === course.id && n.data.doc === "follow-ups");
@@ -75,12 +80,12 @@ export function applyAttempt(c: MisconceptionCheck, a: Omit<Attempt, "independen
   return { check, next: null, reopen: true };
 }
 
-/** Records an attempt at a check's problem on the concept's study record. */
+/** Records an attempt at a check's problem on the concept's study record, once: its page may be opened again. Null when it's over or gone. */
 export async function recordFollowUpAttempt(courseId: string, concept: string, checkId: string, a: Omit<Attempt, "independent" | "outcome"> & { solved: boolean }) {
   let result: ReturnType<typeof applyAttempt> | null = null;
   await saveStudy(courseId, concept, (d) => {
     const c = d.followUps?.find((x) => x.id === checkId);
-    if (!c) return d;
+    if (!isActive(c)) return d;
     result = applyAttempt(c, a);
     const r = result;
     return {

@@ -24,6 +24,7 @@ import { studyOpen } from "./for-you";
 import { weekUrgency } from "./urgency";
 import type { FolderEntity } from "./types";
 import { planCourseRefresh } from "./course-refresh";
+import { PictureTransferError } from "./run-pictures";
 import { putEntities } from "./store";
 import { saveCourseWake, canUseMacNative } from "./mac-native";
 import { inMacApp, keepAwake } from "./mac-app";
@@ -543,6 +544,10 @@ async function preparePipeline(folder: FolderEntity, step: PipelineStep, extra: 
       const rows = selection.rows.filter(r=>Object.hasOwn(direct,r.id));
       if (!ids.length || rows.length !== ids.length || rows.some(r=>!r.fingerprint || direct[r.id] !== r.fingerprint))
         throw new Error("A selected file changed or is no longer available. Check the file list and try again.");
+      // A file can become a textbook or supplementary without a new fingerprint. Check the
+      // phone's selection again here, leaving desktop-only chapter actions available in Sources.
+      if (opts.request && sources.some(s => Object.hasOwn(direct, s.id) && sourceStatus(s.data) === "supplementary"))
+        throw new Error("A selected file is now a textbook or supplementary. Sync and choose the files again.");
       const blocked = rows.find(r=>r.reason);
       if (blocked) throw new Error(blocked.name + " · " + blocked.reason);
     }
@@ -867,14 +872,24 @@ async function finish(job: CourseJob, done: ServerJob) {
   const waiting = result.pages.some(p => reviews[p.doc] === "hold" || ((manual || !!result.change) && reviews[p.doc] !== "approve"));
   // A result changing what's already there (pages with ink, pages leaving, cards resting on them)
   // waits for the preview; one only adding things applies at once.
-  const plan = await planCourseRefresh(job.courseId, job.id, result);
-  if ((plan.touchesExisting || waiting) && !plan.alreadyApplied) {
+  try {
+    const plan = await planCourseRefresh(job.courseId, job.id, result);
+    if ((plan.touchesExisting || waiting) && !plan.alreadyApplied) {
+      await queueReview(job.courseId, { jobId: job.id, result });
+      showNotice({ tone: "done", message: `${job.code}: changes to review before they're applied`, href: sourcesHref(job.courseId), action: "Review" });
+      return;
+    }
+    const applied = await applyResult(job.courseId, job.id, result);
+    showNotice(pipelineCompletionNotice(job, applied, await recordApplied(job.courseId, applied, result), result.skipped.length));
+  } catch (e) {
+    if (!(e instanceof PictureTransferError)) throw e;
+    // The Worker already finished. Keep the filtered result for review,
+    // without repeating any follow-up jobs queued above.
     await queueReview(job.courseId, { jobId: job.id, result });
-    showNotice({ tone: "done", message: `${job.code}: changes to review before they're applied`, href: sourcesHref(job.courseId), action: "Review" });
-    return;
+    const message = "Pictures couldn't download. Open Review when you're back online to apply the saved result.";
+    writeValue(keys.notes, message);
+    showNotice({ tone: "error", message: job.code + " · " + message, href: sourcesHref(job.courseId), action: "Review" });
   }
-  const applied = await applyResult(job.courseId, job.id, result);
-  showNotice(pipelineCompletionNotice(job, applied, await recordApplied(job.courseId, applied, result), result.skipped.length));
 }
 
 /** Which of the course's files the Mac found to be textbooks: they need no week from you. */

@@ -103,7 +103,10 @@ can block processing. Assisted mode produces a plan to approve in Sources.
 
 For a single run, **Process selected files → Choose files** works like the
 desktop’s direct file action. Choose up to 1,000 synced files, including
-previously processed ones. The choice can override a scheduled week filter.
+previously processed ones. The phone leaves textbooks and supplementary
+files out of both lists. The desktop checks their use again when it prepares
+a selection, since you can change a file’s use without changing its contents.
+The choice can override a scheduled week filter.
 The desktop still checks holds, page ranges, duplicate handling and the
 lecture group. It stops the request if any selected version is missing,
 changed or blocked. Existing course evidence can still inform page writing.
@@ -711,6 +714,8 @@ with the next enabled choice. Image calls skip Antigravity. With no eligible cho
 even if the list is empty, the job waits for the earliest known reset or retries after
 five minutes for an unknown reset. You can cancel while it waits. Completed model calls
 are checkpointed on the Mac until delivery so the same bridge can resume a reclaimed job.
+The bridge counts a call just before launch. If it stops mid-call, the reserved call still
+counts toward the limit on restart. Raise the limit in **Direct** to allow another attempt.
 
 ## Reading live progress
 
@@ -975,10 +980,13 @@ Each finished lecture is saved on its own, even when another call in the week fa
 to some weeks doesn't write from another week's pages, even those filed under one of its topics. That
 page's own week teaches it.
 
-The writer receives printed result numbers from readable slides. The Lesson also
-shows these labels with the cited source when the writer omits them, including on
-a rebuild of saved writing. The bridge skips OCR text and protected sources when
-extracting numbers.
+The writer receives printed result numbers from readable slides. When the writer
+omits a number, the Lesson adds it with the cited source, including on a rebuild
+of saved writing. Several blocks can cite the same slide. `resultPlaces` in
+`bridge/pages.ts` compares their words with the printed statement and puts the
+number on the closest one. It adds nothing when a block already opens with that
+number, or when no block seems to state the result. The bridge skips OCR text and
+protected sources when extracting numbers.
 
 The weekly summary draws on the assembled previews and asks for a task from each lecture. Other material can share
 a call across up to seven concepts within the evidence budget. A single fresh
@@ -1046,7 +1054,9 @@ batch outside the lecture path can include the summary in the same call.
    separately from required image checks so a text-only reviewer can check
    the maths. Image checks then go to the planner's model, or the writer's if the
    planner can't read images either. A batch with reasoning requires an explicit verdict for every key.
-   A failed check withholds that batch and leaves it eligible for retry. A rejected
+   If the check can't run, the bridge withholds new writing in that batch and
+   retries on the next run. Text from a saved lecture stays on the page until
+   a check rejects it. A rejected
    preview removes summaries that depend on it. Source-faithful requires a
    completed independent check for every new claim. Citation matches alone
    cannot establish correctness.
@@ -1170,8 +1180,10 @@ A week's pictures come to several megabytes, more than the 2 MB one result can c
 **travel apart from the page** (`bridge/pictures.ts`). The page names each picture by its content
 (`src="#picture-…"`). The bridge sends it once to `/api/bridge/jobs/:id/pictures`, and the app puts
 it back through `/api/jobs/:id/pictures` (`src/lib/run-pictures.ts`) before the page is previewed
-or saved. The notebook then holds every picture itself, offline too. If one can't be had, the page
-isn't saved without it: the job reports it and can be tried again.
+or saved. The notebook then holds every picture itself, offline too. A page waits for all its
+pictures. If the connection drops while the app collects a finished run, the result stays
+in **Review** in Sources. Reopen the review once online to apply it without another model run.
+If the pictures have expired, render the week again.
 
 A picture in sight is a JPEG up to 1,100 pixels wide, because the page's printed PDF can keep a
 JPEG as it is. One that starts in a drop-down is a smaller WebP. A section over 2 MB continues in
@@ -1496,7 +1508,9 @@ in progress as *<step>: problem reported: …*.
   by label. Use unique labels per run, such as `Week 5: write C5.1, C5.2`
   and `Read the maths again, to compare: L09.pdf, pages 3, 4`.
 - **Store.** `POST /api/bridge/jobs/:id/steps` writes to `job_subtasks`
-  alongside chat helper cards. Finished runs retain steps for 30 days.
+  alongside chat helper cards. On reclaim, the Worker marks interrupted calls as cancelled
+  and the bridge continues numbering after the last saved step. Finished runs retain steps
+  for 30 days.
 - **Refresh.** For non-chat updates, claims, progress lines and cancellations,
   `jobHint` in `worker/src/api/jobs.ts` sends `{t: "job", jobId}` over the
   sync socket. Chat uses `{t: "chat"}`. `PipelineRun.tsx` coalesces hints for

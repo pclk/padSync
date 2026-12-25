@@ -8,21 +8,46 @@ struct PhoneCourseFile: Identifiable, Sendable {
     let error: String?
     var name: String { (path as NSString).lastPathComponent }
     var folder: String { (path as NSString).deletingLastPathComponent }
+    var needsProcessing: Bool { state == "new" || state == "changed" || state == "failed" }
+
+    func isPicked(in picks: [String: String]) -> Bool { picks[id] == fingerprint }
 
     nonisolated static func load(_ db: Database, course: String) throws -> [Self] {
         let rows = try Row.fetchAll(db, sql: """
             SELECT id, json_extract(data,'$.path') AS path, json_extract(data,'$.fingerprint') AS fingerprint,
                    json_extract(data,'$.state') AS state, json_extract(data,'$.size') AS size,
-                   json_extract(data,'$.error') AS error
+                   json_extract(data,'$.error') AS error, json_extract(data,'$.supplementary') AS supplementary,
+                   json_extract(data,'$.isBook') AS isBook, json_extract(data,'$.textbook') AS textbook
             FROM entity WHERE kind='source' AND notebookId=? AND deleted=0
               AND json_extract(data,'$.state') IN ('new','changed','failed','processed')
             """, arguments: [course])
         return rows.compactMap { row -> Self? in
             guard let path: String = row["path"], let fingerprint: String = row["fingerprint"],
                   !path.isEmpty, !fingerprint.isEmpty else { return nil }
+            // sourceStatus in supplementary.ts. Only automatic recognition expires on replacement.
+            let isBook: Bool? = row["isBook"]
+            let bookFingerprint: String? = row["textbook"]
+            let supplementary: Bool? = row["supplementary"]
+            guard supplementary != true, !(isBook ?? (bookFingerprint == fingerprint)) else { return nil }
             return Self(id: row["id"], path: path, fingerprint: fingerprint, state: row["state"],
                         size: row["size"] ?? 0, error: row["error"])
         }.sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
+    }
+}
+
+/// Keep stale picks until the user removes or replaces them. A partial match must never start a job.
+struct PhoneCourseSelection {
+    let files: [PhoneCourseFile]
+    let stale: Bool
+    var valid: Bool { !stale && (1...1000).contains(files.count) }
+    var payload: [[String: String]]? {
+        guard valid else { return nil }
+        return files.map { ["id": $0.id, "fingerprint": $0.fingerprint] }
+    }
+
+    init(_ files: [PhoneCourseFile], picked: [String: String]) {
+        self.files = files.filter { $0.isPicked(in: picked) }
+        stale = self.files.count != picked.count
     }
 }
 
@@ -35,14 +60,15 @@ struct PhoneCourseFilePicker: View {
 
     private var matches: [PhoneCourseFile] {
         files.filter { file in
-            let shown = filter == "all" || (filter == "pending" ? file.state != "processed" : picked[file.id] != nil)
+            let shown = filter == "all" || (filter == "pending" ? file.needsProcessing : file.isPicked(in: picked))
             return shown && (search.isEmpty || file.path.localizedStandardContains(search) || file.state.localizedStandardContains(search))
         }
     }
 
     var body: some View {
         let visible = matches
-        let allPicked = visible.allSatisfy { picked[$0.id] == $0.fingerprint }
+        let allPicked = visible.allSatisfy { $0.isPicked(in: picked) }
+        let selection = PhoneCourseSelection(files, picked: picked)
         NavigationStack {
             List {
                 Picker("Show files", selection: $filter) {
@@ -50,9 +76,17 @@ struct PhoneCourseFilePicker: View {
                     Text("All files").tag("all")
                     Text("Selected").tag("picked")
                 }.pickerStyle(.segmented).listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
+                if selection.stale {
+                    Text("Some selected files changed or are unavailable. Remove them or choose their replacements from All files.")
+                        .foregroundStyle(Color.warning)
+                    Button("Remove unavailable selections") {
+                        picked = Dictionary(uniqueKeysWithValues: selection.files.map { ($0.id, $0.fingerprint) })
+                    }
+                }
                 Section {
                     if visible.isEmpty {
                         if !search.isEmpty { ContentUnavailableView.search(text: search) }
+                        else if files.isEmpty { Text("No synced files available for processing.") }
                         else if filter == "picked" { Text("Choose files from Pending or All files.") }
                         else { Text("No pending files. Open All files to process a file again.") }
                     } else {
@@ -60,7 +94,7 @@ struct PhoneCourseFilePicker: View {
                             for file in visible { picked[file.id] = allPicked ? nil : file.fingerprint }
                         }
                         ForEach(visible) { file in
-                            let selected = picked[file.id] == file.fingerprint
+                            let selected = file.isPicked(in: picked)
                             Button {
                                 picked[file.id] = selected ? nil : file.fingerprint
                             } label: {
@@ -83,7 +117,7 @@ struct PhoneCourseFilePicker: View {
                         }
                     }
                 } header: {
-                    Text("\(picked.count) selected · \(visible.count) shown")
+                    Text("\(selection.files.count) selected · \(visible.count) shown")
                 }
             }
             .navigationTitle("Choose files").navigationBarTitleDisplayMode(.inline)

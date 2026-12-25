@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { liveRoute, providerFailure, providerRefusal, ProviderUnavailable, RetryWithFiles, UnreadableAnswer, pipelineChoices, quotaError, QuotaRejected, resumablePipeline, type Choice } from "../bridge/pipeline-fallback";
 import { taskSettings } from "@/lib/course-models";
+import { pipelineMeter } from "../bridge/pipeline-tokens";
 import { editFallbacks } from "@/lib/course-processing";
 import type { CatalogAccount } from "@/lib/chat-types";
 
@@ -64,6 +65,31 @@ it("retries only the interrupted step, remembers limits and restores completed w
   await reclaimed.agent({ ...task, files: { "source.txt": "changed" } });
   expect(calls).toEqual(["opus/Week 1", "opus/Week 2", "first/Week 2", "second/Week 2", "second/Week 1"]);
   await reclaimed.clear();
+});
+
+it("persists a rejection and usage before the provider can answer the reset lookup", async () => {
+  const stop = new AbortController();
+  const meter = pipelineMeter();
+  const restored = pipelineMeter();
+  const retry = vi.fn(async (choice: Choice) => choice.options.model);
+  let selected: unknown;
+  const run = await resumablePipeline({
+    ...setup(), meter, signal: stop.signal,
+    attempt: async () => {
+      meter.begin("claude", "maths");
+      throw new QuotaRejected();
+    },
+    resetAt: async () => {
+      stop.abort();
+      const next = await resumablePipeline({ ...setup(), meter: restored, attempt: retry });
+      selected = await next.agent(task);
+      return undefined;
+    },
+  });
+  await expect(run.agent(task)).rejects.toThrow();
+  expect(restored.result().calls).toBe(1);
+  expect(selected).toBe("first");
+  expect(retry).toHaveBeenCalledExactlyOnceWith(choices[1], task);
 });
 
 it("waits until a reset and resumes the same step without restarting the run", async () => {
