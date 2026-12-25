@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { MAX_IMAGE, MAX_OUTPUT, MAX_RESULT_BYTES, MAX_RESULT_FILES, MAX_THINKING, ROW_BYTES, STALE_AFTER_MS } from "../worker/src/api/jobs";
+import { MAX_IMAGE, MAX_OUTPUT, MAX_RESULT_BYTES, MAX_RESULT_FILES, MAX_RUN_PICTURE_CHARS, MAX_THINKING, ROW_BYTES, STALE_AFTER_MS } from "../worker/src/api/jobs";
 import { MAX_BUNDLE_BYTES, MAX_BUNDLE_FILES } from "../src/lib/bundle";
 import { PART_CHARS } from "../src/lib/uploads";
 import { testRoom, type TestRoom } from "./helpers/room";
@@ -531,6 +531,38 @@ describe("pipeline jobs (Process sources)", () => {
     expect((await call(t, "POST", path, { routing: null })).status).toBe(200);
     expect(JSON.parse((await call(t, "GET", path + "?key=control")).body.rows[0].data)).toMatchObject({ paused: true, routing: null });
     expect(await claimAs(bridgeB, ["claude"], ["pipeline"])).toBeNull();
+  });
+
+  it("retires interrupted steps on reclaim and keeps both cards and call artifacts from the sleeping bridge", async () => {
+    const id = (await process()).body.job.id;
+    const { claimId } = await claimAs(bridgeA, ["claude"], ["pipeline"]);
+    const post = (path: string, data: object) => call(t, "POST", `/api/bridge/jobs/${id}/${path}`, { claimId, ...data }, { bearer: bridgeA.token });
+    const step = { id: "a1", agent: "claude", account: "claude", model: "opus", title: "Read", status: "running", createdAt: 1 };
+    expect((await post("steps", { steps: [step, { ...step, id: "a9", status: "done" }] })).status).toBe(200);
+    expect((await post("workspace", { key: "call/a12", data: "{}" })).status).toBe(200);
+    age(t, id, STALE_AFTER_MS + 1);
+    const second = await claimAs(bridgeA, ["claude"], ["pipeline"]);
+    expect(second.lastStep).toBe(12);
+    expect((await post("steps", { steps: [step] })).status).toBe(409);
+    expect((await post("workspace", { key: "call/a12", data: "stale" })).status).toBe(409);
+    const { steps } = (await call(t, "GET", `/api/jobs/${id}/steps`)).body;
+    expect(steps).toContainEqual(expect.objectContaining({ id: "a1", status: "cancelled", endedAt: expect.any(Number) }));
+    expect(steps).toContainEqual(expect.objectContaining({ id: "a9", status: "done" }));
+  });
+
+  it("charges a picture once at the run limit and rejects a whole oversized batch", async () => {
+    const id = (await process()).body.job.id;
+    const { claimId } = await claimAs(bridgeA, ["claude"], ["pipeline"]);
+    const send = (...ids: string[]) => call(t, "POST", `/api/bridge/jobs/${id}/pictures`, {
+      claimId, pictures: ids.map(i => ({ id: i.repeat(32), mime: "image/png", data: "QUJD" })),
+    }, { bearer: bridgeA.token });
+    // Represent a full course without allocating 160 MB in the fixture.
+    t.room.sql.exec("insert into pipeline_pictures values(?,?,?,?,?)", id, "a".repeat(32), "image/png", "QUJD", MAX_RUN_PICTURE_CHARS - 4);
+    expect((await send("b", "c")).status).toBe(409);
+    expect(t.room.sql.exec("select id from pipeline_pictures where job_id=?", id).toArray()).toHaveLength(1);
+    expect((await send("a", "b", "b")).status).toBe(200);
+    expect((await send("a", "b")).status).toBe(200);
+    expect((await send("c")).status).toBe(409);
   });
 
   it("keep their pictures apart from their pages, for the app to put in", async () => {

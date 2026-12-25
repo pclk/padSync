@@ -120,8 +120,14 @@ padSync, and stops if its token is revoked.
 
 **A dropped network.** `bridge/http.ts` keeps every request on HTTP/1.1. Node 26 would otherwise put
 them all on one HTTP/2 connection and keep using it after it broke, so each request failed until the
-bridge restarted. A run waits while padSync can't be reached, and its pictures and result are sent
-again for about four minutes.
+bridge restarted. The bridge retries an interrupted input one part at a time. A course run waits
+for contact before starting another model call. It retries pictures and the final result for
+about four minutes. An incomplete reply leaves delivery unconfirmed.
+
+If the bridge stops, leave the course job open. After ten minutes without an update, the Worker
+can give it a new [[lease]]. The same Mac can resume from its saved calls. If it already saved
+the finished result, it sends that result again without reading the sources or running the
+models again. A different Mac has no access to those local checkpoints.
 
 ## An "Ask", end to end
 
