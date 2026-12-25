@@ -248,13 +248,10 @@ struct ChatPrompt: Equatable, Sendable, Identifiable {
     static let maxPrompts = 8
 
     static let defaults: [ChatPrompt] = [
-        ChatPrompt(id: "check", label: "Check my work", text: "Check my working on this page. Point out each mistake and where it is, but don't give me the full answer.", send: true, voice: false, context: .chat, icon: "check"),
+        ChatPrompt(id: "check", label: "Check (no ans)", text: "I am a student. Here's my work. Tell me how i did, but don't give me the full answer", send: true, voice: false, context: .chat, icon: "check"),
+        ChatPrompt(id: "check-solve", label: "Check and solve", text: "I am a student. Here's my work. Tell me how I did, but I also tell me the answer because I have to move on.", send: true, voice: false, context: .chat, icon: "list"),
         ChatPrompt(id: "hint", label: "Hint", text: "Give me a hint for the next step on this page, without solving it.", send: true, voice: false, context: .chat, icon: "bulb"),
-        ChatPrompt(id: "explain", label: "Explain", text: "Explain the idea behind this question step by step, as if I'm seeing it for the first time.", send: true, voice: false, context: .chat, icon: "help"),
-        ChatPrompt(id: "solve", label: "Solve", text: "Solve this question fully, showing every step and why it follows.", send: true, voice: false, context: .chat, icon: "sparkles"),
-        ChatPrompt(id: "summary", label: "Summarise", text: "Summarise my notes on this page into the key points.", send: true, voice: false, context: .chat, icon: "list"),
-        ChatPrompt(id: "evidence", label: "Check against course", text: "Check my explanation on this page against the course's own definitions and theorems: flag each step that isn't supported, assumes something it doesn't say, or contradicts the course, and cite the course material for each.", send: true, voice: false, context: .chat, icon: "search"),
-        ChatPrompt(id: "ask", label: "Ask…", text: "About this page: ", send: false, voice: false, context: .chat, icon: "message"),
+        ChatPrompt(id: "solve", label: "Solve", text: "Solve this question fully, showing every step and why it follows", send: true, voice: false, context: .chat, icon: "sparkles"),
     ]
 
     /// A book in reading mode has these instead (READING_PROMPTS in src/lib/reading.ts).

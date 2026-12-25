@@ -32,14 +32,10 @@ export const PROMPT_ICONS: readonly IconName[] = ["check", "bulb", "help", "spar
 const starter = (p: Pick<ChatPrompt, "id" | "label" | "icon" | "text"> & Partial<ChatPrompt>): ChatPrompt => ({ send: true, voice: false, context: "chat", ...p });
 
 export const DEFAULT_PROMPTS: ChatPrompt[] = [
-  starter({ id: "check", label: "Check my work", icon: "check", text: "Check my working on this page. Point out each mistake and where it is, but don't give me the full answer." }),
+  starter({ id: "check", label: "Check (no ans)", icon: "check", text: "I am a student. Here's my work. Tell me how i did, but don't give me the full answer" }),
+  starter({ id: "check-solve", label: "Check and solve", icon: "list", text: "I am a student. Here's my work. Tell me how I did, but I also tell me the answer because I have to move on." }),
   starter({ id: "hint", label: "Hint", icon: "bulb", text: "Give me a hint for the next step on this page, without solving it." }),
-  starter({ id: "explain", label: "Explain", icon: "help", text: "Explain the idea behind this question step by step, as if I'm seeing it for the first time." }),
-  starter({ id: "solve", label: "Solve", icon: "sparkles", text: "Solve this question fully, showing every step and why it follows." }),
-  starter({ id: "summary", label: "Summarise", icon: "list", text: "Summarise my notes on this page into the key points." }),
-  // FT-028: sends course-evidence.md with it (src/lib/evidence-check.ts); the text must match EVIDENCE_PROMPT_TEXT.
-  starter({ id: "evidence", label: "Check against course", icon: "search", text: "Check my explanation on this page against the course's own definitions and theorems: flag each step that isn't supported, assumes something it doesn't say, or contradicts the course, and cite the course material for each." }),
-  starter({ id: "ask", label: "Ask…", icon: "message", send: false, text: "About this page: " }),
+  starter({ id: "solve", label: "Solve", icon: "sparkles", text: "Solve this question fully, showing every step and why it follows" }),
 ];
 
 /** The starter "Voice message" prompt, retired (Dialogue is the one way to talk to the AI): dropped

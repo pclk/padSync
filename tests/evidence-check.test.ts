@@ -54,8 +54,8 @@ describe("the evidence sent", () => {
     expect(f.text).toContain("My proof.");
   });
 
-  it("goes with the built-in prompt and the student's own words", () => {
-    expect(DEFAULT_PROMPTS.find((p) => p.id === "evidence")?.text).toBe(EVIDENCE_PROMPT_TEXT);
+  it("recognises the former course prompt and explicit requests without triggering on the study defaults", () => {
+    expect(DEFAULT_PROMPTS.some((p) => isEvidenceRequest(p.text))).toBe(false);
     expect(isEvidenceRequest(EVIDENCE_PROMPT_TEXT)).toBe(true);
     expect(isEvidenceRequest("Can you check this proof against the course?")).toBe(true);
     expect(isEvidenceRequest("Explain this proof")).toBe(false);

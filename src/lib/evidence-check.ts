@@ -38,7 +38,7 @@ export const LECTURER_FIRST =
 export const EVIDENCE_PROMPT_ID = "evidence";
 export const EVIDENCE_PROMPT_TEXT =
   "Check my explanation on this page against the course's own definitions and theorems: flag each step that isn't supported, assumes something it doesn't say, or contradicts the course, and cite the course material for each.";
-/** Whether a question asks for this check (the built-in prompt, or in the student's own words). */
+/** Recognise saved copies of the former starter and requests in the student's own words. */
 export const isEvidenceRequest = (q: string) => q.trim().startsWith(EVIDENCE_PROMPT_TEXT.slice(0, 60)) || /\bcheck\b[^.?!]{0,60}\bagainst (the |my )?course\b/i.test(q);
 
 export const MAX_EVIDENCE_BYTES = 400_000;

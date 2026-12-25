@@ -145,7 +145,8 @@ describe("prompt settings", () => {
     const prompts = renderToStaticMarkup(createElement(RailSettings, { ...base, layout: DEFAULT_RAIL, initialTab: "prompts" }));
     expect(prompts).toContain("Delete all");
     expect(prompts).toContain("Restore starters");
-    expect(prompts).toContain("Check my work");
+    expect(prompts).toContain("Check (no ans)");
+    expect(prompts).toContain("Check and solve");
     expect(prompts).not.toContain("Voice message");
   });
 });
