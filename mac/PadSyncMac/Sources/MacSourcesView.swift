@@ -100,6 +100,9 @@ struct MacSourcesView: View {
             showTopics = false
             showAllPages = false
         }
+        .onChange(of: materials?.writesExplanations) { _, enabled in
+            if let enabled, outputs.lesson && outputs.overview { outputs.practice = enabled }
+        }
         .onChange(of: files) { _, files in selection.reconcile(files) }
         .onChange(of: weeks.map(\.id)) { _, ids in
             if let selectedWeek, !ids.contains(selectedWeek), materials != nil { self.selectedWeek = nil }
@@ -441,15 +444,16 @@ struct MacSourcesView: View {
 
     private func processFile(_ item: MacSourcesModel.SourceItem) {
         guard startingFile == nil, item.courseId == model.selectedCourseId else { return }
-        guard outputs.valid else { message = "Choose a Lesson, an Overview or both in Next run."; return }
-        let requested = outputs.request(commentary: materials?.writesExplanations ?? true)
+        guard outputs.valid else { message = "Choose what to update in Next run."; return }
+        guard !outputs.activitiesOnly else { message = "Use Update Activities in Next run to work from a saved Lesson."; return }
+        let requested = outputs.request()
         startingFile = item.id
         Task {
             defer { startingFile = nil }
             do {
                 _ = try await web.materials(["action": "processFiles", "courseId": item.courseId,
                                              "outputs": requested, "files": [item.id: item.fingerprint]])
-                if item.courseId == model.selectedCourseId { outputs = MacRunOutputs() }
+                if item.courseId == model.selectedCourseId { outputs = MacRunOutputs(practice: materials?.writesExplanations ?? true) }
                 model.materialsRevision += 1
             } catch { message = error.localizedDescription }
         }

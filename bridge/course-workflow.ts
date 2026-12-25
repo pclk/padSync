@@ -28,6 +28,7 @@ export const roleDefaults = {
 } as const;
 /** A single Sources run, including its plan approval and any later writing pass. */
 export interface RunOutputs {
+  /** The lesson notebook. Activities retain their original wire key, practice. */
   lesson: boolean;
   overview: boolean;
   practice: boolean;
@@ -35,11 +36,15 @@ export interface RunOutputs {
 
 export const allOutputs: RunOutputs = { lesson: true, overview: true, practice: true };
 
+export function activitiesOnly(value?: RunOutputs) {
+  return !!value?.practice && !value.lesson && !value.overview;
+}
+
 export function runOutputs(value: RunOutputs = allOutputs): RunOutputs {
   if (!value || typeof value.lesson !== "boolean" || typeof value.overview !== "boolean" ||
-      typeof value.practice !== "boolean" || (!value.lesson && !value.overview))
-    throw new Error("Choose a Lesson, an Overview or both for this run.");
-  return { lesson: value.lesson, overview: value.overview, practice: value.lesson && value.practice };
+      typeof value.practice !== "boolean" || (!value.lesson && !value.overview && !value.practice))
+    throw new Error("Choose Overview, Notebooks or Activities.");
+  return { lesson: value.lesson, overview: value.overview, practice: value.practice };
 }
 
 export type Role = keyof typeof roleDefaults;

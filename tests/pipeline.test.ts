@@ -5,7 +5,8 @@ import { referencePage, renderReference, type PageUnit } from "../bridge/pages";
 import { db } from "@/lib/db";
 import { htmlLecternLinks } from "@/lib/lectern";
 import { sideText } from "@/lib/html-page";
-import { applyPage, applyResult, applySummary, approveConcepts, approveLink, dismissLink, suggestedLinks, type PipelineResult } from "@/lib/pipeline";
+import { planCourseRefresh } from "@/lib/course-refresh";
+import { activityLessons, applyPage, applyResult, applySummary, approveConcepts, approveLink, dismissLink, suggestedLinks, type PipelineResult } from "@/lib/pipeline";
 import { courseNotebooks, courseSources, orphans, removeSource, saveScan } from "@/lib/sources";
 import { createFolder, liveSections, newEntity, putEntities } from "@/lib/store";
 import type { FolderEntity, SectionEntity, StrokeData } from "@/lib/types";
@@ -50,6 +51,41 @@ const ink = (nb: string, section: string) =>
   putEntities([newEntity<"stroke", StrokeData>("stroke", nb, section, { tool: "pen", color: "#000", size: 2, pts: [0, 0, 0.5, 0, 0, 0], t0: 0, input: "pen", device: "x" })]);
 
 describe("applyPage", () => {
+  it("patches only a saved activity, keeps other sections, ink and Overview intact and refuses stale results", async () => {
+    const lesson = page(["C5.1", "C5.2"], [unit("C5.1", "R is reflexive."), unit("C5.2", "Other topic.")]);
+    await applyPage(course, { ...lesson, tools: { "C5.1": "<button>Old tool</button>" } });
+    await applyPage(course, { ...lesson, doc: "cs1231s/w05/overview", kind: "overview" });
+    const books = await courseNotebooks(course);
+    const nb = books.find(n => n.data.doc === lesson.doc)!;
+    const overview = books.find(n => n.id !== nb.id)!;
+    const [section, other] = await liveSections(nb.id);
+    const overviewBefore = await liveSections(overview.id);
+    await ink(nb.id, section.id);
+    const strokes = await db.entities.where("kind").equals("stroke").toArray();
+    await putEntities([{ ...section, data: { ...section.data, solution: "Private answer", html: { ...section.data.html!,
+      body: section.data.html!.body + '<details class="solution">Hidden text</details><aside data-personal>Personal feedback</aside>' } } }]);
+    const [before] = await liveSections(nb.id);
+    expect(await activityLessons(course, [6])).toEqual([]);
+    const saved = await activityLessons(course, [5]);
+    expect(saved).toHaveLength(1);
+    expect(saved[0].sections[0].text).toContain("R is reflexive");
+    expect(JSON.stringify(saved)).not.toMatch(/Hidden text|Private answer|Personal feedback|Old tool/);
+    const tool = "<button>New tool</button>";
+    const patch = { ...lesson, html: "", title: "Week 5 Activities", onlySection: "C5.1",
+      activityTarget: { id: before.id, hlc: before.hlc, preview: "New exercise" }, tools: { "C5.1": tool } };
+    const change = result({ step: "pages", pages: [patch] });
+    const plan = await planCourseRefresh(course, "activities", change);
+    expect(plan).toMatchObject({ annotations: [], cards: [], sources: [], touchesExisting: true });
+    await applyResult(course, "activities", change);
+    const [after, retained] = await liveSections(nb.id);
+    expect(after.data).toEqual({ ...before.data, html: { ...before.data.html, tool } });
+    expect(retained).toEqual(other);
+    expect(await liveSections(overview.id)).toEqual(overviewBefore);
+    expect(await courseNotebooks(course)).toEqual(books);
+    expect(await db.entities.where("kind").equals("stroke").toArray()).toEqual(strokes);
+    await expect(applyPage(course, patch)).rejects.toThrow("Lesson changed");
+  });
+
   it("keeps existing code exercises when the run only updates lesson text", async () => {
     const tool = "<!--padsync-practice-v1:YWJj-->";
     const lesson = page(["C5.1"], [unit("C5.1", "A relation.")]);

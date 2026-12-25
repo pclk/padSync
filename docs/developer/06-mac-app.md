@@ -232,8 +232,11 @@ device's work. See `mac/PadSyncMacTests/NotebookEditingTests.swift`.
   **Recently Deleted** after confirmation. Tick files in the table. **Next run**
   shows the scope and selection. Open the file count to check names, page
   ranges or whole groups. Selecting files to reread never starts a job.
-  Choose the pages to update and whether the AI can add practice. The model,
-  effort and processing preset below are course defaults. **Settings** opens
+  **Overview** is separate. **Lesson** selects both **Notebooks** and
+  **Activities**. You can also tick either one by itself. With only **Activities**
+  selected, the file count gives way to the saved Lesson for the week. If several
+  weeks are in scope, choose one. **Update Activities** creates an exercise
+  without rereading files. The model, effort and processing preset are course defaults. **Settings** opens
   the full course settings, including source scope and publishing. Expand
   **Edit or rebuild this lesson** for revisions, rebuilds and rewrites with usage
   estimates. The topics section lets you plan one week or find additions

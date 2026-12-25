@@ -57,7 +57,7 @@ export async function planCourseRefresh(courseId: string, jobId: string, r: Pipe
 
   // Cards resting on a changed concept, or quoting a source processed again (it had been before).
   const changedConcepts = new Map<string, string>();
-  for (const p of pages) for (const s of p.sections) if (s.action === "update" || s.action === "orphan" || s.action === "delete") changedConcepts.set(s.concept, s.action === "update" ? "its page section changed" : "its page section left the page");
+  for (const p of pages) if (!p.activityOnly) for (const s of p.sections) if (s.action === "update" || s.action === "orphan" || s.action === "delete") changedConcepts.set(s.concept, s.action === "update" ? "its page section changed" : "its page section left the page");
   const reprocessed = new Set(r.processed.filter((p) => rows.get(p.id)?.data.processed && rows.get(p.id)!.data.processed!.fingerprint !== p.fingerprint).map((p) => p.id));
   const nbIds = new Set([courseId, ...(await courseNotebooks(courseId)).map((n) => n.id)]);
   const cards = ((await db.entities.where("kind").equals("card").toArray()) as CardEntity[])

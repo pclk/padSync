@@ -114,11 +114,18 @@ export async function run(roomArg) {
     assert.equal(await checklist.getByText("Select files to start").isDisabled(), true);
     await checklist.getByLabel("Proofs.pdf").check();
     await checklist.getByLabel("Lesson", { exact: true }).uncheck();
-    assert.equal(await checklist.getByLabel("Code practice & activities").isDisabled(), true);
+    assert.equal(await checklist.getByLabel("Notebooks").isChecked(), false);
+    assert.equal(await checklist.getByLabel("Activities").isChecked(), false);
     await checklist.getByLabel("Overview", { exact: true }).uncheck();
     assert.equal(await checklist.getByRole("button", { name: /^Process/ }).isDisabled(), true);
+    await checklist.getByLabel("Activities").check();
+    assert.equal(await checklist.getByLabel("Lesson", { exact: true }).evaluate(el => el.indeterminate), true);
+    assert.equal(await checklist.getByLabel("Notebooks").isChecked(), false);
+    assert.equal(await checklist.getByText("Files to read").count(), 0);
+    assert.equal(await checklist.getByRole("button", { name: "Update Activities" }).isDisabled(), true);
     await checklist.getByLabel("Lesson", { exact: true }).check();
-    assert.equal(await checklist.getByLabel("Code practice & activities").isChecked(), true);
+    assert.equal(await checklist.getByLabel("Activities").isChecked(), true);
+    assert.equal(await checklist.getByLabel("Notebooks").isChecked(), true);
     const pickerButton = mac.page.getByRole("button", { name: /^Course model ·/ });
     await pickerButton.click();
     const models = mac.page.getByRole("dialog", { name: "Course models" });
@@ -206,7 +213,7 @@ export async function run(roomArg) {
     const request = JSON.parse((await queued).postDataJSON().files.find((f) => f.path === "pipeline.json").text);
     assert.deepEqual(request.planning.approved, sourcePlan);
     assert.deepEqual(request.outputs, draft.outputs);
-    console.log("✓ File and page selections survive source plan approval, with practice tied to Lesson");
+    console.log("✓ File and output selections survive source plan approval, including both Lesson choices");
     assert.equal(request.step, "process");
     assert.deepEqual(request.weekScope, [1]);
     assert.deepEqual(request.only, [id + "-source"]);
@@ -392,6 +399,39 @@ export async function run(roomArg) {
     console.log(
       "✓ Draft preview, checked notebook and working sandboxed activity on iPad, independent revision queued during the run",
     );
+
+    // A saved Lesson can get a new activity even with no source files ticked, in Assisted mode.
+    const before = (await rows(ipad.page, notebook, "section")).find(s => s.data.html?.concept === "C1");
+    await mac.page.goto(room.base + "/sources?course=" + id + "&panel=pages");
+    await checklist.getByLabel("New files", { exact: true }).uncheck({ timeout: 20000 });
+    await checklist.getByLabel("Overview", { exact: true }).uncheck();
+    await checklist.getByLabel("Notebooks", { exact: true }).uncheck();
+    const updating = mac.page.waitForRequest(req => req.url().endsWith("/api/jobs") && req.method() === "POST");
+    await checklist.getByRole("button", { name: "Update Activities" }).click({ timeout: 10000 });
+    const update = JSON.parse((await updating).postDataJSON().files.find(f => f.path === "pipeline.json").text);
+    assert.deepEqual(update.outputs, { lesson: false, practice: true, overview: false });
+    assert.deepEqual(update.sources, []);
+    assert.deepEqual(update.weeksToRender, [1]);
+    assert.equal(update.step, "pages");
+    const target = update.activityLessons[0].sections.find(s => s.concept === "C1");
+    assert.equal(target.id, before.id);
+    const activityJob = (await claimPipeline()).value;
+    const tool = "<button>New activity</button>";
+    await api("/api/bridge/jobs/" + activityJob.id, {
+      claimId: activityJob.claimId, status: "done", output: "Activities ready.",
+      files: [{ path: "result.json", mime: "application/json", text: JSON.stringify({
+        version: 1, course: "CS1231S", step: "pages", processed: [], failed: [], skipped: [], deferredWeeks: [], touched: [], warnings: [],
+        pages: [{ ...page, title: "Week 1 Activities", html: "", onlySection: "C1", tools: { C1: tool },
+          activityTarget: { id: target.id, hlc: target.hlc, preview: '<section data-concept="C1"><p>New activity</p></section>' } }],
+      }) }],
+    }, token);
+    await mac.page.locator("[data-refresh-pending]").getByText("Preview changes").click({ timeout: 20000 });
+    await mac.page.getByRole("button", { name: "Apply changes", exact: true }).click();
+    assert.ok(await until(async () => {
+      const after = (await rows(ipad.page, notebook, "section")).find(s => s.id === before.id);
+      return after?.data.html?.tool === tool && after.data.html.body === before.data.html.body;
+    }, 20000));
+    console.log("✓ Activities alone updates a saved exercise across devices with the original Lesson text intact");
 
     // Old bridges marked a file processed even when nothing matched its topics.
     const course = id + "-reread", file = course + "-lab";

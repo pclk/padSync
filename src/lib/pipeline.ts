@@ -1,4 +1,7 @@
 import type { SourceProposal, Planning, RoleSettings, Coverage } from "../../bridge/course-workflow";
+import { activitiesOnly } from "../../bridge/course-workflow";
+import type { ActivityLesson } from "../../bridge/lesson-activities";
+import { weeklyPage } from "./weekly-pages";
 import { roleModel } from "./course-models";
 import { db } from "./db";
 import { isTextbook } from "./supplementary";
@@ -6,7 +9,7 @@ import { taskModel } from "./task-models";
 import type { StudyOpen } from "./for-you";
 import type { HtmlPageParse } from "./html-page";
 import { courseNotebooks, courseSources } from "./sources";
-import { createNotebook, logEvent, newEntity, pageCount, putEntities } from "./store";
+import { createNotebook, liveSections, logEvent, newEntity, pageCount, putEntities } from "./store";
 import type { CourseConcept, CourseData, CourseWeek, Entity, FolderEntity, NotebookEntity, SectionData, SectionEntity, SourceClass, SourceEntity } from "./types";
 
 // The source pipeline, padSync's side (docs/developer/10-courses-and-pipeline.md, plan §4–§9). The Mac does the work
@@ -48,7 +51,7 @@ export interface PipelineResult {
   picturesFrom?: string;
   failed: { id: string; error: string }[];
   skipped: { id: string; reason: string }[];
-  pages: { doc: string; provisional?: true; week: number; kind: "overview" | "reference" | `custom-${string}`; onlySection?:string; tools?:Record<string,string>; keepPractice?:true; title: string; html: string; solutions: Record<string, string>; semantic?: Record<string, import("../../bridge/page-tree").PageSemantic> }[];
+  pages: { doc: string; provisional?: true; week: number; kind: "overview" | "reference" | `custom-${string}`; onlySection?:string; tools?:Record<string,string>; keepPractice?:true; activityTarget?: { id: string; hlc: string; preview: string }; title: string; html: string; solutions: Record<string, string>; semantic?: Record<string, import("../../bridge/page-tree").PageSemantic> }[];
   deferredWeeks: number[];
   /** Weeks rendered from an older recipe's writing, and weeks the next job writes (bridge/pipeline.ts). */
   staleWeeks?: number[];
@@ -76,14 +79,14 @@ export interface PipelineJob {
 /** The pipeline.json a job carries: the course's tree and every live source. */
 export type ReadingReceipt = Pick<PipelineResult["processed"][number], "id" | "fingerprint" | "parts">;
 
-export function pipelineRequest(course: FolderEntity, sources: SourceEntity[], step: PipelineStep, extra: import("../../bridge/ink-steps").InkOptions & import("../../bridge/course-workflow").LearningOptions & { outputs?: import("../../bridge/course-workflow").RunOutputs; applyHandwriting?: boolean; handwriting?: import("../../bridge/handwriting").VerificationMode; inkDecisions?: import("../../bridge/handwriting").InkDecision[]; roles?: RoleSettings; escalate?: boolean; segment?: boolean; planning?: Planning; receipts?:ReadingReceipt[]; skipBooks?: string[]; routing?: PipelineResult["routing"]; studio?:import("../../bridge/studio").StudioRequest; revise?: import("../../bridge/revise").Revision; rewrite?: { textbook?: boolean }; policy?: {adaptive: boolean; instructions: string; writers: number; separateReview?: boolean; maxCalls?: number; maxTokens?: number; mechanicalModel?: string}; fallbacks?: import("./chat-ui").ModelChoice[]; only?: string[]; reusePending?: boolean; weekScope?: number[]; sourceWeeks?: Record<string, number>; pageRanges?: Record<string, string>; reorganise?: { week: number; sources: string[] }; weeksToRender?: number[]; note?: string; previous?: CourseConcept[]; commentary?: boolean; smallParts?: boolean; fullBooks?: boolean; quality?: import("../../bridge/course-workflow").QualitySettings; holdScans?: boolean; maxMathsPages?: number; priority?: { id: string; level: "high" | "medium" | "low" }[]; study?: Record<string, StudyOpen>; urgency?: number[]; plainFirst?: boolean; inkWeeks?: number[] } = {}) {
+export function pipelineRequest(course: FolderEntity, sources: SourceEntity[], step: PipelineStep, extra: import("../../bridge/ink-steps").InkOptions & import("../../bridge/course-workflow").LearningOptions & { activityLessons?: ActivityLesson[]; outputs?: import("../../bridge/course-workflow").RunOutputs; applyHandwriting?: boolean; handwriting?: import("../../bridge/handwriting").VerificationMode; inkDecisions?: import("../../bridge/handwriting").InkDecision[]; roles?: RoleSettings; escalate?: boolean; segment?: boolean; planning?: Planning; receipts?:ReadingReceipt[]; skipBooks?: string[]; routing?: PipelineResult["routing"]; studio?:import("../../bridge/studio").StudioRequest; revise?: import("../../bridge/revise").Revision; rewrite?: { textbook?: boolean }; policy?: {adaptive: boolean; instructions: string; writers: number; separateReview?: boolean; maxCalls?: number; maxTokens?: number; mechanicalModel?: string}; fallbacks?: import("./chat-ui").ModelChoice[]; only?: string[]; reusePending?: boolean; weekScope?: number[]; sourceWeeks?: Record<string, number>; pageRanges?: Record<string, string>; reorganise?: { week: number; sources: string[] }; weeksToRender?: number[]; note?: string; previous?: CourseConcept[]; commentary?: boolean; smallParts?: boolean; fullBooks?: boolean; quality?: import("../../bridge/course-workflow").QualitySettings; holdScans?: boolean; maxMathsPages?: number; priority?: { id: string; level: "high" | "medium" | "low" }[]; study?: Record<string, StudyOpen>; urgency?: number[]; plainFirst?: boolean; inkWeeks?: number[] } = {}) {
   const c = course.data.course!;
   // A plain-page follow-up can be queued before the first result passes review.
   // Supply its checked evidence without marking any source processed in the database.
   const {receipts, ...options} = extra;
   const ready = new Map(receipts?.map(item=>[item.id,item]));
   // A note a revision already answered is in the lesson: sent again, it would have the whole of it written again.
-  const notes = Object.entries(c.writingNotes ?? {}).filter(([, v]) => !v.job);
+  const notes = activitiesOnly(extra.outputs) ? [] : Object.entries(c.writingNotes ?? {}).filter(([, v]) => !v.job);
   const version = extra.roles || extra.planning || extra.segment || step === "plan" ? 3 as const : step === "assign" || extra.weekScope || extra.pageRanges || receipts?.some(r=>r.parts) ||
     sources.some(s=>s.data.processed?.parts) ? 2 as const : 1 as const;
   return {
@@ -137,7 +140,7 @@ export function pipelineJobBody(course: FolderEntity, sources: SourceEntity[], s
   const lead = extra.roles ? roleModel(first, extra.roles[first]) : model;
   return {
     kind: "pipeline", notebookId: course.id, agent: lead.agent, options: { ...lead.options, ...options, pipelineStep: step },
-    question: extra.revise || extra.rewrite ? `${extra.revise ? "Revise" : "Rewrite"} the Week ${extra.weeksToRender?.[0]} lesson for ${body.course}` : `${QUESTIONS[step]} for ${body.course}${body.weekScope ? " · Week " + body.weekScope.join(", ") : ""}`,
+    question: activitiesOnly(extra.outputs) ? `Update Week ${extra.weeksToRender?.[0]} Activities for ${body.course}` : extra.revise || extra.rewrite ? `${extra.revise ? "Revise" : "Rewrite"} the Week ${extra.weeksToRender?.[0]} lesson for ${body.course}` : `${QUESTIONS[step]} for ${body.course}${body.weekScope ? " · Week " + body.weekScope.join(", ") : ""}`,
     files: [{ path: "pipeline.json", mime: "application/json", text: JSON.stringify(body) }],
   };
 }
@@ -307,6 +310,31 @@ export interface SectionPlan { concept: string; title: string; sectionId?: strin
 /** A section's page without its For-you block (bridge/pages.ts forYouBlock, `data-personal`). */
 export const withoutPersonal = (body: string | undefined) => (body ?? "").replace(/<aside\b[^>]*\bdata-personal\b[^>]*>[\s\S]*?<\/aside>/g, "");
 
+/** Ground independent Activities in the published page, even after the Mac's source cache
+ * has been cleared. Never include the learner's pad, feedback, solution or previous tool. */
+export async function activityLessons(courseId: string, weeks?: number[]): Promise<ActivityLesson[]> {
+  const { htmlText } = await import("./html-page");
+  const lessons: ActivityLesson[] = [];
+  for (const { id, data: { doc } } of await courseNotebooks(courseId)) {
+    const page = weeklyPage(doc);
+    if (!doc || page?.kind !== "reference" || (weeks && !weeks.includes(page.week))) continue;
+    const rows = await liveSections(id);
+    const sections: ActivityLesson["sections"] = [];
+    for (const row of rows.sort((a, b) => Number(!!b.data.html?.tool) - Number(!!a.data.html?.tool))) {
+      const side = row.data.html;
+      if (!side?.concept) continue;
+      const tpl = document.createElement("template");
+      tpl.innerHTML = withoutPersonal(side.body);
+      tpl.content.querySelectorAll(".solution, [data-solution], [data-personal]").forEach(el => el.remove());
+      const text = htmlText(tpl.innerHTML).slice(0, 1800);
+      if (text) sections.push({ id: row.id, hlc: row.hlc, concept: side.concept, text, hasActivity: !!side.tool });
+      if (sections.length === 24) break;
+    }
+    if (sections.length) lessons.push({ doc, week: page.week, sections });
+  }
+  return lessons;
+}
+
 /** Two versions of a section's data differ only in the For-you block: nothing printed above it moves. */
 export function onlyPersonal(a: SectionData, b: SectionData) {
   if (!a.html || !b.html || a.html.body === b.html.body) return false;
@@ -319,6 +347,7 @@ export interface PagePlan {
   doc: string;
   title: string;
   change: PageChange;
+  activityOnly?: true;
   sections: SectionPlan[];
   writes: Entity[];
   /** No notebook yet for this page: the sections it's made with. */
@@ -328,6 +357,25 @@ export interface PagePlan {
 /** One rendered page against its notebook, read only: made the first time, matched by concept after that.
  *  `jobId`: the run that has its pictures, put back in here so the notebook holds them itself. */
 export async function planPage(courseId: string, page: PipelineResult["pages"][number], now = Date.now(), jobId?: string): Promise<PagePlan | null> {
+  if (page.activityTarget) {
+    const { id, hlc } = page.activityTarget;
+    const concept = page.onlySection;
+    const tool = concept && page.tools?.[concept];
+    const nb = (await courseNotebooks(courseId)).find(n => n.data.doc === page.doc);
+    const old = await db.entities.get(id) as SectionEntity | undefined;
+    const target = weeklyPage(page.doc);
+    if (!nb || target?.kind !== "reference" || target.week !== page.week || !concept || typeof tool !== "string" || !tool.trim()
+        || old?.kind !== "section" || old.notebookId !== nb.id || old.deleted || old.data.orphaned || old.hlc !== hlc
+        || old.data.html?.concept !== concept) {
+      throw new Error("The Lesson changed. Start Activities again from the saved Lesson.");
+    }
+    // No page parsing or reconciliation. In particular do not orphan other sections,
+    // replace the rendered text, reset the pad, or mark linked cards as changed.
+    const data = { ...old.data, html: { ...old.data.html, tool } };
+    return { doc: page.doc, title: page.title, activityOnly: true, writes: [{ ...old, data }],
+      sections: [{ concept, title: old.data.title ?? concept, sectionId: id, action: "update", ink: 0 }],
+      change: { notebookId: nb.id, title: page.title, created: false, added: 0, updated: 1, orphaned: 0, removed: 0 } };
+  }
   let parsed = { sections: [] as HtmlPageParse["sections"] };
   if (page.html.includes("data-concept")) {
     const { parseHtmlPage, MAX_COURSE_PAGE_CHARS } = await import("./html-page");
@@ -413,7 +461,7 @@ export async function planPage(courseId: string, page: PipelineResult["pages"][n
     // The pad stays yours: only the page side, its title, sources and solution are the page's.
     const data: SectionData = { ...keep, title: f.title, html: { ...f.html!, ...(old.data.html?.width && !f.html!.width ? { width: old.data.html.width } : {}) }, sources: f.sources, solution: f.solution };
     // Skipping practice leaves the existing exercise in place on a retained concept.
-    if (page.keepPractice && old.data.html?.tool?.startsWith("<!--padsync-practice-v1:") && data.html && !data.html.tool)
+    if (page.keepPractice && old.data.html?.tool && data.html && !data.html.tool)
       data.html.tool = old.data.html.tool;
     // The semantics alone arriving or changing (an older section getting its tree, plan 4.7) is
     // written without a preview: nothing printed moves.

@@ -151,7 +151,7 @@ export async function codeActivity(
   concept: string,
   brief: PracticeBrief,
   evidence: Map<string, PageUnit>,
-  cacheDir: string,
+  cacheDir: string | null,
   cacheOnly: boolean,
   deps: PipelineDeps,
   inspect: Inspect,
@@ -163,8 +163,8 @@ export async function codeActivity(
   });
   const { language, reason } = brief;
   const input = { concept, language, reason, sources };
-  const file = join(cacheDir, "practice", hash(["v1", input, brief.cite, deps.reviewer]) + ".json");
-  const cached = await readCache<{ activity: unknown }>(file);
+  const file = cacheDir && join(cacheDir, "practice", hash(["v1", input, brief.cite, deps.reviewer]) + ".json");
+  const cached = file && await readCache<{ activity: unknown }>(file);
   let activity: ReturnType<typeof checkPractice>;
   if (cached) {
     activity = checkPractice(cached.activity, language);
@@ -218,7 +218,7 @@ export async function codeActivity(
     requireField(result?.approved === true, "review. No activity was published.");
     activity = checkPractice(result.corrected ?? candidate, language);
     deps.outcome?.(review, activity.title + " · " + activity.questions.length + " steps checked.");
-    await writeCache(file, { activity });
+    if (file) await writeCache(file, { activity });
   }
   const payload = {
     ...activity,
