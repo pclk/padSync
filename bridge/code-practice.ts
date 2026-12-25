@@ -14,14 +14,14 @@ export type PracticeBrief = {
 };
 
 export const practiceChoice = [
-  'Decide whether the learner needs to write, run or debug code to meet the objective. Only then add "codePractice":{"language":"python","reason":"one specific sentence about what running code teaches","cite":["s1"]} to the most relevant entry.',
-  "Use at most one per batch. Cite the actual exercise or programming example. Supported languages are python (MicroPython), matlab (numeric row vectors) and shell (text pipelines on a sample log). Do not translate other languages or propose an unsupported library.",
+  'For each distinct objective, decide whether learners need to write, run or debug code. Where they do, add "codePractice":{"language":"python","reason":"one specific sentence about what running code teaches","cite":["s1"]} to the relevant entry.',
+  "Choose as many distinct skills as the material warrants, including none. Avoid repetitive drills. Cite the actual exercise or programming example. Supported languages are python (MicroPython), matlab (numeric row vectors) and shell (text pipelines on a sample log). Do not translate other languages or propose an unsupported library.",
   'A snippet alone is insufficient. For code-related concepts better taught with a worked explanation, omit codePractice and optionally give a short "lessonOnly" reason. Omit both for unrelated material.',
 ].join(" ");
 
-export function practiceBrief(value: unknown, ids: Map<string, PageUnit>): PracticeBrief | undefined {
-  const { language, reason, cite } = (value ?? {}) as Partial<PracticeBrief>;
-  if (language !== "python" && language !== "matlab" && language !== "shell") return;
+export type ActivityBrief = Pick<PracticeBrief, "reason" | "cite">;
+export function activityBrief(value: unknown, ids: Map<string, PageUnit>): ActivityBrief | undefined {
+  const { reason, cite } = (value ?? {}) as Partial<ActivityBrief>;
   if (typeof reason !== "string" || !reason.trim() || !Array.isArray(cite) || !cite.length || cite.length > 5) return;
   const units = new Set<string>();
   for (const ref of cite) {
@@ -29,7 +29,14 @@ export function practiceBrief(value: unknown, ids: Map<string, PageUnit>): Pract
     if (!u || u.visual === "answer") return;
     units.add(u.id);
   }
-  return { language, reason: reason.trim().slice(0, 360), cite: [...units] };
+  return { reason: reason.trim().slice(0, 360), cite: [...units] };
+}
+
+export function practiceBrief(value: unknown, ids: Map<string, PageUnit>): PracticeBrief | undefined {
+  const { language } = (value ?? {}) as Partial<PracticeBrief>;
+  if (language !== "python" && language !== "matlab" && language !== "shell") return;
+  const brief = activityBrief(value, ids);
+  if (brief) return { language, ...brief };
 }
 
 const instructions = {

@@ -5,8 +5,8 @@ import { renderReference, type PageUnit } from "../bridge/pages";
 import { db } from "@/lib/db";
 import { applyPage, type PipelineResult } from "@/lib/pipeline";
 import { applyCourseRefresh, planCourseRefresh, StalePlan } from "@/lib/course-refresh";
-import { courseNotebooks } from "@/lib/sources";
-import { createFolder, liveSections, newEntity, putEntities } from "@/lib/store";
+import { courseNotebooks, courseSources, orphans, removeSource, restoreOrphan, saveScan } from "@/lib/sources";
+import { createFolder, liveSections, newEntity, putEntities, setDeleted } from "@/lib/store";
 import type { FolderEntity, SectionEntity, StrokeData } from "@/lib/types";
 
 vi.mock("@/lib/sync", () => ({ requestSync: vi.fn(), requestEditSync: vi.fn() }));
@@ -108,5 +108,81 @@ describe("previewing a course refresh", () => {
     expect(plan.touchesExisting).toBe(false);
     expect(plan.annotations).toEqual([]);
     expect(plan.cards).toEqual([]);
+  });
+});
+
+describe("Lesson handwriting across revisions", () => {
+  const lesson = () => page(["C5.1", "C5.2"], [unit("C5.1", "First."), unit("C5.2", "Partitions.")]);
+  const withoutFirst = () => result({ pages: [page(["C5.2"], [unit("C5.2", "Revised partitions.")])] });
+  const refresh = async (id: string, r: PipelineResult) => applyCourseRefresh(await planCourseRefresh(course, id, r), r);
+
+  it.each(["before", "after"])("keeps the original pad when its first offline stroke arrives %s the concept returns", async (arrival) => {
+    await applyPage(course, lesson());
+    const [nb] = await courseNotebooks(course);
+    const [first, second] = await liveSections(nb.id);
+    const removed = await refresh("removed", withoutFirst());
+    expect(removed.pages[0]).toMatchObject({ removed: 1, orphaned: 0 });
+    expect((await liveSections(nb.id)).map(s => s.id)).toEqual([second.id]);
+    expect(await orphans(course)).toEqual([]);
+
+    const back = result({ pages: [page(["C5.2", "C5.1"], [unit("C5.2", "Partitions."), unit("C5.1", "Returns.")])] });
+    const preview = await planCourseRefresh(course, "back", back);
+    if (arrival === "before") {
+      await ink(nb.id, first.id);
+      expect((await orphans(course)).map(o => [o.section.id, o.ink])).toEqual([[first.id, 1]]);
+      await expect(applyCourseRefresh(preview, back)).rejects.toBeInstanceOf(StalePlan);
+      const revised = await planCourseRefresh(course, "back", back);
+      expect(revised.annotations).toMatchObject([{ sectionId: first.id, ink: 1, destination: "stays" }]);
+      await applyCourseRefresh(revised, back);
+    } else {
+      await applyCourseRefresh(preview, back);
+      await ink(nb.id, first.id);
+    }
+    expect((await refresh("back", back)).alreadyApplied).toBe(true);
+    expect((await liveSections(nb.id)).map(s => [s.data.html?.concept, s.id])).toEqual([["C5.2", second.id], ["C5.1", first.id]]);
+    expect((await db.entities.where("kind").equals("stroke").toArray()).map(s => s.parentId)).toEqual([first.id]);
+    expect(await orphans(course)).toEqual([]);
+  });
+
+  it("lets the learner put back late ink, ignoring erased strokes and pages deleted by hand", async () => {
+    await applyPage(course, lesson());
+    const [nb] = await courseNotebooks(course);
+    const [first, second] = await liveSections(nb.id);
+    await setDeleted([second.id], true);
+    await refresh("empty", result({ pages: [{ ...lesson(), html: "" }] }));
+    await ink(nb.id, second.id);
+    const [erased] = await ink(nb.id, first.id);
+    await setDeleted([erased.id], true);
+    expect(await orphans(course)).toEqual([]);
+    await ink(nb.id, first.id);
+    const tray = await orphans(course);
+    expect(tray.map(o => [o.section.id, o.ink])).toEqual([[first.id, 1]]);
+    await restoreOrphan(tray[0].section);
+    expect((await liveSections(nb.id)).map(s => s.id)).toEqual([first.id]);
+    expect(await orphans(course)).toEqual([]);
+    await refresh("back", result({ pages: [lesson()] }));
+    expect((await liveSections(nb.id)).map(s => s.id)).not.toContain(second.id);
+  });
+
+  it("keeps ink through source removal, a rescan giving the file a new id, and a Lesson rewrite", async () => {
+    const scan = () => saveScan(course, { version: 1, course: "CS1231S", folder: "/x", found: true,
+      files: [{ path: "notes.pdf", size: 1, mtime: 1, sha256: "a", class: "readable" }], skipped: [], scannedAt: 1 });
+    await scan();
+    const [src] = await courseSources(course);
+    await applyPage(course, page(["C5.1"], [unit("C5.1", "First.", src.id)]));
+    const [nb] = await courseNotebooks(course);
+    const [first] = await liveSections(nb.id);
+    const [stroke] = await ink(nb.id, first.id);
+    await removeSource(src);
+    expect((await orphans(course)).map(o => [o.section.id, o.ink])).toEqual([[first.id, 1]]);
+    await scan();
+    const [replacement] = await courseSources(course);
+    expect(replacement.id).not.toBe(src.id);
+    await refresh("rewrite", result({ change: "rewrite", pages: [page(["C5.1"], [unit("C5.1", "Rewritten.", replacement.id)])] }));
+    const sections = await liveSections(nb.id);
+    expect(sections).toMatchObject([{ id: first.id, data: { sources: [{ attachmentId: replacement.id }] } }]);
+    expect(sections[0].data.html?.body).toContain("Rewritten.");
+    expect(await orphans(course)).toEqual([]);
+    expect(await db.entities.where("kind").equals("stroke").toArray()).toEqual([stroke]);
   });
 });

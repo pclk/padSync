@@ -8,9 +8,9 @@ struct LibraryArrows: View {
     var body: some View {
         HStack(spacing: 2) {
             Button(action: app.goBack) { Image(systemName: "chevron.left") }
-                .help("Back").disabled(!app.canGoBack)
+                .help("Back (⌘[)").disabled(!app.canGoBack)
             Button(action: app.goForward) { Image(systemName: "chevron.right") }
-                .help("Forward").disabled(!app.canGoForward)
+                .help("Forward (⌘])").disabled(!app.canGoForward)
         }.buttonStyle(.padIcon(size: 26))
     }
 }

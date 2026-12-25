@@ -4,7 +4,6 @@ import SwiftUI
 /// it was (the route-to-owner map, plan 5.2).
 enum ShellRoute: Hashable {
     case library(folder: String)
-    case today
     case books
     case cards
     case archive
@@ -14,7 +13,6 @@ enum ShellRoute: Hashable {
     var title: String {
         switch self {
         case .library: "Library"
-        case .today: "Today"
         case .books: "Books"
         case .cards: "Cards"
         case .archive: "Archive"
@@ -38,7 +36,6 @@ struct PadShell: View {
             List(selection: $route) {
                 Section {
                     Label("Library", systemImage: "books.vertical").tag(ShellRoute.library(folder: ""))
-                    Label("Today", systemImage: "sun.max").tag(ShellRoute.today)
                     Label("Cards", systemImage: "rectangle.on.rectangle.angled").tag(ShellRoute.cards)
                     Label("Books", systemImage: "book").tag(ShellRoute.books)
                 }
@@ -97,7 +94,6 @@ struct PadShell: View {
             guard let r else { return }
             switch r {
             case .cards: route = .cards
-            case .today: route = .today
             case .library, .capture: route = .library(folder: ""); path = []
             }
             model.shellRequest = nil
@@ -109,8 +105,6 @@ struct PadShell: View {
         case .library(let folder):
             LibraryContentView(library: model.library, folder: folder) { path.append($0) }
                 .navigationTitle(folder.isEmpty ? "Library" : model.library.folderMap[folder]?.name ?? "Folder")
-        case .today:
-            TodayView()
         case .books:
             BooksView(library: model.library).navigationTitle("Books")
         case .cards:

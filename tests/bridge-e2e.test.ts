@@ -96,6 +96,7 @@ interface BridgeFixture {
   logs: () => string;
   bridge: () => ChildProcess | null;
   setDisconnect: (value: boolean) => void;
+  interceptFinish?: (update: { claimId: string; files: { text: string }[] }) => "hold" | "truncate" | undefined;
   jobTmp: () => string;
   leftovers: () => Promise<string[]>;
   startBridge: (extra?: Record<string, unknown>, opts?: { holdStream?: boolean }) => Promise<string>;
@@ -124,12 +125,16 @@ async function withBridgeFixture<R>(run: (f: BridgeFixture) => Promise<R>): Prom
     if (disconnect) { inReq.socket.destroy(); return; }
     const chunks: Buffer[] = [];
     for await (const c of inReq) chunks.push(c as Buffer);
+    const update = fixture.interceptFinish && /^\/api\/bridge\/jobs\/[^/]+$/.test(inReq.url!) && JSON.parse(Buffer.concat(chunks).toString());
+    const fault = update?.status === "done" && fixture.interceptFinish?.(update);
+    if (fault === "hold") return; // Wait for a simulated power loss before commit.
     const res = await api.fetch(new URL(inReq.url!, base).href, {
       method: inReq.method,
       headers: inReq.headers as Record<string, string>,
       body: chunks.length ? Buffer.concat(chunks) : undefined,
     });
-    out.writeHead(res.status, Object.fromEntries(res.headers)).end(Buffer.from(await res.arrayBuffer()));
+    if (fault === "truncate") out.writeHead(200).end('{"status":');
+    else out.writeHead(res.status, Object.fromEntries(res.headers)).end(Buffer.from(await res.arrayBuffer()));
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   const base = `http://localhost:${(server.address() as AddressInfo).port}`;
@@ -343,6 +348,64 @@ describe.concurrent("bridge end to end", () => {
     expect(result.failed).toHaveLength(0);
     expect(result.tokenUsage).toMatchObject({ calls: 2, reported: 1 });
     expect(await status()).toMatchObject({ applied: routing, primary: "sonnet · claude" });
+  }), 30_000);
+
+  it("resumes a quota wait, then replays a finished course across a lost request and a lost receipt", () => withBridgeFixture(async f => {
+    const root = await f.tempDir("padsync-reclaim-");
+    await mkdir(join(root, "CS1231S"));
+    const text = "An equivalence relation is reflexive, symmetric and transitive.";
+    await writeFile(join(root, "CS1231S", "notes.md"), text);
+    const finals: { claimId: string; files: { text: string }[] }[] = [];
+    f.interceptFinish = update => {
+      finals.push(update);
+      return finals.length === 1 ? "hold" : finals.length === 2 ? "truncate" : undefined;
+    };
+    await f.startBridge({ sources: { root }, usageProbeMins: 0 });
+    const request = {
+      version: 1, course: "CS1231S", step: "process", pictures: true, commentary: false, weeks: [],
+      concepts: [{ id: "C5", label: "Relations", week: 5 }, { id: "C5.1", label: "Equivalence relations", parent: "C5" }],
+      sources: [{ id: "n", name: "notes.md", path: "notes.md", fingerprint: createHash("sha256").update(text).digest("hex"),
+        class: "readable", state: "new", modifiedAt: 1 }],
+    };
+    const { body } = await f.api.call("POST", "/api/jobs", { kind: "pipeline", notebookId: "course",
+      agent: "claude", options: { model: "exhausted" }, question: "Process",
+      files: [{ path: "pipeline.json", mime: "application/json", text: JSON.stringify(request) }] });
+    const id = body.job.id;
+    const path = "/api/jobs/" + id + "/workspace";
+    const restart = async (signal: "SIGTERM" | "SIGKILL") => {
+      const child = f.bridge()!;
+      const exited = new Promise<void>(resolve => child.once("exit", () => resolve()));
+      child.kill(signal);
+      await exited;
+      expect((await f.job(id)).status).toBe("running");
+      f.api.sql("update jobs set updated_at=updated_at-610000 where id=?", id);
+      f.respawnBridge();
+    };
+    await f.waitFor(async () => f.logs(), logs => logs.includes("Usage paused · retrying"));
+    await f.waitFor(async () => (await f.api.call("GET", "/api/jobs/" + id + "/steps")).body.steps[0]?.status, s => s === "error");
+    await restart("SIGTERM");
+    await f.waitFor(async () => f.logs(), logs => (logs.match(/Usage paused · retrying/g) ?? []).length === 2);
+    expect((await f.api.call("POST", path, { routing: { primary: "claude:claude:sonnet" } })).status).toBe(200);
+    await f.waitFor(async () => finals.length, n => n === 1);
+    const result = JSON.parse(finals[0].files[0].text);
+    expect(result.tokenUsage).toMatchObject({ calls: 2, reported: 1 });
+    expect(result.pages[0].html).toContain(text);
+    // Recomputing from the source is now impossible.
+    await rm(join(root, "CS1231S"), { recursive: true });
+    await restart("SIGKILL");
+    await f.waitFor(async () => f.logs(), logs => logs.includes(`job ${id} done`));
+    expect(finals).toHaveLength(3);
+    expect(finals[1].claimId).not.toBe(finals[0].claimId);
+    expect(finals[2].claimId).toBe(finals[1].claimId);
+    expect(finals.map(f => f.files)).toEqual(Array(3).fill(finals[0].files));
+    expect((await f.job(id)).resultFiles[0].text).toBe(finals[0].files[0].text);
+    const { steps } = (await f.api.call("GET", "/api/jobs/" + id + "/steps")).body;
+    expect(steps).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: "a1", model: "exhausted", status: "error" }),
+      expect.objectContaining({ id: "a2", model: "sonnet", status: "done" }),
+    ]));
+    expect(steps).toHaveLength(2);
+    expect(await readdir(join(f.jobTmp(), "..", "pipeline-checkpoints"))).toEqual([]);
   }), 30_000);
 
   it("stops between extractions at the reported token limit and resumes when it is cleared", () => withBridgeFixture(async (f) => {

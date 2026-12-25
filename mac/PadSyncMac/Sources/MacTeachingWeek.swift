@@ -21,6 +21,14 @@ struct MacWeekPage: Equatable, Sendable {
         self.kind = kind
     }
 
+    /// The topic in a title the pipeline wrote ("LinAlg · Week 2 Lesson · Linear systems"), "" when it has none.
+    /// Nil for a title the student chose.
+    func topic(in title: String) -> String? {
+        let parts = title.components(separatedBy: " · ")
+        guard parts.count >= 2, parts[1] == name else { return nil }
+        return parts.dropFirst(2).joined(separator: " · ")
+    }
+
     /// Translate only the generated title. Preserve the stored ID, topic and any custom title.
     static func title(_ data: JSONValue) -> String {
         let title = data["title"]?.string ?? "Untitled notebook"

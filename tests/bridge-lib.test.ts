@@ -8,6 +8,8 @@ import {
   agentCommand,
   buildAgentPrompt,
   decodePngDataUrl,
+  fetchUploads,
+  sendPictures,
   launchdPlist,
   loadConfig,
   maskToken,
@@ -150,6 +152,32 @@ describe("BridgeApi", () => {
     const fetchImpl = vi.fn(async () => new Response(JSON.stringify({ error: "invalid or revoked device token" }), { status: 401 }));
     const api = new BridgeApi({ server: "https://pad.test", token: "t" }, fetchImpl as unknown as typeof fetch);
     await expect(api.whoami()).rejects.toMatchObject({ status: 401, message: "invalid or revoked device token" });
+  });
+
+  it("requires complete controls and picture receipts even after HTTP 200", async () => {
+    const api = new BridgeApi({ server: "https://pad.test", token: "t" }, async () => new Response("{}"));
+    await expect(api.workspace("job")).rejects.toThrow("Missing workspace controls");
+    await expect(api.pictures("job", [])).rejects.toThrow("Missing picture receipt");
+  });
+
+  it("retries only the interrupted input part and reports it once", async () => {
+    const input = vi.fn().mockResolvedValueOnce({ data: "QUJD" }).mockRejectedValueOnce(new LibApiError(524, "timeout"))
+      .mockResolvedValueOnce({ data: "RA==" });
+    const progress = vi.fn();
+    const uploads = [{ path: "notes.pdf", mime: "application/pdf", parts: 2, size: 8 }];
+    expect(await fetchUploads({ input }, { id: "j", uploads }, undefined, progress)).toMatchObject([{ base64: "QUJDRA==" }]);
+    expect(input.mock.calls.map(args => args[2])).toEqual([0, 1, 1]);
+    expect(progress.mock.calls).toEqual([[4, 8], [8, 8]]);
+  });
+
+  it("stops picture backoff on cancellation without another transfer", async () => {
+    const abort = new AbortController();
+    const send = vi.fn().mockRejectedValue(new TypeError("connection lost"));
+    const attempt = sendPictures(send, abort.signal, [60_000]);
+    await Promise.resolve();
+    abort.abort();
+    await expect(attempt).rejects.toMatchObject({ name: "AbortError" });
+    expect(send).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -375,6 +403,21 @@ describe("deliverFinal", () => {
 });
 
 describe("BridgeApi leases (PS-069)", () => {
+  it("keeps an in-flight course on its own lease even after another claim of the same job", async () => {
+    const claims = ["clm_old", "clm_new"];
+    const sent: string[] = [];
+    const api = new BridgeApi({ server: "https://p.test", token: "t" }, async (url, init) => {
+      if (String(url).endsWith("/claim")) return Response.json({ job: { id: "course", claimId: claims.shift() } });
+      sent.push(JSON.parse(String(init?.body)).claimId);
+      return Response.json({ status: "running", cancelled: false });
+    });
+    const old = api.forClaim((await api.claim(["claude"], {})).job!);
+    await api.claim(["claude"], {});
+    await old.update("course", {});
+    await api.update("course", {});
+    expect(sent).toEqual(["clm_old", "clm_new"]);
+  });
+
   it("sends the claim's lease with every later call for that job", async () => {
     const BridgeApi = LibBridgeApi;
     const calls: { url: string; body: Record<string, unknown> | null }[] = [];

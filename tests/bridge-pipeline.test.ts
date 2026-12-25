@@ -930,7 +930,7 @@ describe("runPipeline", () => {
       snapshot: async () => { throw new Error("unexpected page draft"); },
       agent: async task => {
         out.push(task.outFile);
-        if (task.outFile === "activity.json") return { section: "s1", codePractice: { language: "python", reason: "Find the remainder.", cite: ["s1"] } };
+        if (task.outFile === "activity.json") return { activities: [{ section: "s1", codePractice: { language: "python", reason: "Find the remainder.", cite: ["s1"] } }] };
         if (task.outFile === "practice.json") {
           expect(String(task.files["lesson.json"])).toContain(lesson.sections[0].text);
           return { title: "Test a relation", questions: [
@@ -954,6 +954,84 @@ describe("runPipeline", () => {
     expect(out).toEqual(["activity.json", "practice.json", "review.json", "activity.json", "practice.json", "review.json"]);
   });
 
+  it("reviews as many activities as the week needs, skipping invalid, duplicate and rejected choices", async () => {
+    const sections = ["Python remainders", "Reflexivity", "Order", "Partition"].map((text, i) => ({
+      id: "row" + i, hlc: "v" + i, text, concept: "C5." + (i + 1), hasActivity: i === 2,
+    }));
+    const req = request({ step: "pages", sources: [], weeksToRender: [5], outputs: { lesson: false, overview: false, practice: true },
+      activityLessons: [{ doc: "cs1231s/w05/reference", week: 5, sections }] });
+    const tasks: string[] = [];
+    const run = (activities: unknown[]) => runPipeline(req, {
+      root, extract, progress: () => {},
+      agent: async task => {
+        tasks.push(task.outFile);
+        if (task.outFile === "activity.json") return { activities, reason: "Already covered by recall." };
+        if (task.outFile === "practice.json") return { title: "Remainders", questions: [{
+          kind: "write", title: "Remainder", task: "Store x mod 3 in y.", hint: "Use %.", explanation: "This gives the remainder.",
+          output: "value", tests: [{input: 8, expected: 2}, {input: 0, expected: 0}],
+        }] };
+        if (task.outFile === "studio.json") {
+          const id = JSON.parse(String(task.files["brief.json"])).evidence[0].id;
+          return { sections: [{ id: "test", heading: "Try", text: "Try it.", cite: [id], tool: "<button>" + id + "</button>" }] };
+        }
+        if (task.outFile === "review.json") return { approved: true, warnings: task.label.includes("C5.3") ? ["Broken controls"] : [] };
+        throw new Error(task.outFile);
+      },
+    });
+    const empty = await run([]);
+    expect(empty.pages).toEqual([]);
+    expect(empty.warnings.join(" ")).toContain("Already covered by recall");
+    expect(tasks).toEqual(["activity.json"]);
+    const r = await run([
+      { section: "s1", codePractice: { language: "python", reason: "Remainders", cite: ["s1"] } },
+      { section: "s1", activity: "Repeated exercise" },
+      { section: "s3", activity: "Compare order" },
+      { section: "s99", activity: "Missing section" },
+      { section: "s4", activity: "Sort <objects>" },
+    ]);
+    expect(tasks.filter(t => t === "review.json")).toHaveLength(3);
+    expect(r.pages).toHaveLength(1);
+    const [page] = r.pages;
+    expect(page.activityTarget).toMatchObject({ sections: [
+      { id: "row0", concept: "C5.1", hlc: "v0" }, { id: "row3", concept: "C5.4", hlc: "v3" },
+    ] });
+    expect(page.activityTarget?.preview).toContain("Sort &lt;objects&gt;");
+    expect(page.activityTarget?.preview).toContain("Remainders");
+    expect(Object.keys(page.tools!)).toEqual(["C5.1", "C5.4"]);
+    expect(page.tools?.["C5.1"]).toContain("padsync-practice-v1");
+    expect(page.tools?.["C5.4"]).toBe("<button>s4</button>");
+    expect(r.warnings.join(" ")).toMatch(/Duplicate.*Broken controls.*Unknown/);
+    expect(resultSummary(r, new Map())).toContain("Activities ready for review: 2");
+  });
+
+  it.each([true, false])("publishes multiple checked activities on a new Lesson with explanations %s", async commentary => {
+    const calls: string[] = [];
+    const run = () => runPipeline(request({ commentary, outputs: { lesson: true, overview: false, practice: true } }), {
+      root, extract, progress: () => {},
+      agent: async task => {
+        if (task.outFile === "activity.json") return { activities: [
+          { section: "s1", activity: "Test relations" }, { section: "s2", activity: "Test partitions" },
+        ] };
+        if (task.outFile === "studio.json") {
+          const { evidence } = JSON.parse(String(task.files["brief.json"]));
+          calls.push(task.label);
+          return { sections: [{ id: "try", heading: "Skill", text: "Try", cite: [evidence[0].id], tool: "<button>Check</button>" }] };
+        }
+        if (task.outFile === "review.json") return { warnings: [] };
+        const data = await agent(task) as Record<string, {body: {cite?: string[]; id: string}[]; activity?: unknown}>;
+        if (task.outFile === "composed.json") for (const id of ["C5.1", "C5.2"]) {
+          const first = data[id]?.body[0];
+          if (first) data[id].activity = { reason: "Try " + id, cite: first.cite ?? [first.id] };
+        }
+        return data;
+      },
+    });
+    const r = await run();
+    expect(r.pages[0].tools).toEqual({ "C5.1": "<button>Check</button>", "C5.2": "<button>Check</button>" });
+    if (commentary) expect((await run()).pages[0].tools).toEqual(r.pages[0].tools);
+    expect(calls).toHaveLength(2);
+  });
+
   it("attaches a checked interactive tool alongside an Overview without publishing a studio page or changing the Lesson", async () => {
     const lesson = { doc: "cs1231s/w05/reference", week: 5,
       sections: [{ id: "sec", hlc: "v1", concept: "C5.1", text: "A relation is reflexive if every element relates to itself.", hasActivity: false }] };
@@ -961,7 +1039,7 @@ describe("runPipeline", () => {
     const r = await runPipeline(request({ outputs: { lesson: false, overview: true, practice: true }, activityLessons: [lesson] }), {
       root, extract, progress: () => {}, snapshot: async page => { snapshots.push(page.kind); },
       agent: async task => {
-        if (task.outFile === "activity.json") return { section: "s1", activity: "Try a reflexivity test." };
+        if (task.outFile === "activity.json") return { activities: [{ section: "s1", activity: "Try a reflexivity test." }] };
         if (task.outFile === "studio.json") return { sections: [{ id: "C1", heading: "Test", text: "Reflexivity", cite: ["s1"], tool: "<button>Try it</button>" }] };
         if (task.outFile === "review.json") return { warnings: [] };
         return agent(task);

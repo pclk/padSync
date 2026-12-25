@@ -9,7 +9,7 @@
 //          mac                    the web app at the Mac app's window size (1512×945) in Chromium
 //          ipad-web               the web app as a touch iPad browser (1376×1032)
 // screens: library, notebook, cards, sources, settings, doc, pencil-lab (web);
-//          library, notebook, cards, today, capture (native — the rest open on the Mac)
+//          library, notebook, cards, capture (native — the rest open on the Mac)
 //
 // With a native device, the three-store harness supplies the Worker, the proxies and the Mac browser,
 // and a notebook with ink is made on the iPad; web-only tours import a one-page PDF instead.

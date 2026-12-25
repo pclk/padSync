@@ -25,6 +25,7 @@ export const ALL_SCENARIOS = [
   "handwriting",
   "a11y-workflow",
   "course-offline",
+  "course-refresh",
   "problem-sheet",
   "citations",
   "cards-phone-deck",

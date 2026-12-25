@@ -28,18 +28,13 @@
       "sha256": "718f8d1f9bd7a9493cdd4388bcd1a041bcee2f6ef86701f95f861d61c08e8cf0"
     },
     {
-      "ts": "src/lib/daily-session.ts",
-      "swift": "ios/Packages/PadModel/Sources/PadModel/Today.swift",
-      "sha256": "47c8607e4675d23594a291411269148d35e7238e016f5c492d935ed5d6b1233a"
-    },
-    {
       "ts": "src/lib/study-session.ts",
-      "swift": "ios/Packages/PadModel/Sources/PadModel/Today.swift",
-      "sha256": "241d49dbeb31ed0b3e0168f3f8c438073516c2e8ea2978001f2616d41cb66ead"
+      "swift": "ios/Packages/PadModel/Sources/PadModel/StudySession.swift",
+      "sha256": "6d086adad828266e74173d1a62a8be6f979519d47a2a1ed09e28a2ae3aa0630f"
     },
     {
       "ts": "src/lib/follow-ups.ts",
-      "swift": "ios/Packages/PadModel/Sources/PadModel/Today.swift",
+      "swift": "ios/Packages/PadModel/Sources/PadModel/StudySession.swift",
       "sha256": "0fe85f8a488db05aaa51077c8ebab3aa76378fb09763fa6e970a00efa8de0921"
     },
     {
@@ -148,7 +143,7 @@
     {
       "ts": "src/lib/concept-context.ts",
       "swift": "ios/Packages/PadModel/Sources/PadModel/ConceptContext.swift",
-      "sha256": "3710d8bea4efaf1d4301230b9bfa395eddc4e529f69c06af36d392f674279684"
+      "sha256": "a248b6e07c371513e652619a66922ab645bebe13dce8451b930da9361f9f162a"
     },
     {
       "ts": "src/lib/priority.ts",

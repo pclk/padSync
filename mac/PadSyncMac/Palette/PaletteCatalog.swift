@@ -408,9 +408,9 @@ extension PaletteModel {
         let name = "\(course.name) \(course.courseCode ?? "")"
         let materials = app.sources.materials[id] ?? .init()
         var out: [PaletteItem] = []
-        let panels: [(String, String, String)] = [("Overview", "Overview", "home notebooks"), ("Pipeline", "Course files and weeks", "sources update"), ("Activity", "Run history", "activity jobs"), ("Review", "Material review", "approve changes"),
+        let panels: [(String, String, String)] = [("Overview", "Overview", "home notebooks"), ("Pipeline", "Course files and weeks", "sources update"), ("Activity", "Run history", "activity jobs"), ("Review", "Preview changes", "review approve proposal"),
                                                   ("Study", "Study tools", "practice print offline workbook reference sheet"), ("Topics", "Topics", "concepts"), ("Settings", "Course settings", "options models")]
-        for (panel, title, words) in panels {
+        for (panel, title, words) in panels where panel != "Review" || (app.sources.reviewCounts[id] ?? 0) > 0 {
             out.append(PaletteItem("course-\(id)-\(panel)", title, subtitle: course.name, icon: "graduationcap", group: .courses, words: name + " " + words, hidden: true, step: true, effect: .run { app.showCourse(id, panel: panel) }))
         }
         var weeks = Set(materials.weeks.map(\.id))

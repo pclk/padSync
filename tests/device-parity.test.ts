@@ -1,7 +1,6 @@
 import "fake-indexeddb/auto";
 import { expect, it, vi } from "vitest";
 import { buildQueue, cardStates, countIntroducedToday, liveCards, stateId } from "@/lib/cards";
-import { buildDailySession } from "@/lib/daily-session";
 import { db } from "@/lib/db";
 import { normalizePrompts } from "@/lib/prompts";
 import { newEntity, putEntities } from "@/lib/store";
@@ -36,6 +35,6 @@ it("uses one daily allowance across decks, including after suspension, with stab
   const { queue, counts } = buildQueue(await liveCards(), states, now, newPerDay, introduced);
   expect(queue.map(({ card, n }) => stateId(card.id, n))).toEqual(fixture.queue);
   expect(counts).toMatchObject({ newToday: 1, unseen: 2 });
-  const plan = await buildDailySession(now, { newPerDay });
-  expect(plan.activities.find(a => a.kind === "cards")?.reason).toBe("0 due, 1 new");
+  const deck = buildQueue(await liveCards("course"), states, now, newPerDay, introduced);
+  expect(deck.counts).toEqual(counts);
 });

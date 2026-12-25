@@ -1,6 +1,6 @@
 import type { SourceProposal, Planning, RoleSettings, Coverage } from "../../bridge/course-workflow";
-import { activitiesOnly } from "../../bridge/course-workflow";
-import type { ActivityLesson } from "../../bridge/lesson-activities";
+import { activitiesOnly, activityExcerptLength } from "../../bridge/course-workflow";
+import type { ActivityLesson, ActivityTarget } from "../../bridge/lesson-activities";
 import { weeklyPage } from "./weekly-pages";
 import { roleModel } from "./course-models";
 import { db } from "./db";
@@ -8,7 +8,7 @@ import { isTextbook } from "./supplementary";
 import { taskModel } from "./task-models";
 import type { StudyOpen } from "./for-you";
 import type { HtmlPageParse } from "./html-page";
-import { courseNotebooks, courseSources } from "./sources";
+import { courseNotebooks, courseSources, retainedSection } from "./sources";
 import { createNotebook, liveSections, logEvent, newEntity, pageCount, putEntities } from "./store";
 import type { CourseConcept, CourseData, CourseWeek, Entity, FolderEntity, NotebookEntity, SectionData, SectionEntity, SourceClass, SourceEntity } from "./types";
 
@@ -51,7 +51,7 @@ export interface PipelineResult {
   picturesFrom?: string;
   failed: { id: string; error: string }[];
   skipped: { id: string; reason: string }[];
-  pages: { doc: string; provisional?: true; week: number; kind: "overview" | "reference" | `custom-${string}`; onlySection?:string; tools?:Record<string,string>; keepPractice?:true; activityTarget?: { id: string; hlc: string; preview: string }; title: string; html: string; solutions: Record<string, string>; semantic?: Record<string, import("../../bridge/page-tree").PageSemantic> }[];
+  pages: { doc: string; provisional?: true; week: number; kind: "overview" | "reference" | `custom-${string}`; onlySection?:string; tools?:Record<string,string>; keepPractice?:true; activityTarget?: ActivityTarget; title: string; html: string; solutions: Record<string, string>; semantic?: Record<string, import("../../bridge/page-tree").PageSemantic> }[];
   deferredWeeks: number[];
   /** Weeks rendered from an older recipe's writing, and weeks the next job writes (bridge/pipeline.ts). */
   staleWeeks?: number[];
@@ -276,7 +276,7 @@ export async function weeksWithInk(courseId: string): Promise<number[]> {
   for (const nb of await courseNotebooks(courseId)) {
     const m = /\/w(\d+)\/(?:reference|overview)$/.exec(nb.data.doc ?? "");
     if (!m || out.has(Number(m[1]))) continue;
-    const sections = (await db.entities.where("[notebookId+kind]").equals([nb.id, "section"]).toArray()).filter((s) => !s.deleted);
+    const sections = ((await db.entities.where("[notebookId+kind]").equals([nb.id, "section"]).toArray()) as SectionEntity[]).filter(retainedSection);
     for (const s of sections) if (await inkCount(s.id)) { out.add(Number(m[1])); break; }
   }
   return [...out].sort((a, b) => a - b);
@@ -318,17 +318,17 @@ export async function activityLessons(courseId: string, weeks?: number[]): Promi
   for (const { id, data: { doc } } of await courseNotebooks(courseId)) {
     const page = weeklyPage(doc);
     if (!doc || page?.kind !== "reference" || (weeks && !weeks.includes(page.week))) continue;
-    const rows = await liveSections(id);
+    const rows = (await liveSections(id)).filter(row => row.data.html?.concept);
+    const excerpt = activityExcerptLength(rows.length);
     const sections: ActivityLesson["sections"] = [];
-    for (const row of rows.sort((a, b) => Number(!!b.data.html?.tool) - Number(!!a.data.html?.tool))) {
+    for (const row of rows) {
       const side = row.data.html;
       if (!side?.concept) continue;
       const tpl = document.createElement("template");
       tpl.innerHTML = withoutPersonal(side.body);
       tpl.content.querySelectorAll(".solution, [data-solution], [data-personal]").forEach(el => el.remove());
-      const text = htmlText(tpl.innerHTML).slice(0, 1800);
+      const text = htmlText(tpl.innerHTML).slice(0, excerpt);
       if (text) sections.push({ id: row.id, hlc: row.hlc, concept: side.concept, text, hasActivity: !!side.tool });
-      if (sections.length === 24) break;
     }
     if (sections.length) lessons.push({ doc, week: page.week, sections });
   }
@@ -358,23 +358,28 @@ export interface PagePlan {
  *  `jobId`: the run that has its pictures, put back in here so the notebook holds them itself. */
 export async function planPage(courseId: string, page: PipelineResult["pages"][number], now = Date.now(), jobId?: string): Promise<PagePlan | null> {
   if (page.activityTarget) {
-    const { id, hlc } = page.activityTarget;
-    const concept = page.onlySection;
-    const tool = concept && page.tools?.[concept];
+    const target = page.activityTarget;
+    const sections = "sections" in target ? target.sections : [{ ...target, concept: page.onlySection }];
     const nb = (await courseNotebooks(courseId)).find(n => n.data.doc === page.doc);
-    const old = await db.entities.get(id) as SectionEntity | undefined;
-    const target = weeklyPage(page.doc);
-    if (!nb || target?.kind !== "reference" || target.week !== page.week || !concept || typeof tool !== "string" || !tool.trim()
-        || old?.kind !== "section" || old.notebookId !== nb.id || old.deleted || old.data.orphaned || old.hlc !== hlc
-        || old.data.html?.concept !== concept) {
-      throw new Error("The Lesson changed. Start Activities again from the saved Lesson.");
+    const saved = weeklyPage(page.doc);
+    const stale = "The Lesson changed. Start Activities again from the saved Lesson.";
+    if (!nb || page.kind !== "reference" || saved?.kind !== "reference" || saved.week !== page.week ||
+        !sections.length || sections.length !== Object.keys(page.tools ?? {}).length ||
+        new Set(sections.map(s => s.concept)).size !== sections.length) throw new Error(stale);
+    // Validate the complete proposal before writing any part of it. A newer section must
+    // invalidate the review even if all of the other activities are still applicable.
+    const rows = await db.entities.bulkGet(sections.map(s => s.id)) as (SectionEntity | undefined)[];
+    const plan: PagePlan = { doc: page.doc, title: page.title, activityOnly: true, writes: [], sections: [],
+      change: { notebookId: nb.id, title: page.title, created: false, added: 0, updated: sections.length, orphaned: 0, removed: 0 } };
+    for (const [i, { concept, hlc }] of sections.entries()) {
+      const old = rows[i];
+      const tool = concept && page.tools?.[concept];
+      if (!concept || typeof tool !== "string" || !tool.trim() || old?.kind !== "section" || old.notebookId !== nb.id ||
+          old.deleted || old.data.orphaned || old.hlc !== hlc || old.data.html?.concept !== concept) throw new Error(stale);
+      plan.writes.push({ ...old, data: { ...old.data, html: { ...old.data.html, tool } } });
+      plan.sections.push({ concept, title: old.data.title ?? concept, sectionId: old.id, action: "update", ink: 0 });
     }
-    // No page parsing or reconciliation. In particular do not orphan other sections,
-    // replace the rendered text, reset the pad, or mark linked cards as changed.
-    const data = { ...old.data, html: { ...old.data.html, tool } };
-    return { doc: page.doc, title: page.title, activityOnly: true, writes: [{ ...old, data }],
-      sections: [{ concept, title: old.data.title ?? concept, sectionId: id, action: "update", ink: 0 }],
-      change: { notebookId: nb.id, title: page.title, created: false, added: 0, updated: 1, orphaned: 0, removed: 0 } };
+    return plan;
   }
   let parsed = { sections: [] as HtmlPageParse["sections"] };
   if (page.html.includes("data-concept")) {
@@ -424,20 +429,25 @@ export async function planPage(courseId: string, page: PipelineResult["pages"][n
   }
 
   const all = ((await db.entities.where("[notebookId+kind]").equals([nb.id, "section"]).toArray()) as SectionEntity[])
-    .filter((s) => !s.deleted)
+    .filter(retainedSection)
     .sort((a, b) => a.data.order - b.data.order);
   const change: PageChange = { notebookId: nb.id, title: page.title, created: false, added: 0, updated: 0, orphaned: 0, removed: 0 };
   const sections: SectionPlan[] = [];
   const isPage = (s: SectionEntity) => !!s.data.html?.concept;
   const byConcept = new Map<string, SectionEntity>();
-  for (const s of all) if (isPage(s) && !byConcept.has(s.data.html!.concept!)) byConcept.set(s.data.html!.concept!, s);
+  for (const s of all) {
+    const concept = s.data.html?.concept;
+    if (!concept) continue;
+    const prior = byConcept.get(concept);
+    if (!prior || (prior.data.orphaned && !s.data.orphaned)) byConcept.set(concept, s);
+  }
   // Your own sections ride along with the page section above them (or stay at the top).
   const followers = new Map<string, SectionEntity[]>();
   const top: SectionEntity[] = [];
   let anchor: string | null = null;
   for (const s of all) {
+    if (s.data.orphaned) continue;
     if (isPage(s)) anchor = s.id;
-    else if (s.data.orphaned) continue;
     else if (anchor) followers.set(anchor, [...(followers.get(anchor) ?? []), s]);
     else top.push(s);
   }
@@ -466,24 +476,32 @@ export async function planPage(courseId: string, page: PipelineResult["pages"][n
     // The semantics alone arriving or changing (an older section getting its tree, plan 4.7) is
     // written without a preview: nothing printed moves.
     const printed = (d: SectionData) => JSON.stringify({ ...d, order: 0, ...(d.html ? { html: { ...d.html, semantic: undefined } } : {}) });
+    const ink = await inkCount(old.id);
+    // Reintroducing an empty concept is still an addition in the preview. Reuse
+    // its id even here, in case the first stroke hasn't reached us yet.
+    const added = !!old.deleted && !ink;
     const changed = printed(old.data) !== printed(data);
     const personal = changed && onlyPersonal(old.data, data);
-    if (personal) change.personal = (change.personal ?? 0) + 1;
+    if (added) change.added++;
+    else if (personal) change.personal = (change.personal ?? 0) + 1;
     else if (changed) change.updated++;
-    sections.push({ concept, title: f.title ?? concept, sectionId: old.id, action: personal ? "personal" : changed ? "update" : "unchanged", ink: await inkCount(old.id) });
-    order.push({ ...old, data });
+    sections.push({ concept, title: f.title ?? concept, sectionId: old.id, action: added ? "add" : personal ? "personal" : changed ? "update" : "unchanged", ink });
+    order.push({ ...old, deleted: 0, data });
     order.push(...(followers.get(old.id) ?? []));
   }
   // Concepts no longer on the page.
   for (const s of all) {
     if (!isPage(s) || wanted.has(s.data.html!.concept!) || byConcept.get(s.data.html!.concept!) !== s || s.data.orphaned) continue;
     const ink = await inkCount(s.id);
-    if (ink || s.data.blocks.length) {
-      writes.push({ ...s, data: { ...s.data, orphaned: { sourceId: "", sourceName: `${page.title} (the concept left the page)`, at: now } } });
+    // The last sync may predate the first annotation. Keep the concept's identity
+    // on the tombstone so either the tray or a later refresh can recover it.
+    const orphaned = { sourceId: "", sourceName: `${page.title} (the concept left the page)`, at: now };
+    const annotated = ink > 0 || s.data.blocks.length > 0;
+    writes.push({ ...s, deleted: annotated ? 0 : 1, data: { ...s.data, orphaned } });
+    if (annotated) {
       change.orphaned++;
       sections.push({ concept: s.data.html!.concept!, title: s.data.title ?? s.data.html!.concept!, sectionId: s.id, action: "orphan", ink });
     } else {
-      writes.push({ ...s, deleted: 1 });
       change.removed++;
       sections.push({ concept: s.data.html!.concept!, title: s.data.title ?? s.data.html!.concept!, sectionId: s.id, action: "delete", ink: 0 });
     }
