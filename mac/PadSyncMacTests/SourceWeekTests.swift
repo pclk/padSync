@@ -11,9 +11,8 @@ final class SourceWeekTests: XCTestCase {
         XCTAssertFalse(WebController.startsRun(["action": "approve", "rewrite": false]))
     }
 
-    /// A fully processed week should have a useful action without implicitly
-    /// signing up for a reread. The next click must name the exact batch.
-    @MainActor func testNextRunForAnAlreadyReadWeek() async throws {
+    /// The ticks in the file list are the run. With nothing ticked the panel has nothing to choose or start.
+    @MainActor func testNextRunIsWhatIsTicked() async throws {
         let db = try AppDatabase.inMemory()
         let files = ["Chapter1_2026_YIWS Week 1.pdf", "MATLAB Week 1_YISS-1.pdf", "Held.pdf", "Week 3.pdf"]
         try db.save(files.enumerated().map { i, name in
@@ -26,35 +25,36 @@ final class SourceWeekTests: XCTestCase {
         for _ in 0..<100 where model.sourcesByCourse["course"] == nil { try await Task.sleep(for: .milliseconds(10)) }
         let sources = try XCTUnwrap(model.sourcesByCourse["course"])
         let data = try nextRunReview(selected: false)
-        let inspection = try XCTUnwrap(data.inspection)
-        var selection = MacSourceSelection()
-        let empty = MacRunDraft(files: sources, inspection: inspection, week: nil, selection: selection)
-        XCTAssertEqual(empty.summary, "2 files already read")
-        XCTAssertEqual(empty.action(assisted: false), "Select 2 files to reread")
-        XCTAssertTrue(empty.rows.isEmpty)
-        empty.selectSuggested(&selection)
-        XCTAssertEqual(selection.reprocess, ["s0": "f0", "s1": "f1"])
-        // A new review returns the exact fingerprints before the action can start a job.
+        let selection = MacSourceSelection()
+        let empty = MacRunDraft(files: sources, inspection: try XCTUnwrap(data.inspection), selection: selection)
+        XCTAssertTrue(empty.rows.isEmpty && empty.waiting.isEmpty && empty.held == 0)
+        // Ticking Week 1 reads its two files again. The review has their exact fingerprints before a job can start.
+        var picked = selection
+        picked.set(sources.filter { ["s0", "s1"].contains($0.id) }, selected: true, refused: [:])
+        XCTAssertEqual(picked.reprocess, ["s0": "f0", "s1": "f1"])
         let ready = try nextRunReview(selected: true)
-        let picked = selection
-        let draft = MacRunDraft(files: sources, inspection: try XCTUnwrap(ready.inspection), week: 1, selection: selection)
+        let draft = MacRunDraft(files: sources, inspection: try XCTUnwrap(ready.inspection), selection: picked)
         XCTAssertTrue(draft.ready)
+        XCTAssertEqual(draft.summary, "2 files · Week 1")
         XCTAssertEqual(draft.action(assisted: true), "Plan 2 files")
         XCTAssertEqual(draft.action(assisted: false), "Reprocess 2 files")
-        draft.clear(&selection)
-        XCTAssertEqual(selection, MacSourceSelection())
+        var cleared = picked
+        draft.clear(&cleared)
+        XCTAssertEqual(cleared, MacSourceSelection())
         XCTAssertEqual(MacRunOutputs(lesson: false).request(commentary: true)["practice"], false)
 
-        for (name, width, data, selection) in [("sources-next-run", CGFloat(406), data, selection), ("sources-ready", 336, ready, picked)] {
+        var heights: [CGFloat] = []
+        for (name, width, data, selection) in [("sources-nothing-ticked", CGFloat(406), data, selection), ("sources-ready", 336, ready, picked)] {
             let panel = MacMaterialsView(model: model, web: WebController(), active: false, showEstimate: .constant(false),
-                                         selection: .constant(selection), outputs: .constant(.init(overview: false)), needsScan: false,
-                                         showSettings: {}, manual: false, review: .constant(data), browsingWeek: nil)
+                                         selection: .constant(selection), outputs: .constant(.init(overview: false)),
+                                         topicWeek: .constant(nil), needsScan: false,
+                                         showSettings: {}, manual: false, review: .constant(data))
                 .foregroundStyle(Pad.text).padControls()
             let host = NSHostingController(rootView: panel)
             let size = host.sizeThatFits(in: CGSize(width: 336, height: 1600))
             XCTAssertLessThanOrEqual(size.width, 336)
-            XCTAssertGreaterThan(size.height, 300)
-            XCTAssertLessThanOrEqual(size.height, 540, "Past results and course setup must stay out of the draft")
+            XCTAssertLessThanOrEqual(size.height, 500, "Past results and course setup must stay out of the draft")
+            heights.append(size.height)
             if let path = ProcessInfo.processInfo.environment["PADSYNC_SHELL_SHOTS"] {
                 let view = panel.frame(width: width).padding(12).background(Pad.chrome).environment(\.colorScheme, .dark)
                 let image = ImageRenderer(content: view)
@@ -64,6 +64,48 @@ final class SourceWeekTests: XCTestCase {
                 try bytes.write(to: URL(fileURLWithPath: path).appendingPathComponent(name + ".png"))
             }
         }
+        XCTAssertLessThan(heights[0], heights[1] - 150, "Pages and the run button wait for a tick")
+    }
+
+    func testWaitingFilesAreSelectedAgainInsideOrOutsideTheAutomaticUpdate() throws {
+        func file(_ id: String) -> MacSourcesModel.SourceItem {
+            let row = Entity(id: id, kind: .source, notebookId: "course", parentId: "", data: .object(["fingerprint": .string("f-" + id)]), hlc: "", deleted: false, dirty: false)
+            return .init(id: id, courseId: "course", name: id, path: id, state: "new", sourceClass: "readable", sizeBytes: 1, raw: row)
+        }
+        let inspection = try JSONDecoder().decode(SourceInspectionData.self, from: Data("""
+        {"mode":"only","label":"Only Week 1","week":1,"count":1,"lectures":false,"available":[1,3],"rows":[],"refused":{"held":"On hold"},
+         "runFiles":[{"id":"now","week":1,"reason":""},{"id":"later","week":3,"reason":"Outside selected weeks"},{"id":"held","week":1,"reason":"On hold"}]}
+        """.utf8))
+        var selection = MacSourceSelection(excluded: ["now", "later", "held"])
+        let draft = MacRunDraft(files: ["now", "later", "held"].map(file), inspection: inspection, selection: selection)
+        XCTAssertEqual(draft.waiting.map(\.id), ["now", "later"])
+        XCTAssertEqual(draft.held, 1)
+        draft.selectWaiting(&selection)
+        XCTAssertEqual(selection, MacSourceSelection(excluded: ["held"], requested: ["later": "f-later"]))
+    }
+
+    func testWeekRanges() {
+        XCTAssertEqual(MacRunDraft.weeks([0]), "")
+        XCTAssertEqual(MacRunDraft.weeks([3, 3]), "Week 3")
+        XCTAssertEqual(MacRunDraft.weeks([5, 1, 2, 3, 0]), "Weeks 1–3, 5")
+        XCTAssertEqual(MacRunDraft.weeks([1, 2]), "Weeks 1–2")
+    }
+
+    /// Files sit under their week. A textbook belongs to the course whatever its name says, and a week
+    /// with a page keeps its heading once its files are gone.
+    func testFilesAreGroupedByWeek() {
+        func file(_ id: String, _ data: [String: JSONValue] = [:], kind: String = "readable") -> MacSourcesModel.SourceItem {
+            let row = Entity(id: id, kind: .source, notebookId: "course", parentId: "", data: .object(data), hlc: "", deleted: false, dirty: false)
+            return .init(id: id, courseId: "course", name: id, path: id, state: "processed", sourceClass: kind, sizeBytes: 1, raw: row)
+        }
+        let files = [file("slides"), file("lab"), file("book", ["isBook": .bool(true)]), file("syllabus", kind: "admin"), file("loose"),
+                     file("extra", ["supplementary": .bool(true)])]
+        let weeks = [MacTeachingWeek(id: 1, label: "Vectors", from: ""), MacTeachingWeek(id: 10, label: "Week 10", from: "")]
+        let groups = MacSourceGroup.all(files, weeks: weeks, assigned: ["slides": 10, "lab": 1, "book": 1, "loose": 0, "extra": 1], pages: [2])
+        XCTAssertEqual(groups.map(\.title), ["Week 1", "Week 2", "Week 10", "No week yet", "Whole course"])
+        XCTAssertEqual(groups.map(\.detail), ["Vectors", "", "", "", ""])
+        XCTAssertEqual(groups.map { $0.files.map(\.id) }, [["lab", "extra"], [], ["slides"], ["loose"], ["book", "syllabus"]])
+        XCTAssertTrue(MacSourceGroup.all([], weeks: weeks, assigned: [:]).isEmpty)
     }
 
     private func nextRunReview(selected: Bool) throws -> MaterialsReview {
@@ -99,7 +141,7 @@ final class SourceWeekTests: XCTestCase {
           "weekTopics":[{"id":"C1","label":"Solving systems using elementary row operations","covers":"Slides 1–20","from":["Systems"]}]}}
         """.utf8))
         let size = CGSize(width: 300, height: 1600)
-        let actions = MacTopicActions(data: data, week: 3) { _, _ in XCTFail("Opening must not submit a job") }
+        let actions = MacTopicActions(data: data) { _, _ in XCTFail("Opening must not submit a job") }
         let approval = MacTopicReview(proposal: try XCTUnwrap(data.proposal)) { _, _ in XCTFail("Opening must not approve") }
         for view in [AnyView(actions), AnyView(approval)] {
             let fit = NSHostingController(rootView: view.padControls()).sizeThatFits(in: size)
@@ -118,12 +160,8 @@ final class SourceWeekTests: XCTestCase {
         XCTAssertEqual(proposal.selection(all, setting: "A", on: false), ["D"])
     }
 
-    func testPreviewSelectsTheWeekAndFlagsSectionsLeavingThePage() throws {
-        let first = JSONValue.object(["weeks": .array([.int(1)])])
+    func testPreviewNamesItsWeeksAndFlagsSectionsLeavingThePage() throws {
         let second = JSONValue.object(["weeks": .array([.int(3), .int(2)])])
-        XCTAssertEqual(MacReviewImpact.pending([first, second], week: 3), second)
-        XCTAssertEqual(MacReviewImpact.pending([first, second], week: 4), first)
-        XCTAssertNil(MacReviewImpact.pending([], week: nil))
         XCTAssertEqual(MacReviewImpact.scope(second), "Weeks 2, 3")
         let page = try JSONValue.parse(Data("""
         {"sections":[{"action":"update"},{"action":"orphan","ink":4},{"action":"update"},{"action":"delete"},{"action":"unchanged"}]}
@@ -256,7 +294,7 @@ final class SourceWeekTests: XCTestCase {
         var selection = MacSourceSelection()
         selection.set(done, selected: true, refused: [:])
         XCTAssertTrue(done.allSatisfy(selection.includes))
-        XCTAssertEqual(selection.batch(done.map { row($0.id) }, browsing: 1).map(\.id), ["slides", "notes"])
+        XCTAssertEqual(selection.batch(done.map { row($0.id) }).map(\.id), ["slides", "notes"])
         selection.set(done, selected: false, refused: [:])
         XCTAssertEqual(selection, MacSourceSelection())
 
@@ -264,12 +302,12 @@ final class SourceWeekTests: XCTestCase {
         selection.set(week, selected: true, refused: ["copy": "Duplicate of slides"])
         XCTAssertEqual(week.filter(selection.includes).map(\.id), ["slides", "notes", "quiz"])
         // The review leaves out a missing file and gives a supplementary one a reason: neither joins a batch.
-        XCTAssertEqual(selection.batch(week.filter(\.selectable).map { row($0.id) }, browsing: 1).map(\.id), ["slides", "notes", "quiz"])
+        XCTAssertEqual(selection.batch(week.filter(\.selectable).map { row($0.id) }).map(\.id), ["slides", "notes", "quiz"])
         selection.set(week, selected: false, refused: [:])
         XCTAssertTrue(week.filter(selection.includes).isEmpty)
     }
 
-    func testBatchIncludesExplicitUnscheduledPickAndRespectsTheWeekBeingViewed() {
+    func testBatchIncludesExplicitUnscheduledPick() {
         func row(_ id: String, _ fingerprint: String, _ week: Int) -> SourceInspectionData.Row {
             .init(id: id, path: id, fingerprint: fingerprint, reason: week == 0 ? "Assign a week" : "",
                   size: 1, week: week, inferred: week, assignment: nil, choice: .init(week: nil, role: nil, pages: nil),
@@ -277,12 +315,11 @@ final class SourceWeekTests: XCTestCase {
         }
         let rows = [row("book", "b", 0), row("slides", "s", 1), row("next", "n", 2)]
         var selection = MacSourceSelection()
-        XCTAssertEqual(selection.batch(rows, browsing: nil).map(\.id), ["slides", "next"])
+        XCTAssertEqual(selection.batch(rows).map(\.id), ["slides", "next"])
         selection.requested["book"] = "b"
-        XCTAssertEqual(selection.batch(rows, browsing: nil).map(\.id), ["book", "slides", "next"])
-        XCTAssertEqual(selection.batch(rows, browsing: 1).map(\.id), ["slides"])
+        XCTAssertEqual(selection.batch(rows).map(\.id), ["book", "slides", "next"])
         selection.requested["book"] = "old"
-        XCTAssertEqual(selection.batch(rows, browsing: nil).map(\.id), ["slides", "next"])
+        XCTAssertEqual(selection.batch(rows).map(\.id), ["slides", "next"])
     }
 
     func testWeekLabels() {

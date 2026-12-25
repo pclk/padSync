@@ -220,27 +220,27 @@ device's work. See `mac/PadSyncMacTests/NotebookEditingTests.swift`.
   Switch to **Sources**, **AI activity**, **Review** or **Study** above the course title.
   The path, tabs and title stay in place as you switch: both screens use `LibraryBar` and
   `CourseHeader` (`CourseHeader.swift`). Only the buttons on the right change.
-  **Tools** opens Topics, the inspector, the run log and settings. Choose **All weeks**
-  to browse teaching weeks. Right-click a course in the sidebar to open **Sources**
-  directly. ⌘K → **Sources** returns to the last
-  course. The amber number beside a course counts its new, changed and failed files
+  **Tools** opens Topics, the inspector, the run log and settings.
+  Right-click a course in the sidebar to open **Sources** directly. ⌘K → **Sources** returns to
+  the last course, and a week's name there scrolls to that week. The amber number beside a course counts its new, changed and failed files
   (`MacSourcesModel.pendingFiles`). A spinner replaces it while a job runs.
   When a published Lesson includes runnable exercises, **Code practice** on the course
   overview lists them by week. Checked Lesson previews also open the player.
-  In **Sources**, choose a week to open its published **Overview** or **Lesson**.
-  Right-click either page to move just that notebook and its annotations to
-  **Recently Deleted** after confirmation. Tick files in the table. **Next run**
-  shows the scope and selection. Open the file count to check names, page
-  ranges or whole groups. Selecting files to reread never starts a job.
-  Choose the pages to update and whether the AI can add practice. The model,
-  effort and processing preset below are course defaults. **Settings** opens
-  the full course settings, including source scope and publishing. Expand
-  **Edit or rebuild this lesson** for revisions, rebuilds and rewrites with usage
-  estimates. The topics section lets you plan one week or find additions
-  across the course. **Last course update** holds the last results and source
-  notes across all weeks. File errors stay visible when the section is closed.
-  **Preview changes** opens the pending proposal
-  for this week, or names the next one waiting if this week has none.
+  **Sources** lists every file under its teaching week, in the rows of the Overview's list
+  (`MacSourceList.swift`). There is no week to choose first. Each week's heading opens its **Overview** and
+  **Lesson**, and its tick takes all its files. Files without a week come next, then textbooks and the
+  syllabus under **Whole course**. A course with more than four weeks has a row of week numbers to jump by.
+  The list opens at the first week the next run would read. Only files that are new, revised, failed or
+  missing carry a label, and filters for those appear above the list. Drop files on the list to import them.
+  **Next run** says what is ticked and for which weeks. With nothing ticked it shows only the course
+  defaults, or offers the files that wait. Ticking never starts a job. Choose the pages to update and whether
+  the AI can add practice. The model, effort and processing preset below are course defaults. **Settings**
+  opens the full course settings, including source scope and publishing.
+  A week's **⋯** edits, rebuilds or rewrites its lesson with usage estimates, works out its topics again, and
+  moves a page and its annotations to **Recently Deleted** after confirmation.
+  **Tools ▸ Topics** looks for additions across the course and updates page layouts. **Tools ▸ Run log**
+  starts with **Last course update**, its results and source notes. File errors stay visible in Sources.
+  **Preview changes**, above **Next run**, opens the next proposal waiting and names its week.
   Run previews remain in **AI activity**.
   When signed in, the app also uploads scanned course PDFs under 50 MB each.
   It checks the file against the scan first. This runs on launch, on reconnect

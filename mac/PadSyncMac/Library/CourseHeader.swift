@@ -54,7 +54,6 @@ struct CourseHeader<Actions: View>: View {
     let course: LibraryFolder
     let width: CGFloat
     var selection = "Overview"
-    var week: MacTeachingWeek?
     var onSelect: ((String) -> Void)?
     @ViewBuilder let actions: Actions
 
@@ -69,13 +68,7 @@ struct CourseHeader<Actions: View>: View {
                         .foregroundStyle(LibraryStyle.tint(code)).padding(.horizontal, 9).padding(.vertical, 4)
                         .background(Pad.slate100, in: Capsule()).fixedSize()
                 }
-                if let week {
-                    HStack(spacing: 8) {
-                        Text("Week \(week.id)").font(Pad.smMedium).foregroundStyle(Pad.brand700).fixedSize()
-                        if week.label != "Week \(week.id)" { Text(week.label).font(Pad.smMedium).foregroundStyle(Pad.text) }
-                        Text(week.dates).font(Pad.sm).foregroundStyle(Pad.textMuted)
-                    }
-                } else if width > 1030 {
+                if width > 1030 {
                     SourceWave().frame(height: 32).layoutPriority(-1)
                 }
                 Spacer(minLength: 0)

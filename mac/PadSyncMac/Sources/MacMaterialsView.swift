@@ -247,11 +247,12 @@ struct MacMaterialsView: View {
     @Binding var showEstimate: Bool
     @Binding var selection: MacSourceSelection
     @Binding var outputs: MacRunOutputs
+    /// Asked for from a week's menu in the file list.
+    @Binding var topicWeek: Int?
     let needsScan: Bool
     let showSettings: () -> Void
     let manual: Bool?
     @Binding var review: MaterialsReview?
-    let browsingWeek: Int?
     @State private var refreshing = false
     @State private var refreshCatalog = true
     @State private var error: String?
@@ -270,36 +271,19 @@ struct MacMaterialsView: View {
     }
 
     private var picked: [String] { (model.sourcesByCourse[course] ?? []).filter(selection.includes).map(\.id) }
-    private var hasFiles: Bool { !pending.isEmpty || !selection.reprocess.isEmpty }
-    private var directBatch: Bool {
-        browsingWeek != nil || !selection.requested.isEmpty || !selection.reprocess.isEmpty
-    }
+    private var directBatch: Bool { !selection.requested.isEmpty || !selection.reprocess.isEmpty }
     // Send the same scope when an edit also returns a fresh estimate.
     private func pricing(_ request: [String: Any]) -> [String: Any] {
         guard directBatch else { return request }
         var result = request
-        var draft: [String: Any] = ["explicit": selection.requested.merging(selection.reprocess) { _, last in last }]
-        if let browsingWeek { draft["week"] = browsingWeek }
-        result["draft"] = draft
+        result["draft"] = ["explicit": selection.requested.merging(selection.reprocess) { _, last in last }]
         return result
     }
 
     private var busy: Bool { submitting || refreshing }
-    private var scopeMismatch: Bool {
-        guard let browsingWeek else { return false }
-        return review?.inspection?.mode != "only" || review?.inspection?.week != browsingWeek
-    }
     private func matches(_ data: MaterialsReview) -> Bool {
         data.topics >= model.currentMaterials.topics.count &&
             selection.matches(pending: data.pending, rows: data.inspection?.rows ?? [], files: model.sourcesByCourse[course] ?? [])
-    }
-
-    @State private var showTopics = false
-    @State private var showHistory = false
-
-    private var hasLesson: Bool {
-        guard let browsingWeek else { return false }
-        return model.currentMaterials.documents.values.contains { $0.week == browsingWeek && $0.kind == .reference }
     }
 
     var body: some View {
@@ -314,33 +298,25 @@ struct MacMaterialsView: View {
                         Label("Reload models and course details", systemImage: "arrow.clockwise")
                     }.buttonStyle(PadRowStyle(link: true)).disabled(busy)
                 }
+            } else if model.workspaceTab == "Run log" {
+                if let review { lastUpdate(review) }
             } else if let job {
                 VStack(alignment: .leading, spacing: 16) {
                     progress(job)
-                    Divider()
-                    if let review { defaults(review) }
+                    if let review, model.workspaceTab != "Topics" { Divider(); defaults(review) }
                 }.padding(18).padCard(radius: 14)
             } else if let data = review {
-                nextStep(data)
-                if data.topics > 0, data.proposal == nil, !data.refresh, !needsScan, data.orchestration?.pending == nil {
-                    let canRender = !hasLesson && (!hasFiles || data.inspection?.count == 0) && !data.weeks.isEmpty && !scopeMismatch
-                    DisclosureGroup(hasLesson ? "Topics and concepts" : "Topics and pages", isExpanded: $showTopics) {
-                        MacTopicActions(data: data, week: browsingWeek, send: send).disabled(busy || error != nil || !matches(data))
-                        if canRender {
-                            Divider()
-                            Button(data.inspection?.mode == "all" ? "Render all pages again" : "Render selected weeks again") { send("pages") }
-                                .buttonStyle(PadRowStyle(link: true)).disabled(busy || error != nil || !matches(data))
-                        }
-                    }
+                if model.workspaceTab == "Topics" { topicTools(data) }
+                else {
+                    nextStep(data)
+                    if matches(data) { issues(data) }
                 }
-                if matches(data) { lastUpdate(data) }
             }
             if review == nil && job == nil && error == nil {
                 HStack { ProgressView(); Text("Checking course files…") }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .onChange(of: browsingWeek) { _, _ in showTopics = false; showHistory = false; revision += 1 }
         .task(id: "\(active)-\(model.materialsRevision)-\(revision)-\(job?.id ?? "")-\(model.reviewCounts[course] ?? 0)") {
             guard active else { return }
             await load()
@@ -365,6 +341,9 @@ struct MacMaterialsView: View {
                 }
             }
         }
+        .padSheet(isPresented: Binding(get: { topicWeek != nil && review != nil }, set: { if !$0 { topicWeek = nil } })) {
+            if let review, let topicWeek { MacTopicPlan(data: review, week: topicWeek, send: send) { self.topicWeek = nil } }
+        }
         .padSheet(isPresented: $showEstimate) {
             if let review { estimate(review) }
         }
@@ -388,7 +367,7 @@ struct MacMaterialsView: View {
                 }.padding(18).frame(maxWidth: .infinity, alignment: .leading).padCard(radius: 14)
             } else if data.topics == 0 {
                 VStack(alignment: .leading, spacing: 14) {
-                    MacTopicActions(data: data, week: browsingWeek, send: send)
+                    MacTopicActions(data: data, send: send)
                         .disabled(busy || error != nil || !matches(data))
                     Divider()
                     defaults(data)
@@ -411,8 +390,7 @@ struct MacMaterialsView: View {
     }
 
     private func runPlan(_ data: MaterialsReview, _ inspection: SourceInspectionData) -> some View {
-        let draft = MacRunDraft(files: model.sourcesByCourse[course] ?? [], inspection: inspection,
-                                week: browsingWeek, selection: selection)
+        let draft = MacRunDraft(files: model.sourcesByCourse[course] ?? [], inspection: inspection, selection: selection)
         let blocked = !matches(data) || busy || error != nil
         return MacRunChecklist(draft: draft, commentary: data.writesExplanations,
                                assisted: data.orchestration?.config.mode == "assisted", busy: blocked,
@@ -420,9 +398,7 @@ struct MacMaterialsView: View {
             let requested = outputs.request(commentary: data.writesExplanations)
             if directBatch {
                 let ids = Dictionary(draft.rows.map { ($0.id, $0.fingerprint) }, uniquingKeysWith: { a, _ in a })
-                var args: [String: Any] = ["files": ids, "outputs": requested]
-                if let browsingWeek { args["week"] = browsingWeek }
-                send("processFiles", args)
+                send("processFiles", ["files": ids, "outputs": requested])
             } else {
                 send("process", ["preset": data.selected, "pending": data.pending, "picked": picked,
                                  "reprocess": selection.reprocess, "outputs": requested])
@@ -588,33 +564,48 @@ struct MacMaterialsView: View {
         }.padding(.horizontal, 5).frame(minHeight: 38).contentShape(Rectangle())
     }
 
+    /// What went wrong last time stays with the next run. The rest of that report is in the run log.
+    @ViewBuilder private func issues(_ data: MaterialsReview) -> some View {
+        if data.proposal == nil {
+            if let summary = data.warningSummary {
+                if !summary.issues.isEmpty { PadInlineError(message: summary.issues.joined(separator: "\n")) }
+            } else if let notes = data.notes { PadInlineError(message: notes) }
+        }
+    }
+
     @ViewBuilder private func lastUpdate(_ data: MaterialsReview) -> some View {
         let summary = data.warningSummary
         let report = data.orchestration?.report != nil && data.orchestration?.pending == nil
-        if data.proposal == nil {
-            if let summary, !summary.issues.isEmpty { PadInlineError(message: summary.issues.joined(separator: "\n")) }
-            else if summary == nil, let notes = data.notes { PadInlineError(message: notes) }
-        }
         if report || data.last != nil || data.scan != nil || summary?.advice.isEmpty == false {
-            DisclosureGroup(isExpanded: $showHistory) {
+            PadFormSection("Last course update") {
                 VStack(alignment: .leading, spacing: 10) {
                     if let last = data.last { Text(last) }
                     if let scan = data.scan { Text("Folder scan · " + scan).foregroundStyle(Pad.textMuted) }
                     if let summary, !summary.advice.isEmpty {
                         Text(summary.advice.joined(separator: "\n"))
-                        ForEach(Array(summary.details.enumerated()), id: \.offset) { _, note in Text(note) }
+                        DisclosureGroup(plural(summary.details.count, "note")) {
+                            Text(summary.details.joined(separator: "\n\n"))
+                        }
                     }
                     if report {
                         Button("Last source decisions…") { reviewingPlan = true }.buttonStyle(PadRowStyle(link: true))
                     }
-                }.font(Pad.sm).textSelection(.enabled).padding(.leading, 30)
-            } label: {
-                Text("Last course update")
-                if let summary, !summary.details.isEmpty {
-                    Text(plural(summary.details.count, "note")).font(Pad.xs).foregroundStyle(Pad.textMuted)
-                }
+                }.textSelection(.enabled)
             }
         }
+    }
+
+    private func topicTools(_ data: MaterialsReview) -> some View {
+        let waiting = data.proposal != nil || data.refresh || data.orchestration?.pending != nil || needsScan
+        return VStack(alignment: .leading, spacing: 2) {
+            MacTopicActions(data: data, send: send)
+            if !data.weeks.isEmpty {
+                Button(data.inspection?.mode == "all" ? "Update the page layout of every week" : "Update the page layout of the weeks in Settings") { send("pages") }
+                    .buttonStyle(PadRowStyle(link: true)).help("Lay the saved pages out again. AI fills gaps and runs checks still needed.")
+            }
+            if waiting { Text("Finish the step waiting in Sources first.").font(Pad.sm).foregroundStyle(Pad.amber700) }
+        }.disabled(busy || error != nil || waiting || !matches(data))
+            .padding(20).frame(maxWidth: .infinity, alignment: .leading).padCard(radius: 14)
     }
 
     private func estimate(_ data: MaterialsReview) -> some View {
@@ -630,7 +621,7 @@ struct MacMaterialsView: View {
             if let inspection = data.inspection {
                 // A previously cached course service may only return the saved scope.
                 let ids = scope?.ids ?? inspection.rows.filter(\.included).map(\.id)
-                let differs = (scope == nil && scopeMismatch) || Set(ids) != Set(selection.batch(inspection.rows, browsing: browsingWeek).map(\.id))
+                let differs = Set(ids) != Set(selection.batch(inspection.rows).map(\.id))
                 Text((scope?.label ?? inspection.label) + " · " + plural(count, "file") +
                      (differs ? ". This estimate covers a different selection from the current run." : ""))
                     .font(Pad.sm).foregroundStyle(differs ? Pad.amber700 : Pad.textMuted)
