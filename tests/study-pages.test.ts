@@ -287,6 +287,7 @@ describe("drawings from whole pages", () => {
       printed(4, "Walks\nDefinition 5.1.1\nA walk is a sequence of adjacent vertices.\nTheorem 5.1.2 (Parity)\nThe number of vertices with odd degree is even."),
       printed(6, "Bridges\nA bridge is an edge that lies on no cycle.\nTheorem 5.1.3\nDeleting a bridge splits a connected graph into two components.\nProof) Exercise."),
       printed(8, "Trees\nTheorem 5.1.4\nEvery finite tree with several vertices has at least two leaves."),
+      printed(9, "Trees\nTheorem 5.1.5\nTrees are acyclic."),
     ];
     const other = { id: "C2", label: "Trees", week: 1 };
     const say = (text: string, ...cite: string[]) => ({ t: "say" as const, ...said(text, ...cite) });
@@ -297,11 +298,13 @@ describe("drawings from whole pages", () => {
       say("### Bridges\n\nA bridge lies on no cycle.", "u6"),
       deletion,
     ]);
-    const second = { ...written([say("Two components stay connected inside.", "u6"), say("A drawing helps.", "u8")]), concept: "C2" };
+    const second = { ...written([say("Two components stay connected inside.", "u6"), say("A drawing helps.", "u8"),
+      say("Count the edges.", "u9"), say("Mark the vertices.", "u9")]), concept: "C2" };
     const ctx = context(first, units, { concepts: [topic, other], tree: new Map([["C1", topic], ["C2", other]]) });
     ctx.writing!.composed.set("C2", second);
     const lines = (html: string) => [...html.matchAll(/<div class="ai"><p class="cite">([^<]*)<\/p>([\s\S]*?)<\/div>/g)].map((m) => [m[1], m[2].replace(/<[^>]+>/g, " ").trim().split(/\s+/)[0]]);
-    // 5.1.1 and 5.1.2 already have their numbers. Nothing here states 5.1.4, so nothing is called it.
+    // 5.1.1 and 5.1.2 already have their numbers. Nothing states 5.1.4 or 5.1.5,
+    // even though two blocks cite the slide with the short theorem.
     expect(lines(referencePage(ctx).html)).toEqual([["Theorem 5.1.3 · p. 6", "Deletion"]]);
     // An excerpt of the block on another topic's pad carries the number too.
     ctx.writing!.composed.set("C2", { ...second, body: [], sharedExcerpt: deletion });

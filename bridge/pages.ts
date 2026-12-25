@@ -555,10 +555,12 @@ function resultPlaces(ctx: PageContext): ResultPlaces {
         const own = wordsOf(b.text);
         return printed.filter((w) => own.has(w)).length / (printed.length || 1);
       };
-      const best = blocks.filter((b) => !HEADING_ONLY.test(b.text)).map((b) => ({ b, share: share(b) }))
+      const candidates = blocks.filter((b) => !HEADING_ONLY.test(b.text));
+      const best = candidates.map((b) => ({ b, share: share(b) }))
         .reduce<{ b: Said; share: number } | undefined>((a, x) => (a && a.share >= x.share ? a : x), undefined);
-      // A statement in symbols alone has no words to go by: the first block that cites the slide has it.
-      if (!best || best.b.text.includes(name) || (printed.length >= 5 && best.share < 0.1)) continue;
+      // A short formula may have no words to match. Only fall back to the
+      // citation itself when a single passage could carry the number.
+      if (!best || best.b.text.includes(name) || ((printed.length >= 5 || candidates.length > 1) && best.share < 0.1)) continue;
       names.set(best.b, [...(names.get(best.b) ?? []), name]);
     }
     for (const [b, own] of names) places.set(b, [...(places.get(b) ?? []), own.join(", ") + (u?.page ? ` · p. ${u.page}` : "")]);
