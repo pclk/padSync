@@ -27,9 +27,11 @@ struct CardRemindersTests {
     }
 
     @Test func clozeCardsAskEachNumberOnce() {
-        #expect(CardReminders.prompts(front: "{{c1::a}} {{c2::b}} {{c1::c::hint}}", cloze: true) == [1, 2])
-        #expect(CardReminders.prompts(front: "no blanks", cloze: true) == [0])
-        #expect(CardReminders.prompts(front: "{{c1::a}}", cloze: false) == [0])
+        let cards = [card("a", front: "{{c1::a}} {{c2::b}} {{c1::c::hint}} {{c3::unfinished", cloze: true),
+                     card("b", front: "no blanks", cloze: true), card("c", front: "{{c1::a}}")]
+        let prompts = CardReminders.prompts(cards: cards, states: ["a:2": state("a:2", due: now, first: now)])
+        #expect(prompts.count == 4 && prompts.unseen == 3)
+        #expect(CardReminders.waiting(prompts, at: now, now: now, calendar: calendar, newPerDay: 1) == 1)
     }
 
     @Test func countsDueAndTodaysNewCards() {
@@ -40,7 +42,8 @@ struct CardRemindersTests {
         let states = ["a:0": state("a:0", due: tomorrow, first: now.addingTimeInterval(-3600)), "c:0": state("c:0", due: now, first: now)]
         let prompts = CardReminders.prompts(cards: cards, states: states)
         #expect(prompts.count == 4)
-        // Now: a isn't due; b's two clozes and f are new (the allowance is 20, one already used today).
+        // Both a and the now suspended c used today's allowance, but neither is due.
+        #expect(CardReminders.waiting(prompts, at: now, now: now, calendar: calendar, newPerDay: 2) == 0)
         #expect(CardReminders.waiting(prompts, at: now, now: now, calendar: calendar) == 3)
         // Tomorrow at 9: a is due by then, plus the two new.
         let plan = CardReminders.plan(prompts, now: now, calendar: calendar)
@@ -51,7 +54,7 @@ struct CardRemindersTests {
     }
 
     @Test func noRemindersWithoutCards() {
-        #expect(CardReminders.plan([], now: now, calendar: calendar).isEmpty)
+        #expect(CardReminders.plan(.init(), now: now, calendar: calendar).isEmpty)
     }
 
     /// PS-005: the web's daily new-card limit, not a fixed 20.

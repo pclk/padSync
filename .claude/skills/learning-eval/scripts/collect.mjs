@@ -1,0 +1,194 @@
+import { copyFileSync, existsSync, mkdirSync, readdirSync } from "node:fs";
+import { randomInt } from "node:crypto";
+import { join } from "node:path";
+import { compareMetrics } from "../../../../bridge/report.ts";
+import { cases, sample, hash } from "./samples.mjs";
+import { command, read } from "../../quality-report/scripts/collect.mjs";
+import { save, home } from "../../quality-report/scripts/history.mjs";
+
+const trials = [
+  [
+    "worked-example",
+    "--writerHint",
+    "After the reasoning, include one short worked example where the supplied evidence supports it. Retain all source links.",
+  ],
+  [
+    "practice",
+    "--writerHint",
+    "Use a source-grounded retrieval question before revealing each solution. Preserve the required output schema.",
+  ],
+  ["breakdown-effort", "--lightBreakdown"],
+  ["context", "--smallParts"],
+];
+const weights = { accuracy: 30, coverage: 20, teaching: 20, practice: 10, readability: 10 };
+export function rubric(grades, baseline, usage, calibrated = false) {
+  if (!["A", "B"].includes(baseline) || grades?.family !== "claude" || !grades.model?.trim())
+    throw Error("Requires independent Claude review");
+  /** @type {Record<string, {points:number, tokensPerCorrect:number|null, disqualified:boolean}>} */
+  const rows = {};
+  for (const key of ["A", "B"]) {
+    const g = grades[key];
+    if (
+      !g?.reason?.trim() ||
+      typeof g.factualError !== "boolean" ||
+      !["C1", "C2"].every((id) => typeof g.correct?.[id] === "boolean")
+    )
+      throw Error("Missing concept verdict or reason");
+    const correct = Object.values({ C1: g.correct.C1, C2: g.correct.C2 }).filter(Boolean).length;
+    const tokens = usage[key];
+    if (!Number.isSafeInteger(tokens) || tokens <= 0) throw Error("Incomplete usage");
+    let points = 0;
+    for (const [axis, w] of Object.entries(weights)) {
+      if (![0, 1, 2].includes(g[axis])) throw Error("Invalid score for " + axis);
+      points += (g[axis] * w) / 2;
+    }
+    rows[key] = {
+      points,
+      tokensPerCorrect: correct ? Math.round(tokens / correct) : null,
+      disqualified: g.factualError || g.accuracy === 0,
+    };
+  }
+  const best = Math.min(
+    ...Object.values(rows)
+      .filter((r) => !r.disqualified && r.tokensPerCorrect)
+      .map((r) => r.tokensPerCorrect),
+  );
+  for (const r of Object.values(rows)) {
+    if (!r.disqualified && Number.isFinite(best) && r.tokensPerCorrect)
+      r.points += Math.round((100 * best) / r.tokensPerCorrect) / 10;
+  }
+  const a = rows[baseline],
+    b = rows[baseline === "A" ? "B" : "A"];
+  const verdict = b.disqualified
+    ? "candidate disqualified"
+    : !calibrated
+      ? "advisory only · uncalibrated"
+      : a.disqualified || b.points > a.points
+        ? "review candidate"
+        : "keep baseline";
+  return { baseline, rows, verdict, summary: `Baseline ${a.points}/100 · candidate ${b.points}/100 · ${verdict}` };
+}
+
+export function calibration(model, records) {
+  let pairs = 0,
+    within = 0,
+    missed = 0;
+  const seen = new Set();
+  for (const r of records.filter((x) => x.model === model)) {
+    if (!r.id || seen.has(r.id)) throw Error("Duplicate calibration example");
+    seen.add(r.id);
+    for (const axis of Object.keys(weights)) {
+      const x = r.human[axis],
+        y = r.judge[axis];
+      if (![0, 1, 2].includes(x) || ![0, 1, 2].includes(y)) throw Error("Invalid calibration pair");
+      pairs++;
+      if (Math.abs(x - y) <= 1) within++;
+      if (!x && y) missed++;
+    }
+  }
+  return { pairs, within, missed, trusted: pairs >= 20 && within / pairs >= 0.85 && !missed };
+}
+export function grade(run, grades) {
+  const path = join(home(), "calibration.json");
+  const c = calibration(grades.model, existsSync(path) ? read(path) : []);
+  const data = read(join(run.dir, "experiment.json"));
+  const result = rubric(grades, data.baseline, data.usage, c.trusted);
+  if (data.worse.length && !result.rows[data.candidate].disqualified) {
+    result.verdict = "structural regressions · review required";
+    result.summary += " · " + result.verdict;
+  }
+  save(join(run.dir, "scores.json"), { ...result, calibration: c });
+  return result;
+}
+
+export async function collect(run, history) {
+  const epoch = Math.floor(Date.parse(run.day + "T00:00:00Z") / 86400000);
+  const s = sample(cases[epoch % cases.length]);
+  const [trial, ...flags] = trials[Math.floor(epoch / cases.length) % trials.length];
+  const dir = run.dir,
+    root = join(dir, "input"),
+    folder = join(root, s.course);
+  const blind = join(dir, "blind");
+  mkdirSync(folder, { recursive: true });
+  mkdirSync(blind);
+  const input = join(folder, "Lecture Week 01.pdf");
+  copyFileSync(s.file, input);
+  copyFileSync(input, join(blind, "source.pdf"));
+  const baseline = randomInt(2) ? "A" : "B",
+    candidate = baseline === "A" ? "B" : "A";
+  const usage = {},
+    results = {};
+  const state = {
+    course: s.course,
+    weeks: [{ n: 1 }],
+    processed: {},
+    concepts: s.labels.map((label, i) => ({ id: "C" + (i + 1), week: 1, label })),
+  };
+  save(join(blind, "targets.json"), state.concepts);
+  for (const key of ["A", "B"]) {
+    const out = join(dir, key);
+    mkdirSync(out);
+    save(join(out, "state.json"), state);
+    let calls = 0,
+      tokens = 0;
+    for (const step of ["process", "pages"]) {
+      if (hash(input) !== s.digest || readdirSync(folder).length !== 1) throw Error("Changed sample input");
+      if (calls >= 12 || tokens >= 120000) throw Error("Course evaluation budget exhausted");
+      await command(dir, key + "-" + step, [
+        "node",
+        "scripts/pipeline-eval.ts",
+        s.course,
+        step,
+        "--root",
+        root,
+        "--out",
+        out,
+        "--agent",
+        "codex",
+        "--effort",
+        "medium",
+        "--maxCalls",
+        String(12 - calls),
+        "--maxTokens",
+        String(120000 - tokens),
+        ...(step === "pages" ? ["--weeks", "1"] : []),
+        ...(key === candidate ? flags : []),
+      ]);
+      const r = read(join(out, "result-" + step + ".json"));
+      const u = r.tokenUsage;
+      if (
+        !u ||
+        u.calls !== u.reported ||
+        !Number.isSafeInteger(u.input + u.output) ||
+        r.failed.length ||
+        r.deferredWeeks.length
+      )
+        throw Error("Incomplete " + step + " or unmeasured usage");
+      calls += u.calls;
+      tokens += u.input + u.output;
+      if (step === "pages" && (!r.pages.length || !r.report?.weeks?.length)) throw Error("No generated lesson");
+    }
+    const m = read(join(out, "metrics.json"));
+    const ids = m.report.weeks.flatMap((w) => w.concepts.map((c) => c.concept)).sort();
+    if (m.step !== "pages" || ids.join() !== "C1,C2" || !tokens) throw Error("Unpaired lesson concepts");
+    results[key] = m;
+    usage[key] = tokens;
+    for (const kind of ["reference", "overview"])
+      copyFileSync(
+        join(out, s.course.toLowerCase() + "_w01_" + kind + ".html"),
+        join(blind, key + "-" + kind + ".html"),
+      );
+  }
+  const { worse, issues = [], lines } = compareMetrics(results[baseline], results[candidate]);
+  if (issues.length) throw Error(issues.join(" "));
+  const last = history.find((p) => p.evidence.course === s.course && p.evidence.digest === s.digest);
+  save(join(dir, "experiment.json"), { baseline, candidate, trial, usage, worse, lines, digest: s.digest });
+  return {
+    course: s.course,
+    digest: s.digest,
+    trial,
+    usage,
+    previous: last?.day,
+    summary: `${s.course} · ${trial} · ${worse.length} structural regressions · ${usage.A + usage.B} measured writer pipeline tokens`,
+  };
+}

@@ -6,6 +6,8 @@ import { getThread } from "./chat-api";
 import { stackedInk } from "./page-ink";
 import { listNotebooks, liveSections, pageChildren } from "./store";
 import { sectionSource } from "./export";
+import { courseNotebooks } from "./sources";
+import { sameWords } from "./study-file";
 import { blobToBase64 } from "./ask-bundle";
 import { paintStrokes } from "@/ink/render";
 import { strokeBox, unionBox } from "@/ink/geometry";
@@ -30,7 +32,7 @@ const CARD_RULES = [
   "- Use the student's record (`study.json`) and conversations (`discussions.txt`): each open gap or misconception gets a card that would catch the mistake; questions they asked are worth a card; reuse the explanation that clicked for them in `why`.",
   "- `ink-*.jpg` are the student's own handwriting on each section: see what they understood or got wrong. Never quote them as a source.",
   "- A card or two may connect the concept to another one (from the Lesson or the record), when the connection is examinable.",
-  "- Don't repeat a card in `cards.json`. Maths in LaTeX inside \\( … \\).",
+  "- Don't repeat a card in `cards.json` or `other-cards.json` (the student's other cards on these concepts; those marked `declined` they turned down), reworded or not. Maths in LaTeX inside \\( … \\).",
 ].join("\n");
 
 const taskText: Record<Mode,string> = {
@@ -59,6 +61,16 @@ async function handwriting(section: SectionEntity) {
   return blobToBase64(blob);
 }
 
+/** What a card asks, whatever its cloze marks. */
+const asks = (c: Pick<CardEntity, "data">) => sameWords(c.data.front.replace(/\{\{c\d+::(.*?)(?:::[^}]*)?\}\}/g, "$1"));
+
+/** Every card in the course, whichever notebook it's in and whatever you decided about it. */
+async function courseCards(notebookId: string) {
+  const course = await courseOf(notebookId);
+  const ids = new Set([notebookId, ...(course ? (await courseNotebooks(course.id)).map((n) => n.id) : [])]);
+  return (await liveCards()).filter((c) => ids.has(c.notebookId));
+}
+
 export async function startConceptCards(notebookId: string, concept: string, mode: Mode) {
   const course = await courseOf(notebookId);
   const nb = await db.entities.get(notebookId) as NotebookEntity | undefined;
@@ -79,6 +91,9 @@ export async function startConceptCards(notebookId: string, concept: string, mod
   text("study.json", JSON.stringify(study.map((s) => s.data)));
   text("cards.json", JSON.stringify(cards.map((c) => ({id:c.id,...c.data}))));
   const concepts = new Set(sections.map((s) => s.data.html?.concept));
+  const sent = new Set(cards.map((c) => c.id));
+  const others = (await courseCards(reference.id)).filter((c) => !sent.has(c.id) && !c.data.drafting && c.data.concept && concepts.has(c.data.concept));
+  if (others.length) text("other-cards.json", JSON.stringify(others.map((c) => ({front:c.data.front,back:c.data.back,concept:c.data.concept,...(c.data.status === "excluded" ? {declined:true} : {})}))));
   const threads = [...new Set(study.filter((r) => concepts.has(r.data.concept)).flatMap((r) => r.data.conversations.map((c) => c.threadId)))];
   const discussions = [];
   for (const id of threads) {
@@ -104,12 +119,14 @@ export async function startConceptCards(notebookId: string, concept: string, mod
   return reference.id;
 }
 
-async function apply(job: Job, payload: string) {
+/** Puts a finished job's cards in the approval queue. A new one asking what a card of the course already asks, or one you turned down, is left out. */
+export async function applyConceptCards(job: Job, payload: string) {
   const items: unknown = JSON.parse(payload)?.cards;
   if (!Array.isArray(items)) throw Error("The model returned no card list.");
   const sections = await liveSections(job.notebook);
   const reference = (await Promise.all(sections.map((s) => sectionSource(s,true,true)))).join("\n").replace(/\s+/g," ");
   const rows: CardEntity[] = [];
+  const asked = new Set((await courseCards(job.notebook)).map(asks));
   for (const [i,item] of items.entries()) {
     if (!item || typeof item !== "object") continue;
     if (item.id && !Object.hasOwn(job.versions,item.id)) continue;
@@ -132,7 +149,10 @@ async function apply(job: Job, payload: string) {
     if (existing) rows.push({...existing,data:{...existing.data,...update,feedback:undefined,revisionOf:{front:existing.data.front,back:existing.data.back}}});
     else {
       const id = `card-${job.id}-${i}`;
-      if (!await cardRow(id)) rows.push({...newCard(job.notebook,section.id,update),id});
+      const card = {...newCard(job.notebook,section.id,update),id};
+      if (asked.has(asks(card)) || await cardRow(id)) continue;
+      asked.add(asks(card));
+      rows.push(card);
     }
   }
   await saveCards(rows);
@@ -159,7 +179,7 @@ export function startConceptCardCollector() {
             const file = body.job.resultFiles?.find((f: {path:string}) => /(^|\/)cards\.json$/.test(f.path));
             if (!file?.text) showNotice({tone:"error",message:"The model returned no cards.json."});
             else {
-              const n = await apply(job,file.text);
+              const n = await applyConceptCards(job,file.text);
               showNotice({tone:"done",message:`${n} cards received from the ${job.mode === "check" ? "weekly check" : "card job"}.`,href:`/cards?notebook=${encodeURIComponent(job.notebook)}&tab=approve`,action:"Review cards"});
             }
           } else return;

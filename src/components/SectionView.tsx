@@ -24,8 +24,8 @@ import { LayerContext } from "./LayerContext";
 import { FeedbackContext } from "./ExamBar";
 import { splitByLayer } from "@/lib/layers";
 import { ResizeHandles } from "./ResizeHandles";
-import { courseOf, studyId } from "@/lib/study";
-import { questionsFor, slotConcepts, type SlotQuestion } from "@/lib/your-questions";
+import { courseOf, getStudy, studyId } from "@/lib/study";
+import { questionsFor, settledItems, slotConcepts, type SlotQuestion } from "@/lib/your-questions";
 import { db } from "@/lib/db";
 import { courseSheetProblems, matchOrigins, openOrigin, readReferenceProblems } from "@/lib/reference-practice";
 import { isTap, pageTapTarget, type PageTap } from "@/lib/page-taps";
@@ -110,6 +110,12 @@ export const SectionView = memo(function SectionView(p: Props) {
     }
     return out;
   }, [slotKeys, section.notebookId]);
+  // What's settled on the concept's record since its For-you block was written.
+  const personal = htmlBody?.includes("data-personal") ? section.data.html?.concept : undefined;
+  const settled = useLiveQuery(async () => {
+    const course = personal ? await courseOf(section.notebookId) : null;
+    return course && personal ? settledItems((await getStudy(course.id, personal))?.data) : undefined;
+  }, [personal, section.notebookId]);
   useEffect(() => {
     const root = contentRef.current;
     if (!root || !htmlBody || !courseSheets?.length) return;
@@ -231,7 +237,7 @@ export const SectionView = memo(function SectionView(p: Props) {
               const summary = (e.target as Element).closest<HTMLElement>("summary");
               if (summary) { e.preventDefault(); page.toggle(page.lineOf(summary)); }
             }}>
-            <HtmlColumn html={section.data.html} questions={questions} />
+            <HtmlColumn html={section.data.html} questions={questions} settled={settled} />
           </div>
         </>
       ) : (

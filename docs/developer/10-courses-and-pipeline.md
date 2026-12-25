@@ -50,7 +50,7 @@ settings, selected inputs and model choices together.
 ![The course code connects a synced library folder to a directory on the Mac. The course folder stores topics and weeks while the Mac holds originals.](figures/course-roots.svg)
 
 **Mac.** Choose **New course…** from the + beside **Collections**, then open
-the course's Sources. Use **Add files** to copy originals to the default
+the course's Sources. Use **Import**, or drop files on the list, to copy originals to the default
 folder. Replace existing files in Finder. Choose **Scan folder**, check the course model, then propose and approve syllabus topics.
 Tick pending files, choose the pages to update and select **Process** or **Plan**. The board
 lists weekly notebooks and files needing attention. Repeat the scan and update
@@ -103,7 +103,10 @@ can block processing. Assisted mode produces a plan to approve in Sources.
 
 For a single run, **Process selected files → Choose files** works like the
 desktop’s direct file action. Choose up to 1,000 synced files, including
-previously processed ones. The choice can override a scheduled week filter.
+previously processed ones. The phone leaves textbooks and supplementary
+files out of both lists. The desktop checks their use again when it prepares
+a selection, since you can change a file’s use without changing its contents.
+The choice can override a scheduled week filter.
 The desktop still checks holds, page ranges, duplicate handling and the
 lecture group. It stops the request if any selected version is missing,
 changed or blocked. Existing course evidence can still inform page writing.
@@ -152,12 +155,12 @@ for dates and the concept tree; problem files for problems and solutions.
 
 ### The Sources page
 
-On the Mac, tick files in **Sources**. **Next run** shows how many files are
-selected and which weeks the run covers. Open the file count to review names
-and PDF page ranges or tick a whole group. **Clear** removes the selection
-for this run. If the week's two files have already been read, **Select 2 files
-to reread** ticks them. **Reprocess 2 files** starts the work. In Assisted mode,
-**Plan 2 files** asks for a reading plan first.
+On the Mac, **Sources** lists the files under their teaching weeks. Tick a week or single files.
+**Next run** says how many are ticked and which weeks they cover. New and changed files in the
+course's scope are ticked already. A file that has been read can be ticked to read it again. **Clear**
+unticks everything, and **Select 2 waiting files** brings the waiting ones back. The button says what will
+happen: **Process**, **Reprocess**, or in Assisted mode **Plan**, which asks for a reading plan first.
+Set PDF page ranges in **Settings**.
 
 In a browser, open **Study pages** to see the checklist. Expand a group to check
 names and page ranges. Previously processed files appear under **Read again**.
@@ -171,8 +174,8 @@ on sections that remain in the notebook.
 
 To update practice on an existing Lesson, leave only **Activities** checked.
 Choose a saved Lesson if several weeks are in scope, then click **Update
-Activities**. You can do this with no files selected, even in Saver or Assisted
-mode. Review the proposed activities together before applying them. The Overview, notebook text,
+Activities**. On the Mac, **Update Activities…** in a week's **⋯** does this with no files
+ticked. It works in Saver and Assisted mode too. Review the proposed activities together before applying them. The Overview, notebook text,
 annotations, cards and file reading status stay as they were. If you have no
 published Lesson for that week, select **Notebooks** to make one first.
 
@@ -180,15 +183,14 @@ An assisted plan and any follow-up writing keep the run’s choices. They reset 
 the next run. Scheduled updates still use the course settings.
 
 On Mac, choose **Inspect with study page** from a file’s **…** menu to compare it
-with a page. The checkbox above the file list ticks every file shown, including
+with a page. **Select all files** beside the course title ticks every file shown, including
 processed files, which are read again. Held files, other lecture groups and
 duplicates stay out. Open the preset to set reading depth or compare estimates.
-The token range shows estimated input and output for the selected files. If
-you browse one week, the estimate follows that week. The saved schedule
-keeps its own scope.
+The token range shows estimated input and output for the ticked files. The saved
+schedule keeps its own scope.
 The model, effort and preset apply to future runs too. **Settings** opens
 source scope, inspection, handwriting, strategy and publishing controls.
-**Last course update** includes the previous scan, results and source notes
+**Last course update**, at the top of the run log, includes the previous scan, results and source notes
 for the whole course. **AI activity** has the detailed history.
 The browser panel also has the inspector, run controls, plan, chat and orphan tray.
 
@@ -271,9 +273,8 @@ proposal shows the actual total when the run reported all its calls.
 
 A first proposal can file a whole deck under one topic, or make twenty of a page of syntax.
 Processing files never fixes that, because it files them under the topics you approved. On the Mac,
-pick the week in **Sources** and choose **Work out Week N topics again**.
-For a week with a published lesson, expand **Topics and concepts** first. With all weeks shown,
-choose **Work out a week’s topics…** and pick the week in the confirmation. In a browser, open the concept list under **Study pages** and
+choose **Work out topics again…** from the week's **⋯** in **Sources**. **Study ▸ Topics** has
+**Work out a week’s topics…**, which asks for the week. In a browser, open the concept list under **Study pages** and
 pick the week. A new week that only has files is offered too, and gets its first topics this way.
 While a review waits, the Mac shows that instead. Either sends a `concepts`
 job with `reorganise` (`bridge/topics.ts`). The model reads how every slide of the week's files begins and names the
@@ -669,7 +670,7 @@ keeps the lesson it had. The textbook's parts stay unless you ask for new excerp
 Use it for layout fixes and new checks. AI can still fill gaps or check textbook images.
 Review a waiting proposal before starting another rebuild.
 
-In Mac **Sources**, open an action to see its scope and cost before it starts. The info button
+In Mac **Sources**, open an action from a week's **⋯** to see its scope and cost before it starts. The info button
 explains the estimate. The local bridge checks the week's saved writing and textbook images
 without starting a job (`bridge/week-estimate.ts`). A rebuild with everything saved expects zero
 AI tokens. Missing image checks are estimated from previous checks per excerpt when available.
@@ -681,7 +682,7 @@ because it can't inspect the Mac's saved files.
 
 | Where | What to use |
 | --- | --- |
-| Mac app, a week in **Sources** | **Edit specific parts**, **Rebuild both pages** and **Rewrite the entire lesson** in **Edit or rebuild this lesson** |
+| Mac app, a week's **⋯** in **Sources** | **Edit specific parts…**, **Rebuild both pages…** and **Rewrite the entire lesson…** |
 | Mac app, an open page | **Actions**: **Revise section…**, **Revise Week…**, **Rewrite Week… from scratch…** |
 | Browser | **Controls**: **Revise the lesson** and **Rewrite from scratch…** |
 | Course chat | `/revise 5 what to change` |
@@ -1334,7 +1335,7 @@ applying a proposal. **Topics**, in **Study**, includes study priorities, export
 **Study** offers diagnostics, practice, exam setup, printable workbooks, reference sheets
 and offline notebook PDF downloads. **Settings** controls future runs, publication and daily scheduling.
 The gear beside the tabs opens the course settings. The **⋯** in **AI activity** opens the inspector and the run log.
-Return to **Sources** to add files, scan the course folder or process the selection.
+Return to **Sources** to import files, scan the course folder or process the selection.
 Open a larger preview by clicking a file name.
 
 The native screens send data requests through the background course job service

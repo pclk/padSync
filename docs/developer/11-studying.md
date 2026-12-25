@@ -51,7 +51,10 @@ concept (`study-<course>-<concept>`, truncated to 100 characters). It syncs thes
   explanation that clicked), and **links** (concepts you kept relating it to);
 - the conversations it came from (thread, phase, turns), and **reopened** when new material arrives.
 
-Nothing is deleted: answered questions and resolved gaps are closed and can be reopened.
+Nothing is deleted: answered questions and resolved gaps are closed and can be reopened. A gap keeps
+one entry for good. When the reading names a closed one again, in the same words or by its id
+(`recurred`; `record.json` lists the latest closed gaps), that entry opens again and its waiting check
+is dismissed, instead of a second entry beside it (`noteGap` in `src/lib/study-file.ts`).
 
 ### How it's recorded
 
@@ -76,12 +79,18 @@ context. A browser can adopt an iPad turn via the chat hand-off.
 - **Your questions** fills an Overview slot from the current record in the web
   reader (`src/lib/your-questions.ts`). Open questions come first. The list
   opens over the page so a later question cannot displace existing handwriting.
+- **For you** at the end of a Lesson section lists what was open when the Mac wrote it. In the browser
+  and the Mac app, what you've settled since is struck through at once, without moving a line
+  (`markSettled` in `src/lib/your-questions.ts`). The iPad app's drawn page changes only when the Mac
+  writes the block again.
 - **The Study tab** in the side panel: the concept on screen, its phase, *I'm satisfied*, your
-  questions (add, tick off), open gaps, what's answered.
+  questions (add, tick off), open gaps, what's answered. **Practise** beside a gap opens a problem
+  written for it that you haven't tried, or asks the Mac for one.
 - **Priority** (Sources → By priority): mastery uses 60% card recall and 40% dialogue
   evidence when both exist, otherwise the available score.
 - **Flashcards**: the cards chat gets `study.md` for a notebook in a course, so *make cards from my
-  gaps and misconceptions* works.
+  gaps and misconceptions* works. Concept cards are also told your other cards on the week's concepts
+  and the ones you excluded, and a new card with the same question as one of them is dropped.
 - **Office-hours list** (Sources → Study pages): open questions and gaps per concept as Markdown, to
   take to a tutor.
 - **Links**: concepts your dialogues keep relating are suggested under the concept tree; **Link**
@@ -122,7 +131,9 @@ remaining FSRS state. Editing content and grading update separate rows.
 - **Queue.** Show due prompts (most overdue first), then new prompts
   in creation order. Count first answers across decks since local midnight
   (default 20 per day). Skip pending, excluded and suspended cards. Treat
-  cards predating approval status as approved.
+  cards predating approval status as approved. Suspending a card after
+  its first answer still uses a slot for that day. The Cards badge
+  and phone reminders use the same daily allowance as Review.
 - **Browser.** Space or Enter reveals. Keys 1–4 grade Again, Hard, Good or
   Easy. Space also grades Good. Z undoes. Buttons show the next review time.
 - **Settings.** Adjust daily new cards and target recall (default 90%).
@@ -233,6 +244,24 @@ The following modules implement practice and assessment.
 - **Handwriting layers** (`layers.ts`, `LayerControl.tsx`): attempt a problem again on the same page
   with the first attempt hidden, then add corrections on top.
 
+### One misconception, start to finish
+
+`tests/misconception-loop.test.ts` follows one with made-up fixtures.
+
+1. A Recite dialogue shows it, and the reading adds it to the concept's record as an open gap.
+2. A problem asked for on that concept is aimed at the misconception noticed last, or at the gap you
+   picked with **Practise** (`requestPractice` in `src/lib/study-jobs.ts`). The writer must make the
+   wrong idea lead to a wrong answer and mustn't hint at it. The page keeps the gap's id
+   (`targetGaps`). Until you try it, asking again opens that page rather than writing another.
+3. **Check transfer** with the idea carried over and every checkpoint met closes the gap and says so.
+   A miss leaves the one gap open. An attempt closes it only once.
+4. Closing it schedules the delayed check. A check is recorded once, however often its page is opened.
+5. If the misconception comes back, the same entry opens again.
+
+A page whose gaps are all closed, or whose check is over, is no longer offered as practice
+(`practiceOver`). The page itself stays in its notebook.
+Cards are left to you: nothing here suspends or removes one.
+
 ### Practice from what went wrong
 
 - **Mistake cards** (`mistake-cards.ts`): on the web, with the lasso circle on (Settings → Lasso),
@@ -241,13 +270,15 @@ The following modules implement practice and assessment.
   The draft is a pending card from the start, with the picture and where it came from.
 - **Practice from difficulties** (`inferred-practice.ts`): the course's own chats and study records
   go to the AI, which names the reasoning difficulties that keep coming back (quoting the turns that
-  show them) and writes new problems on them, each a page to write on with its solution hidden.
+  show them) and writes new problems on them, each a page to write on with its solution hidden. What
+  the record lists as corrected is left out. Each page keeps its concept and gap, so working on it has
+  the Study tab, *Problem Coaching* and a record. It has no solution plan.
 - **Progressive hints** (`hints.ts`, `HintCard.tsx`): a hint always sends the entire current page,
   its text, notes, hidden solution and full picture (split into tiles when tall), never just the part
   on screen, which could leave out an assumption written at the top. Solutions can be set to reveal
   only after an attempt.
 - **Coaching a problem** (`solution-plan.ts`, `bridge/solution-plans.ts`, `HintCard.tsx`): when a
-  problem page opens (a problem set, a diagnostic exercise, practice, a follow-up check), the Mac works
+  problem page opens (a problem set, a diagnostic exercise, a transfer problem, a follow-up check), the Mac works
   it once in the background on a reasoning model and returns a hidden **solution plan**: its key moves,
   each with the warrant that makes it hold and the usual traps, and a worked solution. It's kept on the
   device (not synced) and cached on the Mac by problem and content hash, so it's worked again only when
@@ -269,8 +300,9 @@ The following modules implement practice and assessment.
   problem mustn't name it; after clean successes it weaves in one or two related or earlier concepts;
   after a partial or failed attempt it's an isomorphic variant on a fresh surface aimed at the step you
   missed (the delayed checks retest it later). Practice is corpus first: an untried problem page of the
-  course on the concept (tutorials and past papers before anything generated; with an exam near, ones
-  with marks first, `findPracticeProblem`) before a new one is written.
+  course on the concept (one written for a gap still open, then tutorials and past papers before
+  anything generated; with an exam near, ones with marks first, `findPracticeProblem`) before a new one
+  is written.
 - **Delayed checks** (`follow-ups.ts`, `follow-up-schedule.ts`) schedule a fresh
   problem three days after a misconception closes. Reopening the gap dismisses
   pending checks. Solving with a hint or a solution peek schedules a three-day

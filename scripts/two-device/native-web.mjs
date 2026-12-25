@@ -7,7 +7,7 @@ import { spawn, execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { BASE, importFile, mac, rows, sessionToken, until } from "./devices.mjs";
+import { BASE, importFile, mac, makeRoomName, rows, sessionToken, until } from "./devices.mjs";
 import { api, pdf, upload } from "./pdf-fixture.mjs";
 import { acquireSimulator } from "./sim-pool.mjs";
 
@@ -21,6 +21,29 @@ const ios = path.join(repo, "ios");
 const work = mkdtempSync(path.join(os.tmpdir(), "padsync-native-web-"));
 const coord = path.join(work, "coord");
 execFileSync("mkdir", ["-p", coord]);
+
+// Fixed source and prompt IDs in the shared fixture belong to this run alone.
+process.env.PADSYNC_TEST_ROOM ??= makeRoomName("native-web");
+async function seedParity(now) {
+  const fixture = JSON.parse(readFileSync(path.join(repo, "tests/fixtures/device-parity.json"), "utf8"));
+  writeFileSync(path.join(coord, "parity.json"), JSON.stringify(fixture));
+  const row = (id, kind, data, notebookId = "course", parentId = "") =>
+    ({ id, kind, data, notebookId, parentId, deleted: 0, hlc: `${now}-0001-mac` });
+  const sources = Object.entries(fixture.sources).map(([id, data]) => row(id, "source", {
+    name: id + ".pdf", path: "Week 1/" + id + ".pdf", origin: "folder", class: "readable",
+    size: 600, modifiedAt: now, addedAt: now, seenAt: now, ...data,
+  }));
+  await api("/api/sync", { method: "POST", body: JSON.stringify({ since: 0, events: [], changes: [
+    row("course", "folder", { name: "Test", createdAt: now, course: { code: "CS", concepts: [{ id: "C1", label: "Logic", week: 1 }] } }),
+    ...sources,
+    ...Object.entries(fixture.cards).map(([id, data]) => row(id, "card", data, id === "paused" ? "other" : "course")),
+    ...Object.entries(fixture.states).map(([id, data]) => row(id, "cardstate", data, "other", "paused")),
+  ] }) });
+  await api("/api/prefs", { method: "PUT", body: JSON.stringify({ key: "device.ipad", value: {
+    "padsync.prompts": { v: JSON.stringify(fixture.prompts), at: now },
+    "padsync.cards.newPerDay": { v: JSON.stringify(fixture.newPerDay), at: now },
+  } }) });
+}
 
 const file = path.join(work, "native.html");
 writeFileSync(file, `<!doctype html><html><head><title>Native check</title><meta name="padsync-doc" content="check/native"></head><body><section data-concept="N1" data-title="Native"><h2>Native</h2><p>The iPad writes beside this.</p></section></body></html>`);
@@ -37,6 +60,7 @@ try {
 
   // No Mac bridge in this room. A course scan and its server PDF must suffice.
   const now = Date.now(), course = "course-" + notebook, name = "Slides.PDF";
+  await seedParity(now);
   const bytes = pdf("Server original " + notebook.slice(-8));
   const doc = await upload(bytes, name, course, { source: true });
   const row = (id, kind, data) => ({ id, kind, notebookId: course, parentId: "", deleted: 0, hlc: `${now}-0001-mac`, data });
@@ -83,7 +107,7 @@ try {
   }
   const code = await finished;
   if (code !== 0) console.error(readFileSync(log, "utf8").slice(-3500));
-  check(code === 0, "the native test passed, including opening and caching a course original without the Mac", `xcodebuild exit ${code}`);
+  check(code === 0, "native course originals, phone file selection, desktop job controls, settings and review counts", `xcodebuild exit ${code}`);
 } finally {
   if (xcode && xcode.exitCode === null) xcode.kill("SIGTERM");
   sim.release();

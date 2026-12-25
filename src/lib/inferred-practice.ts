@@ -3,6 +3,7 @@ import type { BundleFile } from "./context";
 import { db } from "./db";
 import { courseNotebooks } from "./sources";
 import { courseStudy } from "./study";
+import { CONCEPT_ID, PRACTICE_TAG } from "./study-file";
 import { createNotebook } from "./store";
 import { pipelineJobModel } from "./task-models";
 import type { FolderEntity, SectionData } from "./types";
@@ -18,7 +19,7 @@ export const MAX_HISTORY_CHARS = 300_000;
 export const NOT_ENOUGH = "Not enough course conversations yet to infer recurring difficulties — try discussing a concept first.";
 
 export interface Difficulty { summary: string; evidence: string[] }
-export interface PracticeProblem { title: string; concept?: string; inferredDifficulty: string; prompt: string; solution: string }
+export interface PracticeProblem { title: string; concept?: string; /** The open gap it tests (study.json). */ gap?: string; inferredDifficulty: string; prompt: string; solution: string }
 
 type Threads = { list: typeof listThreads; get: typeof getThread };
 const api: Threads = { list: listThreads, get: getThread };
@@ -40,7 +41,9 @@ export async function buildCourseDifficultyBundle(courseId: string, threads: Thr
   chunks.sort((a, b) => b.at.localeCompare(a.at));
   let size = 0;
   const kept = chunks.filter((c) => (size += c.text.length) <= MAX_HISTORY_CHARS);
-  const study = (await courseStudy(courseId)).map((s) => ({ concept: s.data.concept, summary: s.data.summary, gaps: s.data.gaps.filter((g) => !g.closedAt).map((g) => `${g.misconception ? "misconception: " : ""}${g.text}`) }));
+  const study = (await courseStudy(courseId)).map((s) => ({ concept: s.data.concept, summary: s.data.summary,
+    gaps: s.data.gaps.filter((g) => !g.closedAt).map((g) => ({ id: g.id, text: g.text, ...(g.misconception ? { misconception: true } : {}) })),
+    corrected: s.data.gaps.filter((g) => g.closedAt).map((g) => g.text) }));
   const course = (await db.entities.get(courseId)) as FolderEntity | undefined;
   const concepts = (course?.data.course?.concepts ?? []).map((c) => `${c.id} ${c.label}`).join("\n");
   return {
@@ -56,9 +59,9 @@ export async function buildCourseDifficultyBundle(courseId: string, threads: Thr
 
 export const PRACTICE_QUESTION = [
   "`conversation-history.md` is everything the student asked in this course's chats, with the answers; `study.json` is their study record; `concepts.txt` the course's concepts.",
-  "1. Find the 1–3 reasoning difficulties that RECUR across these conversations (a step they keep getting wrong, a confusion that comes back). Name each in one sentence and quote the turns that show it (the ### headings). Only what the conversations show: if nothing recurs, say so and write no problems.",
+  "1. Find the 1–3 reasoning difficulties that RECUR across these conversations (a step they keep getting wrong, a confusion that comes back). Name each in one sentence and quote the turns that show it (the ### headings). Only what the conversations show: if nothing recurs, say so and write no problems. What `study.json` lists as `corrected` was put right since: leave it out, however often the conversations show it, unless a turn after that gets it wrong again.",
   "2. For each, write one NEW practice problem (not one from the conversations) that tests exactly that difficulty, with a full worked solution.",
-  "Write `out/practice.json`: { \"difficulties\": [{ \"summary\", \"evidence\": [\"<### heading>\", …] }], \"problems\": [{ \"title\", \"concept\" (a concept id, if one fits), \"inferredDifficulty\" (its summary), \"prompt\", \"solution\" }] }. Markdown, maths in LaTeX inside \\( … \\).",
+  "Write `out/practice.json`: { \"difficulties\": [{ \"summary\", \"evidence\": [\"<### heading>\", …] }], \"problems\": [{ \"title\", \"concept\" (a concept id, if one fits), \"gap\" (the id in study.json of that concept's gap it tests, if one fits), \"inferredDifficulty\" (its summary), \"prompt\", \"solution\" }] }. Markdown, maths in LaTeX inside \\( … \\).",
 ].join("\n");
 
 const str = (v: unknown, max: number) => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : "");
@@ -73,7 +76,7 @@ export function parsePractice(text: string): { difficulties: Difficulty[]; probl
   }).filter((d) => d.summary && d.evidence.length);
   const problems = (Array.isArray(raw.problems) ? raw.problems : []).slice(0, 3).map((p) => {
     const r = (p ?? {}) as Record<string, unknown>;
-    return { title: str(r.title, 120) || "Practice", ...(str(r.concept, 40) ? { concept: str(r.concept, 40) } : {}), inferredDifficulty: str(r.inferredDifficulty, 400), prompt: str(r.prompt, 8000), solution: str(r.solution, 12000) };
+    return { title: str(r.title, 120) || "Practice", ...(str(r.concept, 200) ? { concept: str(r.concept, 200).split(/\s/)[0] } : {}), ...(str(r.gap, 40) ? { gap: str(r.gap, 40) } : {}), inferredDifficulty: str(r.inferredDifficulty, 400), prompt: str(r.prompt, 8000), solution: str(r.solution, 12000) };
   }).filter((p) => p.prompt && p.solution);
   return { difficulties, problems };
 }
@@ -91,6 +94,8 @@ export function practiceSections(problems: PracticeProblem[]): Omit<SectionData,
     ],
     solution: p.solution,
     revealAfterAttempt: true,
+    // Its concept, so what you say and work out here goes on that concept's record.
+    ...(p.concept && CONCEPT_ID.test(p.concept) ? { tags: [PRACTICE_TAG, p.concept], ...(p.gap ? { targetGaps: [p.gap] } : {}) } : {}),
   }));
 }
 
@@ -115,6 +120,13 @@ export async function startPractice(courseId: string, o: { submit?: Submit; thre
 export async function savePractice(course: FolderEntity, practiceJson: string, now = Date.now()) {
   const { difficulties, problems } = parsePractice(practiceJson);
   if (!problems.length) return { notebookId: null, difficulties };
+  // Only a concept of this course, and a gap that's open on it, are kept.
+  const known = new Set((course.data.course?.concepts ?? []).map((c) => c.id));
+  const open = new Set((await courseStudy(course.id)).flatMap((r) => r.data.gaps.filter((g) => !g.closedAt).map((g) => `${r.data.concept} ${g.id}`)));
+  for (const p of problems) {
+    if (p.concept && !known.has(p.concept)) delete p.concept;
+    if (p.gap && !open.has(`${p.concept} ${p.gap}`)) delete p.gap;
+  }
   const date = new Date(now).toLocaleDateString(undefined, { day: "numeric", month: "short" });
   const notebookId = await createNotebook(`${course.data.name} · Practice from your questions (${date})`, practiceSections(problems),
     difficulties.length ? `Practises: ${difficulties.map((d) => d.summary).join("; ")}` : undefined, undefined, undefined, course.id);

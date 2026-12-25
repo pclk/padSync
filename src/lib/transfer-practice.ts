@@ -5,11 +5,11 @@ import { db } from "./db";
 import { pageOf } from "./page-opening";
 import { htmlText } from "./html-page";
 import { courseNotebooks } from "./sources";
-import { courseStudy, saveStudy } from "./study";
+import { courseStudy, getStudy, saveStudy } from "./study";
 import { createNotebook, logEvent } from "./store";
 import type { FolderEntity, SectionData, SectionEntity } from "./types";
 import { SOLID, blendMastery, dialogueMastery, weekOf } from "./concept-context";
-import { conceptOf } from "./study-file";
+import { PRACTICE_TAG, aimedAtOpen, conceptOf, noteGap, practiceOver, practiceTarget } from "./study-file";
 
 // Unfamiliar applications of familiar concepts (FT-026): after routine drills on a concept, a
 // problem in a setting the student hasn't met that needs the same idea — eigenvalues after matrix
@@ -67,6 +67,8 @@ export interface TransferContext {
   label?: string;
   /** Cards and dialogues blended (concept-context.ts), null when unknown. */
   mastery: number | null;
+  /** The open gap this problem is for (study-file.ts practiceTarget). */
+  target?: { text: string; misconception?: boolean };
   openGaps: string[];
   /** Delayed checks on corrected misconceptions (follow-ups.ts): what they test and where they stand. */
   followUps: { gap: string; status: string }[];
@@ -87,11 +89,16 @@ export function transferRules(c: TransferContext): string[] {
   if (c.mastery !== null && c.mastery >= SOLID) {
     rules.push(`The student holds this concept (mastery ${Math.round(c.mastery * 100)}%): don't name it (${name}) or its key terms in the problem statement or title. The cue to use it must come from the situation itself.`);
   }
+  if (c.target) {
+    rules.push(c.target.misconception
+      ? `They hold this misconception: "${c.target.text}". Write a problem on exactly that: whoever still believes it reaches a different, wrong answer, and one of the \`transferCriteria\` is the step where that shows. In the title and prompt, don't name or hint at it.`
+      : `They couldn't explain this yet: "${c.target.text}". Write a problem that can't be solved without it, with one of the \`transferCriteria\` on that step.`);
+  }
   const last = c.attempts[c.attempts.length - 1];
   const clean = c.attempts.length > 0 && c.attempts.slice(-2).every((a) => a.outcome === "full");
   if (last && last.outcome !== "full") {
     rules.push(`Their last transfer problem ("${last.title}") went ${last.outcome === "partial" ? "partly" : "badly"}: write an isomorphic variant on a fresh surface — the same structure and the same key warrant, a setting unlike any in familiar_contexts.json — aimed at the step they missed${c.openGaps.length ? ` (open gaps: ${c.openGaps.slice(0, 3).join("; ")})` : ""}. Don't make it harder; delayed re-checks are scheduled separately.`);
-  } else if (clean) {
+  } else if (clean && !c.target) {
     const links = [...c.related, ...c.prerequisites].filter((x, i, all) => all.findIndex((y) => y.id === x.id) === i).slice(0, 4);
     if (links.length) rules.push(`Their isolated attempts succeeded cleanly: weave in one or two of these related or earlier concepts so the problem needs them together: ${links.map((l) => `${l.id} ${l.label}`).join(", ")}.`);
   }
@@ -110,7 +117,7 @@ export function transferQuestion(c: TransferContext): string {
 }
 
 /** Where the student stands on the concept, from the records on this device. */
-export async function transferContext(courseId: string, concept: string, o: { examMode?: boolean; now?: number } = {}): Promise<TransferContext> {
+export async function transferContext(courseId: string, concept: string, o: { examMode?: boolean; now?: number; gapId?: string } = {}): Promise<TransferContext> {
   const course = (await db.entities.get(courseId)) as FolderEntity | undefined;
   const concepts = course?.data.course?.concepts ?? [];
   const byId = new Map(concepts.map((c) => [c.id, c]));
@@ -118,6 +125,7 @@ export async function transferContext(courseId: string, concept: string, o: { ex
   const rows = await courseStudy(courseId);
   const studies = new Map(rows.map((r) => [r.data.concept, r.data]));
   const me = studies.get(concept);
+  const aim = practiceTarget(me, o.gapId);
   const week = weekOf(concept, byId);
   const related = (target?.related ?? []).filter((id) => byId.has(id) && id !== concept).map((id) => ({ id, label: byId.get(id)!.label }));
   const prerequisites = [
@@ -137,6 +145,7 @@ export async function transferContext(courseId: string, concept: string, o: { ex
   return {
     concept, label: target?.label,
     mastery: blendMastery(null, dialogueMastery(me)),
+    ...(aim ? { target: { text: aim.text, ...(aim.misconception ? { misconception: true } : {}) } } : {}),
     openGaps: (me?.gaps ?? []).filter((g) => !g.closedAt).map((g) => g.text),
     followUps: (me?.followUps ?? []).slice(-5).map((f) => ({ gap: f.gapText, status: f.status })),
     related, prerequisites,
@@ -145,30 +154,35 @@ export async function transferContext(courseId: string, concept: string, o: { ex
   };
 }
 
+export interface PracticePage { notebookId: string; sectionId: string; title: string }
+
 /**
  * Corpus first (bridge/practice.ts's order, on this device): a problem page of the course about the
- * concept that hasn't been written on yet — a course tutorial or past-paper page before anything
- * generated. With an exam near, a past-paper style one (it carries marks) is preferred. Null when
- * there is none: then a problem is written for the student (requestTransferProblem).
+ * concept that hasn't been written on yet — one written for a gap that's still open first, then a
+ * course tutorial or past-paper page before anything generated. With an exam near, a past-paper style
+ * one (it carries marks) is preferred. A page whose gap is closed or whose delayed check is over
+ * isn't offered. Null when there is none: then a problem is written for the student
+ * (study-jobs.ts requestPractice). `gapId`: only a page written for that gap.
  */
-export async function findPracticeProblem(courseId: string, concept: string, o: { examMode?: boolean } = {}): Promise<{ notebookId: string; sectionId: string; title: string } | null> {
-  const found: { notebookId: string; sectionId: string; title: string; marks: boolean; generated: boolean; order: number }[] = [];
+export async function findPracticeProblem(courseId: string, concept: string, o: { examMode?: boolean; gapId?: string } = {}): Promise<PracticePage | null> {
+  const found: (PracticePage & { marks: boolean; aimed: boolean; generated: boolean; order: number })[] = [];
+  const record = (await getStudy(courseId, concept))?.data;
   for (const nb of await courseNotebooks(courseId)) {
     const sections = (await db.entities.where("[notebookId+kind]").equals([nb.id, "section"]).toArray()) as SectionEntity[];
-    const live = sections.filter((s) => !s.deleted && s.data.kind === "problem" && conceptOf(s) === concept);
+    const live = sections.filter((s) => !s.deleted && s.data.kind === "problem" && conceptOf(s) === concept && !practiceOver(s.data, record) && (!o.gapId || s.data.targetGaps?.includes(o.gapId)));
     if (!live.length) continue;
     const inked = new Set(((await db.entities.where("[notebookId+kind]").equals([nb.id, "stroke"]).toArray()) as { parentId: string; deleted: number }[]).filter((x) => !x.deleted).map((x) => pageOf(x.parentId)));
     for (const s of live) {
       if (inked.has(s.id)) continue;
-      found.push({ notebookId: nb.id, sectionId: s.id, title: s.data.title ?? nb.data.title, marks: typeof s.data.marks === "number", generated: !!(s.data.transferMeta || s.data.followUp), order: s.data.order });
+      found.push({ notebookId: nb.id, sectionId: s.id, title: s.data.title ?? nb.data.title, marks: typeof s.data.marks === "number", aimed: aimedAtOpen(s.data, record), generated: !!(s.data.transferMeta || s.data.followUp || s.data.tags?.includes(PRACTICE_TAG)), order: s.data.order });
     }
   }
-  found.sort((a, b) => Number(a.generated) - Number(b.generated) || (o.examMode ? Number(b.marks) - Number(a.marks) : 0) || a.order - b.order || (a.sectionId < b.sectionId ? -1 : 1));
+  found.sort((a, b) => Number(b.aimed) - Number(a.aimed) || Number(a.generated) - Number(b.generated) || (o.examMode ? Number(b.marks) - Number(a.marks) : 0) || a.order - b.order || (a.sectionId < b.sectionId ? -1 : 1));
   const top = found[0];
   return top ? { notebookId: top.notebookId, sectionId: top.sectionId, title: top.title } : null;
 }
 
-export async function requestTransferProblem(courseId: string, concept: string, submit?: Submit, o: { examMode?: boolean; recall?: number | null } = {}): Promise<string> {
+export async function requestTransferProblem(courseId: string, concept: string, submit?: Submit, o: { examMode?: boolean; recall?: number | null; gapId?: string } = {}): Promise<string> {
   const familiar = await collectFamiliarContexts(courseId, concept);
   const reference = (await courseNotebooks(courseId)).length ? await referenceFor(courseId, concept) : "";
   const ctx = await transferContext(courseId, concept, o);
@@ -202,11 +216,12 @@ export function transferSection(concept: string, p: TransferProblem, familiar: s
   };
 }
 
-export async function saveTransferProblem(course: FolderEntity, concept: string, json: string) {
+/** `gapId`: the gap it was asked for (requestPractice), kept on the page. */
+export async function saveTransferProblem(course: FolderEntity, concept: string, json: string, gapId?: string) {
   const p = parseTransferProblem(json);
   if (!p) throw new InvalidJobResult("The Mac's problem was incomplete (it needs a solution and at least two checkpoints).");
   const familiar = await collectFamiliarContexts(course.id, concept);
-  return createNotebook(`${course.data.name} · ${concept} in a new setting: ${p.novelDomain}`, [transferSection(concept, p, familiar)], undefined, undefined, undefined, course.id);
+  return createNotebook(`${course.data.name} · ${concept} in a new setting: ${p.novelDomain}`, [{ ...transferSection(concept, p, familiar), ...(gapId ? { targetGaps: [gapId] } : {}) }], undefined, undefined, undefined, course.id);
 }
 
 // --- Assessing an attempt --------------------------------------------------------------------------
@@ -242,13 +257,29 @@ export async function assessTransferAttempt(section: SectionEntity, attemptPngBa
   ], submit);
 }
 
-/** Records the verdict: what wasn't carried over becomes gaps on the concept (not repeated). */
-export async function applyTransferAssessment(courseId: string, section: SectionEntity, a: TransferAssessment, now = Date.now()) {
+/**
+ * Records the verdict. Carried over with every checkpoint met closes the gaps the problem was written
+ * for (a misconception gets its delayed check, and Reopen in the Study tab undoes it); otherwise what
+ * wasn't carried over becomes gaps on the concept (not repeated). Returns what it closed.
+ */
+export async function applyTransferAssessment(courseId: string, section: SectionEntity, a: TransferAssessment, now = Date.now()): Promise<string[]> {
   const concept = section.data.transferMeta!.conceptId;
-  const gaps = a.transferred === "full" ? [] : a.newGaps.length ? a.newGaps : [`Didn't carry ${concept} over to ${section.data.transferMeta!.novelDomain}`];
-  await saveStudy(courseId, concept, (d) => ({
-    ...d,
-    gaps: [...d.gaps, ...gaps.filter((t) => !d.gaps.some((g) => !g.closedAt && g.text === t)).map((text, i) => ({ id: `g-tr-${now}-${i}`, text, at: now }))],
-  }));
-  await logEvent(section.notebookId, section.id, "transfer_assessed", { concept, transferred: a.transferred, met: a.criteriaResults.filter((c) => c.met).length });
+  const passed = a.transferred === "full" && a.criteriaResults.length > 0 && a.criteriaResults.every((c) => c.met);
+  // An attempt closes them once: checked again after one opened again, it shows nothing new.
+  const before = passed && (await db.events.where("[sectionId+type]").equals([section.id, "transfer_assessed"]).toArray()).some((e) => (e.data.resolved as unknown[] | undefined)?.length);
+  let closed: string[] = [];
+  await saveStudy(courseId, concept, (d) => {
+    const aimed = d.gaps.filter((g) => !g.closedAt && section.data.targetGaps?.includes(g.id));
+    closed = [];
+    if (passed && !before) for (const g of aimed) {
+      g.closedAt = now;
+      closed.push(g.text);
+    }
+    // Missed, on a problem written for a gap that's still open: that gap says it already.
+    const missed = a.transferred === "full" ? [] : a.newGaps.length ? a.newGaps : aimed.length ? [] : [`Didn't carry ${concept} over to ${section.data.transferMeta!.novelDomain}`];
+    for (const [i, text] of missed.entries()) noteGap(d.gaps, { text }, () => `g-tr-${now}-${i}`, now);
+    return d;
+  });
+  await logEvent(section.notebookId, section.id, "transfer_assessed", { concept, transferred: a.transferred, met: a.criteriaResults.filter((c) => c.met).length, ...(closed.length ? { resolved: section.data.targetGaps } : {}) });
+  return closed;
 }

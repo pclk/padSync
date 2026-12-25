@@ -751,6 +751,12 @@ describe("course jobs", () => {
     const book = file("Linear algebra.pdf", { textbook: "f-Linear algebra.pdf" });
     await putEntities([slides, sheet, book]);
     expect(pendingFiles(await courseSources(course.id))).toEqual({ count: 1, reasons: ["1 new"] });
+    // Both versions still match, but the desktop has since recognized one as a textbook.
+    const direct = { [slides.id]: slides.data.fingerprint, [book.id]: book.data.fingerprint };
+    await expect(startPipeline(save, "process", { only: Object.keys(direct) }, {
+      direct, request: { id: "phone", courseId: course.id, kind: "pipeline", target: "browser" },
+    })).rejects.toThrow("textbook or supplementary");
+    expect(inFlight()).toEqual([]);
     await nativeSources({ courseId: course.id, op: "use", use: "supplementary", file: sheet.id });
 
     const sent = () => posted.at(-1)!.pipeline as { only?: string[]; sources: { id: string; state: string; processed?: string }[] };

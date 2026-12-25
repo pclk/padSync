@@ -83,6 +83,67 @@ struct NativeWebSyncTests {
         try await pump(sync) { try !Self.dirty(db, id) }
         try "1".write(to: coord.appendingPathComponent("erased"), atomically: true, encoding: .utf8)
         #expect(socket.status == .live, "the socket carried the sync")
+
+        try await checkParity(db, fixture: coord.appendingPathComponent("parity.json"))
+    }
+
+    /// The same examples as tests/device-parity.test.ts, through the signed-in store and Jobs API.
+    private func checkParity(_ db: AppDatabase, fixture: URL) async throws {
+        let data = try JSONValue.parse(Data(contentsOf: fixture))
+        let files = try await db.writer.read { try PhoneCourseFile.load($0, course: "course") }
+        let pending = try #require(data["pending"]?.array).compactMap(\.string)
+        let rereads = try #require(data["rereads"]?.array).compactMap(\.string)
+        #expect(files.filter(\.needsProcessing).map(\.id).sorted() == pending)
+        #expect(files.map(\.id).sorted() == (pending + rereads).sorted())
+        let picks = try #require(data["picks"]?.object).compactMapValues(\.string)
+        let payload = try #require(PhoneCourseSelection(files, picked: picks).payload)
+        for (id, version) in [("replacement", "v1"), ("book", "v5"), ("extra", "v7"), ("missing", "v10")] {
+            var stale = picks
+            stale[id] = version
+            #expect(PhoneCourseSelection(files, picked: stale).payload == nil)
+        }
+        #expect(PhoneCourseSelection(files, picked: [:]).payload == nil)
+
+        let suite = "parity-\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = DeviceSettingsStore(defaults: defaults)
+        await store.refresh()
+        #expect(store.settings.prompts.map(\.json) == data["normalized"]?.array)
+        let limit = Int(try #require(store.stored(CardReminders.newPerDayKey)?.int))
+        #expect(Int64(limit) == data["newPerDay"]?.int)
+        let now = try #require(data["now"]?.int)
+        let snapshot = try await db.writer.read { try CardsModel.read($0) }
+        let introduced = Cards.introducedToday(snapshot.schedules.values, now: now)
+        let review = Cards.queue(snapshot.reviewCards, states: snapshot.schedules, now: now, newPerDay: limit, introducedToday: introduced)
+        #expect(review.queue.map(\.stateId) == data["queue"]?.array?.compactMap(\.string))
+        let reminders = CardReminders.prompts(cards: snapshot.cards, states: snapshot.states)
+        let date = Date(timeIntervalSince1970: Double(now) / 1000)
+        #expect(reminders.unseen == review.counts.unseen)
+        #expect(CardReminders.waiting(reminders, at: date, now: date, newPerDay: limit) == review.queue.count)
+
+        // Let the real desktop browser prepare the exact picks. No bridge or model runs here.
+        let board = PhoneJobs()
+        await board.refresh()
+        let request = UUID().uuidString.lowercased()
+        let id = "job_" + request
+        try await board.send("/api/jobs/course-requests", ["requestId": request, "courseId": "course",
+                                                            "target": "browser", "action": "process", "files": payload])
+        let deadline = Date.now.addingTimeInterval(30)
+        while board.jobs.first(where: { $0.id == id })?.status == "uploading", Date.now < deadline {
+            try await Task.sleep(for: .milliseconds(250))
+            await board.refresh()
+        }
+        let job = try #require(board.jobs.first { $0.id == id })
+        try #require(job.canDirect && job.status == "queued", "\(job.error ?? job.state)")
+        #expect(job.selectedCount == picks.count)
+        let activity = try await board.activity(id: id, includeFiles: true)
+        #expect(activity.selection == picks)
+        try await board.send("/api/jobs/\(id)/workspace", ["paused": true, "priority": 1])
+        try await board.send("/api/jobs/\(id)/workspace", ["weekChange": ["week": 1, "skip": true] as [String: Any]])
+        let paused = try #require(board.jobs.first { $0.id == id })
+        #expect(paused.state == "Paused" && paused.skip == [1] && paused.priority == nil)
+        try await board.send("/api/jobs/\(id)/cancel")
     }
 
     static func dirty(_ db: AppDatabase, _ id: String) throws -> Bool {
