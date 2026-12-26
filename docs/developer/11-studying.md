@@ -263,7 +263,8 @@ The following modules implement practice and assessment.
    returns the ids of any the attempt showed again (`recurred`), so a known mistake isn't added in
    other words. An attempt closes a gap only once.
 4. Closing it schedules the delayed check. A check is recorded once, however often its page is opened.
-5. If the misconception comes back, the same entry opens again.
+5. If the misconception comes back, the same entry opens again. The reading is told that a case of it,
+   or the reason or example given for it, isn't a gap of its own (`RECORD_PROMPT` in `src/lib/study.ts`).
 
 A page whose gaps are all closed, or whose check is over, is no longer offered as practice
 (`practiceOver`). The page itself stays in its notebook.

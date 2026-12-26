@@ -17,7 +17,7 @@ import {
 } from "../.claude/skills/quality-report/scripts/history.mjs";
 import { measure, compareReadings } from "../.claude/skills/perf-guard/scripts/collect.mjs";
 import { compareShots } from "../.claude/skills/ux-audit/scripts/collect.mjs";
-import { planJourney } from "../.claude/skills/student-journey/scripts/collect.mjs";
+import { journeys, planJourney } from "../.claude/skills/student-journey/scripts/collect.mjs";
 import { rubric, calibration } from "../.claude/skills/learning-eval/scripts/collect.mjs";
 import { limitEvaluation } from "../scripts/eval-limit";
 import { pipelineMeter } from "../bridge/pipeline-tokens";
@@ -220,9 +220,13 @@ describe("nightly quality", () => {
   });
 
   it("covers each student objective before repeating", () => {
-    const keys = Array.from({ length: 9 }, (_, i) => planJourney(dayOf(first + i * day)).key);
-    expect(new Set(keys.slice(0, 8)).size).toBe(8);
-    expect(keys[8]).toBe(keys[0]);
+    const history: { evidence: ReturnType<typeof planJourney> }[] = [];
+    for (let i = 0; i < journeys.length; i++) {
+      const evidence = planJourney(dayOf(first + i * day), history, ["src/lib/reconnect.ts"]);
+      history.unshift({ evidence });
+    }
+    expect(history.at(-1)?.evidence.key).toBe("concurrent");
+    expect(new Set(history.map((row) => row.evidence.key)).size).toBe(journeys.length);
   });
   it("disqualifies serious errors regardless of cost and requires calibrated scores", () => {
     const g = {
@@ -270,5 +274,19 @@ describe("nightly quality", () => {
     expect(result[1].status).toBe("rejected");
     expect(calls).toEqual(["original\nnew instruction"]);
     expect(input.prompt()).toBe("original");
+    // Nothing left still allows work that needs no model, and every call it stops is reported.
+    const refused: string[] = [];
+    const spent = limitEvaluation(
+      async () => calls.push("ran"),
+      m.result,
+      0,
+      0,
+      undefined,
+      (job, reason) => refused.push(job.label + " · " + reason),
+    );
+    await expect(spent(input)).rejects.toThrow("Stopped at the evaluation model call limit.");
+    expect(refused).toEqual(["test · at the evaluation model call limit"]);
+    expect(calls).toHaveLength(1);
+    expect(() => limitEvaluation(async () => {}, m.result, -1, 100)).toThrow();
   });
 });

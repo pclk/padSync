@@ -1,5 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
-import { existsSync, mkdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { readFileSync, mkdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve, sep } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -100,11 +100,71 @@ export function artifact(run, name) {
 }
 
 const allowed = { "perf-guard": ["speed"], "ux-audit": ["visual"], "student-journey": ["bug", "test"] };
-export function finish(db, id, review) {
+// A later audit can verify work already on main even in observe mode. This
+// creates a dated closure, never a new sighting or permission to edit code.
+export function pending(db, lane) {
+  return db
+    .prepare(
+      `SELECT f.key, f.lastSeen, f.detail, r.revision, r.dir
+    FROM findings f JOIN runs r ON r.day=f.lastSeen AND r.lane=f.lane
+    WHERE f.lane=? AND f.state NOT IN ('resolved','rejected') ORDER BY f.key`,
+    )
+    .all(lane)
+    .map((r) => ({ ...r, detail: JSON.parse(r.detail) }));
+}
+
+function reconcile(db, run, review, phase, checkCommit) {
+  const open = new Map(pending(db, run.lane).map((r) => [r.key, r]));
+  const seen = new Set(review.findings.map((f) => f.key));
+  for (const item of review.rechecks ?? []) {
+    const prior = open.get(item.key);
+    if (!prior || seen.has(item.key) || !required(item.reason)) throw Error("Invalid or repeated recheck " + item.key);
+    seen.add(item.key);
+    if (item.outcome === "uncovered") continue;
+    if (
+      item.outcome !== "verified" ||
+      phase !== "complete" ||
+      !item.revision?.match(/^[a-f0-9]{7,40}$/) ||
+      !required(item.shipping) ||
+      item.verified !== true ||
+      item.independent !== true ||
+      !checkCommit
+    )
+      throw Error("A closure needs a complete run and independent verification");
+    const proof = artifact(run, item.proof);
+    const other = artifact(run, item.confirmation);
+    if (
+      other === proof ||
+      other === artifact(run, "review.json") ||
+      !JSON.parse(readFileSync(other, "utf8")).verifiedKeys?.some((key) => key === item.key)
+    )
+      throw Error("Missing independent confirmation for " + item.key);
+    if (run.lane === "ux-audit" && !Object.hasOwn(run.evidence.shots, item.proof))
+      throw Error("Recheck the current screenshot");
+    if (
+      run.lane === "perf-guard" &&
+      ![...run.evidence.metrics, ...run.evidence.readings].some(
+        (m) => m.name === prior.detail.metric && !m.regressed && !m.overBudget && (m.values ?? m.samples).length >= 5,
+      )
+    )
+      throw Error("No passing measurement for " + item.key);
+    const revision = checkCommit(prior.revision, item.revision, run.revision);
+    db.prepare(
+      `INSERT INTO actions(run,key,outcome,reason,proof,revision,shipping) VALUES(?,?,'verified',?,?,?,?)`,
+    ).run(run.id, item.key, item.reason, item.proof, revision, item.shipping);
+    db.prepare("UPDATE findings SET state='resolved' WHERE key=?").run(item.key);
+  }
+  for (const key of run.evidence.recheckKeys ?? []) {
+    if (open.has(key) && !seen.has(key)) throw Error("Account for previous finding " + key);
+  }
+}
+
+export function finish(db, id, review, checkCommit) {
   return atomic(db, () => {
     const run = getRun(db, id, "review");
     if (!required(review.summary) || !Array.isArray(review.findings)) throw Error("Expected summary and findings");
     const phase = run.evidence.failures?.length || run.evidence.missing?.length ? "partial" : "complete";
+    reconcile(db, run, review, phase, checkCommit);
     const used = new Set();
     for (const f of review.findings) {
       if (
@@ -143,7 +203,7 @@ export function finish(db, id, review) {
   });
 }
 export function candidates(db, run) {
-  if (db.prepare("SELECT 1 FROM actions WHERE run=?").get(run.id)) return [];
+  if (db.prepare("SELECT 1 FROM actions WHERE run=? AND outcome<>'verified'").get(run.id)) return [];
   return db
     .prepare("SELECT key FROM findings WHERE lastSeen=? AND lane=? AND state='eligible'")
     .all(run.day, run.lane)
@@ -197,48 +257,4 @@ export function backlog(db) {
     )
     .all();
 }
-export function report(db, day = dayOf(Date.now()), dir = home()) {
-  if (!/^\d{4}-\d\d-\d\d$/.test(day)) throw Error("Expected YYYY-MM-DD");
-  const lines = ["# padSync · " + day + " KST", ""];
-  const missing = [];
-  for (const lane of lanes) {
-    const row = db.prepare("SELECT id FROM runs WHERE day=? AND lane=?").get(day, lane);
-    const r = row && getRun(db, row.id);
-    lines.push("## " + lane + " · " + (r ? r.phase + " / " + r.mode + " / " + r.revision.slice(0, 9) : "missing"));
-    if (!r || !["complete", "skipped"].includes(r.phase)) missing.push(lane);
-    if (!r) continue;
-    if (r.evidence?.summary) lines.push(r.evidence.summary);
-    for (const m of r.evidence?.regressions ?? [])
-      lines.push(`- ${m.name} · ${m.before} → ${m.ms ?? m.value} ${m.unit ?? "ms"}`);
-    for (const row of r.evidence?.readings ?? [])
-      if (!row.regressed) lines.push(`- ${row.name} · ${row.value} ${row.unit}`);
-    if (r.review) {
-      lines.push(r.review.summary);
-      if (r.review.scores) lines.push(r.review.scores.summary);
-      for (const f of r.review.findings) {
-        const file = resolve(r.dir, f.proof);
-        lines.push(`- ${f.severity} · ${f.key} · ${f.title} · ${existsSync(file) ? file : "evidence expired"}`);
-      }
-    }
-    for (const a of db.prepare("SELECT * FROM actions WHERE run=?").all(r.id))
-      lines.push(`- ${a.key} · ${a.outcome} · ${a.reason} ${a.revision ?? ""} ${a.shipping ?? ""}`);
-    lines.push(r.dir, "");
-  }
-  const unresolved = db
-    .prepare(
-      `WITH history AS (
-    SELECT o.*, r.day AS lastSeen, count(*) OVER (PARTITION BY o.key) AS sightings,
-      row_number() OVER (PARTITION BY o.key ORDER BY r.started DESC) AS pos
-    FROM observations o JOIN runs r ON o.run=r.id WHERE r.day<=?
-  ) SELECT * FROM history WHERE pos=1 AND state NOT IN ('resolved','rejected') ORDER BY lastSeen DESC`,
-    )
-    .all(day);
-  lines.push(
-    "## Outstanding · " + unresolved.length,
-    ...unresolved.map((f) => `- ${f.key} · ${f.state} · ${f.title} (${f.sightings} sightings, latest ${f.lastSeen})`),
-  );
-  const path = join(dir, day, "morning.md");
-  mkdirSync(join(dir, day), { recursive: true, mode: 0o700 });
-  writeFileSync(path, lines.join("\n") + "\n", { mode: 0o600 });
-  return { path, day, missing, outstanding: unresolved.length };
-}
+export { report, weekly, auditStatus } from "./reports.mjs";

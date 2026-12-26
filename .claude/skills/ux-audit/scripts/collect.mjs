@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, renameSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
-import { command, probe, verify } from "../../quality-report/scripts/collect.mjs";
+import { command, probe, verify, recoverSetup } from "../../quality-report/scripts/collect.mjs";
 import { save } from "../../quality-report/scripts/history.mjs";
 
 const escape = (s) => s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll('"', "&quot;");
@@ -44,46 +44,90 @@ export function compareShots(dir, previous) {
   );
   return { shots, changed, missing };
 }
+const native = ["library", "notebook", "cards", "capture"];
+const web = ["library", "notebook", "cards", "settings", "sources", "doc", "pencil-lab"];
+const tours = { "ipad-sim": native, "iphone-sim": native, mac: web, "ipad-web": web };
+const mac = [
+  "library",
+  "notebook-1280",
+  "notebook-760",
+  "notebook-940",
+  "notebook-940-without-chat",
+  "settings",
+  "settings-notebook",
+  "approve",
+  "sources-activity",
+  "sources-compact",
+  "sources-inspector",
+  "sources-inspector-short",
+  "sources-pipeline",
+  "sources-review",
+  "sources-run-log",
+  "sources-settings",
+  "sources-study",
+  "sources-topics",
+];
+export const expectedShots = [
+  ...Object.entries(tours).flatMap(([device, screens]) =>
+    screens.map((screen) => `tour/${device}/${device}--${screen}.png`),
+  ),
+  ...mac.map((area) => `native-mac/native-${area}.png`),
+  ...["empty", "populated"].flatMap((state) =>
+    [1440, 820, 390].flatMap((width) => ["light", "dark"].map((theme) => `states/${state}-${width}-${theme}.png`)),
+  ),
+];
+export function coverage(shots) {
+  const missing = expectedShots.filter((name) => !shots[name]);
+  const captured = expectedShots.length - missing.length;
+  const unique = new Set(expectedShots.map((name) => shots[name]).filter(Boolean)).size;
+  return { expected: expectedShots.length, captured, unique, missing };
+}
+
 export async function collect(run, history) {
   const dir = run.dir,
-    failures = [];
-  for (const f of ["tour", "native-mac", "states"]) mkdirSync(join(dir, f), { recursive: true });
-  const step = async (label, args, env) => {
+    failures = [],
+    recoveries = [];
+  const step = async (label, out, args, env) => {
+    mkdirSync(out, { recursive: true });
     try {
-      await command(dir, label, args, env);
+      await recoverSetup(
+        dir,
+        label,
+        recoveries,
+        () => command(dir, label, args, env),
+        () => {
+          renameSync(out, join(dir, label + "-setup"));
+          mkdirSync(out);
+        },
+      );
     } catch (e) {
       failures.push(e.message);
     }
   };
   await command(dir, "build", verify("build"));
-  await step("states", probe(".claude/skills/ux-audit/scripts/states.mjs", join(dir, "states")));
-  await step("native-mac", verify("mac-app"), { SHOTS: join(dir, "native-mac") });
-  const devices = { "ipad-sim": 4, "iphone-sim": 4, mac: 7, "ipad-web": 7 };
-  for (const [device, count] of Object.entries(devices)) {
+  const states = join(dir, "states"),
+    windows = join(dir, "native-mac");
+  await step("states", states, probe(".claude/skills/ux-audit/scripts/states.mjs", states));
+  await step("native-mac", windows, verify("mac-app"), { SHOTS: windows });
+  for (const [device, screens] of Object.entries(tours)) {
     const out = join(dir, "tour", device);
-    mkdirSync(out, { recursive: true });
-    await step("tour-" + device, [
+    await step("tour-" + device, out, [
       "node",
       ".claude/skills/screenshot-tour/scripts/screenshot-tour.mjs",
       "--devices",
       device,
       "--screens",
-      count === 4 ? "library,notebook,cards,capture" : "library,notebook,cards,settings,sources,doc,pencil-lab",
+      screens.join(","),
       "--out",
       out,
     ]);
-    if (readdirSync(out, { recursive: true }).filter((n) => n.endsWith(".png")).length < count)
-      failures.push("Incomplete " + device + " captures");
   }
   const result = compareShots(dir, history[0]);
-  const names = Object.keys(result.shots);
-  if (names.filter((n) => n.startsWith("states/")).length < 12) failures.push("Incomplete window and theme captures");
-  for (const area of ["library", "settings", "notebook", "sources"])
-    if (!names.some((n) => n.startsWith("native-mac/native-" + area))) failures.push("Missing native Mac " + area);
-  save(join(dir, "screens.json"), { ...result, failures });
+  const counts = coverage(result.shots);
+  const data = { ...result, absentSinceLast: result.missing, ...counts, failures, recoveries };
+  save(join(dir, "screens.json"), data);
   return {
-    ...result,
-    failures,
-    summary: `${names.length} captures · ${result.changed.length} new or changed · ${result.missing.length} missing. ${failures.join(" ")}`,
+    ...data,
+    summary: `${counts.captured}/${counts.expected} captures · ${counts.unique} distinct images · ${counts.missing.length} missing · ${failures.length} failed steps`,
   };
 }

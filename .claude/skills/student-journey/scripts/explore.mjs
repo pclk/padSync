@@ -13,6 +13,7 @@ try {
   try {
     const { key } = read(join(dir, "journey.json"));
     const { id } = await seedNotebook(room, {
+      id: key === "multitask" ? "journey-vectors" : undefined,
       title: "Week 3 · Vectors",
       sections: Array.from({ length: 5 }, (_, i) => ({
         title: "Question " + (i + 1),
@@ -23,7 +24,7 @@ try {
         {
           id: "card1",
           kind: "card",
-          notebookId: "deck1",
+          notebookId: key === "multitask" ? "journey-vectors" : "deck1",
           parentId: "",
           deleted: 0,
           data: {
@@ -35,6 +36,15 @@ try {
         },
       ],
     });
+    if (key === "switch")
+      await seedNotebook(room, {
+        title: "Week 4 · Matrices",
+        sections: Array.from({ length: 3 }, (_, i) => ({
+          title: "Matrix " + (i + 1),
+          minHeight: 900,
+          body: "<h2>Matrices</h2><p>Multiply A and B.</p>",
+        })),
+      });
     const { mac, ipad, phone } = await room.devices({ withPhone: true });
     const clients = { mac, ipad, phone };
     for (const [device, { page }] of Object.entries(clients)) {

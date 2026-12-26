@@ -5,7 +5,9 @@ import { arch, cpus, release } from "node:os";
 import { createServer } from "node:net";
 import { once } from "node:events";
 import { browserLane } from "../../../../scripts/host-lock.mjs";
-import { command, read } from "../../quality-report/scripts/collect.mjs";
+import { changedFiles } from "../../quality-report/scripts/rotation.mjs";
+import { areas, focusPlan, persistent, targetFor } from "./focus.mjs";
+import { command, read, recoverSetup } from "../../quality-report/scripts/collect.mjs";
 import { save } from "../../quality-report/scripts/history.mjs";
 
 export function median(values) {
@@ -41,8 +43,18 @@ export function measure(batches, previous) {
     const before = prior.length ? median(prior) : null;
     const threshold = before === null ? Infinity : before + Math.max(5, before * 0.1);
     const regressed = values.filter((v) => v > threshold).length >= Math.ceil(values.length * 0.8);
-    const target = /SPA open heavy notebook/i.test(name) ? 300 : /^(Draw|Library|SPA navigate)/.test(name) ? 100 : 500;
-    metrics.push({ name, ms, before, regressed, target, overBudget: ms > target, values });
+    const target = targetFor(name);
+    const earlier = previous.flatMap((e) => e.metrics.filter((m) => m.name === name));
+    metrics.push({
+      name,
+      ms,
+      before,
+      regressed,
+      target,
+      overBudget: ms > target,
+      values,
+      persistent: persistent(values, target, earlier),
+    });
   }
   if (!metrics.length) throw Error("No repeatable actions");
   return { metrics, regressions: metrics.filter((m) => m.regressed), missing: [...missing] };
@@ -52,18 +64,21 @@ export async function collect(run, history) {
   const schema = createHash("sha256").update(readFileSync("scripts/benchmark-app.mjs")).digest("hex");
   const env = [arch(), release(), cpus()[0]?.model, process.version, schema].join("/");
   const same = history.map((r) => r.evidence).filter((e) => e.env === env);
-  const batches = [];
+  const batches = [],
+    recoveries = [];
   const unlock = await browserLane({ base: null, alone: true });
   try {
     await command(run.dir, "production", ["npm", "run", "build"], { PADSYNC_FAST_BUILD: "" });
     for (let i = 0; i <= 5; i++) {
-      const server = createServer().listen(0, "127.0.0.1");
-      await once(server, "listening");
-      const port = server.address().port;
-      await new Promise((done) => server.close(done));
       const path = join(run.dir, "bench-" + i + ".json");
-      await command(run.dir, "bench-" + i, ["node", "scripts/benchmark-app.mjs", "--out", path], {
-        BENCH_PORT: String(port),
+      await recoverSetup(run.dir, "bench-" + i, recoveries, async (label) => {
+        const server = createServer().listen(0, "127.0.0.1");
+        await once(server, "listening");
+        const port = server.address().port;
+        await new Promise((done) => server.close(done));
+        await command(run.dir, label, ["node", "scripts/benchmark-app.mjs", "--out", path], {
+          BENCH_PORT: String(port),
+        });
       });
       if (i) batches.push(read(path));
     }
@@ -71,11 +86,25 @@ export async function collect(run, history) {
     unlock();
   }
   const result = measure(batches, same);
+  const focus =
+    run.evidence?.focus ??
+    focusPlan(run.day, history, changedFiles(history, run.revision), result.metrics, run.lastAttempt);
+  save(join(run.dir, "focus.json"), focus);
+  for (const area of areas) {
+    if (
+      area.prefix &&
+      !result.metrics.some((m) => m.name.startsWith(area.prefix)) &&
+      !result.missing.some((name) => name.startsWith(area.prefix))
+    )
+      result.missing.push(area.prefix);
+  }
   const n = result.metrics.filter((m) => m.overBudget).length;
   save(join(run.dir, "timings.json"), { env, ...result });
   return {
     env,
     ...result,
+    focus,
+    recoveries,
     summary: `${result.metrics.length} web actions · ${result.regressions.length} regressions · ${n} over target · ${same.length} comparable nights · ${result.missing.length} missing or unstable actions`,
   };
 }
@@ -90,6 +119,7 @@ const units = {
   "cost-per-study-hour": ["USD", null, 0.01],
   notebook: ["ms", 300, 10],
   interaction: ["ms", 100, 5],
+  ...Object.fromEntries(areas.filter((o) => o.kind).map((o) => [o.kind, ["ms", o.target, 0.1]])),
   "hot-path": ["ms", null, 0.01],
 };
 export function compareReadings(rows, history) {
@@ -109,16 +139,27 @@ export function compareReadings(rows, history) {
     const name = kind + " · " + environment;
     if (seen.has(name)) throw Error("Duplicate reading");
     seen.add(name);
-    const previous = history
+    const series = history
       .flatMap((h) => h.evidence.readings ?? [])
-      .filter((m) => m.name === name && !m.regressed)
-      .slice(0, 7);
+      .filter((m) => m.name === name && m.samples?.length >= 5);
+    const previous = series.filter((m) => !m.regressed).slice(0, 7);
     const before = previous.length ? median(previous.map((m) => m.value)) : null;
     const value = median(samples);
     const regressed =
       before !== null &&
       samples.length >= 5 &&
       samples.filter((v) => v > before + Math.max(floor, before * 0.1)).length >= Math.ceil(samples.length * 0.8);
-    return { name, unit, target, value, before, regressed, samples, proof: row.proof };
+    return {
+      name,
+      unit,
+      target,
+      value,
+      before,
+      regressed,
+      samples,
+      persistent: persistent(samples, target, series),
+      overBudget: target != null && value > target,
+      proof: row.proof,
+    };
   });
 }

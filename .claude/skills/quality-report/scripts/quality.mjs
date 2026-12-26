@@ -16,9 +16,14 @@ import {
   policy,
   record,
   report,
+  weekly,
+  auditStatus,
+  pending,
   save,
   start,
 } from "./history.mjs";
+import { onMain } from "./verification.mjs";
+import { focusResult } from "../../perf-guard/scripts/focus.mjs";
 import { read } from "./collect.mjs";
 
 const [action, arg, file] = process.argv.slice(2);
@@ -36,6 +41,12 @@ async function run(db) {
       lanes: lanes.map((lane) => ({ lane, ...policy(db, lane, dayOf(Date.now())) })),
       backlog: backlog(db),
     };
+  if (action === "weekly") return weekly(db, arg);
+  if (action === "status") {
+    const status = auditStatus(db, arg);
+    if (!status.healthy) process.exitCode = 1;
+    return { ...status, ok: status.healthy };
+  }
   if (action === "report") return report(db, arg);
   if (action === "samples") {
     const { cases, sample } = await import("../../learning-eval/scripts/samples.mjs");
@@ -48,13 +59,27 @@ async function run(db) {
     let data;
     try {
       const mod = await collector(r.lane);
-      data = await mod.collect(r, past(db, r.lane));
+      const previous = past(db, r.lane);
+      // Partial measurements are never baselines. Rotate past unavailable
+      // workloads so one blocked harness cannot monopolise later nights.
+      const last = db
+        .prepare(
+          "SELECT evidence FROM runs WHERE lane=? AND day<? AND phase IN ('complete','partial','failed') AND evidence IS NOT NULL ORDER BY day DESC LIMIT 1",
+        )
+        .get(r.lane, r.day);
+      r.lastAttempt = last && JSON.parse(last.evidence);
+      data = await mod.collect(r, previous);
+      const earlier = pending(db, r.lane);
+      data.recheckKeys = earlier.map((x) => x.key);
+      save(join(r.dir, "recheck.json"), earlier);
       save(join(r.dir, "evidence.json"), data);
       save(join(r.dir, "history.json"), backlog(db));
       if (r.lane === "student-journey") save(join(r.dir, "steps.json"), []);
       evidence(db, r.id, data);
     } catch (error) {
-      evidence(db, r.id, { summary: error.message }, "failed");
+      const failed = { summary: error.message };
+      evidence(db, r.id, failed, "failed");
+      save(join(r.dir, "evidence.json"), failed);
       throw Error(r.id + " · " + r.dir + " · " + error.message);
     }
     return {
@@ -63,6 +88,9 @@ async function run(db) {
       mode: r.mode,
       priorNights: r.n,
       summary: data.summary,
+      focus: data.focus,
+      pending: data.recheckKeys,
+      collection: data.failures?.length || data.missing?.length ? "partial" : "ready",
       next: "Review evidence.json and history.json, then finish " + r.id,
     };
   }
@@ -83,10 +111,19 @@ async function run(db) {
       const readings = mod.compareReadings(rows, past(db, r.lane));
       const regressions = [...r.evidence.metrics.filter((m) => m.regressed), ...readings.filter((m) => m.regressed)];
       save(join(r.dir, "readings-compared.json"), readings);
-      db.prepare("UPDATE runs SET evidence=? WHERE id=?").run(
-        JSON.stringify({ ...r.evidence, readings, regressions }),
-        arg,
-      );
+      const extra = { ...r.evidence, readings, regressions };
+      if (extra.focus) {
+        const neon = read(artifact(r, "neon.json"));
+        if (neon.model !== "gemini-4-neon" || neon.area !== extra.focus.key || !neon.summary?.trim())
+          throw Error("Expected the assigned Gemini 4 Neon focus review");
+        artifact(r, neon.proof);
+        extra.focus = focusResult(extra.focus, extra.metrics, readings);
+        if (extra.focus.status === "unmeasured")
+          extra.failures = [...new Set([...(extra.failures ?? []), "Unmeasured focus · " + extra.focus.key])];
+        save(join(r.dir, "focus-result.json"), extra.focus);
+      }
+      save(join(r.dir, "evidence.json"), extra);
+      db.prepare("UPDATE runs SET evidence=? WHERE id=? AND phase='review'").run(JSON.stringify(extra), arg);
     }
     if (r.lane === "learning-eval")
       review.scores = (await collector(r.lane)).grade(r, read(artifact(r, "grades.json")));
@@ -98,6 +135,13 @@ async function run(db) {
       )
         throw Error("Save any failure separately and complete an exploratory path before finishing");
       for (const s of trace) artifact(r, s.shot);
+      const devices = new Set(trace.filter((s) => s.step).map((s) => s.device));
+      if (devices.size < 2) throw Error("Observe both ends of the journey after interacting");
+      if (r.evidence.goal) {
+        if (review.journey?.key !== r.evidence.key || !review.journey.observed?.trim())
+          throw Error("Describe the assigned journey and its observed result");
+        artifact(r, review.journey.proof);
+      }
     }
     if (r.lane === "ux-audit") {
       const covered = new Set();
@@ -112,18 +156,37 @@ async function run(db) {
       }
       if (covered.size !== Object.keys(r.evidence.shots).length) throw Error("Some screenshots still need review");
     }
-    const eligible = finish(db, r.id, review);
-    return { id: r.id, eligible, mode: r.mode, scores: review.scores, phase: getRun(db, r.id).phase };
+    const eligible = finish(db, r.id, review, onMain);
+    const result = getRun(db, r.id);
+    if (result.phase !== "complete") process.exitCode = 1;
+    return {
+      ok: result.phase === "complete",
+      id: r.id,
+      eligible,
+      mode: r.mode,
+      scores: review.scores,
+      phase: result.phase,
+      healthy: result.phase === "complete",
+      focus: result.evidence.focus,
+      failures: result.evidence.failures,
+      missing: result.evidence.missing,
+      verified: review.rechecks?.filter((c) => c.outcome === "verified").map((c) => c.key),
+    };
   }
   if (action === "blocked") {
     const r = getRun(db, arg);
     if (!["running", "review"].includes(r.phase) || !file?.trim()) throw Error("Give a reason for an unfinished run");
-    const data = { ...r.evidence, summary: [r.evidence?.summary, file].filter(Boolean).join(" · ") };
+    const data = {
+      ...r.evidence,
+      failures: [...(r.evidence?.failures ?? []), file],
+      summary: [r.evidence?.summary, file].filter(Boolean).join(" · "),
+    };
     db.prepare("UPDATE runs SET phase='failed', evidence=? WHERE id=? AND phase IN ('running','review')").run(
       JSON.stringify(data),
       arg,
     );
-    return { id: r.id, phase: "failed" };
+    process.exitCode = 1;
+    return { ok: false, id: r.id, phase: "failed", reason: file };
   }
   if (action === "after") {
     const r = getRun(db, arg);
@@ -170,7 +233,7 @@ async function run(db) {
     return c;
   }
   throw Error(
-    "Use plan, samples, run LANE, explore ID, finish ID, blocked ID REASON, after ID, record ID, calibrate ID or report [DATE]",
+    "Use plan, samples, run LANE, explore ID, finish ID, blocked ID REASON, after ID, record ID, calibrate ID report [DATE], weekly [DATE] or status [DATE]",
   );
 }
 

@@ -3,17 +3,24 @@
 import type { AgentTask } from "../bridge/pipeline.ts";
 import { reachedLimit, type PipelineUsage } from "../bridge/pipeline-tokens.ts";
 
+type Job = Parameters<AgentTask>[0];
+/** `withFiles` asks again after a direct reply that couldn't be read. It is a model call like any other. */
+export type EvalTask = (input: Job, withFiles?: boolean) => Promise<unknown>;
+
+/** With 0 calls or tokens left, work that needs no model still runs and every model call is refused.
+ * The pipeline shows bare sources in place of a refused call, so `refused` hears of each one. */
 export function limitEvaluation(
-  task: AgentTask,
+  task: EvalTask,
   usage: () => PipelineUsage,
   calls: number,
   tokens: number,
   hint?: string,
-): AgentTask {
-  if (![calls, tokens].every((n) => Number.isSafeInteger(n) && n > 0))
-    throw new Error("Set positive evaluation call and token limits.");
+  refused?: (input: Job, reason: string) => void,
+): EvalTask {
+  if (![calls, tokens].every((n) => Number.isSafeInteger(n) && n >= 0))
+    throw new Error("Set evaluation call and token limits (0 allows no model calls).");
   let tail = Promise.resolve();
-  return async (input) => {
+  return async (input, withFiles) => {
     const previous = tail;
     let unlock!: () => void;
     tail = new Promise<void>((resolve) => {
@@ -21,12 +28,17 @@ export function limitEvaluation(
     });
     await previous;
     try {
+      const stop = (reason: string) => {
+        refused?.(input, reason);
+        return new Error("Stopped " + reason + ".");
+      };
       const u = usage();
-      if (u.calls !== u.reported) throw new Error("Stopped because the last model call did not report usage.");
-      const hit = reachedLimit(u, calls, tokens);
-      if (hit) throw new Error("Stopped at the evaluation " + hit + " limit.");
+      if (u.calls !== u.reported) throw stop("because the last model call did not report usage");
+      const hit = !calls ? "model call" : !tokens ? "token" : reachedLimit(u, calls, tokens);
+      if (hit) throw stop("at the evaluation " + hit + " limit");
       return await task(
         hint && input.phase === "write" ? { ...input, prompt: (dir) => input.prompt(dir) + "\n" + hint } : input,
+        withFiles,
       );
     } finally {
       unlock();
