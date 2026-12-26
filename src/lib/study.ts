@@ -127,6 +127,7 @@ export const RECORD_PROMPT = [
   '  "summary": "at most 4 sentences: what this student now understands about the concept and what they still don\'t, written to the next study partner",',
   '  "links": ["concept ids from record.json\'s tree they kept relating this to"] }',
   "Rules: judge only from what the student said, not the AI. Keep each item one short sentence in plain words. Don't repeat items already in record.json. Leave out a key with nothing to say. Write nothing else.",
+  "Before you add a gap, hold it against openGaps and resolvedGaps in record.json. One of those again, a case of it, or the reason or example they gave for it isn't new, however they put it: leave an open one as it is, and put a resolved one's id in recurred. `gaps` is only for what would remain if those were corrected: a different mistake, or something else they were asked and couldn't explain.",
   "Never set satisfied to true when the student's final explanation leaned on heavy hedging (\"I think maybe…\", \"sort of\"), vague hand-waving, or the study partner having to prompt them for the core logical warrant (why the key step holds); use false, or null if it didn't get that far.",
 ].join("\n");
 
