@@ -23,20 +23,27 @@
 //
 // --agent claude|codex (default claude), --model, --effort, --teaching faithful|balanced|learning
 // (default faithful, use the same mode for process and pages). Recordings are skipped (no
-// speech model here). Generated caches stay under --out.
+// speech model here). Generated caches stay under --out. --maxCalls with --maxTokens stops starting
+// model calls once either is reached. Cached input counts, 0 allows none, and the result's
+// "refused" lists what was stopped. --noActivities skips the interactive exercises the writer asks
+// for: each costs two more calls with file tools.
 
 import { mkdir, mkdtemp, readdir, rename, rm, readFile, stat, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { createHash } from "node:crypto";
 import { parseArgs } from "node:util";
+import { allOutputs } from "../bridge/course-workflow.ts";
 import { agentCommand, agentEnv, cleanOptions, runAgent, type Agent } from "../bridge/lib.ts";
 import { extractPages, renderPdfPages, renderFigure, runExtract, runPipeline, type AgentTask, type Concept, type PipelineSource, type Week } from "../bridge/pipeline.ts";
 import { COURSE_RE, defaultSourcesRoot, scanCourse } from "../bridge/sources.ts";
+import { RetryWithFiles } from "../bridge/pipeline-fallback.ts";
+import { buildDirectJsonPrompt, canDirectJson, parseJsonOutput, validExtraction } from "../bridge/pipeline-opt.ts";
 import { pipelineMeter, type PipelineUsage } from "../bridge/pipeline-tokens.ts";
+import { readingFiles } from "../bridge/reading-input.ts";
 import { compareMetrics, metricsOf, scoreCoverage, type EvalMetrics } from "../bridge/report.ts";
 import { agreement, checkJudgement, compareJudgements, judgeMeans, judgePrompt, sectionsOf, type Judgement } from "../bridge/judge.ts";
-import { limitEvaluation } from "./eval-limit.ts";
+import { limitEvaluation, type EvalTask } from "./eval-limit.ts";
 import { scoreTree, stability, TREE_BAR } from "../bridge/tree-eval.ts";
 
 const { values, positionals } = parseArgs({
@@ -48,6 +55,7 @@ const { values, positionals } = parseArgs({
     writerHint: { type: "string" },
     lightBreakdown: { type: "boolean" },
     smallParts: { type: "boolean" },
+    noActivities: { type: "boolean" },
     out: { type: "string" },
     only: { type: "string" },
     weeks: { type: "string" },
@@ -86,9 +94,13 @@ if (positionals[0] === "score") {
 const meter = pipelineMeter();
 let calls = 0;
 const timings: NonNullable<EvalMetrics["calls"]> = [];
-function makeTask(agent: Agent): AgentTask {
+/** Codex answers in one request where the app has it do so (bridge/padsync-bridge.ts). Given file
+ * tools it sends its whole context again for every file it opens or writes. */
+function makeTask(agent: Agent): EvalTask {
   const o = cleanOptions(agent, { model: values.model, effort: values.effort });
-  return async ({ files, prompt, outFile, label, images, phase }) => {
+  return async ({ files: inputs, prompt, outFile, label, images, phase }, withFiles) => {
+    const files = readingFiles(inputs, phase);
+    const direct = agent === "codex" && !withFiles && canDirectJson(agent, false, files, images, phase);
     const dir = await mkdtemp(join(tmpdir(), "padsync-eval-"));
     calls++;
     const t0 = Date.now();
@@ -107,19 +119,29 @@ function makeTask(agent: Agent): AgentTask {
       }
       await mkdir(join(dir, "out"));
       const options = values.lightBreakdown && phase === "breakdown" ? { ...o, effort: "low" as const } : o;
-      const command = agentCommand(agent, {}, images?.length ? images : false, { ...options, allowEdits: true, allowCode: false, webSearch: false });
-      const r = await runAgent({ cwd: dir, prompt: prompt(dir), command, timeoutMs: 30 * 60_000, onLine: meter.begin(agent, phase), onText: stream, onThinking: stream, env: agentEnv() as NodeJS.ProcessEnv });
+      const command = agentCommand(agent, { noTools: direct }, images?.length ? images : false, { ...options, allowEdits: !direct, allowCode: false, webSearch: false });
+      const r = await runAgent({ cwd: dir, prompt: direct ? buildDirectJsonPrompt(prompt(dir), dir, files, outFile) : prompt(dir), command, timeoutMs: 30 * 60_000, onLine: meter.begin(agent, phase), onText: stream, onThinking: stream, env: agentEnv() as NodeJS.ProcessEnv });
       if (values.stream && shown) process.stdout.write("\n");
       if (r.status !== "done") throw new Error(`${label}: ${r.error ?? r.status}`);
-      const text = await readFile(join(dir, "out", outFile), "utf8").catch(() => null);
+      const text = direct ? r.output : await readFile(join(dir, "out", outFile), "utf8").catch(() => null);
       if (text === null) throw new Error(`${label}: no ${outFile} (it said: ${r.output.slice(-300)})`);
+      const reply = readReply(text, direct);
+      if (direct && !validExtraction(reply, phase, images)) throw new RetryWithFiles(`${label}: the direct reply isn't a valid ${outFile}`);
       console.log(`  ✓ ${label} (${Math.round((Date.now() - t0) / 1000)} s)`);
-      return JSON.parse(text);
+      return reply;
     } finally {
       timings.push({ label, ...(phase ? { phase } : {}), seconds: Math.round((Date.now() - t0) / 100) / 10 });
       await rm(dir, { recursive: true, force: true });
     }
   };
+}
+function readReply(text: string, direct: boolean) {
+  try {
+    return parseJsonOutput(text);
+  } catch (e) {
+    if (direct) return;
+    throw e;
+  }
 }
 const chooseAgent = (fallback: Agent): Agent => {
   const a = values.agent ?? fallback;
@@ -289,13 +311,21 @@ const sources: PipelineSource[] = scan.files.map((f) => ({
 }));
 
 const agent = chooseAgent("claude");
-const task = makeTask(agent);
+const refused: { label: string; phase?: string; reason: string }[] = [];
+const task = values.maxCalls || values.maxTokens || values.writerHint
+  ? limitEvaluation(makeTask(agent), meter.result, Number(values.maxCalls), Number(values.maxTokens), values.writerHint,
+    ({ label, phase }, reason) => refused.push({ label, phase, reason }))
+  : makeTask(agent);
+// The app's one retry. It goes through the same limits and meter as a first call.
+const ask: AgentTask = (t) => task(t).catch((e) => {
+  if (!(e instanceof RetryWithFiles)) throw e;
+  console.log(`  ↻ ${e.message}, retrying with files`);
+  return task(t, true);
+});
 const deps = (cacheDir: string) => ({
   root,
   cacheDir,
-  agent: values.maxCalls || values.maxTokens || values.writerHint
-    ? limitEvaluation(task, meter.result, Number(values.maxCalls), Number(values.maxTokens), values.writerHint)
-    : task,
+  agent: ask,
   layouts: async (file: string, numbers: number[]) => JSON.parse(await runExtract(["layouts", file, ...numbers.map(String)], "uv")),
   pdfPages: (file: string, numbers: number[], side?: number, crops?: Map<number, number>) => renderPdfPages(file, numbers, undefined, undefined, side, crops),
   extract: (file: string) => extractPages(file),
@@ -340,12 +370,13 @@ const res = await runPipeline(
     weeksToRender,
     ...(values.note ? { note: values.note } : {}),
     ...(values.smallParts ? { smallParts: true } : {}),
+    ...(values.noActivities ? { outputs: { ...allOutputs, practice: false } } : {}),
   },
   deps(join(out, "cache")),
 );
 const { model, effort } = cleanOptions(agent, { model: values.model, effort: values.effort });
 const run = { at: new Date().toISOString(), agent, model, effort, teaching, weeksToRender, only: values.only,
-  elapsedMs: Date.now() - started, tokenUsage: meter.result(), calls: timings };
+  elapsedMs: Date.now() - started, tokenUsage: meter.result(), calls: timings, ...(refused.length ? { refused } : {}) };
 
 if (res.proposal) {
   state.concepts = res.proposal.concepts;

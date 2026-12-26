@@ -1655,6 +1655,12 @@ tokens per reviewed concept. It also accepts a bridge `result.json`. Review the 
 target concepts on both runs. The score counts cached input and output once and
 returns no ratio when usage is incomplete or the reviewed list is empty.
 
+With Codex, each call runs as it does in the bridge: one direct request where the phase allows it,
+and file tools only after a reply that can't be read. `--maxCalls` with `--maxTokens` stops new
+calls once either is reached. Cached input counts toward the limit. `refused` in the result lists
+the calls that were stopped. A Lesson with any of those is unfinished, so don't compare it.
+`--noActivities` leaves out interactive exercises, which need two more calls each.
+
 Render the same weeks before and after a change and compare them side by side. Each run also
 writes `metrics.json` (`bridge/report.ts`): the share of concepts with each part of their coverage,
 the share of quotes dropped and of claims rejected, sentences left out for citing nothing, reading
