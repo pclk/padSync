@@ -250,3 +250,38 @@ state. The budget was 500 ms an action.
 | `PadSync` `TodayModel.refresh` (5×) | 19.86 ms | **5.65 ms** | **3.5×** |
 | `PadSync` `StrokeCodec.bottom` (500 strokes × 10) | 4.31 ms | **2.12 ms** | **2.03×** |
 | `PadSync` total native benchmark runtime | 228 ms | **69 ms** | **3.3×** |
+
+---
+
+## 26 December 2026: Initial-Load Suspense Throttle Fix (`web.initial-load-suspense-throttle`)
+
+Commit `e7be9af9` switched `src/main.tsx` from `createBrowserRouter` route `lazy` loaders to declarative `<BrowserRouter>` + `React.lazy` inside `<Suspense fallback={null}>`, saving ~18.1 KB gz on `index.js` but causing every full-page load to suspend and trigger React 19's conditional `globalMostRecentFallbackTime + 300` ms retry-commit throttle.
+
+Preloading only the matched initial screen before `createRoot(...).render(...)` (`src/lib/initial-route.ts`, `src/main.tsx`) eliminates the ~300 ms blank-screen stall while keeping `BrowserRouter`, lazy loading of non-initial routes, deep links, retired-route redirects, `/doc` isolation, and chunk-load error fallback via `React.lazy` (`tests/initial-route.test.ts`).
+
+### Real Visible Mount Latency (`ROOT_MOUNTED` via `MutationObserver`, warm reload)
+Measured against production builds served by a local Worker (before: single probe per route in `boot-suspense-probe.log`; after: median of 5 measured warm reloads per route after warm-up):
+
+| Route | Before (`a32851c1`) | After (5-run median) | Delta |
+|---|---:|---:|---:|
+| `/` | 351 ms | **20 ms** `[16–28]` | **−331 ms** |
+| `/cards` | 323 ms | **17 ms** `[15–22]` | **−306 ms** |
+| `/sources` | 314 ms | **15 ms** `[14–17]` | **−299 ms** |
+| `/settings` | 315 ms | **23 ms** `[15–27]` | **−292 ms** |
+
+On `/settings`, separating real mount latency from Playwright's `[0, 20, 50, 100, 100, 500]` ms `waitForSelector` polling step: `ROOT_MOUNTED` dropped **312 ms → 16 ms** (−296 ms), `waitForFunction` dropped **322 ms → 26 ms** (−296 ms), and `waitForSelector` (attached/visible) dropped **814 ms → 39 ms** (−775 ms = ~296 ms real blank-screen stall eliminated + ~479 ms selector polling backoff avoided).
+
+### Production `scripts/benchmark-app.mjs` (1 warm-up + 5 fresh-room runs, unchanged harness)
+
+| Action | Before median | After median | Delta | Range (after) |
+|---|---:|---:|---:|---:|
+| Cold load + initial sync (3,000 entities) | 852.6 ms | **283.9 ms** | **−568.7 ms (−66.7%)** | 259.8–298.5 ms |
+| Warm reload Library (40 notebooks) | 832.9 ms | **103.6 ms** | **−729.3 ms (−87.6%)** | 99.5–130.1 ms |
+| Open heavy notebook (20 secs, 600 strokes) | 831.2 ms | **129.2 ms** | **−702.0 ms (−84.5%)** | 111.2–133.0 ms |
+| Open `/cards` (200 cards + states) | 824.0 ms | **59.0 ms** | **−765.0 ms (−92.8%)** | 56.8–75.5 ms |
+| Open `/sources` (course) | 833.5 ms | **82.9 ms** | **−750.6 ms (−90.1%)** | 82.5–83.4 ms |
+| Open `/settings` | 816.4 ms | **67.7 ms** | **−748.7 ms (−91.7%)** | 66.0–83.2 ms |
+
+No collateral regressions across the other 8 benchmark actions (`Draw & commit pen stroke`: 213.4 → 212.9 ms; `SPA navigate Settings -> Library`: 100.1 → 100.0 ms; `SPA open heavy notebook`: 116.6 → 99.8 ms; `Library search`: 14.3 → 12.3 ms; `Grid -> List`: 69.5 → 69.8 ms; `Scroll 5x`: 199.9 → 200.3 ms; `API GET /notebooks/:id/history`: 6.1 → 5.4 ms; `API GET /chat/threads`: 3.3 → 2.9 ms).
+
+**Bundle size (`npm run build`):** `index-FthUivht.js` is **425.3 KB raw / 137.2 KB gz** (+0.9 KB gz vs Round 2's 423.2 KB / 136.3 KB gz baseline), with all route chunks (`Library`, `NotebookEditor`, `CardsView`, `SourcesView`, `SettingsView`, `DocPage`) still split separately.
