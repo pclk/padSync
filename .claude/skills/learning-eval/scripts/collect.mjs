@@ -21,6 +21,8 @@ const trials = [
   ["breakdown-effort", "--lightBreakdown"],
   ["context", "--smallParts"],
 ];
+/** Per arm. A call may start below both. Cached input counts in full, as in the app's own run limit. */
+export const limits = { calls: 12, tokens: 120000 };
 const weights = { accuracy: 30, coverage: 20, teaching: 20, practice: 10, readability: 10 };
 export function rubric(grades, baseline, usage, calibrated = false) {
   if (!["A", "B"].includes(baseline) || grades?.family !== "claude" || !grades.model?.trim())
@@ -102,6 +104,79 @@ export function grade(run, grades) {
   return result;
 }
 
+const n = (value) => value.toLocaleString("en-US");
+const cachedPart = (cached) => (cached === null ? "" : ", " + n(cached) + " of them cached input");
+
+/** Processes the sample and renders its Lesson on one shared allowance. The render may start with
+ * nothing left, since saved writing needs no model. A Lesson that a limit cut short is never compared.
+ * Interactive activities are off: each costs two calls with file tools, and only one arm might ask.
+ * `used` and usage.json fill in after each step, so a failed arm's use is kept too. */
+export async function runArm({ dir, key, root, course, flags = [], used, check = () => {} }) {
+  const out = join(dir, key);
+  const sum = (used[key] = { calls: 0, tokens: 0, input: 0, cached: 0, output: 0, steps: {} });
+  for (const step of ["process", "pages"]) {
+    check();
+    const failed = await command(dir, key + "-" + step, [
+      "node",
+      "scripts/pipeline-eval.ts",
+      course,
+      step,
+      "--root",
+      root,
+      "--out",
+      out,
+      "--agent",
+      "codex",
+      "--effort",
+      "medium",
+      "--noActivities",
+      "--maxCalls",
+      String(Math.max(0, limits.calls - sum.calls)),
+      "--maxTokens",
+      String(Math.max(0, limits.tokens - sum.tokens)),
+      ...(step === "pages" ? ["--weeks", "1"] : []),
+      ...flags,
+    ]).then(
+      () => null,
+      (error) => error,
+    );
+    // A step that fails on its sources still saves its result, and with it what it used.
+    const file = join(out, "result-" + step + ".json");
+    if (!existsSync(file)) throw failed ?? Error("No result from " + key + "-" + step);
+    const r = read(file);
+    const u = r.tokenUsage;
+    if (u) {
+      sum.calls += u.calls;
+      sum.input += u.input;
+      sum.output += u.output;
+      sum.tokens = sum.input + sum.output;
+      if (u.calls) sum.cached = sum.cached === null || u.cached === undefined ? null : sum.cached + u.cached;
+      sum.steps[step] = u;
+      save(join(dir, "usage.json"), { limits, arms: used });
+    }
+    const [stop] = r.refused ?? [];
+    if (stop)
+      throw Error(
+        `Arm ${key} stopped ${stop.reason} before "${stop.label}" · ${sum.calls} of ${limits.calls} calls · ` +
+          `${n(sum.tokens)} of ${n(limits.tokens)} tokens${cachedPart(sum.cached)}`,
+      );
+    if (failed) throw failed;
+    if (
+      !u ||
+      u.calls !== u.reported ||
+      !Number.isSafeInteger(u.input + u.output) ||
+      r.failed.length ||
+      r.deferredWeeks.length
+    )
+      throw Error("Incomplete " + step + " or unmeasured usage");
+    if (step === "pages" && (!r.pages.length || !r.report?.weeks?.length)) throw Error("No generated lesson");
+  }
+  const m = read(join(out, "metrics.json"));
+  const ids = m.report.weeks.flatMap((w) => w.concepts.map((c) => c.concept)).sort();
+  if (m.step !== "pages" || ids.join() !== "C1,C2" || !sum.tokens) throw Error("Unpaired lesson concepts");
+  return m;
+}
+
 export async function collect(run, history) {
   const epoch = Math.floor(Date.parse(run.day + "T00:00:00Z") / 86400000);
   const s = sample(cases[epoch % cases.length]);
@@ -120,7 +195,7 @@ export async function collect(run, history) {
   copyFileSync(input, join(blind, "source.pdf"));
   const baseline = randomInt(2) ? "A" : "B",
     candidate = baseline === "A" ? "B" : "A";
-  const usage = {},
+  const used = {},
     results = {};
   const state = {
     course: s.course,
@@ -133,50 +208,17 @@ export async function collect(run, history) {
     const out = join(dir, key);
     mkdirSync(out);
     save(join(out, "state.json"), state);
-    let calls = 0,
-      tokens = 0;
-    for (const step of ["process", "pages"]) {
-      if (hash(input) !== s.digest || readdirSync(folder).length !== 1) throw Error("Changed sample input");
-      if (calls >= 12 || tokens >= 120000) throw Error("Course evaluation budget exhausted");
-      await command(dir, key + "-" + step, [
-        "node",
-        "scripts/pipeline-eval.ts",
-        s.course,
-        step,
-        "--root",
-        root,
-        "--out",
-        out,
-        "--agent",
-        "codex",
-        "--effort",
-        "medium",
-        "--maxCalls",
-        String(12 - calls),
-        "--maxTokens",
-        String(120000 - tokens),
-        ...(step === "pages" ? ["--weeks", "1"] : []),
-        ...(key === candidate ? flags : []),
-      ]);
-      const r = read(join(out, "result-" + step + ".json"));
-      const u = r.tokenUsage;
-      if (
-        !u ||
-        u.calls !== u.reported ||
-        !Number.isSafeInteger(u.input + u.output) ||
-        r.failed.length ||
-        r.deferredWeeks.length
-      )
-        throw Error("Incomplete " + step + " or unmeasured usage");
-      calls += u.calls;
-      tokens += u.input + u.output;
-      if (step === "pages" && (!r.pages.length || !r.report?.weeks?.length)) throw Error("No generated lesson");
-    }
-    const m = read(join(out, "metrics.json"));
-    const ids = m.report.weeks.flatMap((w) => w.concepts.map((c) => c.concept)).sort();
-    if (m.step !== "pages" || ids.join() !== "C1,C2" || !tokens) throw Error("Unpaired lesson concepts");
-    results[key] = m;
-    usage[key] = tokens;
+    results[key] = await runArm({
+      dir,
+      key,
+      root,
+      course: s.course,
+      flags: key === candidate ? flags : [],
+      used,
+      check: () => {
+        if (hash(input) !== s.digest || readdirSync(folder).length !== 1) throw Error("Changed sample input");
+      },
+    });
     for (const kind of ["reference", "overview"])
       copyFileSync(
         join(out, s.course.toLowerCase() + "_w01_" + kind + ".html"),
@@ -186,14 +228,17 @@ export async function collect(run, history) {
   const { worse, issues = [], lines } = compareMetrics(results[baseline], results[candidate]);
   if (issues.length) throw Error(issues.join(" "));
   const last = history.find((p) => p.evidence.course === s.course && p.evidence.digest === s.digest);
-  save(join(dir, "experiment.json"), { baseline, candidate, trial, usage, worse, lines, digest: s.digest });
+  const usage = { A: used.A.tokens, B: used.B.tokens };
+  const cached = used.A.cached === null || used.B.cached === null ? null : used.A.cached + used.B.cached;
+  save(join(dir, "experiment.json"), { baseline, candidate, trial, usage, used, worse, lines, digest: s.digest });
   return {
     plan,
     course: s.course,
     digest: s.digest,
     trial,
     usage,
+    used,
     previous: last?.day,
-    summary: `${s.course} · ${trial} · ${worse.length} structural regressions · ${usage.A + usage.B} measured writer pipeline tokens`,
+    summary: `${s.course} · ${trial} · ${worse.length} structural regressions · ${n(usage.A + usage.B)} measured writer pipeline tokens${cachedPart(cached)}`,
   };
 }

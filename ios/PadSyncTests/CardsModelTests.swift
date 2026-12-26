@@ -82,4 +82,72 @@ struct CardsModelTests {
         try cards.restore(before)
         #expect(try db.writer.read { try Entity.filter(key: "c1").fetchOne($0) }?.data["status"]?.string == "pending")
     }
+
+    // MARK: Interruptions
+
+    private func until(_ what: String, _ ok: () throws -> Bool) async throws {
+        let deadline = Date.now.addingTimeInterval(5)
+        while try !ok() {
+            guard Date.now < deadline else { Issue.record("never: \(what)"); return }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+    }
+
+    /// An answered card's learning step comes due, as a minute later.
+    private func comeDue(_ db: AppDatabase, _ id: String) throws {
+        var row = try #require(try db.writer.read { try Entity.filter(key: id).fetchOne($0) })
+        var s = try #require(CardSchedule(json: row.data))
+        s.due = CardsModel.clock() - 1
+        row.data = s.json
+        try db.save([row])
+    }
+
+    /// The card you're reading stays when an earlier one comes due: the due one sorts first, but waits.
+    @Test func aCardComingDueWaitsBehindTheOneOnScreen() async throws {
+        let (db, cards) = try setup()
+        try db.save((2...3).map { i in
+            Entity(id: "c\(i)", kind: .card, notebookId: "nb", parentId: "", data: .object(["type": "basic", "front": .string("Q\(i)"), "back": "A", "createdAt": .int(Int64(i))]),
+                   hlc: "", deleted: false, dirty: true)
+        })
+        var order: [String] { cards.queue.queue.map(\.stateId) }
+        try await until("three cards") { order == ["c1:0", "c2:0", "c3:0"] }
+        cards.hold("c1:0")
+        try cards.answer(try #require(cards.queue.queue.first), .again, tookMs: nil)
+        try await until("the second card") { order == ["c2:0", "c3:0"] }
+        cards.hold("c2:0")
+        let second = try cards.answer(try #require(cards.queue.queue.first), .good, tookMs: nil)
+        try await until("the third card") { order == ["c3:0"] }
+        cards.hold("c3:0")
+        try comeDue(db, "c1:0")
+        try await until("the first one due") { cards.tick(); return cards.queue.counts.due == 1 }
+        #expect(order == ["c3:0", "c1:0"])
+
+        // Undo: the card on screen stays until the one taken back arrives, and that one goes first.
+        try cards.undo(second)
+        #expect(order.first == "c3:0")
+        try await until("the undo") { order.count == 3 }
+        #expect(order.first == "c2:0")
+    }
+
+    /// Time away isn't time spent: a five-minute session outlasts a ten-minute call.
+    @Test func aSessionCountsTheTimeOnCards() {
+        let t: Int64 = 1_800_000_000_000, minute: Int64 = 60_000
+        var clock = LookClock()
+        clock.run(true, at: t)
+        clock.run(false, at: t + minute)
+        clock.run(false, at: t + 2 * minute)
+        clock.run(true, at: t + 11 * minute)
+        clock.run(true, at: t + 11 * minute + 30_000)
+        #expect(clock.elapsed(at: t + 12 * minute) == 2 * minute)
+
+        var session = ReviewSession(last: t)
+        session.add(.good, took: 2 * minute, goal: .fiveMinutes, at: t + 12 * minute)
+        #expect(!session.summary && session.spent == 2 * minute)
+        session.add(.again, took: 3 * minute, goal: .fiveMinutes, at: t + 15 * minute)
+        #expect(session.summary)
+
+        // Left for half an hour: a new sitting, though the app never quit.
+        #expect(session.current(at: t + 44 * minute) == session)
+        #expect(session.current(at: t + 45 * minute) == ReviewSession(last: t + 45 * minute))
+    }
 }

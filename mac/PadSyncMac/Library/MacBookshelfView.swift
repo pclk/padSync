@@ -239,6 +239,7 @@ struct MacBookshelfView: View {
         let done = progress(b).state == .finished
         let companion = b.reading?["companion"]?.bool ?? false
         Button { app.openNotebook(b.id) } label: { Label("Open", systemImage: "book") }
+        Button { app.openOnIPad(notebook: b.id, section: nil) } label: { Label("Open on the iPad", systemImage: "ipad.landscape") }
         Button { detailID = b.id } label: { Label("Book details", systemImage: "info.circle") }
         Button { app.openWeb("/notebook?id=\(b.id)", title: "Web Editor") } label: { Label("Open in Web Editor", systemImage: "globe") }
         Button { onRename(b.id) } label: { Label("Rename…", systemImage: "pencil") }

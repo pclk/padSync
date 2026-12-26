@@ -16,10 +16,10 @@ export async function run(roomArg) {
   const card = pad.getByTestId("phone-card");
 
   /** Cards straight into the account, as another device would have pushed them. */
-  async function seed(list) {
+  async function seed(list, offset = 0) {
     const t = Date.now();
     const changes = list.map((data, i) => ({
-      id: `${notebook}-${i}`, kind: "card", notebookId: notebook, parentId: "", deleted: 0,
+      id: `${notebook}-${offset + i}`, kind: "card", notebookId: notebook, parentId: "", deleted: 0,
       hlc: `${t}-${String(i).padStart(4, "0")}-seed`, data: { type: "basic", back: "", createdAt: t + i, ...data },
     }));
     await room.api("/api/sync", { method: "POST", body: JSON.stringify({ since: 0, changes, events: [] }) });
@@ -73,12 +73,40 @@ export async function run(roomArg) {
       { front: "Proposed one", back: "Kept", status: "pending", concept: "C1", why: "Tests the idea." },
       { front: "Proposed two", back: "Dropped", status: "pending", concept: "C1" },
     ]);
+    await pad.clock.install();
     await pad.goto(`${room.base}/cards?notebook=${notebook}`);
 
     // No Mac anywhere: the phone reviews straight away, nothing about a remote in the way.
-    await review("Question 1", tap, () => swipe(true));
+    await card.getByText("Question 1", { exact: true }).waitFor();
+    await button(pad, "Menu").click();
+    await button(pad, "5 min").click();
+    await button(pad, "Done").click();
+    await review("Question 1", tap, async () => {
+      // Simulate a hidden tab while reading the answer. Six minutes away must
+      // neither finish the five-minute session nor inflate its summary.
+      await pad.clock.fastForward(60_000);
+      await pad.evaluate(() => {
+        Object.defineProperty(document, "visibilityState", { configurable: true, value: "hidden" });
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      await pad.clock.fastForward(6 * 60_000);
+      await pad.evaluate(() => {
+        delete document.visibilityState;
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      await pad.clock.fastForward(60_000);
+      assert.match(await card.innerText(), /Answer 1/);
+      await swipe(true);
+    });
     await review("Question 2", tap, () => swipe(false)); // Again
     await card.getByText("Question 3", { exact: true }).waitFor();
+    // A minute later question 2 is due again. It waits: the card being read keeps its place and its answer.
+    await tap();
+    await card.getByText("Answer 3", { exact: true }).waitFor();
+    await pad.clock.fastForward(90_000);
+    await pad.getByText("3 left").waitFor();
+    assert.match(await card.innerText(), /Answer 3/, "the card on screen stays when another comes due");
+    // Undo shows the card it takes back.
     await button(pad, "Undo").click();
     await review("Question 2", tap, () => swipe(true));
     await card.getByText("Question 3", { exact: true }).waitFor();
@@ -97,13 +125,23 @@ export async function run(roomArg) {
     await phone.ctx.setOffline(false);
     await review("Question 4", tap, () => swipe(true));
     await pad.getByText("All caught up").waitFor();
-    await pad.getByText("4 cards in").waitFor();
+    await pad.getByText("4 cards in 2 min", { exact: true }).waitFor();
     console.log("✓ Offline, the reloaded page kept reviewing; the session summary counts all four");
 
     await button(pad, "Approve 2 waiting").click();
     await card.getByText("Proposed one").waitFor();
     await card.getByText("Why this card").waitFor();
+    // A proposal that sorts first arrives from another device while the phone is reading.
+    await seed([{ front: "New proposal", back: "Later", status: "pending", concept: "C0" }], 6);
+    await pad.getByText("3 waiting", { exact: true }).waitFor();
+    assert.match(await card.innerText(), /Proposed one/);
     await swipe(true);
+    await card.getByText("New proposal").waitFor();
+    await button(pad, "Undo").click();
+    await card.getByText("Proposed one").waitFor();
+    await swipe(true);
+    await card.getByText("New proposal").waitFor();
+    await swipe(false);
     await card.getByText("Proposed two").waitFor();
     await hold();
     await button(pad, "Something is broken").click();
@@ -117,7 +155,7 @@ export async function run(roomArg) {
 
     await screen.goto(`${room.base}/cards?notebook=${notebook}`);
     await macRows("cardstate", (rs) => rs.length >= 4);
-    const decided = await macRows("card", (rs) => rs.some((r) => r.data.status === "excluded"));
+    const decided = await macRows("card", (rs) => rs.filter((r) => r.data.status === "excluded").length === 2);
     assert.deepEqual(decided.filter((r) => r.data.front.startsWith("Proposed")).map((r) => r.data.status).sort(), ["approved", "excluded"]);
     console.log("✓ The Mac got the phone's answers and decisions, including the offline one");
 

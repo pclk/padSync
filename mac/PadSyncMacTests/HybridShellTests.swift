@@ -325,6 +325,41 @@ final class HybridShellTests: XCTestCase {
         XCTAssertEqual(updatedPending?.data["status"]?.string, "approved")
     }
 
+    /// The card being read stays when an earlier one comes due, and Undo shows the one it takes back.
+    func testACardComingDueWaitsBehindTheOneOnScreen() async throws {
+        let db = try AppDatabase.inMemory()
+        try db.save((1...3).map { i in
+            Entity(id: "c\(i)", kind: .card, notebookId: "nb", parentId: "",
+                   data: .object(["type": "basic", "front": .string("Q\(i)"), "back": "A", "createdAt": .int(Int64(i))]), hlc: "", deleted: false, dirty: true)
+        })
+        let cards = MacCardsModel(database: db, sync: SyncEngine(db: db, transport: StubTransport()))
+        var order: [String] { cards.queueResult.queue.map(\.stateId) }
+        func until(_ want: [String], line: UInt = #line) async throws {
+            for _ in 0..<500 where order != want { try await Task.sleep(for: .milliseconds(10)); cards.tick() }
+            XCTAssertEqual(order, want, line: line)
+        }
+        try await until(["c1:0", "c2:0", "c3:0"])
+        cards.hold("c1:0")
+        try cards.answer(try XCTUnwrap(cards.queueResult.queue.first), grade: .again)
+        try await until(["c2:0", "c3:0"])
+        cards.hold("c2:0")
+        try cards.answer(try XCTUnwrap(cards.queueResult.queue.first), grade: .good)
+        try await until(["c3:0"])
+        cards.hold("c3:0")
+
+        // The first card's learning step comes due, as a minute later.
+        let stored = try await db.writer.read { try Entity.fetchOne($0, key: "c1:0") }
+        var row = try XCTUnwrap(stored)
+        var schedule = try XCTUnwrap(CardSchedule(json: row.data))
+        schedule.due = MacCardsModel.clock() - 1
+        row.data = schedule.json
+        try db.save([row])
+        try await until(["c3:0", "c1:0"])
+
+        try cards.undoLastAnswer()
+        try await until(["c2:0", "c3:0", "c1:0"])
+    }
+
     func testColdPrintedExportWaitsForEveryPage() async throws {
         let db = try AppDatabase.inMemory()
         let store = MacStore(database: db, transport: StubTransport())

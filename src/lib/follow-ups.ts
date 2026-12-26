@@ -35,7 +35,14 @@ export async function materializeFollowUp(courseId: string, concept: string, che
   if (!isActive(check)) throw new Error(OVER);
   const earlier = await Promise.all((row!.data.followUps ?? []).filter((c) => c.gapId === check.gapId && c.sectionId).map(async (c) => ((await db.entities.get(c.sectionId!))?.data as SectionData | undefined)?.blocks.map((b) => ("text" in b ? b.text : "")).join(" ") ?? ""));
   const jobId = await askForJson(courseId, FOLLOW_UP_QUESTION(check.gapText, earlier.filter(Boolean)), [], submit);
-  await saveStudy(courseId, concept, (d) => ({ ...d, followUps: (d.followUps ?? []).map((c) => (c.id === checkId ? { ...c, status: "ready", jobId } : c)) }));
+  await saveStudy(courseId, concept, (d) => {
+    // The request can take long enough for a correction to be reopened on another device.
+    const current = d.followUps?.find(c => c.id === checkId);
+    if (!isActive(current)) throw new Error(OVER);
+    current.status = "ready";
+    current.jobId = jobId;
+    return d;
+  });
   return jobId;
 }
 

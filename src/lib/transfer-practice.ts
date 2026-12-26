@@ -5,11 +5,11 @@ import { db } from "./db";
 import { pageOf } from "./page-opening";
 import { htmlText } from "./html-page";
 import { courseNotebooks } from "./sources";
-import { courseStudy, getStudy, saveStudy } from "./study";
+import { courseOf, courseStudy, getStudy, saveStudy } from "./study";
 import { createNotebook, logEvent } from "./store";
 import type { FolderEntity, SectionData, SectionEntity } from "./types";
 import { SOLID, blendMastery, dialogueMastery, weekOf } from "./concept-context";
-import { PRACTICE_TAG, aimedAtOpen, conceptOf, noteGap, practiceOver, practiceTarget } from "./study-file";
+import { PRACTICE_TAG, aimedAtOpen, conceptOf, noteGap, open, practiceOver, practiceTarget } from "./study-file";
 
 // Unfamiliar applications of familiar concepts (FT-026): after routine drills on a concept, a
 // problem in a setting the student hasn't met that needs the same idea — eigenvalues after matrix
@@ -231,6 +231,8 @@ export const TransferAssessment = z.object({
   criteriaResults: z.array(z.object({ criterion: z.string(), met: z.boolean(), note: z.string().default("") })).default([]),
   feedback: z.string().default(""),
   newGaps: z.array(z.string().min(1).max(300)).max(4).default([]),
+  /** Ids from known_gaps.json the attempt showed again. */
+  recurred: z.array(z.string()).default([]),
 });
 export type TransferAssessment = z.infer<typeof TransferAssessment>;
 
@@ -240,21 +242,41 @@ export const parseAssessment = (text: string): TransferAssessment | null => {
 
 export const ASSESS_QUESTION = [
   "`attempt.png` is the student's handwritten attempt at the problem in `problem.md`; `solution.md` is the reference solution and `criteria.json` the checkpoints of carrying the concept over.",
+  "Return exactly one result per checkpoint. Copy its text verbatim from `criteria.json` into `criterion`.",
   "Judge each checkpoint met or not. `transferred`: \"full\" if the concept was carried over (an arithmetic slip doesn't change that), \"partial\" if mapped but not followed through, \"none\" if the student never brought the concept to bear. Say which in `feedback`, separating a failure to map the setting to the concept from a calculation slip. `newGaps`: what the student showed they don't yet see (empty if none).",
   'Write `out/assessment.json`: { "transferred", "criteriaResults": [{ "criterion", "met", "note" }], "feedback", "newGaps": [] }.',
 ].join("\n");
 
-/** Sends the attempt (a render of the page) with the hidden solution and checkpoints. */
+/** Added when the record has open gaps: without them a known mistake comes back reworded, as a new one. */
+export const KNOWN_GAPS_RULE = "`known_gaps.json` lists what the student is already known to get wrong or not see. Judge the checkpoints from the attempt alone, before you read it. A mistake that is one of these, or the reason behind one, isn't new, however you'd word it: put that gap's id in a `recurred` array in `out/assessment.json` and leave it out of `newGaps`. `newGaps` is only for a different mistake, one that would remain if these were corrected.";
+
+/** Sends the attempt (a render of the page) with the hidden solution and checkpoints, and the concept's open gaps. */
 export async function assessTransferAttempt(section: SectionEntity, attemptPngBase64: string, submit?: Submit): Promise<string> {
   const m = section.data.transferMeta;
   if (!m) throw new Error("This page isn't a transfer problem.");
   const prompt = section.data.blocks.map((b) => ("text" in b ? b.text : "")).join("\n\n");
-  return askForJson(section.notebookId, ASSESS_QUESTION, [
+  const course = await courseOf(section.notebookId);
+  const known = course ? open((await getStudy(course.id, m.conceptId))?.data.gaps ?? []).map(({ id, text }) => ({ id, text })) : [];
+  return askForJson(section.notebookId, known.length ? `${ASSESS_QUESTION}\n${KNOWN_GAPS_RULE}` : ASSESS_QUESTION, [
     { path: "problem.md", mime: "text/markdown", text: prompt },
     { path: "solution.md", mime: "text/markdown", text: section.data.solution ?? "" },
     { path: "criteria.json", mime: "application/json", text: JSON.stringify(m.transferCriteria) },
     { path: "attempt.png", mime: "image/png", base64: attemptPngBase64 },
+    ...(known.length ? [{ path: "known_gaps.json", mime: "application/json", text: JSON.stringify(known) }] : []),
   ], submit);
+}
+
+/** A missing checkpoint cannot count as a pass, even if the overall verdict is full.
+ * Match by text so a reordered list is fine, but repeating one result cannot cover another. */
+export function isIncompletePass(section: SectionEntity, a: TransferAssessment): boolean {
+  if (a.transferred !== "full") return false;
+  const expected = section.data.transferMeta?.transferCriteria ?? [];
+  if (!expected.length || a.criteriaResults.length !== expected.length) return true;
+  const key = (text: string) => text.trim().replace(/\s+/g, " ");
+  const remaining = new Set(expected.map(key));
+  if (remaining.has("")) return true;
+  for (const result of a.criteriaResults) if (!remaining.delete(key(result.criterion))) return true;
+  return remaining.size > 0;
 }
 
 /**
@@ -263,8 +285,9 @@ export async function assessTransferAttempt(section: SectionEntity, attemptPngBa
  * wasn't carried over becomes gaps on the concept (not repeated). Returns what it closed.
  */
 export async function applyTransferAssessment(courseId: string, section: SectionEntity, a: TransferAssessment, now = Date.now()): Promise<string[]> {
+  if (isIncompletePass(section, a)) return [];
   const concept = section.data.transferMeta!.conceptId;
-  const passed = a.transferred === "full" && a.criteriaResults.length > 0 && a.criteriaResults.every((c) => c.met);
+  const passed = a.transferred === "full" && a.criteriaResults.every((c) => c.met);
   // An attempt closes them once: checked again after one opened again, it shows nothing new.
   const before = passed && (await db.events.where("[sectionId+type]").equals([section.id, "transfer_assessed"]).toArray()).some((e) => (e.data.resolved as unknown[] | undefined)?.length);
   let closed: string[] = [];
@@ -275,8 +298,9 @@ export async function applyTransferAssessment(courseId: string, section: Section
       g.closedAt = now;
       closed.push(g.text);
     }
-    // Missed, on a problem written for a gap that's still open: that gap says it already.
-    const missed = a.transferred === "full" ? [] : a.newGaps.length ? a.newGaps : aimed.length ? [] : [`Didn't carry ${concept} over to ${section.data.transferMeta!.novelDomain}`];
+    // Missed, on a problem written for a gap that's still open or by showing one again: that gap says it already.
+    const said = aimed.length > 0 || open(d.gaps).some((g) => a.recurred.includes(g.id));
+    const missed = a.transferred === "full" ? [] : a.newGaps.length ? a.newGaps : said ? [] : [`Didn't carry ${concept} over to ${section.data.transferMeta!.novelDomain}`];
     for (const [i, text] of missed.entries()) noteGap(d.gaps, { text }, () => `g-tr-${now}-${i}`, now);
     return d;
   });

@@ -50,7 +50,7 @@ settings, selected inputs and model choices together.
 ![The course code connects a synced library folder to a directory on the Mac. The course folder stores topics and weeks while the Mac holds originals.](figures/course-roots.svg)
 
 **Mac.** Choose **New course…** from the + beside **Collections**, then open
-the course's Sources. Use **Add files** to copy originals to the default
+the course's Sources. Use **Import**, or drop files on the list, to copy originals to the default
 folder. Replace existing files in Finder. Choose **Scan folder**, check the course model, then propose and approve syllabus topics.
 Tick pending files, choose the pages to update and select **Process** or **Plan**. The board
 lists weekly notebooks and files needing attention. Repeat the scan and update
@@ -155,12 +155,12 @@ for dates and the concept tree; problem files for problems and solutions.
 
 ### The Sources page
 
-On the Mac, tick files in **Sources**. **Next run** shows how many files are
-selected and which weeks the run covers. Open the file count to review names
-and PDF page ranges or tick a whole group. **Clear** removes the selection
-for this run. If the week's two files have already been read, **Select 2 files
-to reread** ticks them. **Reprocess 2 files** starts the work. In Assisted mode,
-**Plan 2 files** asks for a reading plan first.
+On the Mac, **Sources** lists the files under their teaching weeks. Tick a week or single files.
+**Next run** says how many are ticked and which weeks they cover. New and changed files in the
+course's scope are ticked already. A file that has been read can be ticked to read it again. **Clear**
+unticks everything, and **Select 2 waiting files** brings the waiting ones back. The button says what will
+happen: **Process**, **Reprocess**, or in Assisted mode **Plan**, which asks for a reading plan first.
+Set PDF page ranges in **Settings**.
 
 In a browser, open **Study pages** to see the checklist. Expand a group to check
 names and page ranges. Previously processed files appear under **Read again**.
@@ -174,8 +174,8 @@ on sections that remain in the notebook.
 
 To update practice on an existing Lesson, leave only **Activities** checked.
 Choose a saved Lesson if several weeks are in scope, then click **Update
-Activities**. You can do this with no files selected, even in Saver or Assisted
-mode. Review the proposed activities together before applying them. The Overview, notebook text,
+Activities**. On the Mac, **Update Activities…** in a week's **⋯** does this with no files
+ticked. It works in Saver and Assisted mode too. Review the proposed activities together before applying them. The Overview, notebook text,
 annotations, cards and file reading status stay as they were. If you have no
 published Lesson for that week, select **Notebooks** to make one first.
 
@@ -183,15 +183,14 @@ An assisted plan and any follow-up writing keep the run’s choices. They reset 
 the next run. Scheduled updates still use the course settings.
 
 On Mac, choose **Inspect with study page** from a file’s **…** menu to compare it
-with a page. The checkbox above the file list ticks every file shown, including
+with a page. **Select all files** beside the course title ticks every file shown, including
 processed files, which are read again. Held files, other lecture groups and
 duplicates stay out. Open the preset to set reading depth or compare estimates.
-The token range shows estimated input and output for the selected files. If
-you browse one week, the estimate follows that week. The saved schedule
-keeps its own scope.
+The token range shows estimated input and output for the ticked files. The saved
+schedule keeps its own scope.
 The model, effort and preset apply to future runs too. **Settings** opens
 source scope, inspection, handwriting, strategy and publishing controls.
-**Last course update** includes the previous scan, results and source notes
+**Last course update**, at the top of the run log, includes the previous scan, results and source notes
 for the whole course. **AI activity** has the detailed history.
 The browser panel also has the inspector, run controls, plan, chat and orphan tray.
 
@@ -274,9 +273,8 @@ proposal shows the actual total when the run reported all its calls.
 
 A first proposal can file a whole deck under one topic, or make twenty of a page of syntax.
 Processing files never fixes that, because it files them under the topics you approved. On the Mac,
-pick the week in **Sources** and choose **Work out Week N topics again**.
-For a week with a published lesson, expand **Topics and concepts** first. With all weeks shown,
-choose **Work out a week’s topics…** and pick the week in the confirmation. In a browser, open the concept list under **Study pages** and
+choose **Work out topics again…** from the week's **⋯** in **Sources**. **Study ▸ Topics** has
+**Work out a week’s topics…**, which asks for the week. In a browser, open the concept list under **Study pages** and
 pick the week. A new week that only has files is offered too, and gets its first topics this way.
 While a review waits, the Mac shows that instead. Either sends a `concepts`
 job with `reorganise` (`bridge/topics.ts`). The model reads how every slide of the week's files begins and names the
@@ -672,7 +670,7 @@ keeps the lesson it had. The textbook's parts stay unless you ask for new excerp
 Use it for layout fixes and new checks. AI can still fill gaps or check textbook images.
 Review a waiting proposal before starting another rebuild.
 
-In Mac **Sources**, open an action to see its scope and cost before it starts. The info button
+In Mac **Sources**, open an action from a week's **⋯** to see its scope and cost before it starts. The info button
 explains the estimate. The local bridge checks the week's saved writing and textbook images
 without starting a job (`bridge/week-estimate.ts`). A rebuild with everything saved expects zero
 AI tokens. Missing image checks are estimated from previous checks per excerpt when available.
@@ -684,7 +682,7 @@ because it can't inspect the Mac's saved files.
 
 | Where | What to use |
 | --- | --- |
-| Mac app, a week in **Sources** | **Edit specific parts**, **Rebuild both pages** and **Rewrite the entire lesson** in **Edit or rebuild this lesson** |
+| Mac app, a week's **⋯** in **Sources** | **Edit specific parts…**, **Rebuild both pages…** and **Rewrite the entire lesson…** |
 | Mac app, an open page | **Actions**: **Revise section…**, **Revise Week…**, **Rewrite Week… from scratch…** |
 | Browser | **Controls**: **Revise the lesson** and **Rewrite from scratch…** |
 | Course chat | `/revise 5 what to change` |
@@ -1102,9 +1100,21 @@ recall prompt never triggers a repair. This runs in Balanced and Learning-first 
 
 A week's concepts are written a few calls at a time (`sources.writers` in `bridge.json`, default 2,
 at most 4); each batch's result is read back in order, so the pages are the same whichever finishes
-first.
+first. The same setting limits how many of the textbook's calls run at once.
 
 ### Pages sooner
+
+The Overview goes out as soon as the week's writing is checked, usually about halfway through a
+week. The Lesson follows with what the Overview never shows: the textbook's parts, **For you** and
+activities, which are made side by side (`addTextbook`, `writePersonal` and `addActivities` in
+`bridge/pipeline.ts`). The result holds the very same Overview, so nothing you wrote on it is up for
+review when the run ends. Both pages still come together when you revise or rewrite a week, when the
+run is out of writing time and a week comes from the cache alone, and for a padSync that can't take
+pictures apart from the page.
+
+The bridge logs *ready after N s* for each page, counted from when it took the job. Between those
+lines are the steps it waited for. `scripts/two-device/first-page.mjs` measures the whole way from
+**Process** to the iPad, with a made-up course and a stand-in for the model.
 
 ![In this example week 5 starts before minute eight and finishes at minute ten. Budget checks occur between weeks, so week 6 can wait for a follow-up.](figures/writing-budget.svg)
 
@@ -1248,8 +1258,9 @@ marks it, and it is titled **Beyond your slides · Practice**. Also folded are t
 pages of the matched sections, up to 12 to a drop-down. These pictures are part of the notebook, so
 the page never opens the book's own file, on any device.
 
-*How this page was made* names the book, its sections and how many pages. If the writing time ran
-out first, the week is queued again.
+*How the textbook was matched*, at the end of the Lesson, names the book, its sections and how many
+pages. The Overview says nothing of the book, because it is sent before the book is looked at. If the
+writing time ran out first, the week is queued again.
 
 ### For you
 
@@ -1337,7 +1348,7 @@ applying a proposal. **Topics**, in **Study**, includes study priorities, export
 **Study** offers diagnostics, practice, exam setup, printable workbooks, reference sheets
 and offline notebook PDF downloads. **Settings** controls future runs, publication and daily scheduling.
 The gear beside the tabs opens the course settings. The **⋯** in **AI activity** opens the inspector and the run log.
-Return to **Sources** to add files, scan the course folder or process the selection.
+Return to **Sources** to import files, scan the course folder or process the selection.
 Open a larger preview by clicking a file name.
 
 The native screens send data requests through the background course job service
@@ -1643,6 +1654,12 @@ save the correctly covered concept IDs for that run as a JSON array. Run
 tokens per reviewed concept. It also accepts a bridge `result.json`. Review the same
 target concepts on both runs. The score counts cached input and output once and
 returns no ratio when usage is incomplete or the reviewed list is empty.
+
+With Codex, each call runs as it does in the bridge: one direct request where the phase allows it,
+and file tools only after a reply that can't be read. `--maxCalls` with `--maxTokens` stops new
+calls once either is reached. Cached input counts toward the limit. `refused` in the result lists
+the calls that were stopped. A Lesson with any of those is unfinished, so don't compare it.
+`--noActivities` leaves out interactive exercises, which need two more calls each.
 
 Render the same weeks before and after a change and compare them side by side. Each run also
 writes `metrics.json` (`bridge/report.ts`): the share of concepts with each part of their coverage,

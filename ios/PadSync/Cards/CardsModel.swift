@@ -149,8 +149,22 @@ final class CardsModel {
         )
     }
 
-    /// The queue now: due first, then new within the one daily allowance shared by every deck.
+    /// The prompt a review is showing (its `stateId`): it stays first in the queue until it's answered.
+    @ObservationIgnored private var shown: String?
+    /// The prompt Undo took back: it goes first once the snapshot has it again, and `shown` stays until then.
+    @ObservationIgnored private var returning: String?
+    func hold(_ stateId: String?) {
+        shown = stateId
+        if stateId == returning { returning = nil }
+    }
+
+    /// The queue now: the prompt on screen, then due, then new within the one daily allowance shared by every deck.
     var queue: (queue: [QueueItem], counts: QueueCounts) {
+        let sorted = sortedQueue
+        return (Cards.holding(returning, in: Cards.holding(shown, in: sorted.queue)), sorted.counts)
+    }
+
+    private var sortedQueue: (queue: [QueueItem], counts: QueueCounts) {
         let key = currentCacheKey()
         if let cached = cachedQueueValue, cachedQueueKey == key { return cached }
         let schedules = snapshot.schedules
@@ -245,6 +259,7 @@ final class CardsModel {
         ]
         if let tookMs { data["tookMs"] = .int(tookMs) }
         try database.saveAndLog([row], events: [event(card.notebookId, sectionId: card.sectionId.isEmpty ? nil : card.sectionId, "card_review", data, at: at)])
+        returning = nil
         sync.requestSync(reason: "card review")
         tick()
         rescheduleReminders()
@@ -261,6 +276,8 @@ final class CardsModel {
             row.deleted = true
         }
         try database.saveAndLog([row], events: [event(a.notebookId, sectionId: nil, "card_review_undo", ["state": .string(a.stateId)])])
+        // The card taken back is the one to answer now, wherever it sorts.
+        if a.stateId != shown { returning = a.stateId }
         sync.requestSync(reason: "card review undo")
         tick()
         rescheduleReminders()

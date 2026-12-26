@@ -274,5 +274,19 @@ describe("nightly quality", () => {
     expect(result[1].status).toBe("rejected");
     expect(calls).toEqual(["original\nnew instruction"]);
     expect(input.prompt()).toBe("original");
+    // Nothing left still allows work that needs no model, and every call it stops is reported.
+    const refused: string[] = [];
+    const spent = limitEvaluation(
+      async () => calls.push("ran"),
+      m.result,
+      0,
+      0,
+      undefined,
+      (job, reason) => refused.push(job.label + " · " + reason),
+    );
+    await expect(spent(input)).rejects.toThrow("Stopped at the evaluation model call limit.");
+    expect(refused).toEqual(["test · at the evaluation model call limit"]);
+    expect(calls).toHaveLength(1);
+    expect(() => limitEvaluation(async () => {}, m.result, -1, 100)).toThrow();
   });
 });

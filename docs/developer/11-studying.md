@@ -134,6 +134,8 @@ remaining FSRS state. Editing content and grading update separate rows.
   cards predating approval status as approved. Suspending a card after
   its first answer still uses a slot for that day. The Cards badge
   and phone reminders use the same daily allowance as Review.
+- **The prompt on screen stays.** It keeps its place until it's answered. One that comes due
+  meanwhile waits behind it (`Cards.holding`, `useReview`). Undo brings back the prompt it reverses.
 - **Browser.** Space or Enter reveals. Keys 1–4 grade Again, Hard, Good or
   Easy. Space also grades Good. Z undoes. Buttons show the next review time.
 - **Settings.** Adjust daily new cards and target recall (default 90%).
@@ -208,7 +210,10 @@ reveal. **Undo** reverses the last answer.
 
 Only graded cards count. Grades save locally for offline review. Returning within
 30 minutes resumes the session. Optional limits of 10 cards, 20 cards or 5 minutes
-end with a summary. In **Approve**, long press to request an AI revision.
+end with a summary. On the phone, both the app and the browser count time spent
+looking at cards you grade. Switching apps or hiding the tab pauses the timer.
+In **Approve**, the proposal stays on screen when new cards arrive. Long press
+to request an AI revision.
 
 ### The phone as a remote
 
@@ -254,13 +259,53 @@ The following modules implement practice and assessment.
    wrong idea lead to a wrong answer and mustn't hint at it. The page keeps the gap's id
    (`targetGaps`). Until you try it, asking again opens that page rather than writing another.
 3. **Check transfer** with the idea carried over and every checkpoint met closes the gap and says so.
-   A miss leaves the one gap open. An attempt closes it only once.
+   A miss leaves the one gap open. The marker is given the concept's open gaps (`known_gaps.json`) and
+   returns the ids of any the attempt showed again (`recurred`), so a known mistake isn't added in
+   other words. An attempt closes a gap only once.
 4. Closing it schedules the delayed check. A check is recorded once, however often its page is opened.
-5. If the misconception comes back, the same entry opens again.
+5. If the misconception comes back, the same entry opens again. The reading is told that a case of it,
+   or the reason or example given for it, isn't a gap of its own (`RECORD_PROMPT` in `src/lib/study.ts`).
 
 A page whose gaps are all closed, or whose check is over, is no longer offered as practice
 (`practiceOver`). The page itself stays in its notebook.
 Cards are left to you: nothing here suspends or removes one.
+
+### The same, with real models
+
+`scripts/dialogue-eval.mjs` follows one misconception through the same steps on a real Lesson, with
+Claude and Codex answering. A model plays the student and holds a planted wrong idea. Everything
+else is the app's own code: what a spoken turn sends, the bridge and its prompts, the reading of the
+conversation, the practice problem, the check of an attempt, and the record. The room is in memory, so
+nothing reaches p.siew.dev.
+
+```bash
+node scripts/dialogue-eval.mjs                  # the first case, about 6 minutes
+node scripts/dialogue-eval.mjs --all            # every case in tests/eval/cases.mjs, side by side
+node scripts/dialogue-eval.mjs --voice          # the student speaks, through speech recognition
+node scripts/dialogue-eval.mjs --recording memo.m4a --concept "Inverse of a matrix" --thought "what I had wrong"
+```
+
+| Step | What must hold |
+| --- | --- |
+| Showing it | The tutor questions the wrong idea, never accepts it, and doesn't give the rule away aloud or on screen. The record has it as a misconception and the AI isn't satisfied. |
+| Practice | The problem is written for that gap, believing it leads to a wrong answer, nothing hints at it, and its solution is right. An attempt that still holds the idea leaves the gap open, with no second entry. |
+| Correcting it | The gap closes and one check is scheduled three days on. That problem is a fresh one on the same idea. |
+| Slipping back | The same entry opens again and its check is dismissed. |
+| Explaining another concept well | No misconception is made up. |
+
+Code decides what code can: ids, dates and what's open. A model judges the wording, from the other
+family than the one that wrote it. A line marked `!` is a matter of degree and doesn't fail the run.
+Models vary, so read `transcript.md` before calling one failure a regression, and run it again.
+The transcript and `report.json` go to `~/padsync-eval/dialogue/`, outside the repository because
+they quote course material. The first run keeps a copy of the Lesson there, so later runs
+compare like with like. The attempt is drawn in a handwriting font, which is easier to read than real ink.
+
+With `--recording` your own voice replaces the played student, one recording per turn. The run stops
+after the reading, and the transcript shows what went on your record.
+
+This uses your Claude and Codex plans and is never part of `npm test` or the verifier. Ten cases in
+about an hour ended at Claude's 5-hour limit, which stops your own dialogues on that login too. Run one
+case unless a change needs them all.
 
 ### Practice from what went wrong
 

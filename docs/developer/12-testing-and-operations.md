@@ -65,6 +65,7 @@ edit stops the older run it replaces. Pass `--fresh` to repeat everything.
 | Change | What to run and look for |
 | --- | --- |
 | Web, bridge or Worker logic | `npx vitest run tests/<name>.test.ts` runs the tests for the module. The suite uses [[Vitest|vitest]] with fake model programs, in-process Worker API tests using Node SQLite and the import/export corpus in `tests/fixtures/corpus/`. |
+| What the tutor says, or how a dialogue is recorded and practised | `node scripts/dialogue-eval.mjs` asks real models, so run it on request. See [Studying](#md-studying). |
 | Browser routes, offline assets or this guide | `npm run build` writes the production site to `out/`. Check the manifest generator and guide assets with `npm test -- tests/offline-build.test.ts tests/developer-guide.test.ts`. |
 | Web ink | `npm run test:pencil` compares recordings and synthetic input to stored [[baselines|baseline]]. |
 | Shared TypeScript and Swift logic | Run `npm run check:golden`, `npm run check:ported` and the Swift tests below. Inspect differences before updating fixtures or the port manifest. |
@@ -212,7 +213,8 @@ from `mac/` (built incrementally), signed in to the local Worker with a store of
 and plays the bridge with a device token, as `subagents.mjs` does. It checks the following behaviour.
 
 1. The native shell syncs and navigates before WebKit starts, including Sources,
-   provider waits and job redirection. Web mode then round-trips a PDF through
+   provider waits and job redirection. Typing from the notebook opens chat, follows the
+   iPad and selects Claude using test usage readings. Web mode then round-trips a PDF through
    Quartz and PDFKit and opens the signed-in editor.
 2. Minimize parks the window. The page reports that it is covered and unfocused.
 3. The iPad's stroke reaches the parked app in under 15 seconds.

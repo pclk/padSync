@@ -405,6 +405,8 @@ export async function pickFromBook(o: {
   again?: boolean;
   /** Parts already featured for these topics from an earlier book. */
   previous?: ReadonlyMap<string, {length:number}>;
+  /** Calls at a time: each is about sections of its own. */
+  writers?: number;
 }): Promise<BookPicks & { waiting: boolean }> {
   const shown = (page: number) => (o.lines.get(page) ?? []).flatMap((l, i) => (PIECES.test(l.t) ? [`${i}: ${l.t.slice(0, 160)}`] : [])).join("\n");
   const parts = o.matches.map(({ section: s, shared }) => ({
@@ -423,9 +425,9 @@ export async function pickFromBook(o: {
     calls.at(-1)!.push(p);
     size += n;
   }
-  const out: BookPicks & { waiting: boolean } = { picks: [], pages: [], waiting: false };
-  for (const [i, call] of calls.entries()) {
-    const about = o.concepts.map((c) => ({ id: c.id, label: c.label, missing: c.missing ?? [] }));
+  const about = o.concepts.map((c) => ({ id: c.id, label: c.label, missing: c.missing ?? [] }));
+  /** What one call picked, checked; nothing when it would have to be asked and may not be. */
+  const ask = async (call: typeof parts, i: number): Promise<BookPicks | undefined> => {
     const key = hash([BOOK_VERSION, about, call.map((p) => p.json)]);
     const given = { concepts: new Set(o.concepts.map((c) => c.id)), sections: call.map((p) => p.section), lines: o.lines };
     // The kept answer to these sections for these concepts is the one most of whose lines are here.
@@ -436,7 +438,7 @@ export async function pickFromBook(o: {
     let got = o.again ? undefined : await o.load(key);
     if (!got && !o.again && (got = await fitting())) await o.save(key, got);
     if (!got) {
-      if (o.cacheOnly) { out.waiting = true; continue; }
+      if (o.cacheOnly) return undefined;
       const names = call.map((p) => (/^\d/.test(p.section.id) ? `§${p.section.id}` : p.section.title)).join(", ");
       const label = `${o.label}: pick from ${bookName(o.book.name).slice(0, 40)}, ${names}`;
       o.progress?.(`${o.label}: textbook ${names}${calls.length > 1 ? ` (${i + 1}/${calls.length})` : ""}`);
@@ -458,7 +460,24 @@ export async function pickFromBook(o: {
         o.outcome?.(label, `**Not used** (${(e as Error).message}). The parts chosen before stay.`);
       }
     }
-    const checked = checkPicks(got, given);
+    return checkPicks(got, given);
+  };
+  const answers: (BookPicks | undefined)[] = [];
+  const failed: unknown[] = [];
+  let next = 0;
+  // One failure ends it, once the calls under way have finished and been kept for the next run.
+  await Promise.all(Array.from({ length: Math.min(calls.length, Math.max(1, o.writers ?? 1)) }, async () => {
+    while (next < calls.length && !failed.length) {
+      const i = next++;
+      try { answers[i] = await ask(calls[i], i); } catch (e) { failed.push(e); }
+    }
+  }));
+  if (failed.length) throw failed[0];
+  // Read back in the book's order, so the page doesn't depend on which answer came first.
+  const out: BookPicks & { waiting: boolean } = { picks: [], pages: [], waiting: false };
+  for (const i of calls.keys()) {
+    const checked = answers[i];
+    if (!checked) { out.waiting = true; continue; }
     // Sections meet on a page, so a later call may offer lines an earlier one took.
     for (const p of checked.picks) if (!out.picks.some((k) => k.from.some((a) => p.from.some((b) => a.page === b.page && a.a <= b.b && b.a <= a.b)))) out.picks.push(p);
     for (const p of checked.pages) if (!out.pages.some((k) => k.page === p.page)) out.pages.push(p);

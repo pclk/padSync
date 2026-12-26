@@ -42,10 +42,12 @@ export function TransferCheck({ sectionId }: { sectionId: string }) {
       if (!live || r.status === "running") return;
       setJob(null);
       if (r.status === "failed") return setError(r.error);
-      const { applyTransferAssessment, parseAssessment } = await import("@/lib/transfer-practice");
+      const { applyTransferAssessment, isIncompletePass, parseAssessment } = await import("@/lib/transfer-practice");
       const a = parseAssessment(r.text);
       if (!a) return setError("The assessment couldn't be read.");
       const section = (await db.entities.get(sectionId)) as SectionEntity;
+      if (!section?.data.transferMeta || section.deleted) return setError("This problem is no longer available.");
+      if (isIncompletePass(section, a)) return setError("The assessment didn't cover every checkpoint. Try Check transfer again.");
       const { courseOf } = await import("@/lib/study");
       const course = await courseOf(section.notebookId);
       if (course) setClosed(await applyTransferAssessment(course.id, section, a));

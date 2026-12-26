@@ -302,6 +302,36 @@ async function nativeShell(notebook, bridge) {
   } finally {
     await act("notebookLayout", { width: initialLayout.width, chat: true });
   }
+  // Start from the page with chat closed. Only the Work Sonnet has 70% left.
+  const logins = ["claude", "claude_work"];
+  const models = [{ id: "opus", label: "Opus" }, { id: "sonnet", label: "Sonnet" }];
+  await api("POST", "/api/bridge/catalog", { accounts: logins.map(id => ({ id, label: id, agent: "claude", models })) }, bridge);
+  await api("POST", "/api/bridge/usage", { accounts: logins.map((account, i) => ({
+    agent: "claude", account, at: Date.now(), windows: [
+      { id: "five_hour", label: "5h", usedPercent: i ? 30 : 5 },
+      { id: "seven_day", label: "Week", usedPercent: i ? 20 : 75 },
+      { id: "seven_day_opus", label: "Opus", usedPercent: 95 },
+    ],
+  })) }, bridge);
+  await act("notebookLayout", { chat: false, pauseFollow: true });
+  await ipad.page.evaluate(() => window.scrollBy(0, 150));
+  const followPaused = await until(async () => {
+    const s = await act("notebookLayout");
+    return s.ipadHere && !s.following && s.panes === 1;
+  }, 5000);
+  const typedChat = await act("palette", { keys: ["shift+a", "7", "space"] });
+  let writing;
+  const picked = await until(async () => {
+    writing = await act("notebookLayout");
+    return writing.account === "claude_work" && writing.model === "sonnet";
+  }, 3000);
+  check(followPaused && writing.following && writing.panes === 2 && writing.draft === "A7 " && picked,
+    "Typing opens chat, follows the iPad and selects Claude by the tightest applicable limit", JSON.stringify({ ...writing, focus: typedChat.focus }));
+  await act("notebookLayout", { pauseFollow: true });
+  const continued = await act("palette", { keys: ["7", "a"] });
+  const resumed = await act("notebookLayout");
+  check(resumed.following && resumed.draft === "A7 7a", "A digit resumes an existing draft at the end", continued.focus);
+  await api("POST", "/api/bridge/catalog", { accounts: [] }, bridge);
   await act("open", { path: "/settings" });
   await snapshot("settings");
   if (process.env.SHOTS) {

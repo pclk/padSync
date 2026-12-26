@@ -133,7 +133,21 @@ final class MacCardsModel {
     @ObservationIgnored private var cachedQueueKey: QueueCacheKey?
     @ObservationIgnored private var cachedQueueValue: (queue: [QueueItem], counts: QueueCounts)?
 
+    /// The prompt review is showing (its `stateId`): it stays first in the queue until it's answered.
+    @ObservationIgnored private var shown: String?
+    /// The prompt Undo took back: it goes first once the snapshot has it again, and `shown` stays until then.
+    @ObservationIgnored private var returning: String?
+    func hold(_ stateId: String?) {
+        shown = stateId
+        if stateId == returning { returning = nil }
+    }
+
     var queueResult: (queue: [QueueItem], counts: QueueCounts) {
+        let sorted = sortedQueue
+        return (Cards.holding(returning, in: Cards.holding(shown, in: sorted.queue)), sorted.counts)
+    }
+
+    private var sortedQueue: (queue: [QueueItem], counts: QueueCounts) {
         let deck = deckNotebooks
         let key = QueueCacheKey(snapshotVersion: snapshotVersion, deck: deck, newPerDay: newPerDay, now: now)
         if let cached = cachedQueueValue, cachedQueueKey == key { return cached }
@@ -208,6 +222,7 @@ final class MacCardsModel {
             try event.insert(db, onConflict: .ignore)
         }
         lastUndo = UndoRecord(stateId: item.stateId, previousState: prev, eventId: eventId, stamp: stateEntity.hlc)
+        returning = nil
         reviewedInSession += 1
         applyLocalState(stateEntity, schedule: next)
         sync.requestEditSync()
@@ -259,6 +274,8 @@ final class MacCardsModel {
             if let previous = undo.previousState { row = previous } else { row.deleted = true }
         }
         lastUndo = nil
+        // The card taken back is the one to answer now, wherever it sorts.
+        if undo.stateId != self.shown { returning = undo.stateId }
         reviewedInSession = max(0, reviewedInSession - 1)
     }
 

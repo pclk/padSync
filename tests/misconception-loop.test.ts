@@ -14,7 +14,7 @@ import { buildCourseDifficultyBundle, savePractice } from "@/lib/inferred-practi
 import { applyUpdate, closeItem, conceptOf, courseStudy, getStudy, parseUpdate, studyContext } from "@/lib/study";
 import { pendingTools, requestPractice } from "@/lib/study-jobs";
 import { createNotebook, liveSections, newEntity, putEntities } from "@/lib/store";
-import { applyTransferAssessment, findPracticeProblem, parseAssessment, saveTransferProblem } from "@/lib/transfer-practice";
+import { applyTransferAssessment, assessTransferAttempt, findPracticeProblem, parseAssessment, saveTransferProblem } from "@/lib/transfer-practice";
 import type { FolderEntity, StudyData } from "@/lib/types";
 
 vi.mock("@/lib/sync", () => ({ requestSync: vi.fn(), requestEditSync: vi.fn() }));
@@ -32,11 +32,14 @@ const record = async (): Promise<StudyData> => (await getStudy("L", C))!.data;
 const recite = (u: Parameters<typeof applyUpdate>[3], at?: number) => applyUpdate("L", C, "recite", u, turns(), at);
 const active = (d: StudyData) => (d.followUps ?? []).filter((c) => c.status === "scheduled" || c.status === "ready");
 const submit = vi.fn(async (body: unknown) => ({ id: `job-${submit.mock.calls.length}`, body }));
+const criteria = ["Doesn't infer the window from the alarm", "Names what would let you infer it"];
 const problem = JSON.stringify({
   title: "The alarm", novelDomain: "burglar alarms", prompt: "If a window opens, the alarm rings. It is ringing. What follows?",
-  solution: "Nothing about the window: that would use the converse.", transferCriteria: ["Doesn't infer the window from the alarm", "Names what would let you infer it"],
+  solution: "Nothing about the window: that would use the converse.", transferCriteria: criteria,
 });
-const verdict = (transferred: string, met: boolean, newGaps: string[] = []) => parseAssessment(JSON.stringify({ transferred, criteriaResults: [{ criterion: "Doesn't infer the window from the alarm", met }], feedback: "", newGaps }))!;
+const verdict = (transferred: string, met: boolean, checked = criteria) => parseAssessment(JSON.stringify({
+  transferred, criteriaResults: checked.map(criterion => ({ criterion, met })), feedback: "", newGaps: [],
+}))!;
 
 beforeEach(async () => {
   await db.entities.clear();
@@ -108,6 +111,40 @@ describe("practice on it", () => {
     await expect(requestPractice("L", C, { submit, gapId: "g1" })).rejects.toThrow(/resolved/);
   });
 
+  it("requires each of the problem's checkpoints exactly once before accepting a pass", async () => {
+    const [page] = await liveSections(await saveTransferProblem(await course(), C, problem, "g2"));
+    for (const checked of [[], [criteria[0]], [criteria[0], criteria[0]], [criteria[0], "Unrelated"]]) {
+      expect(await applyTransferAssessment("L", page, verdict("full", true, checked), 2 * DAY)).toEqual([]);
+    }
+    expect((await record()).gaps.find(g => g.id === "g2")?.closedAt).toBeUndefined();
+    expect(active(await record())).toHaveLength(0);
+    expect(await db.events.where("[sectionId+type]").equals([page.id, "transfer_assessed"]).count()).toBe(0);
+    expect(await applyTransferAssessment("L", page, verdict("full", true, [...criteria].reverse()), 3 * DAY)).toEqual([WRONG]);
+  });
+
+  it("is marked knowing what's open, so a known mistake isn't recorded again in other words", async () => {
+    await closeItem("L", C, "gaps", "g1", true);
+    // A problem that wasn't written for a gap: the marker still knows them.
+    const [page] = await liveSections(await saveTransferProblem(await course(), C, problem));
+    await assessTransferAttempt(page, "png", submit);
+    const sent = submit.mock.calls[0][0] as { question: string; files: { path: string; text?: string }[] };
+    expect(JSON.parse(sent.files.find((f) => f.path === "known_gaps.json")!.text!)).toEqual([{ id: "g2", text: WRONG }]);
+    expect(sent.question).toContain("`recurred`");
+    const missed = (recurred: string[]) => ({ ...verdict("none", false), recurred });
+    await applyTransferAssessment("L", page, missed(["g2"]), 2 * DAY);
+    expect((await record()).gaps.map((g) => g.id)).toEqual(["g1", "g2"]);
+    // Missed without showing one of them: that it wasn't carried over is worth recording.
+    await applyTransferAssessment("L", page, missed([]), 3 * DAY);
+    expect((await record()).gaps).toHaveLength(3);
+    // Nothing open: nothing to tell.
+    await closeItem("L", C, "gaps", "g2", true);
+    await closeItem("L", C, "gaps", (await record()).gaps[2].id, true);
+    await assessTransferAttempt(page, "png", submit);
+    const later = submit.mock.calls[1][0] as typeof sent;
+    expect(later.files.map((f) => f.path)).not.toContain("known_gaps.json");
+    expect(later.question).not.toContain("known_gaps.json");
+  });
+
   it("closes it when solved, with one check to come, and isn't offered again", async () => {
     const [page] = await liveSections(await saveTransferProblem(await course(), C, problem, "g2"));
     // Not carried over, nothing new seen: still that one misconception, not a second beside it.
@@ -164,6 +201,15 @@ describe("the delayed check", () => {
     expect(await recordFollowUpAttempt("L", C, check.id, { at: 7 * DAY, ...solved })).toBeNull();
     expect(active(await record())).toHaveLength(1);
     expect(await findPracticeProblem("L", C)).toBeNull();
+  });
+
+  it("doesn't revive a dismissed check when the job ID arrives late", async () => {
+    const [check] = active(await record());
+    await expect(materializeFollowUp("L", C, check.id, async () => {
+      await recite({ recurred: ["g1"] }, 5 * DAY);
+      return { id: "late" };
+    })).rejects.toThrow(/open again/);
+    expect(active(await record())).toHaveLength(0);
   });
 
   it("isn't made for a misconception that opened again while it was being written", async () => {
