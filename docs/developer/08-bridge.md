@@ -54,7 +54,7 @@ the live voice section of [Chat, sub-agents and voice](#md-chat-sub-agents-and-v
 **Settings → AI models → Mac bridge** on the web shows the last reported catalog,
 integrations, available quotas and average time to first text for models sampled
 since restart. Logins can expire between reports. These options default off,
-sync with **Sub-agents** and apply when the Mac claims the next typed chat,
+sync with **Other models consulted** and apply when the Mac claims the next typed chat,
 including iPad requests.
 
 - **Search across courses** lets the lead call `search_library`. It searches local text notes,
@@ -91,7 +91,7 @@ finished pack in the same chat without a second model call. Other background ans
 to the lead with available original inputs from the triggering turn. Short source tokens
 in a study pack or library answer open the notebook page when the bridge has its IDs.
 For plain files the viewer shows the saved excerpt, including older quotes missing page IDs. Keep the Mac awake. Library search, Python, automatic
-routing, checks and study packs require Sub-agents to be enabled with an allowed model.
+routing, checks and study packs need **Other models consulted** switched on with an allowed model.
 They can use work logins only when explicitly allowed for sub-agent use.
 
 ## The job loop

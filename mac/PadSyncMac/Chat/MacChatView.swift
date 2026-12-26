@@ -183,11 +183,22 @@ struct MacChatView: View {
         ]
     }
 
+    private var currentChoice: MacChatModel.CatalogChoice? {
+        model.catalog.first { $0.agent == model.selectedAgent && $0.model == model.selectedModel && $0.account == model.selectedAccount }
+    }
+
     private var currentModelLabel: String {
-        if let hit = model.catalog.first(where: { $0.agent == model.selectedAgent && $0.model == model.selectedModel && $0.account == model.selectedAccount }) {
-            return hit.label
-        }
-        return model.selectedModel.isEmpty ? model.selectedAgent.capitalized : model.selectedModel
+        currentChoice?.label ?? (model.selectedModel.isEmpty ? model.selectedAgent.capitalized : model.selectedModel)
+    }
+
+    /// The model by name first, as on the web, then its login where there's room. The tooltip and the menu have both.
+    private var modelName: some View {
+        let name = currentChoice.flatMap { $0.name.isEmpty ? nil : $0.name } ?? currentModelLabel
+        let login = currentChoice?.login ?? ""
+        return ViewThatFits(in: .horizontal) {
+            if !login.isEmpty { Text(name + " · " + login) }
+            Text(name).minimumScaleFactor(0.9)
+        }.lineLimit(1)
     }
 
     // MARK: - Conversation
@@ -445,35 +456,31 @@ struct MacChatView: View {
             .padding(.horizontal, 10)
             .padding(.top, 8)
 
-            HStack(spacing: 6) {
+            // The column can be 340 pt wide. The model's name takes its room first, the context's name next.
+            HStack(spacing: 0) {
                 if withoutPages {
                     Label("No pages", systemImage: "doc").font(Pad.xs).foregroundStyle(Pad.textMuted)
                 } else if let notebook {
-                    NotebookContextPicker(book: notebook, chat: model)
+                    NotebookContextPicker(book: notebook, chat: model).layoutPriority(1)
                 } else {
+                    let name = model.contextScope == .none ? "No context" : model.scopeId.hasPrefix("cards:") ? "Cards" : "Sources"
                     PadDropdown(items: sourceItems, width: 220, edge: .top) {
-                        HStack(spacing: 4) {
-                            Image(systemName: model.contextScope == .none ? "bubble.left" : "doc.text")
-                            Text(model.contextScope == .none ? "No context" : model.scopeId.hasPrefix("cards:") ? "Cards" : "Sources")
-                            Image(systemName: "chevron.down").font(Pad.font(9, .semibold))
-                        }
-                        .font(Pad.font(12, .medium)).foregroundStyle(Pad.textBody)
-                        .padding(.horizontal, 10).padding(.vertical, 7)
-                        .background(Pad.slate100, in: Capsule())
+                        ContextChip(name: name, icon: model.contextScope == .none ? "bubble.left" : "doc.text")
                     }
-                    .fixedSize()
+                    .layoutPriority(1)
                     .help("What's sent with the question")
                 }
                 PadDropdown(items: modelItems, width: 290, edge: .top) {
                     HStack(spacing: 3) {
-                        Text(currentModelLabel).lineLimit(1).truncationMode(.middle)
+                        modelName
                         Image(systemName: "chevron.down").font(Pad.font(9, .semibold))
                     }
                     .font(Pad.font(12, .medium)).foregroundStyle(Pad.textMuted)
                     .padding(.horizontal, 6).frame(height: 26)
                     .contentShape(Rectangle())
                 }
-                .help("Model")
+                .layoutPriority(2)
+                .help("Model · " + currentModelLabel)
                 let isDefault = model.isDefaultModel
                 let action = isDefault ? "Clear default for new chats" : "Make this model and effort the default for new chats"
                 Button {
@@ -489,7 +496,7 @@ struct MacChatView: View {
                 .disabled(settings.loading || settings.saving)
                 .help(action)
                 .accessibilityLabel(action)
-                if let choice = model.catalog.first(where: { $0.agent == model.selectedAgent && $0.model == model.selectedModel && $0.account == model.selectedAccount }) {
+                if let choice = currentChoice {
                     PadDropdown(items: ([""] + choice.efforts).map { effort in
                         PadDropdownItem(id: effort, title: effort.isEmpty ? "Default" : effort.capitalized,
                                         heading: effort.isEmpty ? "Account · " + (choice.account.isEmpty ? choice.agent : choice.account) : nil,
@@ -500,7 +507,7 @@ struct MacChatView: View {
                         Image(systemName: "slider.horizontal.3").frame(width: 32, height: 32)
                     }.help("Account and effort").accessibilityLabel("Account and effort")
                 }
-                Spacer()
+                Spacer(minLength: 0)
                 VoiceButton(dialogue: model.dialogue, toggle: model.toggleDialogue)
                 if model.isStreaming {
                     Button { Task { await model.stopActiveTurn() } } label: {
@@ -650,28 +657,35 @@ private struct ActivityLine: View {
         return parts.isEmpty ? "Activity" : parts.joined(separator: " · ")
     }
 
+    private func status(opens: Bool) -> some View {
+        HStack(spacing: 8) {
+            if live { ProgressView() }
+            Text(label).font(.system(size: 13, weight: .medium)).lineLimit(2)
+            if live {
+                let start = turn["createdAt"]?.string.flatMap { try? Date($0, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true)) }
+                Text(start ?? firstSeen, style: .timer).monospacedDigit().font(Pad.sm)
+                    .multilineTextAlignment(.trailing)
+            }
+            if opens { Image(systemName: open ? "chevron.down" : "chevron.right").font(Pad.xs) }
+        }
+        .foregroundStyle(Pad.textBody).contentShape(Rectangle())
+    }
+
     var body: some View {
         let details = !thinking.isEmpty || !subtasks.isEmpty || !evidence.isEmpty || turn["finishedAt"]?.string != nil
         VStack(alignment: .leading, spacing: 9) {
-            Button {
-                // Keep the start of a long disclosure in view for reading.
-                if !open { following = false }
-                open.toggle()
-            } label: {
-                HStack(spacing: 8) {
-                    if live { ProgressView() }
-                    Text(label).font(.system(size: 13, weight: .medium)).lineLimit(2)
-                    if live {
-                        let start = turn["createdAt"]?.string.flatMap { try? Date($0, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true)) }
-                        Text(start ?? firstSeen, style: .timer).monospacedDigit().font(Pad.sm)
-                            .multilineTextAlignment(.trailing)
-                    }
-                    if details { Image(systemName: open ? "chevron.down" : "chevron.right").font(Pad.xs) }
-                }
-                .foregroundStyle(Pad.textBody).contentShape(Rectangle())
+            // A button only once there's something to open: a disabled one fades the status you're waiting on.
+            if details {
+                Button {
+                    // Keep the start of a long disclosure in view for reading.
+                    if !open { following = false }
+                    open.toggle()
+                } label: { status(opens: true) }
+                .buttonStyle(.plain)
+                .accessibilityValue(open ? "Expanded" : "Collapsed")
+            } else {
+                status(opens: false).accessibilityElement(children: .combine)
             }
-            .buttonStyle(.plain).disabled(!details)
-            .accessibilityValue(open ? "Expanded" : "Collapsed")
             if open {
                 if let start = turn["createdAt"]?.string.flatMap(ISO8601DateFormatter.padChat.date),
                    let end = turn["finishedAt"]?.string.flatMap(ISO8601DateFormatter.padChat.date) {

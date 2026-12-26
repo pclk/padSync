@@ -279,7 +279,7 @@ export default function PdfImport({ folderId, inline = true, books = false, ref 
     </label>
   );
   const failed = !busy && !!status && status !== 'Saving notebook…' && !status.startsWith('Imported');
-  const about = 'Drop PDFs or padSync HTML pages here; each becomes a notebook. A PDF has one page per section; an HTML page sits beside the pad. EPUBs go to Books. Up to 100 MiB each.';
+  const about = 'Drop PDFs or padSync HTML pages here; each becomes a notebook. Each PDF page becomes a notebook page; an HTML page sits beside the pad. EPUBs go to Books. Up to 100 MiB each.';
   const accept = books ? 'application/epub+zip,.epub,application/pdf,.pdf' : 'application/pdf,.pdf,application/epub+zip,.epub,text/html,.html,.htm';
   const noun = books ? 'books' : 'PDFs, books or pages';
   const statusBlock = (busy || status || retry.length > 0 || (inline && offline)) && (
@@ -317,10 +317,10 @@ export default function PdfImport({ folderId, inline = true, books = false, ref 
             onDragLeave={() => setOver(false)}
             onDrop={e => { if (!dragHasFiles(e)) return; e.preventDefault(); e.stopPropagation(); setOver(false); if (!busy) void run(e.dataTransfer.files); }}
           >
-            <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-rose-50 text-lg text-rose-600"><Icon name="upload" /></span>
+            <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-brand-50 text-lg text-brand-700"><Icon name="import" /></span>
             <p className="text-sm text-slate-600">{books ? 'Drop EPUBs, or PDFs to read as books, here — or anywhere on the shelf.' : 'Drop PDFs, EPUBs or padSync HTML pages here — or anywhere on the library.'}</p>
             <label className={`btn btn-primary ${busy ? 'pointer-events-none opacity-50' : ''}`}>
-              <Icon name="upload" />Choose files
+              <Icon name="import" />Choose files
               <input aria-label={`Import ${noun}`} type="file" accept={accept} multiple disabled={busy} className="sr-only" onChange={e => { void run(e.target.files && Array.from(e.target.files)); e.target.value = ''; }} />
             </label>
           </div>
@@ -351,22 +351,29 @@ export default function PdfImport({ folderId, inline = true, books = false, ref 
   return <div id="pdf-import" data-over={over} className="dropzone flex flex-wrap items-center gap-x-4 gap-y-3 p-4 sm:p-5"
     onDragOver={e => { if (!dragHasFiles(e)) return; e.preventDefault(); e.stopPropagation(); if (!busy) setOver(true); }} onDragLeave={() => setOver(false)}
     onDrop={e => { if (!dragHasFiles(e)) return; e.preventDefault(); e.stopPropagation(); setOver(false); if (!busy) void run(e.dataTransfer.files); }}>
-    <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-rose-50 text-lg text-rose-600"><Icon name="upload" /></span>
+    <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-lg text-brand-700"><Icon name="import" /></span>
     <div className="min-w-0 flex-1 basis-56">
       <p className="font-medium text-slate-900">Import {noun}</p>
       <p className="text-sm text-slate-500">{about}</p>
     </div>
-    <label className="ml-auto flex items-center gap-2 text-sm text-slate-600" title="The PDF stays on this device and is not uploaded">
-      <input type="checkbox" checked={local} disabled={busy} onChange={e => setLocal(e.target.checked)} /> Local only
-    </label>
-    <label className="flex items-center gap-2 text-sm text-slate-600" title="Show each file's pages and anything that won't come through before it's saved">
-      <input type="checkbox" checked={preview} disabled={busy} onChange={e => setPreview(e.target.checked)} /> Preview first
-    </label>
-    <label className={`btn btn-secondary ${busy ? 'pointer-events-none opacity-50' : ''}`}>
-      <Icon name="upload" />Choose files
-      <input aria-label={`Import ${noun}`} type="file" accept={accept} multiple disabled={busy} className="sr-only" onChange={e => { void run(e.target.files && Array.from(e.target.files)); e.target.value = ''; }} />
-    </label>
-    {!books && <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => setSheetOpen(true)} title="Each question gets a page with room to work, its solution hidden until you reveal it">Import as problem sheet…</button>}
+    {/* Beside the text when there's room, else under it: the options in one row, then the buttons. */}
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
+      <div className="flex items-center gap-4 text-sm text-slate-600">
+        <label className="flex items-center gap-2" title="The PDF stays on this device and is not uploaded">
+          <input type="checkbox" checked={local} disabled={busy} onChange={e => setLocal(e.target.checked)} /> Local only
+        </label>
+        <label className="flex items-center gap-2" title="Show each file's pages and anything that won't come through before it's saved">
+          <input type="checkbox" checked={preview} disabled={busy} onChange={e => setPreview(e.target.checked)} /> Preview first
+        </label>
+      </div>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
+        <label className={`btn btn-secondary ${busy ? 'pointer-events-none opacity-50' : ''}`}>
+          <Icon name="import" />Choose files
+          <input aria-label={`Import ${noun}`} type="file" accept={accept} multiple disabled={busy} className="sr-only" onChange={e => { void run(e.target.files && Array.from(e.target.files)); e.target.value = ''; }} />
+        </label>
+        {!books && <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => setSheetOpen(true)} title="Each question gets a page with room to work, its solution hidden until you reveal it">Import as problem sheet…</button>}
+      </div>
+    </div>
     {statusBlock}
     {previewDialog}
     {sheetOpen && <Suspense fallback={null}><ProblemSheetImport folderId={folderId || undefined} local={local || offline} onClose={() => setSheetOpen(false)} onOpen={(id) => navigate(`/notebook?id=${id}`)} /></Suspense>}

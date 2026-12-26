@@ -463,6 +463,20 @@ describe("screenshot-tour", () => {
     expect(shots.map((s: { device: string; screen: string }) => `${s.device}/${s.screen}`)).toEqual(["ipad-sim/library", "mac/library", "mac/settings"]);
     expect(skipped[0]).toMatchObject({ device: "ipad-sim", screen: "settings" });
   });
+
+  it("signs its browsers in to the Worker it started, also when something loaded the helpers first", async () => {
+    const signedIn: string[] = [];
+    const browser = { newContext: async () => ({
+      addCookies: async ([cookie]: { url: string }[]) => { signedIn.push(cookie.url); },
+      newPage: async () => ({ on: () => {} }),
+    }) };
+    const base = "http://127.0.0.1:4321";
+    const { BASE, ipad, mac } = await import("../scripts/two-device/devices.mjs");
+    expect(BASE).not.toBe(base);
+    await mac({ base, browser });
+    await ipad({ base, browser });
+    expect(signedIn).toEqual([base, base]);
+  });
 });
 
 describe("dev-docs-sync", () => {

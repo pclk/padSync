@@ -1152,7 +1152,7 @@ async function handleJob(api: BridgeApi, cfg: BridgeConfig, job: ClaimedJob, tra
           agent: worker.ref, background: true, files: studyFiles, title: "Background study",
           task: "Prepare a summary, identify gaps supported by the material, and make practice questions with a separate key. Follow the student's focus: " + job.question.replace(/^\/study\s+/i, "") + research,
           context: inputNote + historyPrompt(),
-        }) : "No eligible study model. Check Sub-agents and account limits in Settings → Models.";
+        }) : "No eligible study model. In Settings, check Other models consulted and the account limits.";
         live = { status: "done", output };
       } else if (warm) {
         const key = o.account ?? "";

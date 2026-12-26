@@ -19,7 +19,10 @@ const PATHS = {
   image: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z M9 11a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z m12 4-3.1-3.1a2 2 0 0 0-2.8 0L6 21",
   crop: "M6 2v14a2 2 0 0 0 2 2h14 M18 22V8a2 2 0 0 0-2-2H2",
   upload: "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4 M17 8l-5-5-5 5 M12 3v12",
+  // An arrow into a tray, for bringing a file in (L-015). Taking one out is `fileDown` or `download`.
+  import: "M6 8a2 2 0 0 0-1.6 1.1L2 14v5a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-5l-2.4-4.9A2 2 0 0 0 18 8 M2 14h5.5l1.5 3h6l1.5-3H22 M12 2v9 M9 8l3 3 3-3",
   file: "M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5Z M14 2v6h6",
+  fileDown: "M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5Z M14 2v6h6 M12 12v6 M9 15l3 3 3-3",
   book: "M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2Z M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7Z",
   trash: "M3 6h18 M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6 M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2",
   edit: "M12 20h9 M16.4 3.6a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z",

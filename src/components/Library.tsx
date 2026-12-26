@@ -690,7 +690,7 @@ export default function Library() {
       one?.kind === "folder" && { id: "sources", icon: "school", label: one.data.course?.code ? "Open sources" : "Make it a course…" },
       all.every((i) => i.kind === "notebook" && i.data.reading) && { id: "shelve", icon: "book", label: "Move to Books" },
       !!one && { id: "rename", icon: "edit", label: "Rename", hint: "F2" },
-      all.some((i) => i.kind === "notebook") && { id: "export-pdf", icon: "download", label: "Export as PDF" },
+      all.some((i) => i.kind === "notebook") && { id: "export-pdf", icon: "fileDown", label: "Export as PDF" },
       { id: "move", icon: "folderMove", label: "Move to…" },
       { id: "cut", icon: "copy", label: "Cut to move elsewhere", hint: "⌘X" },
       !!up.length && { id: "move-up", icon: "arrowUp", label: upLabel },
@@ -771,7 +771,7 @@ export default function Library() {
     const n = isFolder ? inside(item.id) : counts?.get(item.id);
     const meta = isFolder
       ? plural(n ?? 0, "item")
-      : <>{counts === undefined ? "…" : plural(n ?? 0, "section")} · <span title={`Created ${new Date(item.data.createdAt).toLocaleDateString()}`}>{edited === undefined ? "…" : formatEdited(edited.get(item.id) ?? item.data.createdAt, now)}</span></>;
+      : <>{counts === undefined ? "…" : plural(n ?? 0, "page")} · <span title={`Created ${new Date(item.data.createdAt).toLocaleDateString()}`}>{edited === undefined ? "…" : formatEdited(edited.get(item.id) ?? item.data.createdAt, now)}</span></>;
     const at = searching ? where(item) : "";
     const check = (
       <button type="button" role="checkbox" aria-checked={isSel} aria-label={`Select ${name}`}
@@ -999,7 +999,7 @@ export default function Library() {
             )}
             {!nothingAtAll && !loading && (
               <button type="button" onClick={() => pdf.current?.open()} className="btn btn-secondary">
-                <Icon name="upload" />Import
+                <Icon name="import" />Import
               </button>
             )}
             {/* On a phone: a whiteboard photo or voice note to a notebook page (FT-033). */}
@@ -1289,7 +1289,7 @@ export function SelectionBar({ count, total, busy, canMoveUp, canExport, archive
           <button type="button" disabled={busy} onClick={onMove} className="btn btn-ghost btn-sm"><Icon name="folderMove" />Move to…</button>
           {canMoveUp && <button type="button" disabled={busy} onClick={onMoveUp} className="btn btn-ghost btn-sm" title="Move to the parent folder"><Icon name="arrowUp" />Move up</button>}
           <button type="button" disabled={busy} onClick={onGroup} className="btn btn-ghost btn-sm"><Icon name="folderPlus" />New folder</button>
-          {canExport && <button type="button" disabled={busy || !!exporting} onClick={onExport} className="btn btn-ghost btn-sm" title="Export the selected notebooks as one PDF"><Icon name="download" />{exporting ?? "Export PDF"}</button>}
+          {canExport && <button type="button" disabled={busy || !!exporting} onClick={onExport} className="btn btn-ghost btn-sm" title="Export the selected notebooks as one PDF"><Icon name="fileDown" />{exporting ?? "Export PDF"}</button>}
           {exporting && onCancelExport && <button type="button" onClick={onCancelExport} className="btn btn-ghost btn-sm" data-cancel-export>Cancel</button>}
           {archive && <button type="button" disabled={busy} onClick={() => onArchive?.(archive === "Archive")} className="btn btn-ghost btn-sm"><Icon name="archive" />{archive}</button>}
           <button type="button" disabled={busy} onClick={onDelete} className="btn btn-ghost btn-sm !text-rose-700 hover:!bg-rose-50"><Icon name="trash" />Delete</button>

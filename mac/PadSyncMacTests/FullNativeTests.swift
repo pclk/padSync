@@ -315,6 +315,15 @@ final class FullNativeTests: XCTestCase {
         XCTAssertEqual(s2, ["First sentence.", "Trailing"])
     }
 
+    /// The composer has room for the model's name, not for the login in front of it.
+    func testAChosenModelIsNamedApartFromItsLogin() throws {
+        let catalog = try JSONValue.parse(Data(#"{"accounts":[{"id":"claude","agent":"claude","label":"Claude · Personal","models":[{"id":"opus","label":"Opus 5.6"}]},{"id":"claude_work","agent":"claude","label":"Claude · Work","models":[{"id":"opus","label":"Opus 5.6"}]},{"id":"codex","agent":"codex","label":"Codex · Personal","models":["gpt"]}]}"#.utf8))
+        let choices = MacChatModel.CatalogChoice.choices(catalog, disabled: nil)
+        XCTAssertEqual(choices.map(\.label), ["Claude · Personal · Opus 5.6", "Claude · Work · Opus 5.6", "Codex · Personal · gpt"])
+        XCTAssertEqual(choices.map(\.name), ["Opus 5.6", "Opus 5.6", "gpt"])
+        XCTAssertEqual(choices.map(\.login), ["Personal", "Work", ""])
+    }
+
     func testSharedMacSettings() async throws {
         let store = MacStore(database: try AppDatabase.inMemory(), transport: StubSyncTransport())
         let client = MacChatClient { req in

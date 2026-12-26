@@ -1,6 +1,28 @@
 import PadModel
 import SwiftUI
 
+/// A run, or one step of it, in the vocabulary's words (L-038, L-269). A step's details keep the raw ones.
+enum MacRunWords {
+    static func status(_ raw: String) -> String {
+        switch raw {
+        case "queued": "Waiting"
+        case "done": "Finished"
+        case "error": "Failed"
+        case "cancelled": "Stopped"
+        default: raw.capitalized
+        }
+    }
+
+    /// A run where you choose one: when it started, how it went, its name. `exact` has the time of day (P-41).
+    @MainActor static func title(_ job: JSONValue, now: Date = Date()) -> String {
+        [date(job).map { PadDate.short($0, now: now) } ?? "", status(job.str("status")), job.str("title")]
+            .filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+    @MainActor static func exact(_ job: JSONValue) -> String? { date(job).map(PadDate.exact) }
+
+    private static func date(_ job: JSONValue) -> Date? { ISO8601DateFormatter.padChat.date(from: job.str("time")) }
+}
+
 /// The sidebar and workspace use the same run snapshot. The item number
 /// includes the item being read, while the percentage only counts finished work.
 struct MacRunProgress: View {

@@ -30,23 +30,30 @@ async function waitForLegacyRuns(signal) {
   return devices;
 }
 
+/**
+ * The installed device a slot's own simulator copies: the model the checks are written for, on the newest iOS that
+ * has it. Xcode gives some devices a runtime to themselves, so the newest one can hold only an iPhone Duo, whose
+ * two displays `simctl io screenshot` won't choose between.
+ */
+export function baseDevice(devices, kind) {
+  const models = Object.keys(devices).filter((r) => r.includes("iOS")).sort().reverse()
+    .flatMap((runtime) => devices[runtime].filter((d) => d.name.startsWith(kind)).map((d) => ({ runtime, name: d.name, type: d.deviceTypeIdentifier })));
+  const preferred = kind === "iPad" ? /Pro 13/ : /18 Pro/;
+  return models.find((d) => preferred.test(d.name)) ?? models.find((d) => /Pro/.test(d.name)) ?? models[0];
+}
+
 function managedDevice(devices, kind, slot) {
   const nth = slot ? ` ${slot + 1}` : "";
   const name = (kind === "iPad" ? "padSync verification" : "padSync verification phone") + nth;
   const record = path.join(stateDir, "verification-" + kind.toLowerCase() + nth.replace(" ", "-"));
   const saved = existsSync(record) && readFileSync(record, "utf8").trim();
-  const preferred = kind === "iPad" ? /Pro 13/ : /18 Pro/;
-  for (const runtime of Object.keys(devices).filter((r) => r.includes("iOS")).sort().reverse()) {
-    const models = devices[runtime].filter((d) => d.name.startsWith(kind));
-    const base = models.find((d) => preferred.test(d.name)) ?? models.find((d) => /Pro/.test(d.name)) ?? models[0];
-    if (!base) continue;
-    const match = devices[runtime].find((d) => d.udid === saved && d.name === name && d.deviceTypeIdentifier === base.deviceTypeIdentifier);
-    if (match) return match.udid;
-    const udid = simctl("create", name, base.deviceTypeIdentifier, runtime).trim();
-    writeFileSync(record, udid, { mode: 0o600 });
-    return udid;
-  }
-  throw new Error(`No ${kind} simulator installed in Xcode.`);
+  const base = baseDevice(devices, kind);
+  if (!base) throw new Error(`No ${kind} simulator installed in Xcode.`);
+  const match = devices[base.runtime].find((d) => d.udid === saved && d.name === name && d.deviceTypeIdentifier === base.type);
+  if (match) return match.udid;
+  const udid = simctl("create", name, base.type, base.runtime).trim();
+  writeFileSync(record, udid, { mode: 0o600 });
+  return udid;
 }
 
 function shutdown(udid) {

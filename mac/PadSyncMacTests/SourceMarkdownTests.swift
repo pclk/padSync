@@ -28,6 +28,42 @@ final class SourceMarkdownTests: XCTestCase {
         XCTFail("The bundled study page did not render")
     }
 
+    /// A study page is white paper in both appearances: its text, quotes and code have to read on it.
+    @MainActor
+    func testStudyPageReadsOnItsPaperInDarkMode() async throws {
+        let preview = MacStudyPreview(markup: """
+            <div data-html-page class="html-page" style="width:700px"><h2>Heading</h2><p>Body <code>x = 1</code></p><blockquote>Quote</blockquote></div>
+            """)
+        let reader = preview.makeCoordinator()
+        let view = preview.makeReader(reader)
+        view.frame = NSRect(x: 0, y: 0, width: 400, height: 600)
+        for dark in [true, false] {
+            view.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+            var contrast: Double?
+            for _ in 0..<600 where contrast == nil {
+                try await Task.sleep(for: .milliseconds(10))
+                guard reader.ready else { continue }
+                contrast = try await view.evaluateJavaScript("""
+                (() => {
+                  if (matchMedia('(prefers-color-scheme: dark)').matches !== \(dark)) return null;
+                  const parts = c => c.match(/[\\d.]+/g).map(Number);
+                  const light = c => {
+                    const [r, g, b] = parts(c).map(v => (v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+                    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+                  };
+                  const behind = e => { const c = getComputedStyle(e).backgroundColor; return parts(c)[3] === 0 ? behind(e.parentElement) : c; };
+                  const text = [...document.querySelectorAll('h2, p, code, blockquote')];
+                  return text.length < 4 ? null : Math.min(...text.map(e => {
+                    const [a, b] = [light(getComputedStyle(e).color), light(behind(e))].sort((x, y) => y - x);
+                    return (a + 0.05) / (b + 0.05);
+                  }));
+                })()
+                """) as? Double
+            }
+            XCTAssertGreaterThanOrEqual(try XCTUnwrap(contrast, "The page never took the \(dark ? "dark" : "light") appearance"), 4.5)
+        }
+    }
+
     @MainActor
     func testBundledReaderTypesetsDocumentAndSanitizesHTML() async throws {
         let page = try XCTUnwrap(SourceMarkdownView.Coordinator.page)

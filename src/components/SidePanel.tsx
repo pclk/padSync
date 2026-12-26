@@ -293,7 +293,7 @@ export function SidePanel(p: Props) {
           )}
           <div className="flex gap-2">
             <button className="btn btn-secondary flex-1" onClick={() => exportPdf()} disabled={!!exporting}>
-              <Icon name="download" />
+              <Icon name="fileDown" />
               {exporting ?? "Export notebook as PDF"}
             </button>
             {exporting && exporting !== "Checking…" ? (
@@ -308,7 +308,7 @@ export function SidePanel(p: Props) {
           </div>
           {p.sections.some((s) => s.data.pdf) && (
             <button className="btn btn-secondary w-full" onClick={() => setUpdating(true)} data-update-pdf>
-              <Icon name="upload" />
+              <Icon name="import" />
               Update the PDF…
             </button>
           )}

@@ -173,7 +173,7 @@ Code: `bridge/harness.ts` (sessions, the pool, the tools), `bridge/harness-tools
 definitions and the guide given to the lead), `bridge/harness-mcp.ts` (the [[MCP|mcp]] server the lead's
 CLI starts), `bridge/subagent-policy.ts` (the setting, shared with the app as
 `src/lib/subagents.ts`); in the app `chat/Subagents.tsx` (the cards) and `SubagentSettings.tsx`
-(Settings → AI models → Sub-agents).
+(Settings → AI models → Other models consulted).
 
 ### The lead's tools
 

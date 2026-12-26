@@ -1341,7 +1341,8 @@ annotations page by page and holds uncertain matches in the placement tray.
 
 On the Mac, open the course's **Sources**. The SwiftUI workspace keeps model output
 above a resizable original and page preview. **Auto** follows citations. **Compare**
-shows the published version alongside the new one. **Run log** lists calls in sequence.
+shows the published version alongside the new one. **Run log** lists calls in sequence, each
+with its title and state. A step's id, phase and raw status are in its details.
 **Direct** changes instructions and the current call and token limits. Use **Create page** for a
 new brief, **Actions** for section edits and **Preview changes** to check the impact before
 applying a proposal. **Topics**, in **Study**, includes study priorities, exports and the orphan tray.

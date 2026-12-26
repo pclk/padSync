@@ -18,6 +18,7 @@ the Mac browser chat still uses **Latency trace** and **Copy latency report**.
 | **Review**, **Browse**, **To approve** | Approve tab, Pending | desktop web tabs. The phone calls the queue **Approve** | P-50 |
 | **Chats** | Threads, Conversations | the list of every conversation. One conversation is a **chat** | P-49, L-086 |
 | **Sources** | Sources and pipeline, Pipeline | a course's files, study pages and setup | P-38 |
+| **AI activity** | Live activity | a course's runs, under one name whether or not one is going. A dot marks a live run |  |
 | **Jobs** | Job manager | the iPhone tab for starting course work and controlling jobs |  |
 | **Course files and jobs** | Pipeline | the link to Sources from elsewhere | L-020 |
 | **Archive** | Archived folders, Hidden | where archived folders wait. The actions are **Archive** and **Unarchive** |  |
@@ -47,10 +48,10 @@ the Mac browser chat still uses **Latency trace** and **Copy latency report**.
 
 | Use | Not | From |
 | --- | --- | --- |
-| **Import** | Add file, Upload | L-021, L-015 (arrow into a tray icon) |
+| **Import** | Add file, Upload | L-021, L-015 (arrow into a tray icon, never the same symbol as Export) |
 | **Follow iPad** | Follow the iPad, Follow | L-081 |
 | **Sign in with GitHub** | Login, Connect GitHub | L-097 |
-| **Scan folder** | Update sources | L-376 |
+| **Scan folder** | Update sources, Rescan folder | L-376 |
 | **Update page layout** | Render study pages | L-397 |
 | **Build study pages** | Run pipeline | P-06 |
 | **Copy diagnostic report** | Copy latency report, Copy trace | L-051, L-273 |
@@ -72,9 +73,10 @@ the Mac browser chat still uses **Latency trace** and **Copy latency report**.
 | **Reconfigure this Mac…** | Set Up Bridge Again… | L-106 |
 | **Refresh status** | Refresh | L-103 |
 | **View diagnostic log** | Open bridge log | L-104 |
-| **Other models consulted** | Sub-agents | L-268. Show each one's role, then its model (L-271) |
+| **Other models consulted** | Sub-agents | L-268, in chat and in Settings. Show each one's role, then its model (L-271) |
 | **Background task** | unnamed helper | L-253 |
 | **Finished**, **Stopped** | Done, Cancelled, Aborted | L-269, L-038 |
+| **Steps**, each with its title and state | Execution sequence, `maths · running` | P-06. The step's id, phase and raw state stay in its details |
 | **Reply timing** | Latency trace | L-272 |
 | **Review AI results (N)** | Returned files | L-275. Show a friendly title, with the file name in the details (L-276) |
 | **Waiting for your Mac…** | Queued | L-250 |

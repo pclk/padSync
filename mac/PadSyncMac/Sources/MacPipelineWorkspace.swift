@@ -458,7 +458,7 @@ struct MacPipelineWorkspace: View {
             Text("Page and original inspector").font(Pad.baseMedium)
             Spacer()
             if !data.str("status").isEmpty && (!singlePane || live) {
-                let status = activity["status"]?.string ?? (live && control.yes("paused") ? "Paused" : data.str("status").capitalized)
+                let status = activity["status"]?.string ?? (live && control.yes("paused") ? "Paused" : MacRunWords.status(data.str("status")))
                 Circle().fill(status == "Running" ? Color.green : live ? Color.orange : Color.secondary).frame(width: 7, height: 7)
                 Text(status).font(Pad.smMedium)
             }
@@ -518,12 +518,12 @@ struct MacPipelineWorkspace: View {
         VStack(alignment: .leading, spacing: 7) {
             HStack {
                 PadSelect(selection: $run,
-                    options: [("", "Latest run")] + data.rows("jobs").map { job in
-                        (job.rowID, "\(job.str("time").prefix(16)) · \(job.str("status")) · \(job.str("title"))")
-                    }, small: true, expands: true, menuWidth: 380).onChange(of: run) { _, _ in doc = ""; book = ""; step = "" }
+                    options: [("", "Latest run")] + data.rows("jobs").map { ($0.rowID, MacRunWords.title($0)) },
+                    small: true, expands: true, menuWidth: 380,
+                    detail: { id in data.rows("jobs").first { $0.rowID == id }.flatMap(MacRunWords.exact) }).onChange(of: run) { _, _ in doc = ""; book = ""; step = "" }
                 PadSelect(selection: $step,
                     options: [("", "Live output")] + data.rows("steps").map { call in
-                        (call.rowID, "\(call.str("status")) · \(call.str("title"))")
+                        (call.rowID, "\(MacRunWords.status(call.str("status"))) · \(call.str("title"))")
                     }, small: true, expands: true, menuWidth: 380)
                 Button("Inputs…") { perform("inspect", ["step": step], show: .inputs) }.disabled(step.isEmpty || busy)
                 Toggle("Follow", isOn: $follow)
@@ -657,10 +657,13 @@ struct MacPipelineWorkspace: View {
                     }
                 }
             }
-            PadFormSection("Execution sequence") {
+            PadFormSection("Steps") {
                 ForEach(data.rows("steps"), id: \.rowID) { s in
                     DisclosureGroup {
                         Button("Inspect inputs…") { perform("inspect", ["step": s.rowID], show: .inputs) }
+                        // What the pipeline calls the step, for matching it to a trace or a diagnostic report.
+                        Text("Step").font(.headline)
+                        Text([s.rowID, s.str("phase"), s.str("status")].filter { !$0.isEmpty }.joined(separator: " · ")).textSelection(.enabled)
                         ForEach(["account", "model", "effort", "thinking", "progress", "output", "outcome", "error"], id: \.self) { k in
                             if !s.str(k).isEmpty {
                                 Text(k.capitalized).font(.headline)
@@ -668,7 +671,7 @@ struct MacPipelineWorkspace: View {
                             }
                         }
                     } label: {
-                        Text([s.rowID, s.str("phase"), s.str("title"), s.str("status")].joined(separator: " · "))
+                        Text((s.str("title").isEmpty ? s.rowID : s.str("title")) + " · " + MacRunWords.status(s.str("status")))
                     }
                 }
             }

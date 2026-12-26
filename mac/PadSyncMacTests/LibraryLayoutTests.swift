@@ -15,6 +15,20 @@ final class LibraryLayoutTests: XCTestCase {
         XCTAssertEqual(LibraryGridMetrics.thumbnail(900), 330)
     }
 
+    /// The first row's titles show in a short window, and a taller one keeps the whole slide.
+    func testAShortWindowTrimsTheCardsPreviewToShowItsTitle() {
+        let short: [(top: CGFloat, window: CGFloat)] = [(208, 492), (64, 330), (208, 408)]
+        for (top, window) in short {
+            let preview = LibraryGridMetrics.thumbnail(368, top: top, window: window)
+            XCTAssertLessThan(preview, 276)
+            XCTAssertLessThanOrEqual(top + preview + LibraryGridMetrics.caption, window)
+        }
+        XCTAssertEqual(LibraryGridMetrics.thumbnail(368, top: 208, window: 700), 276)
+        // A row under courses and folders is further than trimming reaches. It stays the size it has without them.
+        XCTAssertEqual(LibraryGridMetrics.thumbnail(368, top: 600, window: 700), 276)
+        XCTAssertEqual(LibraryGridMetrics.thumbnail(368, top: 208, window: 0), 120)
+    }
+
     func testRetention() {
         let day: Int64 = 86_400_000
         XCTAssertEqual(LibraryGridMetrics.daysRemaining(deletedAt: 0, now: 23 * day), 7)

@@ -24,6 +24,7 @@ import { CourseWarnings } from "./CourseWarnings";
 import { useLecternHost } from "@/lib/lectern";
 import { MAX_COURSE_PAGE_CHARS, parseHtmlPage } from "@/lib/html-page";
 import { withoutPictures, withPictures } from "@/lib/run-pictures";
+import { STATUS_LABELS } from "@/lib/run-steps";
 import {
   changeControls,
   finishedPages,
@@ -978,7 +979,7 @@ function Run({ course, sources, run, live, queued, output, ...board }: Props & {
                     })}
                   </section>
                 </div>
-                <h3>Execution sequence</h3>
+                <h3>Steps</h3>
                 <ol className="pw-flow">
                   {steps
                     .filter((s) => s.phase)
@@ -988,7 +989,7 @@ function Run({ course, sources, run, live, queued, output, ...board }: Props & {
                         {s.title}
                         <br />
                         <small>
-                          {s.status} · {s.model}
+                          {STATUS_LABELS[s.status]} · {s.model}
                         </small>
                       </li>
                     ))}

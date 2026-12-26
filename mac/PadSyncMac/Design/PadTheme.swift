@@ -306,7 +306,11 @@ struct PadField: View {
 
 /// `.segmented`: buttons in a sunken track; the chosen one is raised on the surface.
 struct PadSegmented<Value: Hashable>: View {
-    struct Item { let value: Value; let label: String?; let icon: String?; let help: String }
+    struct Item {
+        let value: Value; let label: String?; let icon: String?; let help: String
+        /// Work is running behind it. A dot on the icon says so, and the segment keeps its name and width.
+        var live = false
+    }
     @Binding var selection: Value
     let items: [Item]
     var iconOnly = false
@@ -315,7 +319,7 @@ struct PadSegmented<Value: Hashable>: View {
         ViewThatFits(in: .horizontal) {
             segments.fixedSize()
             if !iconOnly {
-                PadSelect(selection: $selection, options: items.map { ($0.value, $0.label ?? $0.help) })
+                PadSelect(selection: $selection, options: items.map { ($0.value, ($0.label ?? $0.help) + ($0.live ? " · Running" : "")) })
             }
         }
     }
@@ -327,7 +331,11 @@ struct PadSegmented<Value: Hashable>: View {
                 let on = item.value == selection
                 Button { selection = item.value } label: {
                     HStack(spacing: 5) {
-                        if let icon = item.icon { Image(systemName: icon).font(Pad.font(12, .medium)) }
+                        if let icon = item.icon {
+                            Image(systemName: icon).font(Pad.font(12, .medium)).overlay(alignment: .topTrailing) {
+                                if item.live { Circle().fill(Pad.emerald700).frame(width: 6, height: 6).offset(x: 3, y: -3) }
+                            }
+                        }
                         if let label = item.label { Text(label) }
                     }
                     .font(Pad.font(13, .medium))
@@ -341,7 +349,7 @@ struct PadSegmented<Value: Hashable>: View {
                 }
                 .buttonStyle(.plain)
                 .help(item.help)
-                .accessibilityLabel(item.label ?? item.help)
+                .accessibilityLabel(item.label ?? item.help).accessibilityValue(item.live ? "Running" : "")
                 .accessibilityAddTraits(on ? .isSelected : [])
             }
         }
@@ -451,6 +459,8 @@ struct PadSelect<Value: Hashable>: View {
     var title: String?
     var expands = false
     var menuWidth: CGFloat = 260
+    /// A second line for an option in the menu, which the closed control shows on hover.
+    var detail: (Value) -> String? = { _ in nil }
     @Environment(\.isEnabled) private var enabled
 
     private var selectedTitle: String { options.first { $0.value == selection }?.label ?? title ?? "Choose…" }
@@ -464,7 +474,7 @@ struct PadSelect<Value: Hashable>: View {
 
     private var trigger: some View {
         PadDropdown(items: options.enumerated().map { index, option in
-            PadDropdownItem(id: String(index), title: option.label, selected: option.value == selection) {
+            PadDropdownItem(id: String(index), title: option.label, detail: detail(option.value), selected: option.value == selection) {
                 selection = option.value
             }
         }, width: max(width ?? 0, menuWidth), radius: small ? 8 : 10) {
@@ -483,7 +493,7 @@ struct PadSelect<Value: Hashable>: View {
             .contentShape(Rectangle())
         }
         .opacity(enabled && !options.isEmpty ? 1 : 0.55)
-        .help(selectedTitle)
+        .help([selectedTitle, detail(selection)].compactMap(\.self).joined(separator: "\n"))
         .accessibilityLabel(title ?? selectedTitle)
         .accessibilityValue(selectedTitle)
     }

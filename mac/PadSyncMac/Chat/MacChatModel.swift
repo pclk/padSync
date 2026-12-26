@@ -96,6 +96,9 @@ final class MacChatModel {
         var account: String = ""
         var efforts: [String] = []
         var more = false
+        /// The model's own name, and which login it uses where an agent has several: "Opus 5.6" and "Work".
+        var name = ""
+        var login = ""
         var isWork: Bool { account == "work" || account.hasSuffix("_work") }
 
         var fullRange: JSONValue {
@@ -111,19 +114,23 @@ final class MacChatModel {
 
         static func choices(_ catalog: JSONValue, disabled: JSONValue?) -> [Self] {
             var choices: [Self] = []
-            for acc in catalog["accounts"]?.array ?? [] {
+            let accounts = catalog["accounts"]?.array ?? []
+            for acc in accounts {
                 guard let agent = acc["agent"]?.string else { continue }
                 let account = acc["id"]?.string ?? agent
                 let hidden = disabled?[account]?.array ?? []
+                let owner = acc["label"]?.string ?? agent.capitalized
+                let several = accounts.filter { $0["agent"]?.string == agent }.count > 1
+                let login = several ? owner.components(separatedBy: " · ").dropFirst().last ?? "" : ""
                 for m in acc["models"]?.array ?? [] {
                     guard let mid = m["id"]?.string ?? m.string, !hidden.contains(.string(mid)) else { continue }
                     let id = "\(account):\(mid)"
                     guard !choices.contains(where: { $0.id == id }) else { continue }
-                    let label = (acc["label"]?.string ?? agent.capitalized) + " · " + (m["label"]?.string ?? mid)
+                    let name = m["label"]?.string ?? mid
                     let order = ["low", "medium", "high", "xhigh", "max", "ultra"]
                     let efforts = order.filter { m["efforts"]?.array?.contains(.string($0)) == true }
-                    choices.append(Self(id: id, agent: agent, model: mid, label: label,
-                                        account: account, efforts: efforts, more: m["more"]?.bool == true))
+                    choices.append(Self(id: id, agent: agent, model: mid, label: owner + " · " + name, account: account,
+                                        efforts: efforts, more: m["more"]?.bool == true, name: name, login: login))
                 }
             }
             return choices

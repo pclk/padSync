@@ -527,7 +527,7 @@ struct MacSourcesView: View {
             } else {
                 PadEmpty(icon: "doc.questionmark", title: "Not on this Mac",
                          message: "Expected at ~/padSync/Courses/\(model.selectedCourse?.courseCode ?? "")/\(src.path)") {
-                    Button("Rescan folder") {
+                    Button("Scan folder") {
                         let course = model.selectedCourseId
                         Task {
                             do {

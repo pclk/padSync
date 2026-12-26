@@ -58,8 +58,14 @@ enum LibraryGridMetrics {
     /// Height over width of a card's preview: 4:3, the shape of a lecture slide, so it shows whole.
     static let thumbnailShape: CGFloat = 0.75
 
-    static func thumbnail(_ width: CGFloat) -> CGFloat {
-        min(330, (width * thumbnailShape).rounded())
+    /// A card's title and the line under it, below its preview.
+    static let caption: CGFloat = 59
+
+    /// The height of a card's preview. `top` is where the first row of them starts on the page, `window` how much of
+    /// the page shows: a short window trims the previews until that row's titles show too. A row that courses or
+    /// folders push further down is one you scroll to, so it isn't trimmed for that.
+    static func thumbnail(_ width: CGFloat, top: CGFloat = 0, window: CGFloat = .infinity) -> CGFloat {
+        min(330, (width * thumbnailShape).rounded(), max(120, (window - min(top, 210) - caption).rounded(.down)))
     }
 
     static func daysRemaining(deletedAt: Int64, now: Int64) -> Int {

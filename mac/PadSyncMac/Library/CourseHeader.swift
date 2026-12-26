@@ -102,12 +102,13 @@ struct CourseNavigation: View {
     var body: some View {
         // Only when an edit to pages you already have waits for you. Sources leads with it.
         let reviews = app.sources.reviewCounts[course] ?? 0
+        let live = app.sources.liveRun(courseId: course)
         HStack(spacing: 10) {
             PadSegmented(selection: Binding(get: { Self.tab(of: selection) }, set: choose), items: [
                 .init(value: "Overview", label: "Overview", icon: "square.grid.2x2", help: "Course notebooks and folders"),
                 .init(value: "Pipeline", label: reviews > 0 ? "Sources (\(reviews))" : "Sources", icon: "doc.on.doc",
                       help: reviews > 0 ? "\(plural(reviews, "proposed change")) to preview" : "Files and course updates"),
-                .init(value: "Activity", label: app.sources.liveRun(courseId: course) ? "Live activity" : "AI activity", icon: "waveform", help: "Processing history"),
+                .init(value: "Activity", label: "AI activity", icon: "waveform", help: live ? "Processing now" : "Processing history", live: live),
                 .init(value: "Study", label: "Study", icon: "book", help: "Practice, topics, print and offline")
             ])
             Spacer(minLength: 0)

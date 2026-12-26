@@ -19,8 +19,8 @@ const KEY = "ai.subagents";
 const range = (n: number) => Array.from({ length: n }, (_, i) => i + 1);
 
 /**
- * Settings → Models → Sub-agents: which models the chat model may consult, at what effort, and how
- * many at once (docs/developer/09-chat-and-voice.md). The Mac enforces it whatever the chat model asks for.
+ * Settings → AI models → Other models consulted: which models the chat model may consult, at what effort, and
+ * how many at once (docs/developer/09-chat-and-voice.md). The Mac enforces it whatever the chat model asks for.
  */
 export function SubagentSettings({ accounts, real, disabled }: { accounts: CatalogAccount[]; real: boolean; disabled: DisabledModels }) {
   const [pref, setPref] = useState<SubagentPref | null>(() => readStored<SubagentPref | null>(`padsync.${KEY}`, null));
@@ -50,7 +50,7 @@ export function SubagentSettings({ accounts, real, disabled }: { accounts: Catal
     api.putPref(KEY, next).catch((e: Error) => {
       setPref(before);
       writeStored(`padsync.${KEY}`, before);
-      setError(`Could not save the sub-agent setting: ${e.message}`);
+      setError(`Could not save which models may be consulted: ${e.message}`);
     });
   };
 
@@ -103,7 +103,7 @@ export function SubagentSettings({ accounts, real, disabled }: { accounts: Catal
         const blocked = !available || (needsAgents && (!enabled || !allowedCount));
         return <label key={key} className="flex items-center gap-3 border-t border-slate-100 px-3 py-2">
           <span className="min-w-0 flex-1"><span className="block text-sm font-medium text-slate-800">{label}</span>
-            <span className="block text-xs text-slate-500">{hint} {blocked && (available ? "Requires Sub-agents below." : "Unavailable on this bridge.")}</span>
+            <span className="block text-xs text-slate-500">{hint} {blocked && (available ? "Needs at least one other model allowed below." : "Unavailable on this bridge.")}</span>
           </span>
           <input type="checkbox" aria-label={label} className="switch shrink-0" disabled={blocked && !pref?.[key]} checked={!!pref?.[key]} onChange={e => save({ ...pref, [key]: e.target.checked })} />
         </label>;
@@ -112,7 +112,7 @@ export function SubagentSettings({ accounts, real, disabled }: { accounts: Catal
     <div className="mb-4 rounded-xl border border-slate-200" data-subagents>
       <div className="flex items-center gap-3 border-b border-slate-100 px-3 py-2">
         <span className="min-w-0 flex-1">
-          <span className="block text-xs font-semibold uppercase tracking-wide text-slate-500">Sub-agents</span>
+          <span className="block text-xs font-semibold uppercase tracking-wide text-slate-500">Other models consulted</span>
           <span className="block text-xs text-slate-500">
             The model you chat with can consult other models (a second opinion, a proof check) and decides with what they return.
           </span>
@@ -141,7 +141,7 @@ export function SubagentSettings({ accounts, real, disabled }: { accounts: Catal
             )}
           </div>
           {!real ? (
-            <p className="px-3 py-2 text-xs text-slate-500">Start the Mac bridge to choose which of your logins&rsquo; models can be sub-agents.</p>
+            <p className="px-3 py-2 text-xs text-slate-500">Start the Mac bridge to choose which of your logins&rsquo; models can be consulted.</p>
           ) : (
             <div className="divide-y divide-slate-100">
               {accounts.map((a) =>
@@ -156,7 +156,7 @@ export function SubagentSettings({ accounts, real, disabled }: { accounts: Catal
                           <input
                             type="checkbox"
                             className="switch shrink-0"
-                            aria-label={`${a.label} ${m.label} as a sub-agent`}
+                            aria-label={`Consult ${a.label} ${m.label}`}
                             checked={!!r}
                             onChange={(e) => setModel(a.id, m.id, e.target.checked ? { min: efforts[0] ?? "low", max: efforts.at(-1) ?? "ultra" } : null)}
                           />

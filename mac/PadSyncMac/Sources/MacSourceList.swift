@@ -215,6 +215,7 @@ private struct SourceFileRow<Items: View>: View {
                             .lineLimit(narrow && note == nil ? 2 : 1)
                         if let note {
                             Text(note).font(Pad.xs).foregroundStyle(file.status == "failed" ? Pad.rose700 : Pad.textMuted).help(note)
+                                .lineLimit(2)
                         }
                     }.layoutPriority(1)
                     Spacer(minLength: 0)

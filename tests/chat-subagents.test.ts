@@ -36,8 +36,8 @@ describe("sub-agent cards", () => {
 describe("sub-agent setting", () => {
   it("allows personal logins' models by default, leaving work logins off", () => {
     const html = renderToStaticMarkup(createElement(SubagentSettings, { accounts, real: true, disabled: {} }));
-    expect(html).toMatch(/aria-label="Codex GPT-6.2 as a sub-agent" checked=""/);
-    expect(html).not.toMatch(/aria-label="Claude \(work\) Opus as a sub-agent" checked=""/);
+    expect(html).toMatch(/aria-label="Consult Codex GPT-6.2" checked=""/);
+    expect(html).not.toMatch(/aria-label="Consult Claude \(work\) Opus" checked=""/);
     expect(html).toContain("work login, off unless you turn it on");
   });
 });

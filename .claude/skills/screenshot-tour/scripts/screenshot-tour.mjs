@@ -62,8 +62,7 @@ try {
     await h.ipad.action("closeNotebook").catch(() => null);
     if (devices.includes("ipad-web")) {
       const d = await import(path.join(REPO, "scripts/two-device/devices.mjs"));
-      process.env.BASE = base;
-      const ip = await d.ipad();
+      const ip = await d.ipad({ base });
       cleanup.push(() => ip.close());
       ipadWebPage = ip.page;
     }
@@ -73,16 +72,15 @@ try {
     if (w.error) throw new Error(w.error);
     cleanup.push(() => w.stop());
     base = w.base;
-    process.env.BASE = base;
     const d = await import(path.join(REPO, "scripts/two-device/devices.mjs"));
     const { pdf } = await import(path.join(REPO, "scripts/two-device/pdf-fixture.mjs"));
     if (devices.includes("mac")) {
-      const m = await d.mac();
+      const m = await d.mac({ base });
       cleanup.push(() => m.close());
       macPage = m.page;
     }
     if (devices.includes("ipad-web")) {
-      const ip = await d.ipad();
+      const ip = await d.ipad({ base });
       cleanup.push(() => ip.close());
       ipadWebPage = ip.page;
     }
@@ -90,7 +88,7 @@ try {
     if (seedPage && screens.includes("notebook")) {
       const file = path.join(out, "seed.pdf");
       writeFileSync(file, pdf("padSync screenshot tour"));
-      notebook = await d.importFile(seedPage, file).catch(() => null);
+      notebook = await d.importFile(seedPage, file, base).catch(() => null);
     }
   }
 

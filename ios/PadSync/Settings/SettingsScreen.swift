@@ -48,7 +48,7 @@ struct SettingsScreen: View {
                 Label {
                     VStack(alignment: .leading, spacing: 5) {
                         Text("On your Mac").font(.headline)
-                        Text("Manage AI models, sub-agents, bridge tokens, sync timing and Canvas in padSync Settings on your Mac.")
+                        Text("Manage AI models, the other models they consult, bridge tokens, sync timing and Canvas in padSync Settings on your Mac.")
                             .font(.callout).foregroundStyle(Color.quiet)
                             .fixedSize(horizontal: false, vertical: true)
                     }

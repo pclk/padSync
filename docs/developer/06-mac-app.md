@@ -210,6 +210,7 @@ device's work. See `mac/PadSyncMacTests/NotebookEditingTests.swift`.
   Blank notebooks use a title cover until content arrives. A cover you choose stays in place.
   Other cards show the top of the first page. If no device has laid out a printed page yet, the Mac does it for
   the card (`MacThumbnails`), and a preview still missing its page is never kept as finished.
+  In a short window the cards show less of the page, so their titles stay in view (`LibraryLayout`).
 - **Selecting** follows Finder in Gallery, List and Preview: a click selects, a double-click or
   Return opens, ⌘-click adds or removes one and ⇧-click takes a range. An item's ⋯ and a right-click show
   the same menu. It acts on the whole selection when the item is part of it. The selection's actions, Undo and a

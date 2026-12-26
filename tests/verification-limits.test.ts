@@ -10,6 +10,7 @@ import { describe, expect, it } from "vitest";
 import { supersedes, survivesMerge } from "../.claude/skills/verify/scripts/history.mjs";
 import { RULES } from "../.claude/skills/verify/scripts/verify.mjs";
 import { buildFolder, limitsFrom, shortOf } from "../scripts/host-lock.mjs";
+import { baseDevice } from "../scripts/two-device/sim-pool.mjs";
 
 const root = join(import.meta.dirname, "..");
 const verify = join(root, ".claude/skills/verify/scripts/verify.mjs");
@@ -23,6 +24,18 @@ it("combines repeated list flags with comma lists and inline values", () => {
     "--skip", "unit", "--skip=lint");
   expect(result.skipped.map((x: { check: string }) => x.check)).toEqual(["unit", "lint"]);
   expect(result.plan.map((x: { check: string }) => x.check)).toEqual(["typecheck"]);
+});
+
+it("copies the phone the checks are written for, not whichever has the newest runtime to itself", () => {
+  const device = (name: string) => ({ name, udid: name, deviceTypeIdentifier: name });
+  const shared = [device("iPad Pro 13-inch (M5)"), device("iPhone Air"), device("iPhone 18 Pro"), device("iPhone 18 Pro Max")];
+  const installed = { "iOS-27-1": [device("iPhone 18 Pro")], "iOS-27-2": shared, "iOS-27-2-iPhone19-4": [device("iPhone Duo")] };
+  expect(baseDevice(installed, "iPhone")).toEqual({ runtime: "iOS-27-2", name: "iPhone 18 Pro", type: "iPhone 18 Pro" });
+  expect(baseDevice(installed, "iPad")).toMatchObject({ runtime: "iOS-27-2", name: "iPad Pro 13-inch (M5)" });
+  // A later Xcode without it: another Pro, then any phone at all.
+  expect(baseDevice({ ...installed, "iOS-27-1": [], "iOS-27-2": [device("iPhone 19 Pro")] }, "iPhone")).toMatchObject({ name: "iPhone 19 Pro" });
+  expect(baseDevice({ "iOS-27-2-iPhone19-4": [device("iPhone Duo")] }, "iPhone")).toMatchObject({ name: "iPhone Duo" });
+  expect(baseDevice({ "watchOS-13-0": [device("iPhone 18 Pro")] }, "iPhone")).toBeUndefined();
 });
 
 describe.runIf(process.platform === "darwin")("Mac verification limits", () => {

@@ -41,7 +41,8 @@ final class MacSourcesModel {
             status == "processed" && sourceClass != "admin" && raw.data["processed"]?["units"]?.int == 0
         }
         var readingIssue: String? {
-            if noMatches { return "No passages found last time. Reprocess with the current topics." }
+            // The badge beside it says that nothing matched.
+            if noMatches { return "Reprocess with the current topics" }
             return state == "failed" ? raw.data["error"]?.string : nil
         }
 

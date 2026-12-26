@@ -606,6 +606,8 @@ final class LibraryDocumentView: NSView, NSDraggingSource {
     }
 
     private var headerHeight: CGFloat = 0
+    /// The gallery's previews: where their first row starts, their width, and the height the window left them.
+    private var previews: (top: CGFloat, width: CGFloat, height: CGFloat)?
     private var shelfHeight: CGFloat = 0
     private var contentX: CGFloat = 32
     private var contentW: CGFloat = 1088
@@ -729,10 +731,18 @@ final class LibraryDocumentView: NSView, NSDraggingSource {
         hover(at: active ? nil : pointer(), animated: !active)
     }
 
+    /// The height from the gallery's top to the foot of the window. The selection bar covers some of it, and the cards
+    /// keep their size while that comes and goes.
+    private var windowRoom: CGFloat {
+        guard let scroll = enclosingScrollView else { return .infinity }
+        return scroll.window == nil ? scroll.bounds.height : scroll.convert(scroll.bounds, to: nil).maxY
+    }
+
     func handleContainerWidth(_ width: CGFloat, visibleRect: CGRect) {
         guard width > 0 else { return }
-        // Taller at the same width: the layout holds, but more rows show.
-        guard abs(width - containerWidth) > 0.5 else { syncVisibleViews(visibleRect: visibleRect); return }
+        // Taller at the same width: the layout holds, but more rows show. In a short window the previews change too.
+        let trimmed = previews.map { LibraryGridMetrics.thumbnail($0.width, top: $0.top, window: windowRoom) != $0.height } ?? false
+        guard abs(width - containerWidth) > 0.5 || trimmed else { syncVisibleViews(visibleRect: visibleRect); return }
         containerWidth = width
         recomputeLayout(visibleRect: visibleRect)
     }
@@ -772,6 +782,7 @@ final class LibraryDocumentView: NSView, NSDraggingSource {
         coursesLayout = nil
         foldersLayout = nil
         notebookLayouts = []
+        previews = nil
         showCountsRow = false
         listTotalRows = 0
         listRowTops = []
@@ -855,8 +866,9 @@ final class LibraryDocumentView: NSView, NSDraggingSource {
                     let topPad: CGFloat = first == 0 && snap.courses.isEmpty && snap.plainFolders.isEmpty ? 20 : 32
                     let hY = cursorY + topPad
                     let gY = hY + headingH + 12
-                    let thumbH = LibraryGridMetrics.thumbnail(itemW)
-                    let itemH = thumbH + 1 + 58
+                    let thumbH = previews?.height ?? LibraryGridMetrics.thumbnail(itemW, top: gY, window: windowRoom)
+                    if previews == nil { previews = (gY, itemW, thumbH) }
+                    let itemH = thumbH + LibraryGridMetrics.caption
                     let layout = GridSectionLayout(
                         key: group.key, label: group.label, count: group.count,
                         headingY: hY, gridOriginY: gY, cols: cols,
@@ -1763,7 +1775,7 @@ private final class NotebookCardLayer: CALayer, LibraryItemView {
         lastLayoutSize = size
         let localBounds = CGRect(origin: .zero, size: size)
 
-        let thumbH = LibraryGridMetrics.thumbnail(w)
+        let thumbH = max(0, h - LibraryGridMetrics.caption)
         cardLayer.frame = localBounds
         borderLayer.frame = localBounds
         ringLayer.frame = localBounds.insetBy(dx: -2, dy: -2)
