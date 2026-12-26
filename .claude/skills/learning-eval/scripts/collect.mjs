@@ -2,6 +2,7 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync } from "node:fs";
 import { randomInt } from "node:crypto";
 import { join } from "node:path";
 import { compareMetrics } from "../../../../bridge/report.ts";
+import { planTrial } from "./trial.mjs";
 import { cases, sample, hash } from "./samples.mjs";
 import { command, read } from "../../quality-report/scripts/collect.mjs";
 import { save, home } from "../../quality-report/scripts/history.mjs";
@@ -104,7 +105,10 @@ export function grade(run, grades) {
 export async function collect(run, history) {
   const epoch = Math.floor(Date.parse(run.day + "T00:00:00Z") / 86400000);
   const s = sample(cases[epoch % cases.length]);
-  const [trial, ...flags] = trials[Math.floor(epoch / cases.length) % trials.length];
+  const [requested] = trials[Math.floor(epoch / cases.length) % trials.length];
+  const plan = await planTrial(s, requested, history, trials);
+  save(join(run.dir, "trial.json"), plan);
+  const [trial, ...flags] = trials.find(([name]) => name === plan.trial);
   const dir = run.dir,
     root = join(dir, "input"),
     folder = join(root, s.course);
@@ -184,6 +188,7 @@ export async function collect(run, history) {
   const last = history.find((p) => p.evidence.course === s.course && p.evidence.digest === s.digest);
   save(join(dir, "experiment.json"), { baseline, candidate, trial, usage, worse, lines, digest: s.digest });
   return {
+    plan,
     course: s.course,
     digest: s.digest,
     trial,
