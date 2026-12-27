@@ -49,6 +49,7 @@ const web = ["library", "notebook", "cards", "settings", "sources", "doc", "penc
 const tours = { "ipad-sim": native, "iphone-sim": native, mac: web, "ipad-web": web };
 const mac = [
   "library",
+  "library-short",
   "notebook-1280",
   "notebook-760",
   "notebook-940",

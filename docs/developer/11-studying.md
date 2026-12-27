@@ -171,7 +171,7 @@ nothing is saved until **Apply**.
 Cards the AI makes from a week's pages wait in an **[[approval queue|approval-queue]]** before they're scheduled
 (`src/lib/concept-cards.ts`, `ApprovalQueue.tsx`):
 
-- **Make concept cards** (on a concept's section in the Study strip): the job reads the concept's
+- **Make concept cards** (above the browser's chat, on a concept's section): the job reads the concept's
   section of the Lesson, your study record, the conversations about it, and the handwriting on its
   pages as pictures, and writes 4 to 10 cards: one question per card, a *why* note (what it tests,
   why it matters, the common mistake, what it connects to), the source quote it rests on, maths in

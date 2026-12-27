@@ -1,3 +1,5 @@
+import { flatLength } from "./code-fences.ts";
+
 // Give long sources local addresses. The model can select a whole passage without
 // retyping it. Addresses come from the source buffer, never by parsing its text.
 export interface Span {
@@ -101,10 +103,10 @@ export function resolveSpan(ref: unknown, spans: Span[], max: number) {
       text += " ";
     }
     text += s.text.slice(i === a - 1 ? start : 0, i === b - 1 ? end : undefined);
-    if (text.length > max + 128) return;
+    if (flatLength(text) > max + 128) return;
   }
   const quote = text.trim();
-  if (quote && quote.length <= max) return { quote, page: spans[a - 1].page };
+  if (quote && flatLength(quote) <= max) return { quote, page: spans[a - 1].page };
 }
 
 // The checked output and cache contract are unchanged. Small inputs can keep

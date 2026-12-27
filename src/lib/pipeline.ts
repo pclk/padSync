@@ -128,7 +128,7 @@ const QUESTIONS: Record<PipelineStep, string> = {
   assign: "Assign source weeks",
   plan: "Plan source reading",
   process: "Process new and changed sources",
-  pages: "Render pages again",
+  pages: "Update page layout",
 };
 
 export function pipelineJobBody(course: FolderEntity, sources: SourceEntity[], step: PipelineStep, extra: Parameters<typeof pipelineRequest>[3] = {}, options: Record<string, unknown> = {}, model = taskModel("pipeline")) {

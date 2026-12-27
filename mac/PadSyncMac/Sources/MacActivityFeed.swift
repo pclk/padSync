@@ -71,9 +71,8 @@ struct MacActivityFeed: View {
                 PadMenu {
                     Button("Latest run") { run = ""; resume() }
                     ForEach(data.rows("jobs"), id: \.rowID) { job in
-                        Button("\(job.str("time").prefix(16)) · \(job.str("status")) · \(job.str("title"))") {
-                            run = job.rowID; resume()
-                        }
+                        Button(MacRunWords.title(job)) { run = job.rowID; resume() }
+                            .help(MacRunWords.exact(job) ?? "")
                     }
                 } label: { Image(systemName: "clock.arrow.circlepath") }
                     .buttonStyle(.padIcon(size: 32, active: !run.isEmpty))
@@ -111,7 +110,7 @@ struct MacActivityFeed: View {
                     }
                     Spacer()
                     if following && run.isEmpty && step.isEmpty {
-                        Text(live ? "●  Following live" : data.str("status").capitalized).foregroundStyle(Pad.emerald700)
+                        Text(live ? "●  Following live" : MacRunWords.status(data.str("status"))).foregroundStyle(Pad.emerald700)
                     } else {
                         Button { run = ""; resume(); proxy.scrollTo("top", anchor: .top) } label: {
                             Label("Jump to live", systemImage: "arrow.up.to.line")
@@ -156,7 +155,7 @@ struct MacActivityFeed: View {
                     .overlay(Circle().strokeBorder(Pad.border))
                 VStack(alignment: .leading, spacing: 6) {
                     Text(event.str("title").isEmpty ? event.rowID : event.str("title")).font(Pad.smMedium).lineLimit(2)
-                    Text(subtitle.isEmpty ? state.capitalized : subtitle).font(Pad.xs).lineLimit(1).foregroundStyle(Pad.textMuted)
+                    Text(subtitle.isEmpty ? MacRunWords.status(state) : subtitle).font(Pad.xs).lineLimit(1).foregroundStyle(Pad.textMuted)
                 }.frame(maxWidth: .infinity, alignment: .leading)
                 Image(systemName: state == "done" && !selected ? "checkmark" : "chevron.right").font(Pad.xs)
             }.padding(.horizontal, 10).frame(minHeight: 70)

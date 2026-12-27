@@ -258,7 +258,7 @@ export default function PencilLab() {
           {GESTURE_KINDS.filter((k) => k !== "squeeze").map((k) => <option key={k} value={k}>{k}</option>)}
         </select>
         <input className="input min-w-48 flex-1 rounded border border-slate-300 px-2 py-1" placeholder="Capture device (iPad model + Pencil)" value={device} onChange={(e) => setDevice(e.target.value)} disabled={recordingNow || !gesture} />
-        <input className="input min-w-40 rounded border border-slate-300 px-2 py-1" placeholder="Signed off by (name, date)" value={signedOff} onChange={(e) => setSignedOff(e.target.value)} disabled={recordingNow || !gesture} />
+        <input className="input min-w-40 rounded border border-slate-300 px-2 py-1" placeholder="Sign-off: name, date" value={signedOff} onChange={(e) => setSignedOff(e.target.value)} disabled={recordingNow || !gesture} />
         {seededGesture(gesture) && (
           <div className="segmented" role="group" aria-label="Tool for this gesture">
             {(["pen", "eraser"] as const).map((k) => (

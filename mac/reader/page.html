@@ -3,13 +3,15 @@
 <link rel="stylesheet" href="renderer.css">
 <style>
 * { box-sizing: border-box; }
-body { margin:0; font:16px system-ui; --prose-fg:#111827; --prose-muted:#475569; --prose-rule:#cbd5e1; --prose-code-bg:#f1f5f9; --color-brand-700:#1d4ed8 }
+body, .html-page { --prose-fg:#111827; --prose-muted:#475569; --prose-rule:#cbd5e1; --prose-code-bg:#f1f5f9; --color-brand-700:#1d4ed8 }
+body { margin:0; font:16px system-ui }
 [data-source] { cursor:pointer; text-decoration: underline dotted; }
-.html-page { margin:auto }
+/* A study page is white paper in both appearances, so its text stays dark. Only its surround follows the app. */
+.html-page { margin:auto; color-scheme:light }
 :root { color-scheme: light dark }
 @media (prefers-color-scheme: dark) {
+  :root, body { background:#1e2029 }
   body {
-    background:#1e2029;
     color:#edf0f4;
     --prose-fg:#edf0f4;
     --prose-muted:#a5afbe;
@@ -17,6 +19,5 @@ body { margin:0; font:16px system-ui; --prose-fg:#111827; --prose-muted:#475569;
     --prose-code-bg:#15161c;
     --color-brand-700:#b2bcff
   }
-  [data-source] { text-decoration-color:#b2bcff }
 }
 </style><body></body>

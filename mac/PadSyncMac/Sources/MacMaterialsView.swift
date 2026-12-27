@@ -538,7 +538,7 @@ struct MacMaterialsView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text(job.runningLabel).font(Pad.smMedium)
-                Text(job.activity["status"]?.string ?? (job.status == "away" ? "Waiting for the Mac bridge" : job.status.capitalized))
+                Text(job.activity["status"]?.string ?? (job.status == "away" ? "Waiting for your Mac" : job.status.capitalized))
                     .foregroundStyle(job.activity.yes("blocked") ? Color.orange : Color.secondary)
                 Spacer()
                 Button("Cancel job") { send("cancel", ["jobId": job.id]) }.disabled(submitting)

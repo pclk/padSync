@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, mkdirSync, readdirSync } from "node:fs";
+import { cpSync, copyFileSync, existsSync, mkdirSync, readdirSync } from "node:fs";
 import { randomInt } from "node:crypto";
 import { join } from "node:path";
 import { compareMetrics } from "../../../../bridge/report.ts";
@@ -11,7 +11,7 @@ const trials = [
   [
     "worked-example",
     "--writerHint",
-    "After the reasoning, include one short worked example where the supplied evidence supports it. Retain all source links.",
+    "Work one short example using actual classes, values or cases from the cited source. Derive the result from the givens, never assume the conclusion. Show a contrasting failing case when supported. Omit the example if unsupported. Retain all source links.",
   ],
   [
     "practice",
@@ -95,7 +95,7 @@ export function grade(run, grades) {
   const path = join(home(), "calibration.json");
   const c = calibration(grades.model, existsSync(path) ? read(path) : []);
   const data = read(join(run.dir, "experiment.json"));
-  const result = rubric(grades, data.baseline, data.usage, c.trusted);
+  const result = rubric(grades, data.baseline, data.scoringUsage ?? data.usage, c.trusted);
   if (data.worse.length && !result.rows[data.candidate].disqualified) {
     result.verdict = "structural regressions · review required";
     result.summary += " · " + result.verdict;
@@ -111,10 +111,17 @@ const cachedPart = (cached) => (cached === null ? "" : ", " + n(cached) + " of t
  * nothing left, since saved writing needs no model. A Lesson that a limit cut short is never compared.
  * Interactive activities are off: each costs two calls with file tools, and only one arm might ask.
  * `used` and usage.json fill in after each step, so a failed arm's use is kept too. */
-export async function runArm({ dir, key, root, course, flags = [], used, check = () => {} }) {
+export async function runArm({ dir, key, root, course, flags = /** @type {string[]} */ ([]), used, check = () => {}, shareSelection = false }) {
   const out = join(dir, key);
   const sum = (used[key] = { calls: 0, tokens: 0, input: 0, cached: 0, output: 0, steps: {} });
-  for (const step of ["process", "pages"]) {
+  // Freeze the source units before either writer starts. Each gets a clean
+  // compose and verdict cache. B reserves the same allowance for selection
+  // as A even though the provider only charges once.
+  const reuse = shareSelection && key === "B";
+  const shared = reuse ? used.A.steps.process : null;
+  const reservedCalls = shared?.calls ?? 0;
+  const reservedTokens = shared ? shared.input + shared.output : 0;
+  for (const step of reuse ? ["pages"] : ["process", "pages"]) {
     check();
     const failed = await command(dir, key + "-" + step, [
       "node",
@@ -131,11 +138,11 @@ export async function runArm({ dir, key, root, course, flags = [], used, check =
       "medium",
       "--noActivities",
       "--maxCalls",
-      String(Math.max(0, limits.calls - sum.calls)),
+      String(Math.max(0, limits.calls - reservedCalls - sum.calls)),
       "--maxTokens",
-      String(Math.max(0, limits.tokens - sum.tokens)),
+      String(Math.max(0, limits.tokens - reservedTokens - sum.tokens)),
       ...(step === "pages" ? ["--weeks", "1"] : []),
-      ...flags,
+      ...(shareSelection && step === "process" ? ["--selectOnly"] : flags),
     ]).then(
       () => null,
       (error) => error,
@@ -169,6 +176,18 @@ export async function runArm({ dir, key, root, course, flags = [], used, check =
       r.deferredWeeks.length
     )
       throw Error("Incomplete " + step + " or unmeasured usage");
+    if (shareSelection && step === "process") {
+      if (!r.processed?.length || u.phases?.write?.calls) throw Error("Expected selection without writing");
+      const next = join(dir, "B");
+      mkdirSync(next);
+      copyFileSync(join(out, "state.json"), join(next, "state.json"));
+      for (const part of ["units", "figures", "text", "page-units"]) {
+        const from = join(out, "cache", part);
+        if (existsSync(from)) cpSync(from, join(next, "cache", part), { recursive: true });
+      }
+    }
+    if (shareSelection && step === "pages" && (!u.phases?.write?.calls || u.phases?.breakdown?.calls))
+      throw Error("Writing comparison needs fresh writing on the frozen selection");
     if (step === "pages" && (!r.pages.length || !r.report?.weeks?.length)) throw Error("No generated lesson");
   }
   const m = read(join(out, "metrics.json"));
@@ -184,6 +203,7 @@ export async function collect(run, history) {
   const plan = await planTrial(s, requested, history, trials);
   save(join(run.dir, "trial.json"), plan);
   const [trial, ...flags] = trials.find(([name]) => name === plan.trial);
+  const shareSelection = flags[0] === "--writerHint";
   const dir = run.dir,
     root = join(dir, "input"),
     folder = join(root, s.course);
@@ -206,14 +226,17 @@ export async function collect(run, history) {
   save(join(blind, "targets.json"), state.concepts);
   for (const key of ["A", "B"]) {
     const out = join(dir, key);
-    mkdirSync(out);
-    save(join(out, "state.json"), state);
+    if (!shareSelection || key === "A") {
+      mkdirSync(out);
+      save(join(out, "state.json"), state);
+    }
     results[key] = await runArm({
       dir,
       key,
       root,
       course: s.course,
       flags: key === candidate ? flags : [],
+      shareSelection,
       used,
       check: () => {
         if (hash(input) !== s.digest || readdirSync(folder).length !== 1) throw Error("Changed sample input");
@@ -229,14 +252,17 @@ export async function collect(run, history) {
   if (issues.length) throw Error(issues.join(" "));
   const last = history.find((p) => p.evidence.course === s.course && p.evidence.digest === s.digest);
   const usage = { A: used.A.tokens, B: used.B.tokens };
+  const sharedTokens = shareSelection ? used.A.steps.process.input + used.A.steps.process.output : 0;
+  const scoringUsage = { A: usage.A, B: usage.B + sharedTokens };
   const cached = used.A.cached === null || used.B.cached === null ? null : used.A.cached + used.B.cached;
-  save(join(dir, "experiment.json"), { baseline, candidate, trial, usage, used, worse, lines, digest: s.digest });
+  save(join(dir, "experiment.json"), { baseline, candidate, trial, usage, scoringUsage, sharedTokens, used, worse, lines, digest: s.digest });
   return {
     plan,
     course: s.course,
     digest: s.digest,
     trial,
     usage,
+    sharedTokens,
     used,
     previous: last?.day,
     summary: `${s.course} · ${trial} · ${worse.length} structural regressions · ${n(usage.A + usage.B)} measured writer pipeline tokens${cachedPart(cached)}`,

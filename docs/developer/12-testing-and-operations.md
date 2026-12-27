@@ -162,7 +162,8 @@ can go at once, but each one after the first waits until the Mac has the CPU,
 memory and disk for it. `~/.padsync/limits.json` changes the limits for all
 worktrees. See `scripts/two-device/README.md`.
 The simulator profiler and native screenshot and ink tools use the same test
-iPad. Screenshot tours switch to a managed phone after finishing the iPad shots.
+iPad. Screenshot tours switch to a managed phone after finishing the iPad shots, once the
+iPad's ink has reached the Worker.
 Within a run the harness reinstalls the app for each
 scenario and keeps the simulator warm. The runner shuts down its iPad at the end
 and reuses the same device on the next run.

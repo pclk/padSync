@@ -26,6 +26,15 @@ export const PHASE_LABELS: Record<RunPhase, string> = {
   judge: "Judging quality",
 };
 
+/** A step's state in the vocabulary's words (L-038, L-269). The Mac app's are in MacRunWords. */
+export const STATUS_LABELS: Record<Subtask["status"], string> = {
+  queued: "Waiting",
+  running: "Running",
+  done: "Finished",
+  error: "Failed",
+  cancelled: "Stopped",
+};
+
 /** The most of each stored per step; the Mac keeps the end of what streams, the start of what it wrote. */
 export const MAX_STEP_THINKING = 12_000;
 export const MAX_STEP_OUTPUT = 12_000;

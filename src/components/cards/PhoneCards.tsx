@@ -205,7 +205,7 @@ function PhoneReview(p: PhoneCardsProps & { goal: Goal; waiting: number; setUndo
   const endSession = () => setSession(fresh());
 
   if (!p.cards.length)
-    return <Message title="No cards yet">Make cards from a notebook&rsquo;s Study strip or the chat on the Mac. They show up here to review.</Message>;
+    return <Message title="No cards yet">Ask the chat to make cards from a notebook.</Message>;
   if (session.summary || !item)
     return (
       <>

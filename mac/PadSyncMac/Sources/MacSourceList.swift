@@ -172,6 +172,7 @@ private struct SourceMark: Hashable { let place: MacSourceGroup.Place }
 /// The columns of the Overview's list rows (`ListRowNSView`).
 private enum SourceRowMetrics {
     static let tick: CGFloat = 48
+    /// The least a row takes. In a narrow list a long name with a note under it needs more.
     static let height: CGFloat = 60
     /// A slide fills its width, a sheet of paper its height.
     static let page = CGSize(width: 48, height: 40)
@@ -208,27 +209,26 @@ private struct SourceFileRow<Items: View>: View {
                 }
             }.frame(width: SourceRowMetrics.tick)
             Button(action: open) {
-                HStack(spacing: 14) {
+                HStack(spacing: narrow ? 8 : 14) {
                     SourcePagePreview(version: file.id + file.fingerprint, icon: file.icon, url: url)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(file.name).font(Pad.font(14, .medium)).foregroundStyle(Pad.text).truncationMode(.middle)
-                            .lineLimit(narrow && note == nil ? 2 : 1)
+                            .lineLimit(narrow ? 2 : 1)
                         if let note {
                             Text(note).font(Pad.xs).foregroundStyle(file.status == "failed" ? Pad.rose700 : Pad.textMuted).help(note)
+                                .lineLimit(2)
                         }
-                    }.layoutPriority(1)
-                    Spacer(minLength: 0)
+                    }.frame(maxWidth: .infinity, alignment: .leading)
                     if let state { PadChip(text: state.label, capsule: false, color: state.color, fill: state.fill).fixedSize() }
                     if starting { ProgressView() }
                     if !narrow {
                         Text(ByteCountFormatter.string(fromByteCount: file.sizeBytes, countStyle: .file))
                             .font(Pad.sm).monospacedDigit().foregroundStyle(Pad.slate500).fixedSize().frame(minWidth: 62, alignment: .trailing)
                     }
-                }.lineLimit(1).frame(maxHeight: .infinity).contentShape(Rectangle())
+                }.lineLimit(1).padding(.vertical, 5).frame(minHeight: SourceRowMetrics.height).contentShape(Rectangle())
             }.buttonStyle(.plain).help(file.path).accessibilityLabel(file.name + ", " + file.statusLabel)
             MoreMenu(items: menu).padding(.horizontal, 8)
         }
-        .frame(height: SourceRowMetrics.height)
         .background(ticked ? Pad.brand50 : hovering ? Pad.slate50 : .clear)
         .onHover { hovering = $0 }
         .padContextMenu(items: menu)

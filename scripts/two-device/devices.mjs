@@ -106,12 +106,13 @@ export async function devices({ phone = false, withPhone = false } = {}) {
   return { mac, ipad, ...(extra ? { phone: extra } : {}), close };
 }
 
-async function one(name) {
-  const { clients, close } = await group([name]);
+async function one(name, opts) {
+  const { clients, close } = await group([name], opts);
   return { ...clients[0], close };
 }
-export const mac = () => one("mac");
-export const ipad = () => one("ipad");
+/** `opts.base` is the Worker to sign in to. A script that starts its own passes it: BASE is read once, at import. */
+export const mac = (opts) => one("mac", opts);
+export const ipad = (opts) => one("ipad", opts);
 
 /** A notebook's rows of one kind on a page, read by the [notebookId+kind] index (the handle closed each time). */
 export const rows = (page, notebookId, kind) => page.evaluate(([nb, k]) => new Promise((ok, fail) => {

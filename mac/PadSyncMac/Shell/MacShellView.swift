@@ -93,7 +93,10 @@ struct MacShellView: View {
                             .accessibilityLabel("Show sidebar")
                             .help("Show sidebar")
                             .popover(isPresented: $showNavigation) { navigation.frame(width: 252, height: min(660, max(420, bounds.height - 48))) }
-                        Button(action: app.goBack) { Image(systemName: "chevron.left") }.help("Back (⌘[)").disabled(!app.canGoBack)
+                        // The Library and a course's tools have Back in their own bar, beside Forward.
+                        if !isLibraryGroup && !isSources {
+                            Button(action: app.goBack) { Image(systemName: "chevron.left") }.help("Back (⌘[)").disabled(!app.canGoBack)
+                        }
                         Button { app.paletteOpen = true } label: { Label("Go to…", systemImage: "magnifyingglass") }
                         Spacer()
                     }.buttonStyle(.plain).foregroundStyle(Pad.textBody).padding(.leading, 82)

@@ -18,6 +18,7 @@
 
 import { callPool, readSources } from "./source-queue.ts";
 import { addressedParts, resolveSpan, spanPrompt, type Span } from "./source-spans.ts";
+import { codeFencer, flatLength } from "./code-fences.ts";
 import { changedPassages, type ChangedPassage } from "./evidence.ts";
 import { slideResults, slideTitle } from "./parts.ts";
 import { lectureClips, mapPassages, nearbySources, topicLeaves, visualTopics, protectedSource, protectedText, type Inspect, type ReadPage } from "./source-library.ts";
@@ -42,7 +43,7 @@ import { createReadStream } from "node:fs";
 import { mkdir, mkdtemp, rm, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { clock, cutKey, overviewPage, referencePage, type PageSection, type PageUnit, type WeekExtras } from "./pages.ts";
+import { clock, cutKey, fromLecture, overviewPage, referencePage, type PageSection, type PageUnit, type WeekExtras } from "./pages.ts";
 import type { PageSemantic } from "./page-tree.ts";
 import { COURSE_RE, type SourceClass } from "./sources.ts";
 import { selfContainedGaps } from "./self-contained.ts";
@@ -309,6 +310,9 @@ export interface Unit {
   level?: UnitLevel;
   /** The quote is Markdown with LaTeX (from a transcribed page). */
   md?: boolean;
+  /** The quote and the solution with their program code in fences, for the pages (layOutCode). Only when there is some. */
+  layout?: string;
+  solutionLayout?: string;
 }
 
 export const UNIT_ROLES = ["definition", "intuition", "theorem", "proof", "worked-example", "application", "pitfall", "notation", "motivation", "summary", "other"] as const;
@@ -415,7 +419,7 @@ export function checkUnits(raw: unknown, pages: string[], conceptIds: Set<string
       dropped.push(`${label}: no quote`);
       continue;
     }
-    if (quote.length > MAX_QUOTE) {
+    if (!span && quote.length > MAX_QUOTE) {
       dropped.push(`${label}: quote over ${MAX_QUOTE} characters`);
       continue;
     }
@@ -526,6 +530,41 @@ function extendSolutions(problems: PlacedProblem[], pages: string[]) {
     const stop = m && m.index < rawEnd ? m.index : rawEnd;
     const text = raw.slice(full.at[from], stop).trim();
     if (text.length > p.unit.solution!.length) p.unit.solution = text;
+  }
+}
+
+/**
+ * The units' quotes and solutions as the file prints them, their program code in fences: a page joins a
+ * passage's lines into paragraphs, and code needs its own. `code` is which of each page's lines are code
+ * (bridge/extract.py). The quote itself stays the checked words.
+ */
+export function layOutCode(units: Unit[], pages: string[], code: [number, number][][]) {
+  if (!code.some((ranges) => ranges.length)) return;
+  const raw = pages.join("\n\n");
+  const full = normalizeWithMap(raw);
+  const pieces: [number, number][] = [];
+  /** Where each page starts in the normalized text. */
+  const starts: number[] = [];
+  let from = 0, at = 0;
+  for (const [i, page] of pages.entries()) {
+    while (at < full.at.length && full.at[at] < from) at++;
+    starts.push(at);
+    const lines = [from, ...[...page.matchAll(/\n/g)].map((m) => from + m.index + 1), from + page.length + 1];
+    for (const [first, last] of code[i] ?? []) pieces.push([lines[first], lines[last + 1] - 1]);
+    from += page.length + 2;
+  }
+  const passage = codeFencer(raw, pieces);
+  const find = (text: string, after: number) => {
+    const words = normalizeText(text);
+    const i = full.text.indexOf(words, after);
+    return i < 0 ? undefined : { at: i, layout: passage(full.at[i], full.at[i + words.length - 1] + 1) };
+  };
+  for (const u of units) {
+    if (!u.page || !u.quote || u.originalPage || u.kind === "figure") continue;
+    const quote = find(u.quote, starts[u.page - 1]);
+    if (quote?.layout) u.layout = quote.layout;
+    const solution = quote && u.solution ? find(u.solution, quote.at) : undefined;
+    if (solution?.layout) u.solutionLayout = solution.layout;
   }
 }
 
@@ -678,11 +717,13 @@ export const CHUNK_CHARS = 60_000;
 const PLAIN = /\.(txt|md|markdown|tex|csv|py|m|sh|bash|java|c|cc|cpp|h|hs|js|ts|r|rmd|sql|scala|go|rs|html?)$/i;
 
 /** One string per page (PDF), slide (PPTX) or file. */
-/** A file's text, page by page; for a PDF, how many figures each page has and which pages were OCR'd. */
+/** A file's text, page by page; for a PDF, how many figures each page has, which pages were OCR'd and which lines are program code. */
 export interface Extracted {
   pages: string[];
   figures?: number[];
   ocr?: number[];
+  /** Per page, the first and last line (from 0) of each piece of code. Absent from text read before they were looked for. */
+  code?: [number, number][][];
 }
 
 /** Runs bridge/extract.py with its pinned packages (pypdf for text, pdfium for figures, ocrmac for scans). */
@@ -1098,6 +1139,8 @@ export interface PipelineDeps {
   layouts?: (file: string, numbers: number[]) => Promise<Record<number, PageLayout>>;
   /** JPEGs named page-<n>.jpg for each selected page or crop. */
   pdfPages?: (file: string, numbers: number[], side?: number, crops?: Map<number, number>) => Promise<Record<string, Uint8Array>>;
+  /** Whole pages for the student to look at, named the same way. Unlike pdfPages, there whatever the model can read. */
+  slides?: (file: string, numbers: number[]) => Promise<Record<string, Uint8Array>>;
   agent: AgentTask;
   extract: (file: string) => Promise<string[] | Extracted>;
   /** Several PowerPoint and Word files at once (extractOfficeBatch); absent: each through `extract`. */
@@ -1204,24 +1247,34 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     if (now !== s.fingerprint) throw new Error("the file changed since the last Update sources; update again first");
     return file;
   };
-  type Text = { pages: string[]; times?: [number, number][]; words?: [number, number, string][]; figures?: number[]; ocr?: number[] };
+  type Text = { pages: string[]; times?: [number, number][]; words?: [number, number, string][]; figures?: number[]; ocr?: number[]; code?: Extracted["code"] };
   const cachedText = async (s: PipelineSource) => {
     const key = join("text", `${s.fingerprint}.json`);
     const cached = await readJson<Text>(join(work, key)) ?? (deps.cacheDir ? await readJson<Text>(join(workDir(folder), key)) : null);
     // Text read before cleanText existed is cleaned on the way out.
     return cached ? { ...cached, pages: cached.pages.map(cleanText) } : null;
   };
-  const textOf = async (s: PipelineSource, file: string): Promise<Text> => {
+  /** `rereading`: the file's passages are being picked afresh, so a PDF whose saved text has lost its code's spaces is extracted again. */
+  const textOf = async (s: PipelineSource, file: string, rereading = false): Promise<Text> => {
     const cached = await cachedText(s);
-    if (cached) return cached;
+    const pdf = /\.pdf$/i.test(file);
+    // A scan has no code to space, and reading it again is slow.
+    const outdated = rereading && pdf && !!cached && !cached.code && (cached.ocr?.length ?? 0) * 2 < cached.pages.length;
+    if (cached && !outdated) return cached;
     let text: Text;
     if (s.class === "video") {
       if (!deps.transcribe) throw new Error(`recordings need speech on this Mac (${deps.transcribeOff ?? "turned off"})`);
       const { segments, words } = await deps.transcribe(file);
       text = { pages: segments.map((x) => x[2]), times: segments.map((x) => [x[0], x[1]]), words: words?.length ? words : segments };
     } else {
-      const got = await deps.extract(file);
-      text = Array.isArray(got) ? { pages: got } : got;
+      try {
+        const got = await deps.extract(file);
+        text = { ...(pdf ? { code: [] } : {}), ...(Array.isArray(got) ? { pages: got } : got) };
+      } catch (e) {
+        aborted();
+        if (!cached) throw e;
+        return cached;
+      }
     }
     await writeJson(join(work, "text", `${s.fingerprint}.json`), text);
     return text;
@@ -1685,7 +1738,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
           const tree = JSON.stringify(topics.map(({ id, label, parent, week }) => ({ id, label, parent, week: week ?? conceptWeek(id, byId) })));
           const video = s.class === "video";
           if (video) status(`transcribing`);
-          const text = await (video ? videos(() => textOf(s, file)) : textOf(s, file));
+          const text = await (video ? videos(() => textOf(s, file)) : textOf(s, file, true));
           const range = rangeOf(s);
           const explicit = range ? pageNumbers(range, text.pages.length) : undefined;
           const accepts = (n:number) => !explicit || explicit.has(n);
@@ -1849,7 +1902,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
               const concepts=bookMap ? matches.get(n) : matches.get(n)?.filter(id=>leaves.has(id));
               const quote=pages[n-1].trim();
               if(direct.has(n) || !concepts || concepts.length!==1 || scanned.has(n) || reusablePages.has(n) ||
-                 figures?.[n-1] || protectedText(quote) || quote.length>2400)continue;
+                 figures?.[n-1] || protectedText(quote) || flatLength(quote)>MAX_QUOTE)continue;
               if(!needsPageImage(quote)) direct.set(n,[{id:unitId(quote),kind:"passage",quote,page:n,concepts}]);
             }
             if(direct.size)status("indexed "+direct.size+" pages locally");
@@ -2058,6 +2111,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
               delete unit.solution;
             }
           }
+          layOutCode(units, pages, pages.map((page, i) => (page === text.pages[i] && text.code?.[i]) || []));
           if (questions) {
             const position=(unit:Unit)=>normalizeText(pages[(unit.page??0)-1]??"").indexOf(normalizeText(unit.quote));
             units.sort((a,b)=>(a.page??0)-(b.page??0) || position(a)-position(b));
@@ -2456,6 +2510,36 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     }
     return out;
   };
+  /**
+   * The whole slide behind each of a lecture's unanswered exercises. Lecturers work them out by hand on the
+   * slide, and a quote has only its printed words. It's a picture for the student: no model reads it.
+   */
+  const slideless = new Set<string>();
+  const addSlides = async (exercises: PageUnit[]) => {
+    const wanted = new Map<PipelineSource, PageUnit[]>();
+    for (const u of exercises) {
+      const s = sourcesById.get(u.sourceId);
+      if (!s || !u.page || u.slide || u.image || u.solution || slideless.has(s.id) || !fromLecture(u) || !/\.pdf$/i.test(s.path)) continue;
+      wanted.set(s, [...(wanted.get(s) ?? []), u]);
+    }
+    for (const [s, units] of deps.slides ? wanted : []) {
+      const saved = (page: number) => join(work, "figures", `${s.fingerprint.slice(0, 16)}-m${page}.jpg`);
+      try {
+        const missing: number[] = [];
+        for (const page of new Set(units.map((u) => u.page!))) if (!(await stat(saved(page)).catch(() => null))) missing.push(page);
+        if (missing.length) {
+          const images = await deps.slides!(await fileOf(s), missing);
+          await mkdir(join(work, "figures"), { recursive: true });
+          for (const page of missing) await writeFile(saved(page), images[`page-${page}.jpg`]);
+        }
+        for (const u of units) u.slide = `data:image/jpeg;base64,${(await readFile(saved(u.page!))).toString("base64")}`;
+      } catch (e) {
+        aborted();
+        slideless.add(s.id);
+        result.warnings.push(`${s.name}: its exercises are shown without their original pages (${(e as Error).message})`);
+      }
+    }
+  };
   const primary = (id: string) => (byConcept.get(id) ?? []).filter((u) => u.concepts[0] === id);
   const change = req.revise ? "revise" : req.rewrite ? "rewrite" : undefined;
   if (change) result.change = change;
@@ -2669,6 +2753,8 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
       if (items.length) practice[c.id] = items;
     }
     const extras: WeekExtras = { buildsOn, ...(heading ? { heading } : {}), interleave, pastPapers, practice };
+    const exercises = [...concepts.flatMap((c) => primary(c.id)), ...Object.values(practice).flat().map((p) => p.unit), ...interleave].filter((u) => u.kind === "problem" || u.kind === "exercise");
+    if (!estimate) await addSlides(exercises);
     // What this week made and took out, and where to look for what its sources lack (bridge/report.ts).
     const near = (c: Concept) => {
       // Nearest first: what its own sources also need, what it's linked to, its parent, then what the week builds on.
@@ -2817,6 +2903,12 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     }
     let cost = pageCost(pages);
     let left = "";
+    if (!pictures && cost + reviewBytes > PAGE_BUDGET && exercises.some((u) => u.slide)) {
+      for (const u of exercises) delete u.slide;
+      pages = render(true, true);
+      cost = pageCost(pages);
+      left = "the original pages of its exercises";
+    }
     // An older padSync can't take pictures apart from the page. A week too big for one result keeps the
     // first drawings of each section there, then drops the Lesson's pictures, then the Overview's.
     for (const [r, o, drawings, note] of pictures ? [] : [[true, true, 4, "some of the Lesson's drawings"], [true, true, 2, "most of the Lesson's drawings"],

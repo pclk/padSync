@@ -2,6 +2,32 @@ import SwiftUI
 import PadModel
 import PDFKit
 
+/// What goes with the message, in the composer. A narrow column drops the icon first, then takes the short name.
+struct ContextChip: View {
+    let name: String
+    var short: String?
+    let icon: String
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            row(name, withIcon: true)
+            row(name, withIcon: false)
+            row(short ?? name, withIcon: false).fixedSize()
+        }
+        .font(Pad.font(12, .medium)).foregroundStyle(Pad.textBody)
+        .padding(.horizontal, 10).padding(.vertical, 7)
+        .background(Pad.slate100, in: Capsule())
+    }
+
+    private func row(_ name: String, withIcon: Bool) -> some View {
+        HStack(spacing: 5) {
+            if withIcon { Image(systemName: icon) }
+            Text(name).lineLimit(1)
+            Image(systemName: "chevron.down").font(Pad.font(9, .semibold))
+        }
+    }
+}
+
 struct NotebookContextPicker: View {
     @Bindable var book: MacNotebookModel
     @Bindable var chat: MacChatModel
@@ -25,18 +51,25 @@ struct NotebookContextPicker: View {
         }
     }
 
+    /// A scope's short name: in the picker's first row, and on the chip where the column has no room for the whole one.
+    private func short(_ scope: Scope) -> String {
+        switch scope {
+        case .activePage: "Page"
+        case .above: "+ Above"
+        case .below: "+ Below"
+        case .screen: book.iPadScreen == nil ? "Screen" : "iPad"
+        case .wholeNotebook: "Notebook"
+        default: scope.chip
+        }
+    }
+
     var body: some View {
         Button { open.toggle() } label: {
-            HStack(spacing: 5) {
-                Image(systemName: chat.contextScope == .screen ? "rectangle.inset.filled" : "doc.text")
-                Text(label).lineLimit(1)
-                Image(systemName: "chevron.down").font(Pad.font(9, .semibold))
-            }
-            .font(Pad.font(12, .medium)).foregroundStyle(Pad.textBody)
-            .padding(.horizontal, 10).padding(.vertical, 7)
-            .background(Pad.slate100, in: Capsule())
+            // "Page 3" and "2 picked" are as short as they get.
+            ContextChip(name: label, short: [.activePage, .picked].contains(chat.contextScope) ? nil : short(chat.contextScope),
+                        icon: chat.contextScope == .screen ? "rectangle.inset.filled" : "doc.text")
         }
-        .buttonStyle(.plain).fixedSize().help("Send with your message")
+        .buttonStyle(.plain).help("Send with your message · " + label).accessibilityLabel(label)
         .popover(isPresented: $open, arrowEdge: .top) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
@@ -47,9 +80,8 @@ struct NotebookContextPicker: View {
                     }
                     HStack(spacing: 3) {
                         ForEach([Scope.activePage, .above, .below, .screen]) { scope in
-                            let titles: [Scope: String] = [.activePage: "Page", .above: "+ Above", .below: "+ Below", .screen: book.iPadScreen == nil ? "Screen" : "iPad"]
                             Button { choose(scope) } label: {
-                                Text(titles[scope] ?? scope.chip).frame(maxWidth: .infinity).padding(.vertical, 6)
+                                Text(short(scope)).frame(maxWidth: .infinity).padding(.vertical, 6)
                                     .background(chat.contextScope == scope ? Pad.surface : .clear, in: Capsule())
                             }.buttonStyle(.plain)
                         }

@@ -70,6 +70,31 @@ final class LibrarySelectionBarTests: XCTestCase {
         XCTAssertEqual(app.route, .notebook(id: id, sectionId: nil))
     }
 
+    /// A short window trims the previews until the first row's titles show. The bar covers part of the gallery without
+    /// changing its cards, which would otherwise shrink under the pointer that just selected one.
+    func testAShortWindowShowsTitlesAndTheBarKeepsTheCardsSize() async throws {
+        let grid = try XCTUnwrap(all(LibraryDocumentView.self, in: window.contentView!).first)
+        func firstCard() throws -> CGRect {
+            try XCTUnwrap((0..<40).compactMap { grid.rect(of: "n\($0)", .card) }.min { ($0.minY, $0.minX) < ($1.minY, $1.minX) })
+        }
+        let whole = try firstCard()
+        window.setContentSize(NSSize(width: 1100, height: 400))
+        try await settle(300)
+        let trimmed = try firstCard()
+        XCTAssertLessThan(trimmed.height, whole.height)
+        XCTAssertTrue(grid.visibleRect.contains(trimmed), "the card and its title show without scrolling")
+        try shoot("library-short-window")
+
+        app.librarySelection = ["n0"]
+        try await settle(Int(NSEvent.doubleClickInterval * 1000) + 300)
+        XCTAssertFalse(gridIsUnder(bar), "the selection shows the bar")
+        XCTAssertEqual(try firstCard(), trimmed)
+
+        window.setContentSize(NSSize(width: 1100, height: 700))
+        try await settle(300)
+        XCTAssertEqual(try firstCard(), whole)
+    }
+
     // MARK: Helpers
 
     private func settle(_ ms: Int) async throws {

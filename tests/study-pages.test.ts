@@ -216,6 +216,15 @@ describe("the writing's Markdown", () => {
     expect(paragraphs(input)).toBe(expected);
   });
 
+  it("gives the writer a whole program, whatever its indents add to its length", () => {
+    const quote = Array.from({ length: 80 }, (_, i) => " ".repeat(12) + `call${i}(x);`).join("\n");
+    const source = (over: Partial<PageUnit>) => (evidenceFor(topic, [slide(1, { kind: "passage", visual: undefined, quote, ...over })], tree).json as { sources: { text: string }[] }).sources[0].text;
+    expect(quote.length).toBeGreaterThan(1600);
+    expect(source({ layout: "```\n" + quote + "\n```" })).toBe(quote);
+    // Text without code is cut where it always was, so a saved lesson isn't written again.
+    expect(source({})).toBe(quote.slice(0, 1600) + " …(cut)");
+  });
+
   it("leaves a slide to the sentence under a heading that stands by itself", () => {
     const { html } = referencePage(context(written([{ t: "say", ...said("### Negatives", "u8") }, { t: "say", ...said("Turn the arrow round.", "u8") }]), [slide(8)]));
     expect(html).toMatch(/<h4>Negatives<\/h4><\/div><\/div>\s*<div class="said">[\s\S]*Turn the arrow round\.<\/p>[\s\S]*<details class="src"/);
@@ -548,5 +557,46 @@ describe("a hint before each solution", () => {
   it("is optional, and how the student is assessed goes with every topic", () => {
     expect(composePrompt("concepts.json", "learning", false, false, true)).toContain("Optional hints");
     expect(JSON.stringify(evidenceFor(topic, [slide(2)], tree, undefined, undefined, "Finals on paper").json)).toContain("Finals on paper");
+  });
+});
+
+describe("partial rejection of unsupported prose", () => {
+  it("keeps a checked program while removing only a complete, independent sentence", async () => {
+    const { withoutSentence } = await import("../bridge/code-fences");
+    const code = "\x60\x60\x60java\nboolean contains(Point[] arr, Point pt) {\n  return true;\n}\n\x60\x60\x60";
+    const valid = "Search accepts a point as input.";
+    const bad = "The loop visits every element.";
+    expect(withoutSentence([valid,bad,code].join("\n\n"),bad)).toBe([valid,code].join("\n\n"));
+    for (const value of [bad+" This is always fast.",bad+" "+bad,"1. "+bad,"## "+bad,"> "+bad,"| "+bad+" |","Maybe "+bad,"\x60\x60\x60\n"+bad+"\n\x60\x60\x60"]) {
+      expect(withoutSentence(value+"\n\n"+valid,bad)).toBeUndefined();
+    }
+  });
+
+  it("checks a summary against just its cited passages, and records the rejected sentence", async () => {
+    const cacheDir = await mkdtemp(join(tmpdir(),"week-evidence-"));
+    try {
+      const quote = "A vector has magnitude and direction. Its magnitude is a nonnegative number.";
+      const passage = slide(1, {kind:"passage", quote, visual:undefined, image:undefined});
+      const good = "A vector has a direction.";
+      const bad = "Its length must be negative.";
+      let summary = "", reviewed = "";
+      const agent: AgentTask = async ({phase,files}) => {
+        if(phase==="write") return { C1:{body:[{ t:"say",...said(good+" "+bad,"s1") },{t:"show",id:"s1"}],preview:said("Learn about vectors.","s1"),recall:[]} };
+        if(phase==="summary") {
+          summary=String(files["week.json"]);
+          return {summary:said("A vector has magnitude.","C1")};
+        }
+        const input=JSON.parse(String(files["claims.json"]));
+        const claim=input.claims.find((c:{key:string})=>c.key==="week/summary");
+        if(claim) reviewed=claim.cites.map((id:string)=>input.sources[id].text).join(" ");
+        return { reject: [{key:"C1/body/0",why:"Negative is incorrect.",sentence:bad}] };
+      };
+      const result=await writeWeek({ agent,cacheDir,tree,concepts:[topic],units:()=>[passage],label:"Week 1",warnings:[],progress:()=>{} });
+      expect(summary).toContain(quote);
+      expect(reviewed).toContain(quote);
+      expect(result.week.summary?.text).toBe("A vector has magnitude.");
+      expect(result.composed.get("C1")?.body).toMatchObject([{text:good},{t:"show"}]);
+      expect(result.composed.get("C1")?.report?.rejected[0].text).toBe(bad);
+    } finally { await rm(cacheDir,{recursive:true,force:true}); }
   });
 });

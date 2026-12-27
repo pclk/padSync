@@ -777,12 +777,12 @@ async function finish(job: CourseJob, done: ServerJob) {
     }
     return;
   }
-  if (!result) throw new Error("The Mac's result couldn't be read. Is its bridge up to date?");
+  if (!result) throw new Error("The Mac's result couldn't be read. Check that your Mac has the latest padSync.");
   // A plan waiting for approval keeps the file list it was made for; the run after it says the same.
   // Source-faithful reads a book like any other file, so there it still has to be processed.
   if (job.kind !== "plan" && result.books?.length && read(keys.sourcePlan, defaultPlan).teaching !== "faithful") await markTextbooks(job.courseId, result.books);
   if (job.kind === "plan") {
-    if (result.step !== "plan" || !result.sourcePlan || !job.review) throw new Error("Missing source plan. Update the Mac bridge.");
+    if (result.step !== "plan" || !result.sourcePlan || !job.review) throw new Error("Missing source plan. Update padSync on your Mac.");
     const folder = await course(job.courseId);
     if (!folder?.data.course || folder.deleted) return;
     const primary = new Map(result.sourcePlan.files.filter(f => f.use === "read").map(f => [f.id, f]));
@@ -808,7 +808,7 @@ async function finish(job: CourseJob, done: ServerJob) {
     writeValue<ReadingReport>(keys.readingReport, {proposal, coverage:result.coverage, scope:job.review.scope, deferredContext});
   }
   if (job.kind === "assign") {
-    if (result.step !== "assign" || !Array.isArray(result.assignments)) throw new Error("Missing week assignments. Update the Mac bridge.");
+    if (result.step !== "assign" || !Array.isArray(result.assignments)) throw new Error("Missing week assignments. Update padSync on your Mac.");
     const folder = await course(job.courseId);
     const data = folder?.data.course;
     if (!folder || !data || folder.deleted) return;

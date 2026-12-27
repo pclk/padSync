@@ -352,6 +352,19 @@ final class SourceWeekTests: XCTestCase {
         XCTAssertEqual(MacTeachingWeek(id: 1, label: "", from: "").dates, "")
     }
 
+    /// You choose a run by when it started here and how it went. It's stored with a UTC time and the pipeline's word.
+    @MainActor func testARunIsNamedInLocalTimeAndPlainWords() throws {
+        let stamp = "2026-12-25T16:01:40.000Z"
+        let started = try XCTUnwrap(ISO8601DateFormatter.padChat.date(from: stamp))
+        let run: JSONValue = .object(["id": .string("a1"), "time": .string(stamp), "status": .string("error"), "title": .string("Week 3")])
+        XCTAssertEqual(MacRunWords.title(run, now: started.addingTimeInterval(30)), "Just now · Failed · Week 3")
+        XCTAssertFalse(MacRunWords.title(run, now: started.addingTimeInterval(7_200)).contains("2026-12"))
+        let exact = try XCTUnwrap(MacRunWords.exact(run))
+        XCTAssertTrue(exact.contains(started.formatted(date: .omitted, time: .shortened)), exact)
+        XCTAssertEqual(["queued", "running", "done", "cancelled"].map(MacRunWords.status), ["Waiting", "Running", "Finished", "Stopped"])
+        XCTAssertEqual(MacRunWords.title(.object(["status": .string("done")])), "Finished")
+    }
+
     func testModelPhases() {
         XCTAssertEqual(MacRunStage(phase: "maths"), .read)
         XCTAssertEqual(MacRunStage(phase: "summary"), .write)

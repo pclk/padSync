@@ -67,12 +67,12 @@ describe("independent library rendering regressions", () => {
     expect(render()).toContain("…");
     expect(render()).not.toContain("0 sections");
   });
-  it("distinguishes one section from zero and multiple sections", () => {
+  it("distinguishes one page from zero and multiple pages", () => {
     state.counts = new Map([["a", 1], ["b", 2]]);
     const html = render();
-    expect(html).toContain("1 section ·");
-    expect(html).toContain("2 sections ·");
-    expect(html).toContain("0 sections ·");
+    expect(html).toContain("1 page ·");
+    expect(html).toContain("2 pages ·");
+    expect(html).toContain("0 pages ·");
   });
   it("escapes hostile notebook titles in content and action names", () => {
     state.notebooks = [nb("safe", '<script>alert("x")</script>', 1)];

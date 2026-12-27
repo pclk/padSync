@@ -154,6 +154,7 @@ export function joinAnswers(units: PageUnit[], pairs: Map<string, string>, warn?
       folded.add(a);
       if (!q.solution) {
         q.solution = a.solution;
+        q.solutionLayout = a.solutionLayout;
         q.solutionFrom = { sourceId: a.sourceId, sourceName: a.sourceName, page: a.page };
       }
     }

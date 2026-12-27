@@ -78,7 +78,7 @@ struct PhoneRemoteView: View {
             }
             HStack {
                 Text(offer?.title ?? (found || !slow ? "" : "Open Cards on the Mac or iPad, signed in to the same account."))
-                    .font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+                    .font(.subheadline).foregroundStyle(Color.quiet).lineLimit(2)
                 Spacer()
                 if let label = offer?.labels[.undo] {
                     Button(label, systemImage: "arrow.uturn.backward") { act(.undo) }.buttonStyle(.bordered)
@@ -106,11 +106,11 @@ struct PhoneRemoteView: View {
                         }
                     }
                 } else if idle && found {
-                    Text("Open Review or Approve in Cards on the Mac or iPad.").multilineTextAlignment(.center).foregroundStyle(.secondary)
+                    Text("Open Review or Approve in Cards on the Mac or iPad.").multilineTextAlignment(.center).foregroundStyle(Color.quiet)
                 } else if idle {
                     VStack(spacing: 16) {
-                        Text("No Mac or iPad is showing Cards right now.").foregroundStyle(.secondary)
-                        Button("Review on this phone", action: close).buttonStyle(.borderedProminent)
+                        Text("No Mac or iPad is showing Cards right now.").foregroundStyle(Color.quiet)
+                        Button("Review on this phone", action: close).brandFilled()
                     }
                 } else {
                     ProgressView()
@@ -157,7 +157,7 @@ struct PhoneRemoteView: View {
             }
             .font(.subheadline.weight(.semibold))
         } else if let t = o.labels[.tap] {
-            Text("Tap: \(t)").font(.subheadline).foregroundStyle(.secondary).frame(maxWidth: .infinity)
+            Text("Tap: \(t)").font(.subheadline).foregroundStyle(Color.quiet).frame(maxWidth: .infinity)
         }
     }
 
@@ -354,9 +354,9 @@ struct RemoteDisplayView: View {
         VStack(spacing: 20) {
             HStack {
                 Label(phoneHere ? "iPhone remote connected" : "Open Cards → Use as remote on your iPhone", systemImage: phoneHere ? "iphone.radiowaves.left.and.right" : "iphone")
-                    .font(.headline).foregroundStyle(phoneHere ? .green : .secondary)
+                    .font(.headline).foregroundStyle(phoneHere ? .green : Color.quiet)
                 Spacer()
-                Text("\(cards.queue.counts.due) due · \(cards.queue.counts.fresh) new").monospacedDigit().foregroundStyle(.secondary)
+                Text("\(cards.queue.counts.due) due · \(cards.queue.counts.fresh) new").monospacedDigit().foregroundStyle(Color.quiet)
                 if !inline { Button("Done") { dismiss() }.buttonStyle(.bordered) }
             }
             if let item {
@@ -373,9 +373,9 @@ struct RemoteDisplayView: View {
                     }
                 }
                 .animation(.spring, value: display?.flash?.label)
-                Text(revealed ? "Swipe on your iPhone: left Again, right Good" : "Tap the card on your iPhone to show the answer").foregroundStyle(.secondary)
+                Text(revealed ? "Swipe on your iPhone: left Again, right Good" : "Tap the card on your iPhone to show the answer").foregroundStyle(Color.quiet)
             } else {
-                ContentUnavailableView("All caught up", systemImage: "checkmark.circle", description: Text("Nothing to review right now."))
+                ContentUnavailableView("All caught up", systemImage: "checkmark.circle", description: Text("Nothing to review right now.").foregroundStyle(Color.quiet))
             }
             if let error = display?.error { Text(error).foregroundStyle(.red) }
         }

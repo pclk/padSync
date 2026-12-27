@@ -75,7 +75,7 @@ struct MacSettingsView: View {
         Section(id: "writing", title: "Writing and gestures", icon: "pencil.tip", keywords: "touch lasso selection pencil actions web"),
         Section(id: "keyboard", title: "Keyboard", icon: "keyboard", keywords: "shortcut shortcuts command palette global hotkey search"),
         Section(id: "ai", title: "AI models", icon: "sparkles", keywords: "model chat default claude codex pipeline study record effort account"),
-        Section(id: "agents", title: "Sub-agents", icon: "person.2", keywords: "ai consult limits parallel running turn subagents"),
+        Section(id: "agents", title: "Other models consulted", icon: "person.2", keywords: "ai consult limits parallel running turn subagents sub-agents"),
         Section(id: "performance", title: "Performance", icon: "speedometer", keywords: "direct ipad local network lan 120 fps sync timings stroke live ink save delay erase move scroll follow replies retry poll fast saver balanced"),
         Section(id: "canvas", title: "NUS Canvas", icon: "graduationcap", keywords: "courses connection token"),
         Section(id: "advanced", title: "Advanced", icon: "wrench.and.screwdriver", keywords: "server data folder live updates tokens ai on this mac bridge troubleshooting full settings"),

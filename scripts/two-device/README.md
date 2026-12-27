@@ -223,7 +223,9 @@ serves the build it installed until every tab closes.
 ## Writing more
 
 `devices.mjs` gives `devices()` (the two pages, signed in), `importFile`, `until`,
-`sectionOnScreen` and `setSyncConfig(patch)` (returns the `restore()` to run in `finally`). Pure
+`sectionOnScreen` and `setSyncConfig(patch)` (returns the `restore()` to run in `finally`). It reads
+`BASE` once, when it loads, so a script that starts its own Worker passes the address instead:
+`mac({ base })`, `ipad({ base })` and `importFile(page, file, base)`. Pure
 helpers live in `lib.mjs`, tested by `tests/two-device-harness.test.ts`. Drive the iPad page as the iPad (scroll it, prompt from it) and assert on the
 Mac page, or the other way round. The native app is covered by the three-store harness above (not the Pencil hardware itself), and the Mac bridge (AI replies, lecture playback) needs a real bridge.
 

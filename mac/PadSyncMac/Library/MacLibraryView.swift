@@ -847,7 +847,8 @@ struct MacLibraryView: View {
     }
 }
 
-/// A breadcrumb: muted text with a subtle pill on hover, and a ring as a drop target.
+/// A breadcrumb: muted text with a subtle pill on hover, and a ring as a drop target. The pill reaches past the
+/// text on both sides, so the arrows between names keep the same gap before and after.
 struct CrumbStyle: ButtonStyle {
     let drop: Bool
     func makeBody(configuration: Configuration) -> some View {
@@ -866,7 +867,7 @@ struct CrumbStyle: ButtonStyle {
                 // A subtle pill on hover marks it as a link (L-206).
                 .background(drop ? Pad.brand100 : hovering ? Pad.slate100 : .clear, in: RoundedRectangle(cornerRadius: 6))
                 .overlay { if drop { RoundedRectangle(cornerRadius: 6).strokeBorder(Pad.brand500, lineWidth: 2) } }
-                .padding(.leading, -6)
+                .padding(.horizontal, -6)
                 .onHover { hovering = $0 }
         }
     }

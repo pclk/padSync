@@ -261,6 +261,9 @@ async function phoneCourseJobs(notebook, bridge) {
   await phone("/api/jobs/" + rest.id + "/cancel", {});
 }
 
+/** The saved window the app is started with. */
+const OPENS = { width: 1400, height: 900 };
+
 async function nativeShell(notebook, bridge) {
   async function snapshot(name, size) {
     if (!process.env.SHOTS) return;
@@ -289,6 +292,8 @@ async function nativeShell(notebook, bridge) {
   await act("open", { path: `/notebook?id=${notebook}` });
   // A sidebar once pinned a 1,052 pt minimum across every later screen. The page and the chat are the only panes, under the 56 pt bar.
   const initialLayout = await act("notebookLayout");
+  check(initialLayout.width === OPENS.width && initialLayout.height === OPENS.height, "The window opens at the size it was left",
+    `${initialLayout.width} × ${initialLayout.height}`);
   try {
     for (const [width, panes, chat] of [[1280, 2, true], [940, 2, true], [760, 2, true], [940, 1, false], [1280, 2, true]]) {
       let layout = await act("notebookLayout", { width, chat });
@@ -342,6 +347,7 @@ async function nativeShell(notebook, bridge) {
   }
   const afterNativeNav = await act("open", { path: "/sources?course=gone" });
   await snapshot("library");
+  await snapshot("library-short", { width: 960, height: 480 });
   check(afterNativeNav.nativePath === "/", "A course page without its course opens the Library", afterNativeNav.nativePath);
   check(afterNativeNav.shellMode === "native" && afterNativeNav.webStarted === false, "Notebook + Native Chat, Settings, and Library open with zero WebKit boot", JSON.stringify({ shellMode: afterNativeNav.shellMode, webStarted: afterNativeNav.webStarted }));
 
@@ -535,7 +541,7 @@ async function nativeShell(notebook, bridge) {
     for (const panel of ["Activity", "Inspector", "Run log", "Settings"]) {
       await act("coursePanel", { panel });
       await snapshot("sources-" + panel.toLowerCase().replace(" ", "-"), { width: 1280, height: 850 });
-      if (panel === "Inspector") await snapshot("sources-inspector-short", { width: 960, height: 448 });
+      if (panel === "Inspector") await snapshot("sources-inspector-short", { width: 960, height: 480 });
     }
     await act("coursePanel", { panel: "Pipeline" });
   }
@@ -593,7 +599,9 @@ try {
   await new Promise((resolve) => socket.close(resolve));
   const launchMac = async () => {
     app = spawn(binary, ["-nativeShell", "-testControlPort", String(PORT), "-noBridgeMenu", "-ApplePersistenceIgnoreState", "YES",
-      "-padsync.mac.showChat", "YES"], {
+      "-padsync.mac.showChat", "YES",
+      // As the window was last left, so every run checks and photographs the same size.
+      "-NSWindow Frame padSync.check", `0 0 ${OPENS.width} ${OPENS.height} 0 0 1728 1084 `], {
       // The bridge set-up below writes its config here, never to ~/.config/padsync.
       env: { ...process.env, PADSYNC_TEST_BASE_URL: BASE, PADSYNC_TEST_SESSION: sessionToken(), PADSYNC_TEST_HOME: work, PADSYNC_BRIDGE_CONFIG: path.join(work, "bridge.json") },
       stdio: ["ignore", "ignore", "pipe"],

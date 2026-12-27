@@ -37,7 +37,10 @@ export function changedPassages(source: { id: string; name: string }, before: Un
   for (const old of before) {
     // The same wording is unchanged, whatever its id or page now.
     const same = words(old.quote).join(" ");
-    if (after.some((n) => words(n.quote).join(" ") === same)) continue;
+    // PDF extraction may restore lost spaces inside code signatures. In prose, word
+    // boundaries still matter ("not able" and "notable" mean different things).
+    const signature = /(?:\[\]|\w+\s*\([^)]*\)\s*[{;])/.test(old.quote) && old.quote.replace(/\s+/g, "");
+    if (after.some((n) => words(n.quote).join(" ") === same || (signature && n.quote.replace(/\s+/g, "") === signature))) continue;
     // Its successor: the same concept and kind, sharing the most words (and enough of them).
     let best: UnitLike | null = null, score = 0;
     for (const n of after) {

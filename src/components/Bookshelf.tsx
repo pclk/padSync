@@ -86,7 +86,7 @@ export function Bookshelf({ books, counts, edited, opened, now, onOpen, onImport
       { id: "rename", icon: "edit", label: "Rename" },
       done ? { id: "again", icon: "repeat", label: "Read again" } : { id: "finished", icon: "tick", label: "Mark as finished" },
       { id: "companion", icon: "sparkles", label: r.companion ? "Turn off the reading companion" : "Turn on the reading companion" },
-      { id: "export-pdf", icon: "download", label: "Export as PDF" },
+      { id: "export-pdf", icon: "fileDown", label: "Export as PDF" },
       { id: "unshelve", icon: "notebook", label: "Move to notebooks" },
       { id: "delete", icon: "trash", label: "Delete", danger: true },
     ];
@@ -148,7 +148,7 @@ export function Bookshelf({ books, counts, edited, opened, now, onOpen, onImport
             </p>
           )}
         </div>
-        {!!books.length && <button type="button" onClick={onImport} className="btn btn-primary"><Icon name="upload" />Import book</button>}
+        {!!books.length && <button type="button" onClick={onImport} className="btn btn-primary"><Icon name="import" />Import book</button>}
       </header>
 
       {!books.length ? (
@@ -159,7 +159,7 @@ export function Bookshelf({ books, counts, edited, opened, now, onOpen, onImport
             Import a DRM-free EPUB, or a PDF to read as a book. Each one gets a notes margin for the Pencil and a reading companion
             that never looks past where you&apos;ve read. Drop files anywhere here.
           </p>
-          <button type="button" onClick={onImport} className="btn btn-primary mt-6"><Icon name="upload" />Import book</button>
+          <button type="button" onClick={onImport} className="btn btn-primary mt-6"><Icon name="import" />Import book</button>
         </div>
       ) : (
         <>

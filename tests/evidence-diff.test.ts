@@ -19,9 +19,15 @@ const unit = (id: string, quote: string, page = 3) => ({ id, kind: "passage", co
 const NOTE = "My summary. The equivalence classes of any equivalence relation partition the set A, so every element is in exactly one class. Remember the picture.";
 
 describe("changed passages", () => {
+  it("keeps changed word boundaries in prose", () => {
+    const before = unit("before", "The given system is not able to support this.");
+    const after = unit("after", "The given system is notable to support this.");
+    expect(changedPassages({ id: "source", name: "Handout" }, [before], [after])).toHaveLength(1);
+  });
+
   it("pairs a reworded passage with its successor, and skips unchanged and spacing-only ones", () => {
-    const before = [unit("u1", V1), unit("u2", "A partition is a set of disjoint non-empty subsets."), unit("u3", "Spacing  only ,here.")];
-    const after = [unit("v1", V2, 4), unit("v2", "A partition is a set of disjoint non-empty subsets."), unit("v3", "Spacing only, here.")];
+    const before = [unit("u1", V1), unit("u2", "A partition is a set of disjoint non-empty subsets."), unit("u3", "Spacing  only ,here."), unit("u4", "booleancontains(Point[]arr, Pointpt)")];
+    const after = [unit("v1", V2, 4), unit("v2", "A partition is a set of disjoint non-empty subsets."), unit("v3", "Spacing only, here."), unit("v4", "boolean contains(Point[] arr, Point pt)")];
     const out = changedPassages({ id: "src-notes", name: "Handout 4.pdf" }, before, after);
     expect(out).toEqual([{ sourceId: "src-notes", concept: "C5.3", oldQuote: V1, newQuote: V2, oldCite: "Handout 4.pdf, p. 3 (Theorem 4.2)", newCite: "Handout 4.pdf, p. 4 (Theorem 4.2)" }]);
     expect(substantive({ ...out[0], newQuote: V1.toUpperCase() })).toBe(false);

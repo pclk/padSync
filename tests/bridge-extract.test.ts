@@ -241,6 +241,46 @@ it.skipIf(!hasUv)("finds a page's drawings with their labels, and shows a clip's
   expect(got.split("\n")).toEqual(["1 [True, True, True, True]", "(1200, 302) True (255, 255, 255)", "315"]);
 }, 120_000);
 
+// Slides 7 and 10 of CS2030S L03: each word of the code is printed on its own, with no space between, and
+// pypdf reads "booleancontains(int[]arr,intx){" with every line at the margin.
+const CODE_PDF = String.raw`
+import re, sys
+def pdf(path, pages):
+    n = len(pages)
+    objs = ["<</Type/Catalog/Pages 2 0 R>>", f"<</Type/Pages/Kids[{' '.join(f'{5 + 2 * i} 0 R' for i in range(n))}]/Count {n}>>",
+            "<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>",
+            f"<</Type/Font/Subtype/TrueType/BaseFont/AAAAAI+mononoki-Regular/Encoding/MacRomanEncoding/FirstChar 32/LastChar 126/Widths[{' '.join(['562'] * 95)}]>>"]
+    for i, body in enumerate(pages):
+        objs += [f"<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Resources<</Font<</F1 3 0 R/F2 4 0 R>>>>/Contents {6 + 2 * i} 0 R>>", f"<</Length {len(body)}>>stream\n{body}\nendstream"]
+    out, at = "%PDF-1.4\n", []
+    for i, o in enumerate(objs):
+        at.append(len(out)); out += f"{i + 1} 0 obj{o}endobj\n"
+    end = len(out)
+    out += f"xref\n0 {len(objs) + 1}\n0000000000 65535 f \n" + "".join(f"{a:010d} 00000 n \n" for a in at)
+    open(path, "wb").write((out + f"trailer<</Size {len(objs) + 1}/Root 1 0 R>>\nstartxref\n{end}\n%%EOF").encode("latin1"))
+quoted = lambda s: re.sub(r"([()\\])", r"\\\1", s)
+prose = lambda x, y, s: f"BT /F1 12 Tf 1 0 0 1 {x} {y} Tm ({quoted(s)})Tj ET\n"
+code = lambda x, y, s: "".join(f"q 12 0 0 12 {x + m.start() * 6.744:.3f} {y} cm BT 1 0 0 1 0 0 Tm /F2 1 Tf ({quoted(m.group())})Tj ET Q\n" for m in re.finditer(r"\S+", s))
+program = ["boolean contains(int[] arr, int x) {", "    for (int a : arr) {", "        if (a == x)", "            return true;", "    }", "", "    return false;", "}"]
+lines = lambda x, y, rows: "".join(code(x, y - 15 * i, r) for i, r in enumerate(rows))
+pdf(sys.argv[1], [
+    prose(72, 720, "A loop looks at each element in turn:") + lines(90, 690, program) + prose(72, 540, "It stops at the first match."),
+    prose(72, 720, "Call") + code(100, 720, "new Point(1, 2)") + prose(210, 720, "to make one.") + lines(60, 690, ["1", "2"]) + lines(90, 690, ["int x = 1;", "int y = x  +  2;"]),
+    prose(72, 720, "Without a program,") + prose(72, 700, "nothing is code."),
+])
+`;
+it.skipIf(!hasUv)("reads a PDF's code with the spaces, indents and line breaks it prints, and says which lines are code", async () => {
+  const path = join(dir, "code.pdf");
+  execFileSync("python3", ["-c", CODE_PDF, path]);
+  const { pages, code } = await extractPages(path);
+  const program = "boolean contains(int[] arr, int x) {\n    for (int a : arr) {\n        if (a == x)\n            return true;\n    }\n    return false;\n}";
+  expect(pages[0]).toBe(`A loop looks at each element in turn:\n${program}\nIt stops at the first match.`);
+  // Code inside a sentence gets its spaces too. The numbers down the side of a program aren't part of it.
+  expect(pages[1]).toBe("Call new Point(1, 2) to make one.\n1\n2\nint x = 1;\nint y = x  +  2;");
+  expect(pages[2]).toBe("Without a program,\nnothing is code.");
+  expect(code).toEqual([[[1, 7]], [[3, 4]], []]);
+}, 120_000);
+
 function python(lines: string[]) {
   const code = ["import sys; sys.path.insert(0, sys.argv[1])", "from PIL import Image", ...lines].join("\n");
   const r = spawnSync("uv", ["run", "--no-project", "--quiet", "--python", "3.12", "--with", PY_PACKAGES.find((p) => p.startsWith("pillow"))!, "python", "-B", "-c", code, join(__dirname, "../bridge")], { encoding: "utf8" });

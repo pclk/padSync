@@ -14,7 +14,7 @@ export const SETTINGS_SECTIONS = [
   { id: "lasso", title: "Lasso", icon: "lasso", group: "Writing" },
   { id: "models", title: "AI models", icon: "sparkles", group: "AI and sync" },
   { id: "performance", title: "Performance", icon: "activity", group: "AI and sync" },
-  { id: "bridge", title: "Mac bridge tokens", icon: "key", group: "AI and sync" },
+  { id: "bridge", title: "AI on your Mac", icon: "key", group: "AI and sync" },
   { id: "canvas", title: "NUS Canvas", icon: "school", group: "Integrations" },
   { id: "troubleshooting", title: "Troubleshooting", icon: "wrench", group: "Advanced" },
 ] as const satisfies readonly { id: string; title: string; icon: IconName; group: string }[];
