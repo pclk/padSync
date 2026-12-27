@@ -64,16 +64,76 @@ async function seedRoom(cookie) {
   const changes = [];
   let seq = 1;
 
-  // 6 folders
+  // 6 folders (bench-folder-0 and bench-folder-1 are courses with real CourseData)
   const folderIds = [];
   for (let f = 0; f < 6; f++) {
     const id = `bench-folder-${f}`;
     folderIds.push(id);
+    const course =
+      f === 0
+        ? {
+            code: "CS101",
+            weeks: [
+              { n: 1, label: "Foundations" },
+              { n: 2, label: "Spectral Methods" },
+              { n: 3, label: "Applications" },
+            ],
+            concepts: [
+              { id: "C1.1", label: "Inner Products", week: 1 },
+              { id: "C1.2", label: "Orthogonality", week: 1 },
+              { id: "C2.1", label: "Spectral Decomposition", week: 2 },
+              { id: "C2.2", label: "Fourier Series", week: 2 },
+              { id: "C3.1", label: "Parseval Identity", week: 3 },
+            ],
+          }
+        : f === 1
+          ? { code: "CS102" }
+          : undefined;
     changes.push({
-      id, kind: "folder", notebookId: "", parentId: "", deleted: 0, hlc: hlc(seq++),
-      data: { name: `Course ${f + 101}`, createdAt: now - 86_400_000 * (f + 1), isCourse: f < 2 },
+      id, kind: "folder", notebookId: id, parentId: "", deleted: 0, hlc: hlc(seq++),
+      data: { name: `Course ${f + 101}`, createdAt: now - 86_400_000 * (f + 1), ...(course ? { course } : {}) },
     });
   }
+
+  // 12 source files for bench-folder-0 so /sources mounts PipelineWorkspace with populated sources.
+  // Fingerprints stay non-64-hex so sourcePdfId() returns undefined and offline runs avoid PDF 404s.
+  const course0Sources = [
+    { path: "Week 01/L01-Inner-Products.pdf", class: "readable", state: "processed", size: 1_240_000, units: 4 },
+    { path: "Week 01/L02-Orthogonality.pdf", class: "readable", state: "processed", size: 980_000, units: 3 },
+    { path: "Week 01/Recording-W01.mp4", class: "video", state: "processed", size: 84_500_000, units: 2 },
+    { path: "Week 01/Syllabus.pdf", class: "admin", state: "processed", size: 210_000, units: 1 },
+    { path: "Week 01/Tutorial-01.pdf", class: "problem", state: "processed", size: 540_000, units: 5 },
+    { path: "Week 02/L03-Spectral-Theorem.pdf", class: "readable", state: "processed", size: 1_480_000, units: 4 },
+    { path: "Week 02/L04-Fourier-Series.pdf", class: "readable", state: "changed", size: 1_120_000, units: 3 },
+    { path: "Week 02/Recording-W02.mp4", class: "video", state: "changed", size: 91_200_000, units: 2 },
+    { path: "Week 02/Tutorial-02.pdf", class: "problem", state: "changed", size: 615_000, units: 4 },
+    { path: "Week 03/L05-Parseval-Identity.pdf", class: "readable", state: "new", size: 1_310_000 },
+    { path: "Week 03/L06-Applications.pdf", class: "readable", state: "new", size: 890_000 },
+    { path: "Week 03/Tutorial-03.pdf", class: "problem", state: "new", size: 495_000 },
+  ];
+  for (let i = 0; i < course0Sources.length; i++) {
+    const spec = course0Sources[i];
+    const fp = `bench-src-fp-${i}`;
+    changes.push({
+      id: `bench-src-${i}`, kind: "source", notebookId: folderIds[0], parentId: "", deleted: 0, hlc: hlc(seq++),
+      data: {
+        name: spec.path.split("/").pop(),
+        path: spec.path,
+        class: spec.class,
+        origin: "folder",
+        fingerprint: fp,
+        size: spec.size,
+        modifiedAt: now - 86_400_000 * (course0Sources.length - i),
+        state: spec.state,
+        addedAt: now - 86_400_000 * 14,
+        seenAt: now - 3_600_000,
+        ...(spec.units != null
+          ? { processed: { fingerprint: spec.state === "processed" ? fp : `${fp}-prev`, at: now - 7_200_000, units: spec.units } }
+          : {}),
+      },
+    });
+  }
+  const firstSourcePath = [...course0Sources].sort((a, b) => a.path.localeCompare(b.path))[0].path;
 
   // 40 notebooks: notebook 0 is a heavy 20-section notebook with 600 strokes + rich HTML;
   // notebooks 1..39 have 3 sections and 45 strokes each (~2,355 strokes total).
@@ -157,7 +217,13 @@ async function seedRoom(cookie) {
     });
     if (!res.ok) throw new Error(`Seed batch ${i} failed: ${res.status} ${await res.text()}`);
   }
-  return { heavyNbId, heavySec0Id, totalEntities: changes.length };
+  return {
+    heavyNbId,
+    heavySec0Id,
+    totalEntities: changes.length,
+    course0SourceCount: course0Sources.length,
+    firstSourcePath,
+  };
 }
 
 const stateDir = mkdtempSync(path.join(os.tmpdir(), "padsync-bench-state-"));
@@ -186,7 +252,7 @@ const record = (name, ms, meta = {}) => {
   await waitForHealth(BASE);
   const cookie = sessionToken();
 
-  console.log("Seeding realistic dataset (40 notebooks, 160 sections, ~2,355 strokes, 200 cards)...");
+  console.log("Seeding realistic dataset (40 notebooks, 160 sections, ~2,355 strokes, 200 cards, 12 sources)...");
   const tSeed = performance.now();
   const seeded = await seedRoom(cookie);
   console.log(`Seeded ${seeded.totalEntities} entities in ${(performance.now() - tSeed).toFixed(0)} ms.\n`);
@@ -227,20 +293,22 @@ const record = (name, ms, meta = {}) => {
   // let the browser present the first frame with the expected content.
   const library = '[data-item-id="bench-nb-0"] [data-opener]';
   const section = '[data-section-id]';
-  const visibleFrame = (selector) => page.evaluate((selector) => new Promise((resolve, reject) => {
+  const visibleFrame = (selectors) => page.evaluate((selectors) => new Promise((resolve, reject) => {
+    const list = Array.isArray(selectors) ? selectors : [selectors];
+    const isVisible = (el) => {
+      if (!el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false;
+      const box = el.getBoundingClientRect();
+      return box.width && box.height && box.bottom > 0 && box.right > 0 && box.top < innerHeight && box.left < innerWidth;
+    };
     const deadline = performance.now() + 30_000;
     const check = () => {
-      const ready = [...document.querySelectorAll(selector)].some((el) => {
-        if (!el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false;
-        const box = el.getBoundingClientRect();
-        return box.width && box.height && box.bottom > 0 && box.right > 0 && box.top < innerHeight && box.left < innerWidth;
-      });
+      const ready = list.every((selector) => [...document.querySelectorAll(selector)].some(isVisible));
       if (ready) requestAnimationFrame(() => resolve(performance.now()));
-      else if (performance.now() > deadline) reject(new Error("No visible content for " + selector));
+      else if (performance.now() > deadline) reject(new Error("No visible content for " + list.join(", ")));
       else requestAnimationFrame(check);
     };
     requestAnimationFrame(check);
-  }), selector);
+  }), selectors);
   const openRoute = async (path, selector) => {
     await page.goto(BASE + path, { waitUntil: "domcontentloaded" });
     return visibleFrame(selector);
@@ -335,8 +403,31 @@ const record = (name, ms, meta = {}) => {
   // 10. Navigate to /cards (200 cards + cardstates)
   record("Open /cards (200 cards + states)", await openRoute("/cards", "main [data-testid=review-card]"));
 
-  // 11. Navigate to /sources (for course bench-folder-0)
-  record("Open /sources (course)", await openRoute("/sources?course=bench-folder-0", '[data-sources-view] h1[title="Course 101"]'));
+  // 11. Navigate to /sources for populated course bench-folder-0 (PipelineWorkspace + seeded sources)
+  const sourcesReady = [
+    '[data-sources-view] h1[title="Course 101"]',
+    '[data-sources-view] [data-testid="source-row"]',
+    '[data-sources-view] .pipeline-workspace .pw-source select',
+    `[data-sources-view] main span[title="${seeded.firstSourcePath}"]`,
+  ];
+  record(
+    "Open /sources (course, 12 files, workspace)",
+    await openRoute("/sources?course=bench-folder-0", sourcesReady),
+  );
+  const sourcesCheck = await page.evaluate((firstPath) => ({
+    workspace: !!document.querySelector('[data-sources-view] .pipeline-workspace'),
+    sourceRows: document.querySelectorAll('[data-sources-view] [data-testid="source-row"]').length,
+    sourceOptions: document.querySelectorAll('[data-sources-view] .pipeline-workspace .pw-source select option').length,
+    selectedHeader: !!document.querySelector(`[data-sources-view] main span[title="${firstPath}"]`),
+  }), seeded.firstSourcePath);
+  if (
+    !sourcesCheck.workspace ||
+    sourcesCheck.sourceRows !== seeded.course0SourceCount ||
+    sourcesCheck.sourceOptions !== seeded.course0SourceCount + 1 ||
+    !sourcesCheck.selectedHeader
+  ) {
+    throw new Error("Populated /sources benchmark did not mount PipelineWorkspace with seeded sources: " + JSON.stringify(sourcesCheck));
+  }
 
   // 12. Navigate to /settings
   record("Open /settings", await openRoute("/settings", "main h1"));

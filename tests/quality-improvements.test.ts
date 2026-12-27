@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { chooseTrial } from "../.claude/skills/learning-eval/scripts/trial.mjs";
-import { areas, focusPlan, focusResult, persistent } from "../.claude/skills/perf-guard/scripts/focus.mjs";
+import { areas, focusPlan, focusResult, persistent, targetFor } from "../.claude/skills/perf-guard/scripts/focus.mjs";
 import { measure, compareReadings } from "../.claude/skills/perf-guard/scripts/collect.mjs";
 import { coverage, expectedShots } from "../.claude/skills/ux-audit/scripts/collect.mjs";
 import { recoverSetup, transientSetup } from "../.claude/skills/quality-report/scripts/collect.mjs";
@@ -92,6 +92,46 @@ describe("quality improvements", () => {
     expect(focusResult(mac, metrics, []).status).toBe("unmeasured");
     const readings = compareReadings([{ kind: "mac-scroll", environment: "fixture", samples: [2, 2, 3, 3, 3] }], []);
     expect(focusResult(mac, metrics, readings)).toMatchObject({ target: 4, status: "met", gap: -1 });
+  });
+  it("keeps the populated Sources workload distinct from the legacy empty-setup metric with the same 200 ms target", () => {
+    const legacy = measure(
+      [48.9, 48.8, 47.9, 50, 48.3].map((ms) => ({ results: [{ name: "Open /sources (course)", ms }] })),
+      [],
+    );
+    const name = "Open /sources (course, 12 files, workspace)";
+    expect(targetFor(name)).toBe(200);
+    const current = measure(
+      [90, 95, 100, 105, 110].map((ms) => ({ results: [{ name, ms }] })),
+      [legacy, legacy],
+    );
+    expect(current.metrics[0]).toMatchObject({
+      name,
+      target: 200,
+      before: null,
+      regressed: false,
+      persistent: false,
+    });
+    const sourcesArea = areas.find((o) => o.key === "sources");
+    expect(focusResult(sourcesArea, current.metrics, [])).toMatchObject({
+      key: "sources",
+      metric: name,
+      target: 200,
+      measured: 100,
+      gap: -100,
+      status: "met",
+    });
+    const over = measure(
+      [210, 215, 220, 225, 230].map((ms) => ({ results: [{ name, ms }] })),
+      [legacy, legacy],
+    );
+    expect(focusResult(sourcesArea, over.metrics, [])).toMatchObject({
+      key: "sources",
+      metric: name,
+      target: 200,
+      measured: 220,
+      gap: 20,
+      status: "over target",
+    });
   });
   it("distinguishes a sustained budget miss from a new regression", () => {
     const values = [210, 205, 210, 215, 220];
