@@ -25,6 +25,7 @@ import {
 import { onMain } from "./verification.mjs";
 import { focusResult } from "../../perf-guard/scripts/focus.mjs";
 import { read } from "./collect.mjs";
+import { watch } from "./recovery.mjs";
 
 const [action, arg, file] = process.argv.slice(2);
 process.umask(0o077);
@@ -56,6 +57,7 @@ async function run(db) {
     if (git("status", "--porcelain")) throw Error("Start a nightly run in a clean dedicated checkout");
     const r = start(db, arg, git("rev-parse", "HEAD"));
     if (r.duplicate) return { duplicate: true, id: r.id, phase: r.phase, dir: r.dir };
+    watch(db, r, process.env.T3CODE_THREAD_ID, git("rev-parse", "--show-toplevel"));
     let data;
     try {
       const mod = await collector(r.lane);

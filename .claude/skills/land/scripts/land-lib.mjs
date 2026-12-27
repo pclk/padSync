@@ -50,7 +50,7 @@ export async function mergeState(repo) {
  * `from` is the remote before the push, `files` what landed.
  * @returns {Promise<{ ok: boolean, steps: any[], from?: string, sha?: string, files?: string[], already?: boolean, broken?: boolean, conflicts?: string[] }>}
  */
-export async function landHead({ repo, check, into = "main", remote = "origin", tries = 6, keepConflicts = true }) {
+export async function landHead({ repo, check, into = "main", remote = "origin", tries = 6, keepConflicts = true, beforePush = (_sha, _files) => undefined }) {
   const g = (...args) => git(["-C", repo, ...args], { timeout: 300_000 });
   const ref = `${remote}/${into}`;
   const steps = [];
@@ -86,6 +86,7 @@ export async function landHead({ repo, check, into = "main", remote = "origin", 
     }
     const sha = (await g("rev-parse", "HEAD")).out;
     const files = lines((await g("diff", "--name-only", `${from}...${sha}`)).out);
+    beforePush(sha, files);
     const p = await g("push", remote, `${sha}:refs/heads/${into}`);
     if (p.code !== 0) {
       if (!pushLostRace(p.stderr)) return fail("push", cap(p.stderr, 400));

@@ -147,6 +147,15 @@ export function report(db, day = today(), dir = home()) {
     confirmed = [],
     other = [];
   const detail = ["# Audit details · " + day, ""];
+  // Recovery and independent verification are separate. A shipped patch alone
+  // never closes a finding or changes the audit completion count.
+  const repairs = db.prepare(`SELECT j.*,r.lane,r.day FROM repair_jobs j JOIN runs r ON r.id=j.run
+    WHERE j.state NOT IN ('watching','stopped') AND (j.state!='done' OR j.failed IS NOT NULL OR j.deliveries>0)
+    ORDER BY j.updated DESC`).all()
+    .filter((j) => dayOf(j.updated) === day || (day === today() && j.state !== "done"))
+    .map((j) => [j.day, j.lane, j.state, j.sha?.slice(0, 8), short(j.note)].filter(Boolean).join(" · "));
+  section("Repair recovery", repairs);
+  if (repairs.length) detail.push("## Repair recovery", ...repairs.map((s) => "- " + s), "", "## Findings");
   for (const f of open) {
     const title = link(short(f.title), join(f.dir, f.proof));
     const age = days(f.firstSeen, day);

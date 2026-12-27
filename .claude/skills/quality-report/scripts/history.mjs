@@ -26,10 +26,15 @@ export function openHistory(dir = home()) {
     CREATE TABLE IF NOT EXISTS actions (
       id INTEGER PRIMARY KEY, run TEXT NOT NULL REFERENCES runs, key TEXT NOT NULL REFERENCES findings,
       outcome TEXT NOT NULL, reason TEXT NOT NULL, proof TEXT, revision TEXT, shipping TEXT);
+    CREATE TABLE IF NOT EXISTS repair_jobs (
+      run TEXT PRIMARY KEY REFERENCES runs, thread TEXT NOT NULL, checkout TEXT NOT NULL,
+      state TEXT NOT NULL DEFAULT 'watching', updated INTEGER NOT NULL, due INTEGER NOT NULL DEFAULT 0,
+      failed TEXT, resumed TEXT, attempts INTEGER NOT NULL DEFAULT 0, deliveries INTEGER NOT NULL DEFAULT 0,
+      sha TEXT, targets TEXT NOT NULL DEFAULT '[]', note TEXT NOT NULL DEFAULT '');
   `);
   return db;
 }
-function atomic(db, fn) {
+export function atomic(db, fn) {
   db.exec("BEGIN IMMEDIATE");
   try {
     const result = fn();

@@ -98,7 +98,18 @@ async function check(names) {
   }
   return { ok: true, detail: took.join(", ") };
 }
-const landed = await landHead({ repo: REPO, check, keepConflicts: !shared });
+// Save the exact release plan before the network call. Recovery checks reachability
+// on main, so a lost push race or an interrupted push cannot authorize a release.
+const checkpoint = async () => {
+  if (shared || !process.env.T3CODE_THREAD_ID) return;
+  const { releaseJournal } = await import("../../quality-report/scripts/recovery.mjs");
+  return releaseJournal(REPO, process.env.T3CODE_THREAD_ID);
+};
+const journal = await checkpoint();
+const landed = await landHead({
+  repo: REPO, check, keepConflicts: !shared,
+  beforePush: (sha, files) => journal?.prepare(sha, chosen(files)),
+});
 steps.push(...landed.steps);
 if (!landed.ok) {
   const next = landed.conflicts?.length
@@ -118,6 +129,7 @@ if (targets.length) {
   shipped = lastJson(r) ?? { ok: false, steps: [{ name: "ship", ok: false, detail: cap(r.stderr || r.stdout, 600) }] };
   if (!shipped.ok) shipped.next = [...(shipped.next ?? []), `Landed; only shipping failed. Again: node .claude/skills/ship/scripts/ship.mjs ${args.join(" ")}`];
 } else steps.push({ name: "ship", ok: "skipped", detail: a.ship === "none" ? "--ship none" : "nothing that runs changed" });
+if (!landed.already) journal?.finish(landed.sha, shipped);
 
 emit({
   ok: shipped?.ok ?? true, sha: landed.sha.slice(0, 8), landed: landed.files.length, targets: shipped?.targets ?? {},

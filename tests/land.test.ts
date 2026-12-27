@@ -131,8 +131,14 @@ describe("landing on a real remote", () => {
     expect((await landHead({ repo: at("theirs"), check: pass })).ok).toBe(true);
     commit(at("mine"), "src/c.ts", "c");
     const asked: string[][] = [];
-    const r = await landHead({ repo: at("mine"), check: async (names: string[]) => { asked.push(names); return { ok: true, detail: "" }; } });
+    const planned: string[] = [];
+    const r = await landHead({ repo: at("mine"), beforePush: (sha: string, files: string[]) => {
+      expect(git(at("remote.git"), "rev-parse", "main")).not.toBe(sha);
+      planned.push(sha, ...files);
+      return undefined;
+    }, check: async (names: string[]) => { asked.push(names); return { ok: true, detail: "" }; } });
     expect(r).toMatchObject({ ok: true, files: ["src/c.ts"] });
+    expect(planned).toEqual([r.sha, "src/c.ts"]);
     expect(asked).toEqual([["typecheck"]]);
     expect([remote("src/b.ts"), remote("src/c.ts")]).toEqual(["b", "c"]);
     expect(await landHead({ repo: at("mine"), check: pass })).toMatchObject({ ok: true, already: true, files: [] });
