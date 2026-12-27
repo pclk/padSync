@@ -62,7 +62,7 @@ export function RunRecovery({ control, status, models, reload, update, close }: 
           {status?.limit && <p className="font-medium text-amber-800">Run {status.limit} limit reached. Change it in Controls to allow more calls.</p>}
           {status?.reason && <p className="mb-1 font-medium text-amber-800">{status.reason} · {status.task}</p>}
           {control.paused && <p>Manually paused. Apply keeps it paused. Apply &amp; resume and Retry now lift the pause.</p>}
-          {status?.primary ? <p>Pipeline · {status.primary}</p> : <p>Waiting for the bridge to report its active models.</p>}
+          {status?.primary ? <p>Pipeline · {status.primary}</p> : <p>Waiting for your Mac to report its active models.</p>}
           {!!status?.mechanical?.length && <p>OCR & extraction · {status.mechanical.join(", ")}</p>}
           {!!status?.fallbacks?.length && <p>Fallback order · {status.fallbacks.join(" → ")}</p>}
           <p className="mt-1 text-slate-600">Changes affect waiting and future calls in this run. Current calls finish on their existing model. Completed work stays in place.</p>

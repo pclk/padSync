@@ -17,6 +17,14 @@
   max-width: 100%; border: 1px solid var(--edge); border-radius: 7px;
   background: white; padding: 6px 9px; text-align: left; overflow-wrap: anywhere;
 }
+@media (pointer: coarse) {
+  .pipeline-workspace > header > :is(button, select, label), .pw-body > aside > header > button,
+  .pw-source > header > select, .pw-preview > header > :is(button, a), .pipeline-workspace :is(nav,.pw-detail) > :is(button,select),
+  .pipeline-workspace nav > div > button, .pw-detail > label:has(> input[type=checkbox]),
+  .pw-detail :is(label select, input:not([type=checkbox])) { min-height: 44px; }
+  .pipeline-workspace > header > label, .pw-preview > header > a,
+  .pw-detail > label:has(> input[type=checkbox]) { display: flex; align-items: center; gap: 6px; }
+}
 .pipeline-workspace button:disabled { opacity: .5; }
 .pipeline-workspace button:not(:disabled):hover { border-color: #619b97; }
 .pipeline-workspace button[aria-pressed=true] { background: #def3ed; color: #095750; border-color: #aed7cf; }

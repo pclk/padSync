@@ -35,6 +35,34 @@ it("keeps both Pencil tools in one section, each with its purpose", async () => 
   expect(tools[0]).toContain("how padSync draws it");
 });
 
+it("names this browser under Account and keeps its ID under Troubleshooting", async () => {
+  const { deviceId } = await import("@/lib/db");
+  const html = await render();
+  const section = (title: string) => sections(html).find((s) => s.includes(`>${title}</h2>`))!;
+  expect(section("Account and sync")).toContain("This device");
+  expect(section("Account and sync")).not.toContain(deviceId());
+  expect(section("Troubleshooting")).toContain(deviceId());
+});
+
+it("tells browsers apart in plain words", async () => {
+  const { deviceName } = await import("@/lib/device-name");
+  const before = globalThis.navigator;
+  try {
+    for (const [name, userAgent] of [
+      ["Chrome on Mac", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36"],
+      ["Safari on Mac", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Safari/605.1.15"],
+      ["Edge on Windows", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36 Edg/143.0.0.0"],
+      ["Safari on iPhone", "Mozilla/5.0 (iPhone; CPU iPhone OS 27_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Mobile/15E148 Safari/604.1"],
+      ["Browser", ""],
+    ]) {
+      vi.stubGlobal("navigator", { userAgent, maxTouchPoints: 0 });
+      expect(deviceName()).toBe(name);
+    }
+  } finally {
+    vi.stubGlobal("navigator", before);
+  }
+});
+
 it("has no idle delay now that the layout has no Auto mode", async () => {
   const notebook = sections(await render()).find((s) => s.includes(">Notebook</h2>"))!;
   expect(notebook).not.toContain("Layout idle delay");

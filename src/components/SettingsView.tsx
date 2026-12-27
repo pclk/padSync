@@ -2,6 +2,7 @@ import { setGuest } from "@/lib/guest";
 import { Link } from "react-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { deviceId, deviceKind } from "@/lib/db";
+import { deviceName } from "@/lib/device-name";
 import { useStoredState, useSyncStatus } from "@/lib/hooks";
 import { DEFAULT_FOLLOW_IDLE_MS, FOLLOW_IDLE_CHOICES, FOLLOW_IDLE_KEY } from "@/lib/follow-settings";
 import { lecternHost, type LecternHost } from "@/lib/lectern";
@@ -280,7 +281,7 @@ export function AccountSettings({ status }: { status: Status | null }) {
         <InfoList
           items={[
             ...(!status?.guest ? [["Server", status ? (status.db ? "Connected" : "Not configured") : "Unreachable"] as [string, React.ReactNode]] : []),
-            ["This device", `${deviceKind()} · ${deviceId()}`],
+            ["This device", deviceName()],
           ]}
         />
       </div>
@@ -555,6 +556,9 @@ function TroubleshootingSettings() {
       </SettingRow>
       <SettingRow title={<>Developer guide <span className="font-normal text-slate-500">· how padSync works inside</span></>} hint="Data model, sync, the web and iPad apps, the Worker, the Mac bridge, the course pipeline and testing, in one document.">
         <Link to="/doc" className="btn btn-secondary shrink-0">Open<Icon name="chevronRight" className="-mr-1 text-slate-400" /></Link>
+      </SettingRow>
+      <SettingRow title="Device ID" hint="What sync diagnostics call this browser.">
+        <code className="select-all text-slate-700">{deviceId()}</code>
       </SettingRow>
     </SettingsSection>
   );

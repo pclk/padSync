@@ -61,7 +61,7 @@ struct MacCourseTools: View {
             }.padding(.horizontal, 14).padding(.top, 10)
             if !error.isEmpty { PadInlineError(message: error).padding(.horizontal) }
             if !status.isEmpty { Text(status).textSelection(.enabled) }
-            if !pending.isEmpty { Text("Processing · " + pending).foregroundStyle(.secondary) }
+            if !pending.isEmpty { Text("Processing · " + pending).foregroundStyle(Pad.textMuted) }
             if showsTopics { topics } else {
                 PadForm {
                     switch section {
@@ -201,7 +201,7 @@ struct MacCourseTools: View {
             }
         }
         PadFormSection("Review worksheet") {
-            if data.rows("mistakes").isEmpty { Text("After you practise, choose mistakes here to build a worksheet.").foregroundStyle(.secondary) }
+            if data.rows("mistakes").isEmpty { Text("After you practise, choose mistakes here to build a worksheet.").foregroundStyle(Pad.textMuted) }
             ForEach(data.rows("mistakes"), id: \.rowID) { m in
                 Toggle(m.str("title") + " · " + String(m.str("prompt").prefix(130)), isOn: Binding(get: { chosen.contains(m.rowID) }, set: { on in
                     if on { chosen.insert(m.rowID) } else { chosen.remove(m.rowID) }

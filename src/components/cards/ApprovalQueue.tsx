@@ -127,7 +127,7 @@ export function ApprovalQueue({ cards, large = false, initialCard, requests: sho
         />
       ) : (
         <p className="rounded-xl border border-dashed border-slate-300 p-8 text-center text-slate-500">
-          {view === "pending" ? "Nothing waiting. Make cards from a concept's section (Study strip → Make cards), or check a week's cards from its Review section." : "No cards here."}
+          {view === "pending" ? "Nothing waiting. Ask the chat to make cards from a notebook." : "No cards here."}
         </p>
       )}
       {undo && (

@@ -59,7 +59,7 @@ struct MacRunRecovery: View {
                         if !status.rows("fallbacks").isEmpty {
                             LabeledContent("Fallback order", value: status.rows("fallbacks").compactMap(\.string).joined(separator: " → "))
                         }
-                    } else { Text("Waiting for the bridge to report its active models.") }
+                    } else { Text("Waiting for your Mac to report its active models.") }
                     Text("Current calls finish on their existing model. Waiting and future calls use your changes. Completed work stays in place.").foregroundStyle(.secondary)
                 }
                 PadFormSection("Model choices for this run only") {

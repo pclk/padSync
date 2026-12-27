@@ -1,4 +1,7 @@
-// Which screens exist where, for screenshot-tour.mjs (tested in tests/agent-skills.test.ts).
+// Which screens exist where, and what a picture waits for, for screenshot-tour.mjs (tested in
+// tests/agent-skills.test.ts).
+
+import { until } from "../../_lib/padsync.mjs";
 
 export const WEB_SCREENS = { library: "/", notebook: "/notebook?id={notebook}", cards: "/cards", sources: "/sources?course=tour-course", settings: "/settings", doc: "/doc", "pencil-lab": "/pencil-lab" };
 export const NATIVE_SCREENS = { library: "/", notebook: null, cards: "/cards", capture: "/?capture=1" };
@@ -12,6 +15,23 @@ export function tourCourse(now = Date.now()) {
     ...files.map(([file, state], i) => row(`tour-source-${i}`, "source", { name: file.split("/").pop(), path: file, class: "readable", origin: "folder",
       fingerprint: `tour-${i}`, size: 200_000, modifiedAt: now, state, addedAt: now, seenAt: now }, i + 2)),
   ];
+}
+
+/** Waits until `read()`'s rows hold `count` strokes. Throws when they don't: a page photographed
+ *  before its ink arrives looks like a page that lost it. */
+export async function inkArrived(read, count, where, { ms = 30_000, every = 250 } = {}) {
+  let got = 0;
+  const all = await until(async () => {
+    got = (await read()).filter((r) => r.kind === "stroke" && !r.deleted).length;
+    return got >= count;
+  }, ms, every);
+  if (!all) throw new Error(`${got} of ${count} strokes reached ${where} in ${ms / 1000} s`);
+}
+
+/** Throws when something else is over the native app, such as iOS asking for a permission: the
+ *  picture would show that instead. (An older build under PADSYNC_REPO doesn't say.) */
+export async function onScreen(app, { ms = 5_000, every = 250 } = {}) {
+  if (!(await until(async () => (await app.health()).active !== false, ms, every))) throw new Error("a system alert is over the app");
 }
 
 /** Which (device, screen) pairs run and which are skipped (with why). Pure (tested). */

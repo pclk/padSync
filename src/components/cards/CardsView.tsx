@@ -63,6 +63,7 @@ function CardsScreen({ params }: { params: URLSearchParams }) {
   const navigate = useNavigate();
   const notebookId = params.get("notebook") ?? "";
   const [tab, setTab] = useState<Tab>(() => (params.get("tab") === "approve" ? "approve" : (params.get("tab") === "cards" || params.get("tab") === "browse") ? "cards" : "review"));
+  const [written, setWritten] = useState<string | null>(null);
   const [retention, setRetention] = useCardRetention();
   const [newPerDay, setNewPerDay] = useCardsPerDay();
   // Review opens with the chat closed so the card has the room; the chat button toggles it on demand.
@@ -167,6 +168,13 @@ function CardsScreen({ params }: { params: URLSearchParams }) {
   const [remote, setRemote] = useState(false);
   const phone = usePhoneRemote();
   if (remote && handset && !isGuest()) return <CardRemote close={() => setRemote(false)} />;
+  // The deck's first card, from the empty Review tab: opened in Browse, ready to type.
+  const firstCard = () => {
+    const card = newCard(notebookId, "", { type: "basic" });
+    setWritten(card.id);
+    setTab("cards");
+    void saveCards([card]);
+  };
   const loading = !cards || !states;
   const backHref = notebookId ? `/notebook?id=${encodeURIComponent(notebookId)}` : "/";
   const phoneTab = handset && tab !== "cards" ? tab : null;
@@ -179,7 +187,7 @@ function CardsScreen({ params }: { params: URLSearchParams }) {
         <h1 className="mr-2 text-lg font-semibold tracking-tight text-slate-900">Cards</h1>
         <div role="tablist" aria-label="Cards view" className="segmented max-sm:order-last max-sm:w-full">
           {(["review", "cards", "approve"] as const).map((t) => (
-            <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className="justify-center py-1.5 max-sm:flex-1 pointer-coarse:min-h-11">
+            <button key={t} role="tab" aria-selected={tab === t} onClick={() => { setWritten(null); setTab(t); }} className="justify-center py-1.5 max-sm:flex-1 pointer-coarse:min-h-11">
               {t === "review" ? "Review" : t === "approve" ? "To approve" : "Browse"}
             </button>
           ))}
@@ -215,10 +223,10 @@ function CardsScreen({ params }: { params: URLSearchParams }) {
               onCurrent={setCurrent}
             />
           ) : tab === "review" ? (
-            <Review initialCard={target} large={phone} cards={cards} states={states} retention={retention} newPerDay={newPerDay} onCurrent={setCurrent} onBrowse={() => setTab("cards")} />
+            <Review initialCard={target} large={phone} cards={cards} states={states} retention={retention} newPerDay={newPerDay} onCurrent={setCurrent} onNew={firstCard} />
           ) : tab === "approve" ? <ApprovalQueue cards={cards} large={phone} initialCard={target}
             requests={params.get("queue") === "requests"} onCurrent={setCurrent} /> : (
-            <Browse initialCard={target} cards={cards} states={states} notebookId={notebookId} onCurrent={setCurrent} />
+            <Browse initialCard={written ?? target} write={!!written} cards={cards} states={states} notebookId={notebookId} onCurrent={setCurrent} />
           )}
         </main>
         {citing && (
@@ -272,7 +280,7 @@ function Settings(p: { retention: number; setRetention(v: number): void; newPerD
 
 // ── Review ───────────────────────────────────────────────────────────────────────────────────
 
-function Review(p: { initialCard: string | null; large: boolean; cards: CardEntity[]; states: Map<string, CardStateEntity>; retention: number; newPerDay: number; onCurrent(c: CardEntity | null): void; onBrowse(): void }) {
+function Review(p: { initialCard: string | null; large: boolean; cards: CardEntity[]; states: Map<string, CardStateEntity>; retention: number; newPerDay: number; onCurrent(c: CardEntity | null): void; onNew(): void }) {
   const { now, counts, item, rate, undo, nextDue } = useReview(p.cards, p.states, p.retention, p.newPerDay, p.initialCard);
   const { onCurrent } = p;
   useEffect(() => onCurrent(item?.card ?? null), [item?.card, onCurrent]);
@@ -310,8 +318,8 @@ function Review(p: { initialCard: string | null; large: boolean; cards: CardEnti
   if (!p.cards.length)
     return (
       <Empty title="No cards yet">
-        <p>Ask Chat to propose cards from a notebook, or create your own.</p>
-        <button className="btn btn-primary mt-5" onClick={p.onBrowse}><Icon name="cards" />Browse cards</button>
+        <p>Ask the chat to make cards from a notebook.</p>
+        <button className="btn btn-primary mt-5" onClick={p.onNew}><Icon name="plus" />New card</button>
       </Empty>
     );
   if (!item)
@@ -441,7 +449,7 @@ function stateLabel(card: CardEntity, states: Map<string, CardStateEntity>, now:
 type DueFilter = "all" | "due" | "later" | "new";
 const dueGroup = (label: string): Exclude<DueFilter, "all"> | null => (label === "due" ? "due" : label === "new" ? "new" : label.startsWith("in ") ? "later" : null);
 
-function Browse(p: { initialCard: string | null; cards: CardEntity[]; states: Map<string, CardStateEntity>; notebookId: string; onCurrent(c: CardEntity | null): void }) {
+function Browse(p: { initialCard: string | null; write: boolean; cards: CardEntity[]; states: Map<string, CardStateEntity>; notebookId: string; onCurrent(c: CardEntity | null): void }) {
   const [selectedId, setSelectedId] = useState(p.initialCard);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<DueFilter>("all");
@@ -460,7 +468,7 @@ function Browse(p: { initialCard: string | null; cards: CardEntity[]; states: Ma
   // A card just made isn't in the list until the live query catches up: show nothing meanwhile,
   // not the first card, or typing would go into the wrong one.
   const selected = selectedId ? (p.cards.find((c) => c.id === selectedId) ?? null) : (shown[0] ?? null);
-  const focusFront = useRef<string | null>(null);
+  const focusFront = useRef<string | null>(p.write ? p.initialCard : null);
   useEffect(() => {
     if (!focusFront.current || selected?.id !== focusFront.current) return;
     document.querySelector<HTMLTextAreaElement>("[data-card-front]")?.focus();

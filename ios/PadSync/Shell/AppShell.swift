@@ -170,13 +170,16 @@ struct PhoneShell: View {
                 }
             }
             Tab("Capture", systemImage: "camera", value: 1) {
-                NavigationStack { CaptureScreen(active: tab == 1) }
+                // The camera screen is black whatever the theme, so the tab bar over it is dark too:
+                // in light mode the selected tab was dark indigo on grey glass.
+                NavigationStack { CaptureScreen(active: tab == 1).toolbarColorScheme(.dark, for: .tabBar) }
             }
             Tab("Jobs", systemImage: "list.bullet.rectangle", value: 2) {
                 PhoneJobsTab(selected: tab == 2)
                     .id(Account.shared.session?.sessionId)
             }
         }
+        .tint(Color.brand)
         .tabBarMinimizeBehavior(.onScrollDown)
         .onChange(of: model.shellRequest) { _, r in
             guard let r else { return }

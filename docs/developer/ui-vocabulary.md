@@ -68,6 +68,7 @@ the Mac browser chat still uses **Latency trace** and **Copy latency report**.
 | Use | Not | From |
 | --- | --- | --- |
 | **AI on this Mac** | the bridge | P-06, P-31 |
+| **AI on your Mac** | Mac bridge tokens | P-06, the section of the browser's Settings that holds the Mac's device tokens |
 | **AI is ready on this Mac** | Bridge running | L-101 |
 | **Set up this Mac to answer AI requests** | Bridge not installed | L-102 |
 | **Reconfigure this Mac…** | Set Up Bridge Again… | L-106 |
@@ -79,7 +80,8 @@ the Mac browser chat still uses **Latency trace** and **Copy latency report**.
 | **Steps**, each with its title and state | Execution sequence, `maths · running` | P-06. The step's id, phase and raw state stay in its details |
 | **Reply timing** | Latency trace | L-272 |
 | **Review AI results (N)** | Returned files | L-275. Show a friendly title, with the file name in the details (L-276) |
-| **Waiting for your Mac…** | Queued | L-250 |
+| **Waiting for your Mac…** | Queued, Waiting for the Mac bridge | L-250 |
+| **Run details** | Live activity, Execution log | a run's steps and counts beside the page it is writing. The name stays the same while it runs |
 | Stage labels describe the task: **Laying out pages**, **Consulting another model** | Rendering artifacts, Spawning sub-agent | L-047 |
 | A failure names the action: **Could not update sources** | Error, Pipeline failed | L-039 |
 

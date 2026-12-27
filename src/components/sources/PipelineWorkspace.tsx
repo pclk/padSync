@@ -16,7 +16,7 @@ import {
 } from "@/lib/course-jobs";
 import { firstCitation, readingPreview, type ReadingPreview } from "@/lib/pipeline-preview";
 import { renderMarkdown } from "@/lib/markdown";
-import { pipelineProgress, progressLines, type PipelineProgress } from "@/lib/pipeline-progress";
+import { countsInWords, pipelineProgress, progressLines, type PipelineProgress } from "@/lib/pipeline-progress";
 import { courseNotebooks, deleteWeeklyPage } from "@/lib/sources";
 import { studyTitle, weeklyPage } from "@/lib/weekly-pages";
 import { Dialog } from "../Dialog";
@@ -103,9 +103,9 @@ export function PipelineWorkspace(props: Props) {
   const { runs, selected: run } = pipelineRuns(local, jobs, remote?.courseId === course.id ? remote.rows : [], chosen);
   const [error, fail] = useState("");
   return (
-    <section className="pipeline-workspace" aria-label="Pipeline">
+    <section className="pipeline-workspace" aria-label="Sources">
       <header>
-        <strong>{course.data.course?.code} / Pipeline</strong>
+        <strong>{course.data.course?.code} / Sources</strong>
         {queue.first && <button onClick={() => openReview(true)}>Review changes ({queue.count})</button>}
         {reviewOpen && queue.first && (
           <RefreshPreview
@@ -445,7 +445,7 @@ function Run({ course, sources, run, live, queued, output, ...board }: Props & {
   const shown = active.length ? active : steps.slice(-1);
   const stream =
     shown.map((s) => [s.title, s.thinking, s.progress, s.output].filter(Boolean).join("\n")).join("\n\n") ||
-    (live ? progressLines(output ?? "") : output) ||
+    countsInWords(live ? progressLines(output ?? "") : output ?? "") ||
     run?.summary;
   const tail = useRef<HTMLPreElement>(null);
   const follow = useRef(true);
@@ -745,7 +745,7 @@ function Run({ course, sources, run, live, queued, output, ...board }: Props & {
                       />
                     ) : (
                       <p className="p-4 text-slate-500">{!file && live ? "Waiting for the current source. You can also pick an original above." : !file ? "Add files to the course folder and scan it to view originals here." :
-                        host.status === "loading" ? "Finding the Mac…" : host.status === "error" ? host.error : "Connect the Mac bridge to view course files."}</p>
+                        host.status === "loading" ? "Finding the Mac…" : host.status === "error" ? host.error : "Open padSync on your Mac to view course files."}</p>
                     )}
                   </div>
                 </div>
@@ -911,7 +911,7 @@ function Run({ course, sources, run, live, queued, output, ...board }: Props & {
                 <label>
                   Parallel writing calls
                   <select value={policy.writers} onChange={(e) => configure({ ...policy, writers: Number(e.target.value) })}>
-                    <option value="0">Bridge setting</option>
+                    <option value="0">Automatic</option>
                     {[1, 2, 3, 4].map((n) => (
                       <option key={n}>{n}</option>
                     ))}
@@ -948,7 +948,7 @@ function Run({ course, sources, run, live, queued, output, ...board }: Props & {
                 {!!schedule && <button onClick={() => scheduleAt("")}>Turn off</button>}
                 <p>
                   {inMacApp()
-                    ? "The Mac bridge reopens padSync in the background for scheduled scans and unfinished jobs. Keep your Mac signed in. Missed scans catch up on wake."
+                    ? "padSync reopens in the background for scheduled scans and unfinished jobs. Keep your Mac signed in. Missed scans catch up on wake."
                     : "Browser schedules run while this profile is open. Set a schedule in the Mac app for unattended processing."}{" "}
                   Processes changed files after a complete scan with approved concepts.
                 </p>
@@ -1301,7 +1301,7 @@ function PreviewSection({
 }
 
 function LiveProgress({ value }: { value?: PipelineProgress }) {
-  if (!value) return <p className="bg-white px-3 py-2" role="status">Queued · Waiting for the Mac bridge</p>;
+  if (!value) return <p className="bg-white px-3 py-2" role="status">Waiting for your Mac…</p>;
   const { position, total, done = 0, model, caption, file, task, failed, blocked, message, active, status } = value;
   return (
     <section className="pw-progress" aria-label="Live progress">

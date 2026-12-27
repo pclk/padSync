@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { describeOutput } from "../bridge/steps";
 import { firstCitation, readingPreview } from "../src/lib/pipeline-preview";
-import { pipelineProgress } from "../src/lib/pipeline-progress";
+import { countsInWords, pipelineProgress } from "../src/lib/pipeline-progress";
 import type { RunStep } from "../src/lib/run-steps";
 
 const step = (fields: Partial<RunStep> = {}): RunStep => ({
@@ -46,6 +46,13 @@ describe("following the source being read", () => {
     expect(readingPreview(activity(), [done])?.excerpts).toEqual([{ title: "Proof", text: "" }, { title: "Lemma", text: "A statement" }]);
     expect(readingPreview(pipelineProgress("(2/4) Week 2", undefined, undefined, []), [done])).toBeUndefined();
     expect(readingPreview(undefined, [])).toBeUndefined();
+  });
+
+  it("says the bridge's counts in words, and still reads them as sent", () => {
+    const sent = "Reading\n(7/149) Deadlines.md\n(2/5) Week 3";
+    expect(countsInWords(sent)).toBe("Reading\nFile 7 of 149 · Deadlines.md\nWeek 3 · 2 of 5");
+    expect(countsInWords("(1/2)\nSee (1/2) in the notes")).toBe("File 1 of 2\nSee (1/2) in the notes");
+    expect(pipelineProgress("(7/149) Deadlines.md", undefined, undefined, [])).toMatchObject({ done: 6, total: 149 });
   });
 
   it("reads an actual citation and ignores invalid locations", () => {

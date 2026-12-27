@@ -849,7 +849,7 @@ export default function Library() {
         {/* The course's files and study pages are one tap from its card, not only from inside it. */}
         <Link to={sourcesHref(item.id)} draggable={false}
           className="flex min-h-11 items-center gap-2 rounded-b-2xl border-t border-slate-100 px-4 py-2 text-sm text-slate-600 transition-colors hover:bg-slate-50 hover:text-brand-700">
-          {activity || <><Icon name="file" className="shrink-0 text-slate-400" /><span className="truncate">Sources and study pages</span></>}
+          {activity || <><Icon name="file" className="shrink-0 text-slate-400" /><span className="truncate">Course files and jobs</span></>}
           <Icon name="chevronRight" className="ml-auto shrink-0 text-slate-400" />
         </Link>
         <div className="absolute left-[26px] top-[38px] -translate-y-1/2">{check}</div>

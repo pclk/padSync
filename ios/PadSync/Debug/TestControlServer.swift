@@ -114,7 +114,9 @@ final class TestControlServer {
         do {
             switch (r.method, r.path) {
             case ("GET", "/health"):
-                return (200, ["ok": true, "durable": model.isStorageDurable, "storageError": model.storageError.map { $0 as Any } ?? NSNull()])
+                // Not `active` while a system alert (a permission question) is over the app.
+                return (200, ["ok": true, "active": UIApplication.shared.applicationState == .active,
+                              "durable": model.isStorageDurable, "storageError": model.storageError.map { $0 as Any } ?? NSNull()])
             case ("GET", "/state"):
                 return (200, try state(model, notebookId: r.query["notebookId"]))
             case ("GET", "/apple-state"):

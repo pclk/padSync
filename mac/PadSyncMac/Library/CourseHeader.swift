@@ -19,7 +19,7 @@ struct LibraryBar<Crumb: View, Actions: View>: View {
     var body: some View {
         HStack(spacing: compact ? 8 : 14) {
             LibraryArrows(app: app)
-            HStack(spacing: 4) {
+            HStack(spacing: 7) {
                 if root && !recent {
                     Text("Library").font(.system(size: 16, weight: .semibold))
                 } else {

@@ -18,7 +18,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { emit, parseArgs, openNativeHarness, REPO, run, wait } from "../../_lib/padsync.mjs";
-import { NATIVE_SCREENS, planTour, tourCourse, WEB_SCREENS } from "./tour-lib.mjs";
+import { inkArrived, NATIVE_SCREENS, onScreen, planTour, tourCourse, WEB_SCREENS } from "./tour-lib.mjs";
 
 const a = parseArgs();
 const list = (k, d) => String(a[k] ?? d).split(",").map((s) => s.trim()).filter(Boolean);
@@ -31,6 +31,7 @@ const { shots, skipped } = planTour(devices, screens);
 const results = [];
 const native = devices.some((d) => d.endsWith("-sim"));
 const cleanup = [];
+const STROKES = 6;
 
 try {
   let macPage = null;
@@ -53,12 +54,14 @@ try {
     macPage = h.mac.page;
     ipadNative = h.ipad;
     ipadUdid = h.udid;
-    // Seed: a notebook with a few strokes on the iPad, synced to the Mac.
+    // Seed: a notebook with a few strokes on the iPad. They must be on the server before the next
+    // device opens, which for the iPhone means closing the iPad's app.
     const nb = await h.ipad.action("createNotebook", { title: "Screenshot tour", sections: 2 });
     notebook = nb.id;
     await h.ipad.action("openNotebook", { id: nb.id });
-    for (let i = 0; i < 6; i++) await h.ipad.action("drawStroke", { sectionId: nb.sectionId, points: Array.from({ length: 14 }, (_, k) => [120 + i * 110 + k * 6, 160 + 10 * Math.sin(k / 2)]) });
-    await h.converge(nb.id, 30_000).catch(() => null);
+    for (let i = 0; i < STROKES; i++) await h.ipad.action("drawStroke", { sectionId: nb.sectionId, points: Array.from({ length: 14 }, (_, k) => [120 + i * 110 + k * 6, 160 + 10 * Math.sin(k / 2)]) });
+    const { readWorker } = await import(path.join(REPO, "scripts/two-device/native-harness.mjs"));
+    await inkArrived(() => readWorker(base, h.session, nb.id), STROKES, "the server");
     await h.ipad.action("closeNotebook").catch(() => null);
     if (devices.includes("ipad-web")) {
       const d = await import(path.join(REPO, "scripts/two-device/devices.mjs"));
@@ -107,6 +110,7 @@ try {
     if (s.device === "iphone-sim" && !iphoneNative) {
       ({ phone: iphoneNative, udid: iphoneUdid } = await startPhone());
       cleanup.push(() => iphoneNative.terminate());
+      await inkArrived(() => iphoneNative.rows(notebook), STROKES, "the iPhone");
     }
     const file = path.join(out, `${s.device}--${s.screen}.png`);
     try {
@@ -126,6 +130,7 @@ try {
         if (s.screen === "notebook") await app.action("openNotebook", { id: notebook });
         else { await app.action("closeNotebook").catch(() => null); await app.action("openWeb", { path: NATIVE_SCREENS[s.screen] }); }
         await wait(1200);
+        await onScreen(app);
         const r = await run("xcrun", ["simctl", "io", udid, "screenshot", file], { quiet: true, timeout: 30_000 });
         if (r.code !== 0) throw new Error(r.stderr.slice(0, 200));
       }

@@ -155,8 +155,8 @@ by `SYNC_SECRET`. Browser sign-in uses a separate session secret.
 
 ### Device tokens
 
-The bridge authenticates with a device token (`api/tokens.ts`), created in Settings → Mac bridge
-tokens:
+The bridge authenticates with a device token (`api/tokens.ts`), created in the browser's Settings →
+AI on your Mac:
 
 - 256 random bits, prefixed `psd_` so it is recognisable if it ever leaks into a log.
 - The room stores only its [[SHA-256|sha256]] hash, and the plain token is shown once, when created.

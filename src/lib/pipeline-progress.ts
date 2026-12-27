@@ -4,6 +4,8 @@ import { PHASE_LABELS, type RunStep } from "./run-steps";
 type Call = Pick<RunStep, "title" | "model" | "account" | "phase" | "source">;
 type Recovery = Pick<RecoveryStatus, "reason" | "task" | "limit" | "selected" | "failedCount" | "reading">;
 const routingLine = /^Usage (?:paused|resumed|limit) · /;
+/** How the bridge counts its files and weeks: "(7/149) Deadlines.md". */
+const countLine = /^\((\d+)\/(\d+)\)\s*(.*)$/;
 
 /** A bridge keeps its last routing message at the end of every heartbeat,
  * even if other calls have since resumed. Keep history out of live captions. */
@@ -11,9 +13,20 @@ export function progressLines(output: string) {
   return output.split("\n").filter(line => line && !routingLine.test(line)).join("\n");
 }
 
+/** The bridge's counts as a person reads them: "File 7 of 149 · Deadlines.md", "Week 3 · 2 of 5".
+ * Only for the screen: `pipelineProgress` reads the lines as the bridge sent them. */
+export function countsInWords(output: string) {
+  return output.split("\n").map(line => {
+    const [, index, total, name] = countLine.exec(line.trim()) ?? [];
+    if (!index) return line;
+    const count = `${index} of ${total}`;
+    return /^Week \d/.test(name) ? `${name} · ${count}` : ["File " + count, name].filter(Boolean).join(" · ");
+  }).join("\n");
+}
+
 function position(output: string) {
   for (const line of output.split("\n").reverse()) {
-    const match = /^\((\d+)\/(\d+)\)\s*(.*)$/.exec(line.trim());
+    const match = countLine.exec(line.trim());
     if (!match) continue;
     const index = Number(match[1]), total = Number(match[2]);
     if (!Number.isSafeInteger(total) || !Number.isSafeInteger(index) || index < 1 || index > total) return;

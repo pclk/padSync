@@ -24,14 +24,21 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     private var nativeHost: NSHostingView<MacShellView>?
     var onSignIn: () -> Void = {}
 
-    init(webController: WebController, appModel: MacAppModel, initialMode: ShellMode) {
+    /// The name macOS keeps the window's size and place under. The unit tests and the Mac app check share
+    /// the installed app's preferences, so they use another name and leave your window as you had it.
+    static let frameName = AppDelegate.underTest || Server.testBase != nil ? "padSync.check" : "padSync.main"
+
+    init(webController: WebController, appModel: MacAppModel, initialMode: ShellMode, frameName: String = MainWindowController.frameName) {
         self.webController = webController
         self.appModel = appModel
         self.shellMode = initialMode
+        // The shell's full-height style comes before the saved frame. Added after it, the style takes the
+        // title bar's 32 pt off the window, and that shorter window is saved for the next launch.
+        var style: NSWindow.StyleMask = [.titled, .closable, .miniaturizable, .resizable]
+        if initialMode == .native { style.insert(.fullSizeContentView) }
         let window = ParkingWindow(
             contentRect: NSRect(x: 0, y: 0, width: 1400, height: 900),
-            styleMask: [.titled, .closable, .miniaturizable, .resizable],
-            backing: .buffered, defer: false)
+            styleMask: style, backing: .buffered, defer: false)
         window.title = "padSync"
         window.minSize = NSSize(width: 720, height: 480)
         window.tabbingMode = .disallowed
@@ -39,8 +46,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         super.init(window: window)
         window.delegate = self
         window.parkHandler = { [weak self] in self?.park() }
-        if !window.setFrameUsingName("padSync.main") { window.center() }
-        window.setFrameAutosaveName("padSync.main")
+        if !window.setFrameUsingName(frameName) { window.center() }
+        window.setFrameAutosaveName(frameName)
         webController.onTitle = { [weak self] title in
             guard let self, self.shellMode == .web else { return }
             self.window?.title = title.isEmpty ? "padSync" : title
