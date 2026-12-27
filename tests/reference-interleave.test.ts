@@ -74,6 +74,22 @@ describe("practice from across the course", () => {
     // The AI's hidden solution for the section knows them too.
     expect(solutions["C5.1"]).toContain("Bell number B4");
   });
+
+  it("says which practice is from a lecture, a textbook or a recitation, not a tutorial", () => {
+    const from = (sourcePath: string, over: Partial<PageUnit> = {}) => {
+      const unit = u("x", ["C6.2", "C5.1"], TUTORIAL_Q, { sourcePath, sourceClass: "readable", ...over });
+      const { html } = renderReference({ course: "CS2030S", week: 5, concepts: [tree.get("C5.1")!], tree, units: new Map(), review: false, extras: { buildsOn: [], interleave: [], pastPapers: [], practice: { "C5.1": [{ unit, via: "concept", week: 6 }] } } });
+      const doc = new DOMParser().parseFromString(html, "text/html");
+      return [doc.querySelector(".practice-from")!.textContent, doc.querySelector<HTMLElement>("[data-practice]")!.dataset.kind];
+    };
+    expect(from("Lectures/L03.pdf")).toEqual(["Lecture · Week 6 · uses this", "lecture"]);
+    expect(from("Textbooks/Epp 8.3.pdf")).toEqual(["Textbook · Week 6 · uses this", "textbook"]);
+    expect(from("Recitations/R04.pdf")).toEqual(["Recitation · Week 6 · uses this", "recitation"]);
+    expect(from("Recitations/R04.pdf", { sourceClass: "problem" })).toEqual(["Recitation · Week 6 · uses this", "recitation"]);
+    expect(from("Lectures/L03.mp4", { sourceClass: "video", t: 60 })).toEqual(["Lecture · Week 6 · uses this", "lecture"]);
+    expect(from("Tutorials/T06.pdf", { sourceClass: "problem" })).toEqual(["Tutorial · Week 6 · uses this", "tutorial"]);
+    expect(from("Lectures/L03.pdf", { pastYear: true })).toEqual(["Past paper · Week 6 · uses this", "past-paper"]);
+  });
 });
 
 describe("revealing solutions on the page", () => {

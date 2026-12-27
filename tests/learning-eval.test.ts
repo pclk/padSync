@@ -135,3 +135,16 @@ it("asks again with files after an unreadable direct reply, on the same allowanc
     ["write", true],
   ]);
 }, 60_000);
+
+it("shares the passage selection but makes both writers and reviewers work independently", async () => {
+  process.env.STUB_INPUT = "5000";
+  const used: Record<string, Used> = {};
+  const options = { dir, root: join(dir, "input"), course: "Example", used, shareSelection: true };
+  const a = await runArm({ ...options, key: "A" });
+  const b = await runArm({ ...options, key: "B", flags: ["--writerHint","Use concrete values."] });
+  expect(a.metrics.written).toBe(2);
+  expect(b.metrics.written).toBe(2);
+  expect(calls().map((c) => c.what)).toEqual(["breakdown", "write", "summary", "check", "write", "summary", "check"]);
+  expect(used.A.tokens + used.B.tokens).toBe(7 * 5100);
+  expect(used.B.steps.process).toBeUndefined();
+}, 30_000);

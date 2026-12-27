@@ -12,9 +12,11 @@
   … python extract.py clips <file.pdf> <out dir> <jpg|webp> <page width px> <quality> <page>[:<x0>:<y0>:<x1>:<y1>[+|-<x0>:<y0>:<x1>:<y1>]…]…
   … python extract.py shrink <out dir> <jpg|webp> <longest width px> <quality> <image>…
 
-Text: prints {"pages": ["…", …], "figures": [n, …], "ocr": [page, …]}: one string per PDF page or
-PPTX slide (one for a DOCX); for a PDF, how many pictures and drawings each page has, and which
-pages were read by OCR (macOS's Vision, through ocrmac) because they had no text layer (a scan).
+Text: prints {"pages": ["…", …], "figures": [n, …], "ocr": [page, …], "code": [[[first, last], …], …]}:
+one string per PDF page or PPTX slide (one for a DOCX); for a PDF, how many pictures and drawings each
+page has, which pages were read by OCR (macOS's Vision, through ocrmac) because they had no text layer
+(a scan), and which of each page's lines (from 0) are program code, by the typewriter font they're
+printed in. Those lines have the spaces and indents the page prints; pypdf drops them.
 
 Batch: the text of several PowerPoint and Word files in one process (starting Python is most of the
 time for a deck): a JSON array of {"path", "ok": true, "pages", "figures"} or {"path", "ok": false,
@@ -48,7 +50,7 @@ without the text beside it; what follows a "-" is one that belongs to other text
 Figure: renders the drawings and pictures on one PDF page (their bounding box, or the whole page
 when it is a slide or has none), or a PPTX slide's largest picture, as a JPEG at most 900 px wide.
 """
-import json, logging, posixpath, re, sys, zipfile
+import functools, json, logging, posixpath, re, sys, unicodedata, zipfile
 import xml.etree.ElementTree as ET
 
 # pypdf logs every font it can't fully decode; the text still comes through.
@@ -172,11 +174,157 @@ def still(path, side):
         return img.convert("RGB")
 
 
+# bridge/math-pages.ts takes ten spaces between words for a formula that's missing from the text, so
+# a gap inside a line of code stays under that.
+WIDEST_GAP = 9
+NARROW = set("fijlrtI")
+# Characters the two PDF readers can write differently.
+ALIKE = str.maketrans({"\u2018": "'", "\u2019": "'", "\u201b": "'", "\u201c": '"', "\u201d": '"', "\u201f": '"',
+                       "\u2010": "-", "\u2011": "-", "\u2012": "-", "\u2013": "-", "\u2212": "-", "\u00ad": None})
+
+
+@functools.lru_cache(maxsize=None)
+def unspaced(char):
+    """A character as both PDF readers give it: nothing for a space, two letters for a ligature."""
+    return re.sub(r"\s+", "", unicodedata.normalize("NFKC", char).translate(ALIKE))
+
+
+def printed(page, widths):
+    """The characters a page prints, in drawing order: (text, font, place along its line, place down the
+    page, width, height), the way up the page is read. Adds to `widths` how wide each font's letters are."""
+    import ctypes
+    import pypdfium2.raw as raw
+    layer, turn, out = page.get_textpage(), page.get_rotation() % 360, []
+    x, y, flags, box = ctypes.c_double(), ctypes.c_double(), ctypes.c_int(), raw.FS_RECTF()
+    name = ctypes.create_string_buffer(256)
+    for i in range(raw.FPDFText_CountChars(layer)):
+        code = raw.FPDFText_GetUnicode(layer, i)
+        text = unspaced(chr(code)) if 0 < code < 0x110000 else ""
+        if not text or raw.FPDFText_IsGenerated(layer, i):
+            continue
+        size = raw.FPDFText_GetFontInfo(layer, i, name, len(name), flags)
+        font = name.value.decode("utf8", "replace") if 0 < size <= len(name) else ""
+        raw.FPDFText_GetCharOrigin(layer, i, x, y)
+        raw.FPDFText_GetLooseCharBox(layer, i, box)
+        along, down = {0: (x.value, -y.value), 90: (y.value, x.value), 180: (-x.value, y.value), 270: (-y.value, -x.value)}[turn]
+        w, h = abs(box.right - box.left), abs(box.top - box.bottom)
+        if turn % 180:
+            w, h = h, w
+        out.append((text, font, along, down, w, h))
+        if h > 0 and text.isascii() and text.isalpha():
+            letters = widths.setdefault(font, {})
+            low, high = letters.get(text, (w / h, w / h))
+            letters[text] = min(low, w / h), max(high, w / h)
+    layer.close()
+    return out
+
+
+def typewriter_fonts(widths):
+    """The fonts that print every letter equally wide, an i like an n."""
+    found = set()
+    for font, letters in widths.items():
+        low, high = min(w for w, _ in letters.values()), max(w for _, w in letters.values())
+        if font and len(letters) >= 3 and set(letters) & NARROW and set(letters) - NARROW and 0 < low and high <= 1.01 * low:
+            found.add(font)
+    return found
+
+
+def gap_between(a, b, fonts):
+    """Whether a line leaves a space between two characters printed one after the other, one or both in typewriter."""
+    if a[1] in fonts and b[1] in fonts:
+        return round((b[2] - a[2]) / a[4]) > 1
+    # Beside a sentence's own words, but not before its comma: a box drawn round the code leaves a gap there too.
+    words = (a[0][-1].isalnum() or a[0][-1] in ")]}>\"';") and b[0][0].isalnum()
+    return words and (a[1] in fonts or b[1] in fonts) and b[2] - a[2] - a[4] >= 0.15 * a[5]
+
+
+def code_lines(text, glyphs, fonts):
+    """A page's text with its lines of code spaced and indented as the page prints them, and where those
+    lines are, a [first, last] for each piece of code. Each of the text's lines is found among the
+    characters printed, in order. Only white space ever changes: a line that isn't found stays as it is."""
+    stream = [(ch, k) for k, g in enumerate(glyphs) for ch in g[0]]
+    drawn = "".join(ch for ch, _ in stream)
+    lines, blocks, at = text.split("\n"), [], 0
+    for j, line in enumerate(lines):
+        chars = [(n, ch) for n, c in enumerate(line) for ch in unspaced(c)]
+        key = "".join(ch for _, ch in chars)
+        if not key:
+            continue
+        if not drawn.startswith(key, at):
+            # Out of step: only a line that is on the page just once says where it goes on.
+            if len(key) < 6 or drawn.count(key) != 1:
+                continue
+            at = drawn.find(key)
+        # The line's own characters, each with the one printed for it.
+        row = {}
+        for m, (n, _) in enumerate(chars):
+            row.setdefault(n, glyphs[stream[at + m][1]])
+        row, at = list(row.items()), at + len(key)
+        _, _, along, down, w, h = row[0][1]
+        level = all(0 < g[4] and abs(g[3] - down) <= 0.15 * h for _, g in row)
+        if level and all(g[1] in fonts for _, g in row) and all(b[2] - a[2] >= 0.5 * a[4] for (_, a), (_, b) in zip(row, row[1:])):
+            block = blocks[-1] if blocks else None
+            if block:
+                last, above = block[-1][0], block[-1][1][0][1]
+                near = 0.5 * h <= down - above[3] <= 3.5 * h * (j - last) and abs(above[4] - w) <= 0.02 * w
+            if block and near and not any(x.strip() for x in lines[last + 1:j]):
+                block.append((j, row))
+            else:
+                blocks.append([(j, row)])
+            continue
+        # A sentence with code in it: only a space missing from the code, or beside it.
+        out, last = "", 0
+        for (n, a), (m, b) in zip(row, row[1:]):
+            if m == n + 1 and a[4] > 0 and abs(a[3] - b[3]) <= 0.15 * a[5] and gap_between(a, b, fonts):
+                out, last = out + line[last:m] + " ", m
+        lines[j] = out + line[last:]
+    kept = []
+    for block in blocks:
+        numbers = [lines[j].strip() for j, _ in block]
+        # Line numbers in a column of their own, and a bulleted list set in typewriter, aren't code.
+        if all(n.isdigit() and int(n) == int(numbers[0]) + k for k, n in enumerate(numbers)) or any(n.startswith("\u2022") for n in numbers):
+            continue
+        # LaTeX can give each character a cell wider than itself: measure the cell where two characters touch.
+        steps = sorted((b[2] - a[2]) / a[4] for _, row in block for (_, a), (_, b) in zip(row, row[1:]))
+        steps = [s for s in steps if 0.9 <= s < 1.6]
+        cell = steps[len(steps) // 2] if steps else 1
+        left = min(row[0][1][2] for _, row in block)
+        for j, row in block:
+            line, (last, g) = lines[j], row[0]
+            out = " " * round((g[2] - left) / (cell * g[4])) + line[:last].strip() + line[last]
+            for (_, a), (n, b) in zip(row, row[1:]):
+                between = line[last + 1:n]
+                gap = round((b[2] - a[2] - cell * a[4]) / (cell * b[4]))
+                out, last = out + (between if between.strip() else " " * min(gap, WIDEST_GAP)) + line[n], n
+            lines[j] = out + line[last + 1:].rstrip()
+        kept.append([block[0][0], block[-1][0]])
+    return "\n".join(lines), kept
+
+
+def code_layout(doc, pages):
+    """Puts back the white space pypdf lost in program code, in place, and returns each page's lines of code."""
+    widths, fonts = {}, []
+    for page in doc:
+        fonts.append({g[1] for g in printed(page, widths)})
+    typewriter = typewriter_fonts(widths)
+    code = [[] for _ in pages]
+    for i in range(min(len(pages), len(fonts))):
+        if fonts[i] & typewriter:
+            # A form feed is a line break here, as it is to cleanText (bridge/pipeline.ts).
+            pages[i], code[i] = code_lines(pages[i].replace("\f", "\n"), printed(doc[i], {}), typewriter)
+    return code
+
+
 def pdf_text(path):
     import pypdf, pypdfium2
     reader = pypdf.PdfReader(path)
     pages = [(p.extract_text() or "") for p in reader.pages]
     doc = pypdfium2.PdfDocument(path)
+    try:
+        code = code_layout(doc, pages)
+    except Exception as e:  # noqa: BLE001 - the words are all there without it
+        print(f"code layout: {e}", file=sys.stderr)
+        code = [[] for _ in pages]
     figures, ocr = [], []
     for i in range(len(doc)):
         page = doc[i]
@@ -189,11 +337,11 @@ def pdf_text(path):
                 print(f"ocr page {i + 1}: {e}", file=sys.stderr)
                 continue
             if len(text.strip()) > len(pages[i].strip()):
-                pages[i] = text
+                pages[i], code[i] = text, []
                 ocr.append(i + 1)
                 # A scanned page is one big picture of itself, not a figure.
                 figures[i] = 0
-    return {"pages": pages, "figures": figures, "ocr": ocr}
+    return {"pages": pages, "figures": figures, "ocr": ocr, "code": code}
 
 
 # Slide pictures smaller than this are logos and bullets.

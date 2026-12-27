@@ -34,6 +34,10 @@ it("rejects invalid, skipped, out-of-part, oversized and fabricated selections",
     expect(resolveSpan(ref, spans, 2400)).toBeUndefined();
   }
   expect(resolveSpan([1, 1], [{ page: 0, text: "x".repeat(2401) }], 2400)).toBeUndefined();
+  // A program's indents don't count towards the limit.
+  const program = Array.from({ length: 120 }, (_, i) => " ".repeat(16) + `line${i}();`).join("\n");
+  expect(program.length).toBeGreaterThan(2400);
+  expect(resolveSpan([1, 1], [{ page: 0, text: program }], 2400)?.quote).toBe(program.trim());
   const checked = checkUnits({ units: [
     { concepts, quote: [1, 2] }, { concepts, quote: "invented" },
     { concepts, kind: "problem", quote: [2, 2], solution: [1, 1] },

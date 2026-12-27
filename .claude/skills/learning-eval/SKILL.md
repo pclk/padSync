@@ -10,7 +10,7 @@ Q=.claude/skills/quality-report/scripts/quality.mjs
 node "$Q" run learning-eval
 ```
 
-The local dataset rotates LinAlg, CS1231S, CS2030S and MA1521. The runner uses fresh caches and identical, versioned five-page samples and objectives. It changes one setting per trial across writing, retrieval practice, breakdown effort and context size. It allows at most 12 writer pipeline calls per arm and stops starting calls at 120,000 reported tokens per arm. The last call may exceed the token threshold. Failed, unreported or incomplete runs must be disclosed. Never import, publish or edit course material.
+The local dataset rotates LinAlg, CS1231S, CS2030S and MA1521. For writer-only comparisons, one selection pass feeds identical source units to both writers. Each gets its own writing and checking caches. Both budgets and efficiency scores include the shared selection cost. The usage ledger counts it once. For reading experiments the runner uses fresh caches and identical, versioned five-page samples and objectives. It changes one setting per trial across writing, retrieval practice, breakdown effort and context size. It allows at most 12 writer pipeline calls per arm and stops starting calls at 120,000 reported tokens per arm. The last call may exceed the token threshold. Failed, unreported or incomplete runs must be disclosed. Never import, publish or edit course material.
 
 The preflight compares actual reading batches before model work. If the two sizes are identical, trial.json records an alternate writer experiment and why. Use the chosen trial. Never expose this file to the judge. Keep partial usage on failure and report it separately from grades.
 

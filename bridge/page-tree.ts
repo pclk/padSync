@@ -127,7 +127,7 @@ export function semanticOf(section: PageEl): PageSemantic {
   return sem;
 }
 
-const quoted = (text: string) => text.trim().split("\n").map((l) => (l.trim() ? `> ${l}` : ">")).join("\n");
+export const quoted = (text: string) => text.trim().split("\n").map((l) => (l.trim() ? `> ${l}` : ">")).join("\n");
 
 function textOf(n: SemNode, out: string[]) {
   const kids = () => n.children?.forEach((c) => textOf(c, out));

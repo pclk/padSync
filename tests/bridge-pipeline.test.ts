@@ -10,7 +10,7 @@ import { exportRecording } from "../bridge/lectern-export";
 import { readable, renderReference, type PageUnit } from "../bridge/pages";
 import { VERIFY_RECIPE } from "../bridge/compose";
 import { classify } from "../bridge/sources";
-import { extractPages, CONCEPTS_RECIPE, TRANSCRIBE_BATCH, checkConcepts, checkEvents, checkUnits, chunkPages, conceptWeek, resultSummary, runGroup, runPipeline, sortConcepts, type AgentTask, type Concept, type PipelineRequest } from "../bridge/pipeline";
+import { extractPages, CONCEPTS_RECIPE, TRANSCRIBE_BATCH, checkConcepts, checkEvents, checkUnits, chunkPages, conceptWeek, layOutCode, resultSummary, runGroup, runPipeline, sortConcepts, type AgentTask, type Concept, type PipelineRequest } from "../bridge/pipeline";
 
 // The source pipeline on the Mac (bridge/pipeline.ts, pages.ts, calendar.ts, canvas.ts), with a
 // fake agent: the AI picks passages, code checks they are in the file and lays out the pages.
@@ -93,6 +93,37 @@ describe("checkUnits", () => {
     ] }, soln, ids);
     expect(units[0].solution).toBe("Solution: S is the level surface f(x, y, z) = 4.\nThen \\nabla f = (1, 2, 3), so the plane is\nx + 2y + 3z = 8.");
     expect(units[1].solution).toBe("Solution: The line is r(t) = (0, 1, 2) + t(1, 2, 3).");
+  });
+
+  it("keeps a second copy of a passage and its solution with the program code in fences", () => {
+    const laid = (deck: string[], code: [number, number][][], ...units: Record<string, unknown>[]) => {
+      const made = checkUnits({ units: units.map((u) => ({ concepts: ["C5.1"], ...u })) }, deck, ids).units;
+      const quotes = made.map((u) => u.quote);
+      layOutCode(made, deck, code);
+      expect(made.map((u) => u.quote)).toEqual(quotes);
+      return made.map((u) => [u.layout, u.solutionLayout]);
+    };
+    const has = "boolean has(int x) {\n    for (int a : arr)\n        if (a == x) return true;\n\n    return false;\n}";
+    expect(laid(
+      ["Loops\nint f() {\n    return 1;\n}", `Search\nThis one looks at each:\n${has}\nIt stops early.\nQ1. Count them.\nint n = 0;\n    n += 1;\nUse \`\`\`n\`\`\`.`],
+      [[[1, 3]], [[2, 7], [10, 11]]],
+      { quote: "This one looks at each: boolean has(int x) { for (int a : arr) if (a == x) return true; return false; } It stops early." },
+      // From inside the program: the shared indent goes, what's left of a cut line stays.
+      { quote: "for (int a : arr) if (a == x) return true;" },
+      { quote: "(int a : arr) if (a == x) return true;" },
+      { kind: "problem", quote: "Q1. Count them.", solution: "int n = 0; n += 1;" },
+      { quote: "This one looks at each:" },
+    )).toEqual([
+      ["This one looks at each:\n\n```\n" + has + "\n```\n\nIt stops early.", undefined],
+      ["```\nfor (int a : arr)\n    if (a == x) return true;\n```", undefined],
+      ["```\n(int a : arr)\nif (a == x) return true;\n```", undefined],
+      [undefined, "```\nint n = 0;\n    n += 1;\n```\n\nUse ```n```."],
+      [undefined, undefined],
+    ]);
+    // Backticks in the code get a longer fence. A passage whose own words would open a fence stays as it was.
+    expect(laid(["Markdown writes code as\ns = '```x```'\n```\nand so on."], [[[1, 1]]],
+      { quote: "Markdown writes code as s = '```x```'" }, { quote: "s = '```x```' ``` and so on." },
+    )).toEqual([["Markdown writes code as\n\n````\ns = '```x```'\n````", undefined], [undefined, undefined]]);
   });
 
   it("keeps figures only on pages that have one, with their caption if it's on that page", () => {
@@ -1406,6 +1437,47 @@ describe("runPipeline", () => {
     expect(JSON.parse(await readFile(cached, "utf8")).version).toBe(2);
   });
 
+  it("prints a deck's code as code, extracting again text saved without its spaces only when the file is read again", async () => {
+    const program = "boolean has(int x) {\n    for (int a : arr)\n        if (a == x) return true;\n    return false;\n}";
+    const deck: PipelineRequest["sources"][number] = { id: "src-deck", path: "Week 5/L05.pdf", name: "L05.pdf", fingerprint: sha("deck"), class: "readable", state: "new", modifiedAt: 1 };
+    const glued = "Search\nThis one looks at each:\nbooleanhas(intx){\nfor(inta:arr)\nif(a==x)returntrue;\nreturnfalse;\n}\nQ1. Write its body.\nreturntrue;";
+    const saved = join(root, "CS1231S", ".padsync", "text", `${deck.fingerprint}.json`);
+    await mkdir(join(saved, ".."), { recursive: true });
+    await writeFile(join(root, "CS1231S", deck.path), "deck");
+    const extract = vi.fn(async () => ({ pages: [`Search\nThis one looks at each:\n${program}\nQ1. Write its body.\nif (a == x)\n    return true;`], code: [[[2, 6], [8, 9]]] as [number, number][][] }));
+    const reader: AgentTask = async ({ files }) => ({ units: String(files["source.txt"]).includes("boolean has") ? [
+      { kind: "passage", concepts: ["C5.1"], title: "Search", quote: `This one looks at each: ${program}` },
+      { kind: "problem", concepts: ["C5.1"], title: "Q1", quote: "Q1. Write its body.", solution: "if (a == x)" },
+    ] : [{ kind: "passage", concepts: ["C5.1"], quote: "This one looks at each:" }] });
+    const run = (over: Partial<PipelineRequest> = {}) => runPipeline(request({ sources: [deck], commentary: false, ...over }), { root, agent: reader, extract, progress: () => {} });
+
+    // Read by the older extractor and never broken down: extracted again, once.
+    await writeFile(saved, JSON.stringify({ pages: [glued] }));
+    const { pages } = await run();
+    expect(extract).toHaveBeenCalledTimes(1);
+    for (const kind of ["reference", "overview"]) {
+      const { html } = pages.find((p) => p.kind === kind)!;
+      expect(html).toContain(`<p>This one looks at each:</p><pre><code>${program}</code></pre>`);
+    }
+    const lesson = pages.find((p) => p.kind === "reference")!;
+    expect(lesson.html).toContain("<pre><code>if (a == x)\n    return true;</code></pre>");
+    // The AI that grades the problem gets the program with its lines too.
+    expect(lesson.solutions!["C5.1"]).toContain("> ```\n> if (a == x)\n>     return true;\n> ```");
+    // Rendering the week again, or reading the file again now its code is known, needs no extraction.
+    await run({ step: "pages" });
+    await run({ only: [deck.id] });
+    expect(extract).toHaveBeenCalledTimes(1);
+
+    // A scan has no code to space, and text that can't be read again is still the file's text.
+    await writeFile(saved, JSON.stringify({ pages: [glued], ocr: [1] }));
+    await run({ only: [deck.id] });
+    expect(extract).toHaveBeenCalledTimes(1);
+    await writeFile(saved, JSON.stringify({ pages: [glued] }));
+    extract.mockRejectedValueOnce(new Error("no uv"));
+    expect((await run({ only: [deck.id] })).failed).toEqual([]);
+    expect(extract).toHaveBeenCalledTimes(2);
+  });
+
   it("transcribes a recording and files what the lecturer says under the concepts, cited by time", async () => {
     const transcribe = vi.fn(async () => ({ segments: [
       [0, 4.2, "Okay, let's start."],
@@ -1458,6 +1530,64 @@ describe("runPipeline", () => {
     expect(r.warnings).toContain("Week 5: left out the Lesson's pictures (too big for one result)");
     expect(r.pages[0].html).not.toContain("<img");
     expect(r.pages[1].html).toContain("<img");
+  });
+
+  it("opens the whole page under a lecture's unanswered exercise, for the student and not a model", async () => {
+    const files = ([["Week 5/L05.pdf", "readable"], ["Tutorials/T05.pdf", "problem"], ["Textbooks/Epp.pdf", "readable"]] as const).map(([path, kind], i) =>
+      ({ id: `src-${i}`, path, name: path.split("/")[1], fingerprint: sha(path), class: kind, state: "new" as const, modifiedAt: 1 }));
+    for (const { path } of files) {
+      await mkdir(join(root, "CS1231S", path, ".."), { recursive: true });
+      await writeFile(join(root, "CS1231S", path), path);
+    }
+    const asked: string[] = [];
+    const reader: AgentTask = async (task) => {
+      asked.push(...Object.keys(task.files));
+      const from = /L05|T05|Epp/.exec(String(task.files["source.txt"]))![0];
+      return { units: [
+        { kind: "passage", concepts: ["C5.1"], quote: `${from} compares two things at a time, and says which pairs belong together.` },
+        { kind: "problem", concepts: ["C5.1"], title: `${from} quiz`, quote: `Is ${from} a relation?` },
+        { kind: "problem", concepts: ["C5.1"], title: `${from} solved`, quote: `Is ${from} order a relation?`, solution: `Yes, ${from} on pairs.` },
+      ] };
+    };
+    const paged = async (file: string) => {
+      const from = /L05|T05|Epp/.exec(await readFile(file, "utf8"))![0];
+      return [`${from} compares two things at a time, and says which pairs belong together.`, `Is ${from} a relation?`, `Is ${from} order a relation?\nYes, ${from} on pairs.`];
+    };
+    let slide = Buffer.from("the whole slide");
+    const slides = vi.fn(async (_file: string, numbers: number[]) => Object.fromEntries(numbers.map((n) => [`page-${n}.jpg`, slide])));
+    const run = (over: Partial<PipelineRequest> = {}) => runPipeline(request({ sources: files, commentary: false, ...over }), { root, agent: reader, extract: paged, slides, progress: () => {} });
+    const label = "<summary>Original page, with any handwritten answer</summary>";
+
+    const first = await run();
+    expect(slides.mock.calls).toEqual([[join(root, "CS1231S", "Week 5/L05.pdf"), [2]]]);
+    // Under the question wherever a page shows it, and under nothing else.
+    const open = `<cite><details class="src" data-source="src-0" data-source-page="2">${label}\n<img src="data:image/jpeg;base64,${slide.toString("base64")}" alt="The whole of L05.pdf, p. 2"></details></div>`;
+    for (const { html } of first.pages) {
+      const [, ...shown] = html.split("<blockquote><p>Is L05 a relation?</p></blockquote>");
+      expect(shown.length).toBeGreaterThan(0);
+      expect(html.split(label)).toHaveLength(shown.length + 1);
+      for (const after of shown) expect(after.replace(/^\s*<p class="cite">[^<]*<\/p>\s*/, "<cite>").startsWith(open)).toBe(true);
+    }
+    expect(asked.filter((name) => /\.(jpe?g|png|webp)$/.test(name))).toEqual([]);
+    expect(first.warnings).toEqual([]);
+    // Kept on this Mac: showing the week again renders nothing.
+    const again: Partial<PipelineRequest> = { step: "pages", weeksToRender: [5], sources: files.map((s) => ({ ...s, state: "processed", processed: s.fingerprint })) };
+    expect((await run(again)).pages.map((p) => p.html)).toEqual(first.pages.map((p) => p.html));
+    expect(slides).toHaveBeenCalledTimes(1);
+
+    // A page that can't be rendered, or doesn't fit an older padSync's one result, costs only itself.
+    const figures = join(root, "CS1231S", ".padsync", "figures");
+    await rm(figures, { recursive: true });
+    slides.mockRejectedValueOnce(new Error("no uv"));
+    const failed = await run(again);
+    expect(failed.warnings).toEqual(["L05.pdf: its exercises are shown without their original pages (no uv)"]);
+    slide = Buffer.alloc(1_000_000, 7);
+    const big = await run(again);
+    expect(big.warnings).toEqual(["Week 5: left out the original pages of its exercises (too big for one result)"]);
+    for (const { pages } of [failed, big]) for (const { html } of pages) {
+      expect(html).toContain("Is L05 a relation?");
+      expect(html).not.toContain(label);
+    }
   });
 
   it("won't process a file that changed since the scan, and reports it", async () => {

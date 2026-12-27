@@ -19,7 +19,7 @@ import { ROLE_LABELS, type ConceptReport, type CoverageRole, type WeekReport } f
 import type { BookPartKind } from "./textbook.ts";
 import { needsPicture, POINTS_AT_PICTURE, selfContained } from "./self-contained.ts";
 import { fenceParts, proseOnly } from "./code-fences.ts";
-import { esc, h, joined, mark, semanticOf, toHtml, type Attrs, type ClaimRole, type Child, type PageEl, type PageNode, type PageSemantic } from "./page-tree.ts";
+import { esc, h, joined, mark, quoted, semanticOf, toHtml, type Attrs, type ClaimRole, type Child, type PageEl, type PageNode, type PageSemantic } from "./page-tree.ts";
 
 /** A unit (bridge/pipeline.ts) with the source it came from. */
 export interface PageUnit {
@@ -40,6 +40,9 @@ export interface PageUnit {
   level?: string;
   /** The quote is Markdown with LaTeX (a transcribed page), not plain extracted text. */
   md?: boolean;
+  /** The quote and the solution with their program code in fences (bridge/pipeline.ts layOutCode), when they have some. */
+  layout?: string;
+  solutionLayout?: string;
   /** A recording's clip, in seconds. */
   t?: number;
   /** A clip tidied for reading by the model, checked to only delete words (bridge/clips.ts). */
@@ -55,6 +58,8 @@ export interface PageUnit {
   resultText?: Record<string, string>;
   /** The page couldn't be read reliably: its picture is shown instead of the text. */
   originalPage?: boolean;
+  /** The whole page of a lecture's exercise, as a data:image URL: its lecturer may have worked it out there by hand. */
+  slide?: string;
   /** Where the clip plays in Lectern: /watch/<module>/<id>?t=…, as data-watch (pages can't link out;
    *  padSync's Lecture tab reads it and plays the clip from the Mac). */
   watch?: string;
@@ -298,6 +303,8 @@ function citeList(units: PageUnit[]) {
 
 /** Course material first (the professor's own notes, slides, problems), textbooks and readings after. */
 const OUTSIDE = /(^|\/)(text ?books?|books?|readings?|references?)(\/|$)/i;
+/** From the course's own slides and notes: not a problem sheet, a recording or a textbook. */
+export const fromLecture = (u: PageUnit) => u.sourceClass === "readable" && !OUTSIDE.test(u.sourcePath);
 const rank = (u: PageUnit) => (OUTSIDE.test(u.sourcePath) ? 2 : u.t !== undefined ? 1 : 0);
 /** Written course material, then the lecturer's words, then textbooks and readings. */
 export function byPriority(a: PageUnit, b: PageUnit) {
@@ -364,14 +371,16 @@ export function readable(text: string): string {
   return t.replace(/(^\s*|[.!?]\s+)([a-z])/g, (_, a: string, b: string) => a + b.toUpperCase()).trim();
 }
 
-/** Plain text as `paragraphs` shows it: blank lines split paragraphs, single line breaks are spaces. */
-const asShown = (text: string) => text.split(/\n\s*\n/).map((p) => p.replace(/\s+/g, " ").trim()).filter(Boolean).join("\n\n");
+/** Plain text as `paragraphs` shows it: blank lines split paragraphs, single line breaks are spaces, fenced code stays as it is. */
+const asShown = (text: string) => fenceParts(text).flatMap(({ raw, code }) =>
+  code === undefined ? raw.split(/\n\s*\n/).map((p) => p.replace(/\s+/g, " ").trim()) : [raw.trim()]).filter(Boolean).join("\n\n");
 
 /** The words a quote shows (the tidied ones, for a clip that has them), for the AI's text. */
 function shownText(u: PageUnit) {
   if (u.originalPage) return `(Shown as a picture of ${plainCite(u)}: its maths couldn't be read reliably.)`;
   if (isClip(u)) return asShown(u.readable ?? readable(u.quote));
-  return u.md ? u.quote.trim() : asShown(u.quote);
+  const text = u.layout ?? u.quote;
+  return u.md ? text.trim() : asShown(text);
 }
 
 function sourceContent(u: PageUnit, pictures: boolean, folded = false): PageNode[] {
@@ -390,7 +399,7 @@ function sourceContent(u: PageUnit, pictures: boolean, folded = false): PageNode
       ];
     }
   }
-  return [h("blockquote", null, u.md ? markdown(u.quote) : paragraphs(u.quote))];
+  return [h("blockquote", null, (u.md ? markdown : paragraphs)(u.layout ?? u.quote))];
 }
 
 const alsoInList = (u: PageUnit) => (u.alsoIn ?? []).map((a) => `${a.sourceName}${a.t !== undefined ? ` ${clock(a.t)}` : pageRef(a.sourceName, a.sourceName, a.page)}`);
@@ -399,18 +408,21 @@ const alsoIn = (u: PageUnit) => (u.alsoIn?.length ? ` · also in ${alsoInList(u)
 /** A problem, with its solution folded under it when the files have one. */
 function problem(u: PageUnit, pictures = true, open = false, practice?: { via: string; kind: string; week?: number }, folded = false, hint?: string) {
   const fromPlain = u.solutionFrom ? `${u.solutionFrom.sourceName}${pageRef(u.solutionFrom.sourceName, u.solutionFrom.sourceName, u.solutionFrom.page)}` : plainCite(u);
-  const sol = u.solution && !u.originalPage
+  const worked = u.solution && !u.originalPage ? u.solutionLayout ?? u.solution : "";
+  const sol = worked
     ? mark(
       h("details", { class: "solution", open: open || undefined, "data-source": u.solutionFrom?.sourceId },
         h("summary", null, open ? "Worked solution" : "Solution"),
-        h("blockquote", null, u.md ? markdown(u.solution) : paragraphs(u.solution)),
+        h("blockquote", null, (u.md ? markdown : paragraphs)(worked)),
         h("p", { class: "cite" }, esc(fromPlain))),
-      { k: "solution", cite: fromPlain, text: u.md ? u.solution.trim() : asShown(u.solution), open, ...(u.solutionFrom ? { source: u.solutionFrom.sourceId } : {}) })
+      { k: "solution", cite: fromPlain, text: u.md ? worked.trim() : asShown(worked), open, ...(u.solutionFrom ? { source: u.solutionFrom.sourceId } : {}) })
     : "";
+  const page = pictures && !sol ? image(u.slide, `The whole of ${plainCite(u)}`, true) : "";
+  const slide = page && fold("src", "Original page, with any handwritten answer", "source", [page], { "data-source": u.sourceId, "data-source-page": u.page });
   const attrs: Attrs = { class: "problem", "data-source": u.sourceId, "data-unit": u.id, "data-source-page": u.page };
   if (practice) Object.assign(attrs, { "data-practice": practice.via, "data-kind": practice.kind, "data-week": practice.week });
   return mark(
-    h("div", attrs, "\n", h("p", { class: "qtitle" }, problemLine(u) || "Problem"), "\n", sourceContent(u, pictures, folded), "\n", h("p", { class: "cite" }, `${cite(u)}${alsoIn(u)}`), "\n", sol && hint ? [hintFold(hint, [u.sourceId]), "\n"] : "", sol),
+    h("div", attrs, "\n", h("p", { class: "qtitle" }, problemLine(u) || "Problem"), "\n", sourceContent(u, pictures, folded), "\n", h("p", { class: "cite" }, `${cite(u)}${alsoIn(u)}`), "\n", sol && hint ? [hintFold(hint, [u.sourceId]), "\n"] : "", sol, slide),
     { k: "problem", unit: u.id, source: u.sourceId, cite: plainCite(u), title: problemTitle(u) || "Problem", text: shownText(u),
       ...(u.marks ? { marks: u.marks } : {}), ...(u.pastYear ? { pastYear: true } : {}), ...(practice ? { practice } : {}) },
   );
@@ -854,8 +866,9 @@ export function referencePage(input: PageContext & { review?: boolean }) {
   const trees = orderedTopics(ctx).map((c) => {
     const units = ctx.units.get(c.id) ?? [];
     const problems = units.filter((u) => u.kind === "problem" && u.concepts[0] === c.id).sort(byPastYear);
-    const sol = problems.filter((u) => u.solution && !u.originalPage).map((u) => `**${u.title ?? "Problem"}** (${plainCite(u)})\n\n${u.solution!.split(/\n\s*\n/).map((p) => `> ${p.replace(/\s+/g, " ").trim()}`).join("\n>\n")}`);
-    for (const p of ctx.extras?.practice?.[c.id] ?? []) if (p.unit.solution && !p.unit.originalPage) sol.push(`**${p.unit.title ?? "Problem"}** (${plainCite(p.unit)}, practice)\n\n${p.unit.solution.split(/\n\s*\n/).map((x) => `> ${x.replace(/\s+/g, " ").trim()}`).join("\n>\n")}`);
+    const key = (u: PageUnit, from = "") => `**${u.title ?? "Problem"}** (${plainCite(u)}${from})\n\n${quoted(asShown(u.solutionLayout ?? u.solution!))}`;
+    const sol = problems.filter((u) => u.solution && !u.originalPage).map((u) => key(u));
+    for (const { unit } of ctx.extras?.practice?.[c.id] ?? []) if (unit.solution && !unit.originalPage) sol.push(key(unit, ", practice"));
     if (sol.length) solutions[c.id] = sol.join("\n\n");
     const w = ctx.writing?.composed.get(c.id);
     const report = ctx.report?.concepts.find((r) => r.concept === c.id);
@@ -971,12 +984,12 @@ function madeNode(r: ConceptReport | undefined): PageNode {
 
 export const madeBlock = (r: ConceptReport | undefined) => toHtml(madeNode(r));
 
-/** The week's top: written from the concepts' checked previews; what the check took out of it. */
+/** The week's top: written from the concepts' checked previews and what they rest on; what the check took out of it. */
 function weekMadeNode(r: WeekReport | undefined): PageNode {
   if (!r) return "";
   const written = r.concepts.filter((c) => c.written).length;
   const shared = r.concepts.filter(c => c.sharedWith?.length).length;
-  const notes = ["AI wrote this summary from the previews of the concepts below, each shown with the source it rests on."];
+  const notes = ["AI wrote this summary from the concepts below, each shown with the sources it rests on."];
   if (r.rejected.length) notes.push(`The check rejected ${plural(r.rejected.length, "sentence")} of this summary, left out here.`);
   return madeDetails(`How this page was made · ${written} of ${plural(r.concepts.length, "concept")} written${shared ? " · " + shared + " covered jointly" : ""}${r.rejected.length ? ` · ${plural(r.rejected.length, "sentence")} rejected` : ""}`, notes);
 }
@@ -1032,17 +1045,26 @@ export const forYouBlock = (f: ForYou | undefined, ctx: PageContext) => toHtml(f
 
 const VIA: Record<PracticeItem["via"], string> = { concept: "uses this", related: "linked concept", earlier: "builds on" };
 
+/** What a practice problem is from, as data-kind and in words. A course file that isn't a problem sheet is the lecture's own. */
+const practiceSource = (u: PageUnit): [kind: string, name: string] =>
+  u.pastYear ? ["past-paper", "Past paper"]
+    : OUTSIDE.test(u.sourcePath) ? ["textbook", "Textbook"]
+    : /recitation/i.test(u.sourcePath) ? ["recitation", "Recitation"]
+    : u.sourceClass === "problem" || u.sourceClass === "interactive" ? ["tutorial", "Tutorial"]
+    : ["lecture", "Lecture"];
+
 /**
- * A concept's practice from across the course (FT-036): tutorial problems, then past-paper ones,
- * each with where it's from (its week, and why it's here) and its solution folded under it.
+ * A concept's practice from across the course (FT-036): course and tutorial problems, then past-paper
+ * ones, each with where it's from (its week, and why it's here) and its solution folded under it.
  */
 function practiceBlock(c: ConceptNode, ctx: PageContext): Child[] {
   const items = ctx.extras?.practice?.[c.id] ?? [];
   if (!items.length) return [];
   const one = (p: PracticeItem) => {
-    const text = `${p.unit.pastYear ? "Past paper" : "Tutorial"}${p.week !== undefined ? ` · Week ${p.week}` : ""} · ${VIA[p.via]}`;
+    const [kind, name] = practiceSource(p.unit);
+    const text = `${name}${p.week !== undefined ? ` · Week ${p.week}` : ""} · ${VIA[p.via]}`;
     return [frame("p", { class: "cite practice-from", "data-frame": true }, text, text), "\n",
-      problem(p.unit, ctx.pictures !== false, false, { via: p.via, kind: p.unit.pastYear ? "past-paper" : "tutorial", ...(p.week !== undefined ? { week: p.week } : {}) })];
+      problem(p.unit, ctx.pictures !== false, false, { via: p.via, kind, ...(p.week !== undefined ? { week: p.week } : {}) })];
   };
   return [h3("Practice from across the course"), "\n", joined(items.map(one), "\n")];
 }

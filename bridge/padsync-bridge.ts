@@ -833,6 +833,7 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
       layouts: async (file, pages) => JSON.parse(await runExtract(["layouts", file, ...pages.map(String)],
         cfg.speech && cfg.speech.uvBin || "uv", abort.signal)),
       pdfPages: !supportsImages ? undefined : (file, pages, side, crops) => renderPdfPages(file, pages, cfg.speech ? cfg.speech.uvBin : undefined, abort.signal, side, crops),
+      slides: (file, pages) => renderPdfPages(file, pages, uvBin, abort.signal, 1100),
       extract: (file) => extractPages(file, cfg.speech ? cfg.speech.uvBin : undefined, abort.signal),
       extractBatch: (files) => extractOfficeBatch(files, cfg.speech ? cfg.speech.uvBin : undefined, abort.signal),
       pictures: {

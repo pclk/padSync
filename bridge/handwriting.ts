@@ -435,6 +435,7 @@ export function attachInk(all:PageUnit[],rows:InkReview[]){
     const first=normal[0]??tails[0];
     if(tails.length && normal.length && tails[0].page!==first.page+1)continue;
     q.solution=[...normal,...tails].map(r=>r.text).join("\n\n");
+    delete q.solutionLayout;
     q.solutionFrom={sourceId:first.source,sourceName:first.file,page:first.page};
     q.md=true;
   }
