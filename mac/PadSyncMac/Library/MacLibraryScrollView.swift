@@ -2431,7 +2431,7 @@ private final class CourseFooterNSView: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? { super.hitTest(point) == nil ? nil : self }
     var onPress: (() -> Void)?
     private let iconView = NSImageView()
-    private let label = NSTextField(labelWithString: "Sources and study pages")
+    private let label = NSTextField(labelWithString: "Course files and jobs")
     private let chevron = NSImageView()
     private var isHovering = false
     private var hasActivity = false

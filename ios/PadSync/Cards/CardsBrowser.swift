@@ -132,7 +132,7 @@ struct CardsBrowser: View {
             .overlay {
                 if shown.isEmpty {
                     ContentUnavailableView(query.isEmpty ? "No cards" : "No cards match", systemImage: "rectangle.on.rectangle.angled",
-                                           description: Text(all.isEmpty ? "Make cards from a notebook’s Study strip or the chat on the Mac." : "Try another search or filter."))
+                                           description: Text(all.isEmpty ? "Ask the chat on your Mac to make cards from a notebook." : "Try another search or filter.").foregroundStyle(Color.quiet))
                 }
             }
         }

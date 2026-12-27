@@ -50,6 +50,12 @@ extension View {
             .overlay { shape.strokeBorder(Color.cardBorder).allowsHitTesting(false) }
     }
 
+    /// A primary button under the brand tint. The system writes its label in white, which can't be
+    /// read on dark mode's lighter indigo; there the label is black.
+    func brandFilled() -> some View {
+        buttonStyle(.borderedProminent).foregroundStyle(Color(uiColor: .systemBackground))
+    }
+
     /// Segments at ordinary text sizes; a menu at the accessibility sizes, where segments clip
     /// their labels (plan 13.1).
     @ViewBuilder

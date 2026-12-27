@@ -44,7 +44,7 @@ struct CaptureScreen: View {
                     // The one fix, right at the problem (P-29, L-472).
                     if camera.denied {
                         Button("Open Settings") { if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) } }
-                            .buttonStyle(.borderedProminent)
+                            .brandFilled()
                     }
                 }
             }
@@ -403,10 +403,12 @@ final class CameraController: NSObject {
     private(set) var denied = false
 
     func start() async {
+        // Ask only where there is a camera to use. iOS asks on a simulator too, over the whole screen.
+        guard let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back) else { available = false; return }
         var granted = AVCaptureDevice.authorizationStatus(for: .video) == .authorized
         if AVCaptureDevice.authorizationStatus(for: .video) == .notDetermined { granted = await AVCaptureDevice.requestAccess(for: .video) }
         denied = !granted && AVCaptureDevice.authorizationStatus(for: .video) != .notDetermined
-        guard granted, let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back) else { available = false; return }
+        guard granted else { available = false; return }
         if !configured {
             session.beginConfiguration()
             session.sessionPreset = .photo

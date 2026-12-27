@@ -20,6 +20,7 @@ import {
   type PipelineStep,
 } from "@/lib/pipeline";
 import { useReviewQueue, cancelCourseJob, courseKeys, etaMs, startPipeline, useCourseJobs, useCourseValue, type RunFraction, type RunRecord } from "@/lib/course-jobs";
+import { countsInWords } from "@/lib/pipeline-progress";
 import { ProgressBar, timeLeft } from "../ProgressBar";
 import { PipelineRun } from "./PipelineRun";
 import { courseStruggles, exportSignal, struggleLine, type Struggle } from "@/lib/struggle";
@@ -134,7 +135,7 @@ export function PipelinePanel({ course, sources, onError, review, outputs, chang
           <div className="flex items-center gap-2">
             <span className="text-slate-700">
               {job.status === "away"
-                ? "Waiting for the Mac. Is it awake, with an up-to-date bridge running?"
+                ? "Waiting for your Mac. Check that it's awake and has the latest padSync."
                 : job.activity?.blocked
                   ? job.activity.status
                 : job.status === "waiting"
@@ -171,7 +172,7 @@ export function PipelinePanel({ course, sources, onError, review, outputs, chang
           {job.status === "running" && job.output && (
             <details className="mt-2">
               <summary className="cursor-pointer text-xs text-slate-500">The Mac&apos;s progress lines</summary>
-              <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap rounded-lg bg-slate-50 p-2 text-xs text-slate-600" data-testid="pipeline-progress">{job.output}</pre>
+              <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap rounded-lg bg-slate-50 p-2 text-xs text-slate-600" data-testid="pipeline-progress">{countsInWords(job.output)}</pre>
             </details>
           )}
         </div>

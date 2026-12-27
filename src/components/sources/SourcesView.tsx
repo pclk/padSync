@@ -172,7 +172,7 @@ function CourseSources({ courseId, params }: { courseId: string; params: URLSear
     if (!wide) setPane("preview");
   };
   const orphansPanel = (
-    <div className="min-h-0 flex-1 overflow-y-auto p-3">
+    <div className="touch-tools min-h-0 flex-1 overflow-y-auto p-3">
       <p className="mb-3 text-sm text-slate-500">Sections left empty when their source was removed. Their ink is kept; put one back to see it in its notebook.</p>
       {!tray?.length && (
         <div className="rounded-xl border border-dashed border-slate-200 px-4 py-8 text-center text-sm text-slate-400">
@@ -203,7 +203,7 @@ function CourseSources({ courseId, params }: { courseId: string; params: URLSear
       <div className="relative flex min-h-0 flex-1">
         {/* The files: what Update sources found in the course's folder on the Mac. */}
         {showLeft && (
-          <aside aria-label="Files" className={`flex w-[min(20rem,100vw)] shrink-0 flex-col border-r border-slate-200 bg-[var(--rail)] ${wide ? "" : "max-md:absolute max-md:inset-y-0 max-md:left-0 max-md:z-30 max-md:shadow-lift"}`}>
+          <aside aria-label="Files" className={`touch-tools flex w-[min(20rem,100vw)] shrink-0 flex-col border-r border-slate-200 bg-[var(--rail)] ${wide ? "" : "max-md:absolute max-md:inset-y-0 max-md:left-0 max-md:z-30 max-md:shadow-lift"}`}>
             <header className="flex items-center gap-1.5 border-b border-slate-100 px-2.5 py-2.5">
               <Link {...back} className="icon-btn h-9 w-9 shrink-0 text-lg pointer-coarse:h-11 pointer-coarse:w-11">
                 <Icon name="back" />
@@ -217,13 +217,14 @@ function CourseSources({ courseId, params }: { courseId: string; params: URLSear
                 <Icon name="sidebar" />
               </button>
             </header>
-            <div className="space-y-3 border-b border-slate-100 p-3">
+            {/* With the study tools open this scrolls, so the files below keep some room. */}
+            <div className="min-h-0 space-y-3 overflow-y-auto border-b border-slate-100 p-3">
               {code ? <UpdateBar courseId={courseId} code={code} onError={setError} /> : <p className="text-xs text-slate-500">Make this folder a course to see its files.</p>}
               {live.length > counts.supplementary && <Progress counts={counts} total={live.length - counts.supplementary} />}
               {live.some(noMatches) && !processingFiles && (
                 <p className="text-xs text-amber-800">“No matches” means the previous run found no material. Use Reprocess to try again with the current topics.</p>
               )}
-              {processingFiles && <p className="text-xs text-slate-500">Saved file results update when this run is applied. Live progress is in the pipeline.</p>}
+              {processingFiles && <p className="text-xs text-slate-500">Saved file results update when this run is applied.</p>}
               {!!counts.failed && !processingFiles && (
                 <button className="btn btn-secondary btn-sm" disabled={starting || !!jobs.length}
                   onClick={() => void processNow(live.filter(s => sourceStatus(s.data) === "failed"))}>Retry failed files ({counts.failed})</button>
@@ -246,7 +247,7 @@ function CourseSources({ courseId, params }: { courseId: string; params: URLSear
                   <label className="relative min-w-0 flex-1">
                     <span className="sr-only">Find a file</span>
                     <Icon name="search" className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
-                    <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Find a file…" className="field !min-h-8 !py-1 pl-8 text-sm" />
+                    <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Find a file…" className="field !min-h-8 !py-1 pl-8 text-sm pointer-coarse:!min-h-11" />
                   </label>
                   <div role="group" aria-label="Group by" className="segmented shrink-0">
                     <button aria-pressed={groupBy === "type"} onClick={() => setGroupBy("type")} title="Group by kind of file">Type</button>
@@ -272,7 +273,7 @@ function CourseSources({ courseId, params }: { courseId: string; params: URLSear
                 </div>
               </div>
             )}
-            <div className="min-h-0 flex-1 overflow-y-auto pb-4">
+            <div className="min-h-40 flex-1 overflow-y-auto pb-4">
               {code && !sources.length && (
                 <p className="px-4 py-6 text-center text-xs text-slate-400">Scanned files appear here.</p>
               )}
@@ -320,7 +321,7 @@ function CourseSources({ courseId, params }: { courseId: string; params: URLSear
 
         {/* The file itself, read from the Mac. */}
         <main className="@container flex min-w-0 flex-1 flex-col">
-          <div className="flex min-h-14 shrink-0 items-center gap-2 border-b border-slate-200 bg-white px-3 py-2">
+          <div className="touch-tools flex min-h-14 shrink-0 items-center gap-2 border-b border-slate-200 bg-white px-3 py-2">
             {!showLeft && (
               <>
                 <Link {...back} className="btn btn-ghost btn-sm -ml-1 shrink-0 gap-1 px-2 text-slate-600 pointer-coarse:min-h-11">
@@ -393,7 +394,7 @@ function CourseSources({ courseId, params }: { courseId: string; params: URLSear
           {(error || notes) && (
             <div className="m-3 flex max-h-64 items-start justify-between gap-2 overflow-auto rounded-xl border border-slate-200 bg-white p-3 text-sm">
               <CourseWarnings lines={[error, ...(notes?.split("\n") ?? [])]} />
-              <button className="shrink-0 font-medium underline-offset-2 hover:underline" onClick={() => { setError(""); setNotes(null); }}>Dismiss</button>
+              <button className="shrink-0 font-medium underline-offset-2 hover:underline pointer-coarse:min-h-11" onClick={() => { setError(""); setNotes(null); }}>Dismiss</button>
             </div>
           )}
           <div className="min-h-0 flex-1 overflow-y-auto" data-source-preview>
@@ -416,7 +417,7 @@ function CourseSources({ courseId, params }: { courseId: string; params: URLSear
                 orphansPanel={orphansPanel}
                 orphanCount={tray?.length ?? 0}
                 studyPanel={
-                  <div className="min-h-0 flex-1 overflow-y-auto p-3">
+                  <div className="touch-tools min-h-0 flex-1 overflow-y-auto p-3">
                     {review && <PipelinePanel course={folder} sources={sources} onError={setError} review={review}
                       outputs={outputs} change={setOutputs} pick={setPicked} onPicked={resetRun} />}
                   </div>
@@ -451,10 +452,10 @@ function SourceRow({ source: s, showDir, open, onOpen, picked, onPick }: { sourc
     <li className={`relative flex items-center gap-2.5 px-3 py-1.5 text-sm transition-colors ${open ? "bg-brand-50" : picked ? "bg-slate-50" : "hover:bg-slate-50"}`} data-testid="source-row">
       {open && <span aria-hidden className="absolute inset-y-1.5 left-0 w-[3px] rounded-r-full bg-brand-600" />}
       {/* Padded on touch, so ticking several doesn't open the file beside it instead. */}
-      <label className="-m-1 flex shrink-0 p-1 pointer-coarse:-m-2.5 pointer-coarse:p-2.5">
+      <label className="-m-1 flex shrink-0 p-1 pointer-coarse:-my-3.5 pointer-coarse:-ml-3 pointer-coarse:-mr-2.5 pointer-coarse:py-3.5 pointer-coarse:pl-3 pointer-coarse:pr-4">
         <input type="checkbox" className="h-4 w-4" aria-label={`Pick ${s.data.name} to process`} disabled={s.data.state === "deleted" || sourceStatus(s.data) === "supplementary"} checked={picked} onChange={(e) => onPick(e.target.checked)} />
       </label>
-      <button className="min-w-0 flex-1 py-0.5 text-left" onClick={onOpen} aria-current={open ? "true" : undefined} title={s.data.path}>
+      <button className="min-w-0 flex-1 py-0.5 text-left pointer-coarse:min-h-11" onClick={onOpen} aria-current={open ? "true" : undefined} title={s.data.path}>
         <span className={`block truncate ${open ? "font-medium text-brand-800" : s.data.state === "deleted" ? "text-slate-400 line-through" : "text-slate-800"}`}>{s.data.name}</span>
         <span className="flex min-w-0 items-center gap-1 text-xs text-slate-500">
           <Icon name={CLASS_ICON[s.data.class]} className="shrink-0 text-slate-400" />
@@ -562,7 +563,7 @@ function UpdateBar({ courseId, code, onError }: { courseId: string; code: string
         {/* While it downloads from Canvas or Panopto, the output is its latest progress line. */}
         {job?.status === "running" && (line ?? "The Mac is scanning the course folder…")}
         {job?.status === "waiting" && "Waiting its turn on the Mac (this course's other job, or other courses')…"}
-        {job?.status === "away" && "Waiting for the Mac. Is it awake, with an up-to-date bridge running?"}
+        {job?.status === "away" && "Waiting for your Mac. Check that it's awake and has the latest padSync."}
       </span>
     </div>
   );
@@ -641,7 +642,7 @@ export function ProcessedNote({ info }: { info: ProcessedInfo }) {
   if (!notes.length) return null;
   return (
     <details className="relative shrink-0" data-processed-note>
-      <summary className="cursor-pointer list-none rounded-md px-1 text-amber-800 hover:bg-amber-50">· {notes.join(" · ")}</summary>
+      <summary className="cursor-pointer list-none rounded-md px-1 text-amber-800 hover:bg-amber-50 pointer-coarse:-my-3.5">· {notes.join(" · ")}</summary>
       <div className="absolute left-0 top-6 z-20 w-80 max-w-[80vw] space-y-2 rounded-xl border border-slate-200 bg-white p-3 text-xs text-slate-600 shadow-lg">
         {!!info.dropped?.length && (
           <div>

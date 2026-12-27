@@ -12,7 +12,7 @@ export interface LecternHost {
   url: string;
   ticket: string;
   exp: number;
-  /** The bridge's token name, e.g. "MacBook bridge". */
+  /** The Mac's token name, e.g. "MacBook". */
   device?: string;
 }
 

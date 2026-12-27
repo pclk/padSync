@@ -15,7 +15,7 @@ import { parseLedger, scenarioSteps, stabilityViolations, strokesFromRecording }
 import { collate, deviceRoles, resolveRoster } from "../.claude/skills/panel/scripts/panel-lib.mjs";
 import { compareReports, detect, hotspots, parseLatency, parseSync, STAGES, toMs } from "../.claude/skills/triage-report/scripts/triage.mjs";
 import { change, monthly, totalsOf } from "../.claude/skills/cf-usage/scripts/cf-usage.mjs";
-import { planTour } from "../.claude/skills/screenshot-tour/scripts/tour-lib.mjs";
+import { inkArrived, onScreen, planTour } from "../.claude/skills/screenshot-tour/scripts/tour-lib.mjs";
 import { checkTerms, pathRefs } from "../.claude/skills/dev-docs-sync/scripts/docs-check.mjs";
 import { deployWillRun, lastShipped, remindersFor, targetsFor } from "../.claude/skills/ship/scripts/ship-lib.mjs";
 
@@ -462,6 +462,24 @@ describe("screenshot-tour", () => {
     const { shots, skipped } = planTour(["ipad-sim", "mac"], ["library", "settings"]);
     expect(shots.map((s: { device: string; screen: string }) => `${s.device}/${s.screen}`)).toEqual(["ipad-sim/library", "mac/library", "mac/settings"]);
     expect(skipped[0]).toMatchObject({ device: "ipad-sim", screen: "settings" });
+  });
+
+  it("waits for the ink to reach the next device, and fails when it doesn't", async () => {
+    const stroke = { kind: "stroke" };
+    const reads = [[], [stroke, { kind: "section" }], [stroke, stroke]];
+    await inkArrived(async () => reads.shift()!, 2, "the server", { every: 1 });
+    expect(reads).toEqual([]);
+    const short = inkArrived(async () => [stroke, { ...stroke, deleted: 1 }], 2, "the iPhone", { ms: 5, every: 1 });
+    await expect(short).rejects.toThrow("1 of 2 strokes reached the iPhone");
+  });
+
+  it("won't photograph iOS asking a question over the app", async () => {
+    const answers = [{ active: false }, { active: true }];
+    await onScreen({ health: async () => answers.shift() }, { every: 1 });
+    expect(answers).toEqual([]);
+    await expect(onScreen({ health: async () => ({ active: false }) }, { ms: 5, every: 1 })).rejects.toThrow("system alert");
+    // A build from before the app said so.
+    await onScreen({ health: async () => ({ ok: true }) }, { ms: 5, every: 1 });
   });
 
   it("signs its browsers in to the Worker it started, also when something loaded the helpers first", async () => {

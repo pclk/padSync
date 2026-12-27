@@ -17,7 +17,8 @@ final class LibraryLayoutTests: XCTestCase {
 
     /// The first row's titles show in a short window, and a taller one keeps the whole slide.
     func testAShortWindowTrimsTheCardsPreviewToShowItsTitle() {
-        let short: [(top: CGFloat, window: CGFloat)] = [(208, 492), (64, 330), (208, 408)]
+        // The last is the smallest window: 480 pt, less the 108 pt above the page.
+        let short: [(top: CGFloat, window: CGFloat)] = [(208, 492), (64, 330), (208, 408), (208, 372)]
         for (top, window) in short {
             let preview = LibraryGridMetrics.thumbnail(368, top: top, window: window)
             XCTAssertLessThan(preview, 276)
@@ -26,7 +27,7 @@ final class LibraryLayoutTests: XCTestCase {
         XCTAssertEqual(LibraryGridMetrics.thumbnail(368, top: 208, window: 700), 276)
         // A row under courses and folders is further than trimming reaches. It stays the size it has without them.
         XCTAssertEqual(LibraryGridMetrics.thumbnail(368, top: 600, window: 700), 276)
-        XCTAssertEqual(LibraryGridMetrics.thumbnail(368, top: 208, window: 0), 120)
+        XCTAssertEqual(LibraryGridMetrics.thumbnail(368, top: 208, window: 0), 104)
     }
 
     func testRetention() {

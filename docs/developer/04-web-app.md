@@ -217,8 +217,8 @@ choice lasts until you leave the notebook.
 ## Settings
 
 `SettingsView.tsx` groups settings into sections: *Account and sync*, *Appearance*, *Notebook*,
-*Touch gestures*, *Lasso*, *AI models*, *Performance*, *Mac bridge tokens*, *NUS Canvas* and
-*Troubleshooting*. Some are per device (stored in `localStorage` and backed up per device kind),
+*Touch gestures*, *Lasso*, *AI models*, *Performance*, *AI on your Mac*, *NUS Canvas* and
+*Troubleshooting*, which also shows this browser's device id. Some are per device (stored in `localStorage` and backed up per device kind),
 others per account (stored in the room). The colour theme (`src/lib/theme.ts`) is applied by a tiny
 script in the page head before anything paints, so a dark-mode user never sees a white flash; the
 paper of a page stays light in both themes.

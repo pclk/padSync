@@ -20,7 +20,7 @@ import {
 } from "./course-jobs";
 import { applyCourseRefresh, planCourseRefresh, planSignature } from "./course-refresh";
 import { firstCitation, readingPreview } from "./pipeline-preview";
-import { pipelineProgress, progressLines, type PipelineProgress } from "./pipeline-progress";
+import { countsInWords, pipelineProgress, progressLines, type PipelineProgress } from "./pipeline-progress";
 import { liveModels, processingCatalog } from "./mac-processing";
 import { fetchRunSteps, mergeSteps, type RunStep } from "./run-steps";
 import {
@@ -379,7 +379,7 @@ export async function nativeSources(r: NativeRequest) {
       jobId,
       jobs,
       warning,
-      output: activity && output ? progressLines(output) : output,
+      output: output && countsInWords(activity ? progressLines(output) : output),
       status,
       activity,
       early: early && { doc: early.doc, week: early.week },

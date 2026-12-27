@@ -26,6 +26,15 @@ struct CaptureTests {
         return db
     }
 
+    #if targetEnvironment(simulator)
+    /// iOS put its camera question over the whole screen, though a simulator has no camera to use.
+    @Test(.timeLimit(.minutes(1))) @MainActor func whereThereIsNoCameraNothingIsAsked() async {
+        let camera = CameraController()
+        await camera.start()
+        #expect(!camera.available && !camera.denied)
+    }
+    #endif
+
     @Test func suggestsThePageAnotherDeviceIsOn() throws {
         let db = try store()
         let t = try #require(try db.writer.read { try Capture.activeTarget($0, me: db.device) })

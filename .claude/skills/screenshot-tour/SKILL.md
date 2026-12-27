@@ -20,6 +20,7 @@ node $T --devices mac,ipad-web --screens library,notebook,settings,sources --out
   - web: `library`, `notebook`, `cards`, `sources`, `settings`, `doc`, `pencil-lab`
   - native: `library`, `notebook`, `cards`, `capture`. Other screens open on the Mac by design (its role in `docs/developer/00-philosophy.md`) and are reported as skipped.
 - With a native device, the three-store harness provides the Worker, the proxies and the Mac browser, and the iPad makes a notebook with ink, so the notebook screens aren't empty. Web-only tours import a one-page PDF into a private Worker. `sources` seeds a course (`tourCourse` in `tour-lib.mjs`) and opens its Sources. Nothing touches production or another session's `serve:devices`.
+- A native picture is taken only when it shows the app: the iPad stays open until its ink is on the Worker, the iPhone's shots wait for that ink to arrive, and a shot with a system alert over the app fails instead of being saved.
 - The web screens show the **last `npm run build`**. Rebuild first if the change you want to see is in `src/`. The native screens use the harness's Debug build of `ios/`, rebuilt as needed.
 
 Output: one PNG per device and screen, plus `tour.html` (grouped by screen, light and dark), in `--out` (or a temp folder named in the JSON).

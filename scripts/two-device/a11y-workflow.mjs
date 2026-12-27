@@ -161,7 +161,7 @@ export async function run(roomArg) {
     await back.press("Enter");
     await main.getByRole("heading", { name: course }).waitFor();
     await nav.getByRole("button", { name: "Library" }).press("Enter");
-    await main.getByRole("link", { name: "Sources and study pages" }).press("Enter");
+    await main.getByRole("link", { name: "Course files and jobs" }).press("Enter");
     await back.waitFor();
     check(new URL(page.url()).searchParams.has("course"), "the Library opens a course's Sources by keyboard");
   } catch (e) {

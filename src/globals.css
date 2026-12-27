@@ -1329,8 +1329,12 @@ code .doc-term, .doc-term code { text-decoration: inherit; }
   [data-item-id] .item-actions { opacity: 0; }
   [data-item-id]:is(:hover, :focus-within, [data-selected]) .item-actions, .item-actions[aria-expanded="true"] { opacity: 1; }
 }
+/* `touch-tools` goes on a panel of controls, not on a page or a chat, which size their own. */
 @media (pointer: coarse) {
-  .library-tools :is(.btn, .field), .workspace-nav :is(a, button) { min-height: 44px; }
+  .library-tools :is(.btn, .field), .workspace-nav :is(a, button),
+  .touch-tools :is(button, .btn, .icon-btn, .field, select, summary, label:has(> input[type="checkbox"])) { min-height: 44px; }
+  .touch-tools :is(button, .icon-btn) { min-width: 44px; }
+  .touch-tools summary { align-content: center; }
 }
 @media (prefers-reduced-motion: reduce) {
   .workspace-nav *, .library-tools *, .composer, [data-item-id], .side-panel, .tool-sidebar { transition: none; }

@@ -61,11 +61,14 @@ export function CourseOffline({ courseId }: { courseId: string }) {
   const tone = status === "ready" ? "text-emerald-700" : status === "partial" ? "text-amber-700" : "text-slate-600";
   return (
     <section aria-label="Offline" data-course-offline={status} className="rounded-xl border border-slate-200 bg-white p-2.5 text-sm">
-      <div className="flex items-center gap-2">
-        <Icon name="download" className={tone} />
-        <button type="button" className={`min-w-0 flex-1 truncate text-left font-medium ${tone}`} aria-expanded={open} onClick={() => setOpen(!open)}>
-          {LABEL[status]}
-          {r.pdfsTotal > 0 && <span className="ml-1 font-normal text-slate-500">· {r.pdfsReady} of {r.pdfsTotal} PDFs</span>}
+      {/* The action moves under the status when the two don't fit side by side. */}
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
+        <button type="button" className={`flex min-w-0 grow items-center gap-2 text-left font-medium pointer-coarse:min-h-11 ${tone}`} aria-expanded={open} onClick={() => setOpen(!open)}>
+          <Icon name="download" className="shrink-0" />
+          <span className="min-w-0">
+            {LABEL[status]}
+            {r.pdfsTotal > 0 && <span className="ml-1 font-normal text-slate-500">· {r.pdfsReady} of {r.pdfsTotal} PDFs</span>}
+          </span>
         </button>
         {busy ? (
           <button type="button" className="btn btn-ghost btn-sm" onClick={() => abort.current?.abort()}>Cancel</button>

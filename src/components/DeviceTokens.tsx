@@ -22,7 +22,7 @@ async function fetchTokens() {
 
 export function DeviceTokens() {
   const [tokens, setTokens] = useState<DeviceToken[] | null>(null);
-  const [name, setName] = useState("MacBook bridge");
+  const [name, setName] = useState("MacBook");
   const [fresh, setFresh] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState<"cmd" | "token" | null>(null);
@@ -45,7 +45,7 @@ export function DeviceTokens() {
   };
 
   const revoke = async (t: DeviceToken) => {
-    if (!confirm(`Revoke “${t.name}”? The bridge using it stops working immediately.`)) return;
+    if (!confirm(`Revoke “${t.name}”? The Mac using it stops answering AI requests at once.`)) return;
     await fetch(`/api/tokens/${t.id}`, { method: "DELETE" });
     await load();
   };
@@ -63,12 +63,12 @@ export function DeviceTokens() {
   return (
     <SettingsSection
       id="bridge"
-      description="For the Mac bridge that runs Claude Code / Codex / Antigravity. A token can only pick up and answer AI jobs: it cannot read your notebooks or create more tokens."
+      description="Device tokens let your Mac answer AI requests for your account, with Claude Code, Codex or Antigravity. A token can only pick up and answer those requests: it cannot read your notebooks or create more tokens."
     >
       {fresh && (
         <div>
           <div className="rounded-xl border border-amber-300 bg-amber-50 p-3.5">
-            <p className="mb-2 font-medium text-amber-900">This token is shown only once. Set up the bridge on your Mac now:</p>
+            <p className="mb-2 font-medium text-amber-900">This token is shown only once. Set up your Mac now:</p>
             <ol className="list-decimal space-y-2 pl-5 text-xs text-amber-900">
               <li>
                 In Terminal, in the padSync repo, paste these commands. <strong>Don&apos;t run them yet.</strong>
@@ -88,7 +88,7 @@ export function DeviceTokens() {
                   </button>
                 </div>
               </li>
-              <li>Go back to Terminal and press Return. Setup reads the token from the clipboard, then the bridge starts in the background and at every login.</li>
+              <li>Go back to Terminal and press Return. Setup reads the token from the clipboard, then AI on your Mac starts in the background and at every login.</li>
             </ol>
             <button className="mt-2 text-xs text-amber-900 underline" onClick={() => setFresh(null)}>
               I&apos;ve saved it

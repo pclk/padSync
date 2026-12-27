@@ -45,11 +45,11 @@ describe("quality improvements", () => {
   });
   it("requires each planned device/screen pair, including on night one", () => {
     const shots = Object.fromEntries(expectedShots.map((k) => [k, k]));
-    expect(coverage(shots)).toMatchObject({ expected: 52, captured: 52, missing: [] });
+    expect(coverage(shots)).toMatchObject({ expected: 53, captured: 53, missing: [] });
     for (const key of Object.keys(shots)) if (/^tour\/(mac|ipad-web|iphone-sim)\//.test(key)) delete shots[key];
     shots["tour/ipad-sim/ipad-sim--capture.png"] = shots["tour/ipad-sim/ipad-sim--library.png"];
     shots["extra.png"] = "extra";
-    expect(coverage(shots)).toMatchObject({ captured: 34, unique: 33 });
+    expect(coverage(shots)).toMatchObject({ captured: 35, unique: 34 });
     expect(coverage(shots).missing).toHaveLength(18);
   });
   it("retries a local startup error once, preserving the first failure", async () => {

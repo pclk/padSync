@@ -89,7 +89,8 @@ function describe(r) {
   const e = r.evidence,
     info = [];
   if (e.shots) {
-    const c = coverage(e.shots);
+    // A night is judged by the captures planned then, not by ones added since.
+    const c = e.expected === undefined ? coverage(e.shots) : e;
     info.push(`${c.captured}/${c.expected} captures, ${c.unique} distinct, ${c.missing.length} missing`);
   }
   if (r.phase !== "complete") {

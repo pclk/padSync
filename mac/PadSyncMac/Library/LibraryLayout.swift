@@ -63,9 +63,10 @@ enum LibraryGridMetrics {
 
     /// The height of a card's preview. `top` is where the first row of them starts on the page, `window` how much of
     /// the page shows: a short window trims the previews until that row's titles show too. A row that courses or
-    /// folders push further down is one you scroll to, so it isn't trimmed for that.
+    /// folders push further down is one you scroll to, so it isn't trimmed for that. The window's minimum height
+    /// leaves a new Library's first row 105 pt, so the previews trim no further than about that.
     static func thumbnail(_ width: CGFloat, top: CGFloat = 0, window: CGFloat = .infinity) -> CGFloat {
-        min(330, (width * thumbnailShape).rounded(), max(120, (window - min(top, 210) - caption).rounded(.down)))
+        min(330, (width * thumbnailShape).rounded(), max(104, (window - min(top, 210) - caption).rounded(.down)))
     }
 
     static func daysRemaining(deletedAt: Int64, now: Int64) -> Int {

@@ -103,7 +103,7 @@ struct PhoneCardsScreen: View {
                 Button { menu = true } label: {
                     VStack(spacing: 0) {
                         Text(tab == .review ? "Review" : "Approve").font(.headline)
-                        Text(deckTitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        Text(deckTitle).font(.caption).foregroundStyle(Color.quiet).lineLimit(1)
                     }
                 }
                 .buttonStyle(.plain)
@@ -132,7 +132,7 @@ struct PhoneCardsScreen: View {
         .safeAreaInset(edge: .top) {
             if model.sync.status == .offline {
                 Text("Offline. Answers are saved on this phone and sync when you’re back online.")
-                    .font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 12).padding(.vertical, 6)
+                    .font(.footnote).foregroundStyle(Color.quiet).padding(.horizontal, 12).padding(.vertical, 6)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(Color(uiColor: .secondarySystemBackground), in: .rect(cornerRadius: 10)).padding(.horizontal)
             }
@@ -230,7 +230,7 @@ struct PhoneReview: View {
             if !cards.snapshot.loaded {
                 Spacer()
             } else if cards.deckCards.isEmpty {
-                EmptyMessage(title: "No cards yet", text: "Make cards from a notebook’s Study strip or the chat on the Mac. They show up here to review.")
+                EmptyMessage(title: "No cards yet", text: "Ask the chat on your Mac to make cards from a notebook.")
             } else if session.summary || item == nil {
                 let note: String = if item != nil { "\(queue.count) still due." } else {
                     (cards.nextDue.map { "The next card is due in \(Cards.formatInterval($0 - cards.now))." } ?? "Nothing is scheduled.")
@@ -238,9 +238,9 @@ struct PhoneReview: View {
                 }
                 SessionSummary(title: item != nil ? "Session done" : "All caught up", session: session, note: note) {
                     if item != nil {
-                        Button("Keep going") { session.summary = false; session.extended = true }.buttonStyle(.borderedProminent)
+                        Button("Keep going") { session.summary = false; session.extended = true }.brandFilled()
                     } else if !cards.waiting.isEmpty {
-                        Button("Approve \(cards.waiting.count) waiting", action: onApprove).buttonStyle(.borderedProminent)
+                        Button("Approve \(cards.waiting.count) waiting", action: onApprove).brandFilled()
                     }
                     if done > 0 {
                         Button("Done") { session = .fresh() }.buttonStyle(.bordered)
@@ -320,7 +320,7 @@ struct AskingCard: View {
                 }
                 .font(.subheadline.weight(.semibold))
             } else {
-                Text("Tap the card to show the answer").font(.subheadline).foregroundStyle(.secondary).frame(maxWidth: .infinity)
+                Text("Tap the card to show the answer").font(.subheadline).foregroundStyle(Color.quiet).frame(maxWidth: .infinity)
             }
         }
         .accessibilityIdentifier("phone-card")
@@ -372,7 +372,7 @@ struct SessionSummary<Actions: View>: View {
             Image(systemName: "rectangle.on.rectangle.angled").font(.largeTitle).foregroundStyle(.tertiary)
             Text(title).font(.title2.weight(.semibold))
             if n > 0 {
-                Text("\(n) card\(n == 1 ? "" : "s") in \(mins) min").foregroundStyle(.secondary)
+                Text("\(n) card\(n == 1 ? "" : "s") in \(mins) min").foregroundStyle(Color.quiet)
                 HStack(spacing: 8) {
                     ForEach(Grade.allCases, id: \.self) { g in
                         let k = session.ratings.filter { $0 == g.rawValue }.count
@@ -383,7 +383,7 @@ struct SessionSummary<Actions: View>: View {
                     }
                 }
             }
-            Text(note).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            Text(note).font(.subheadline).foregroundStyle(Color.quiet).multilineTextAlignment(.center)
             HStack { actions }.controlSize(.large)
         }
         .padding(24)
@@ -399,7 +399,7 @@ struct EmptyMessage: View {
     let title: String
     let text: String
     var body: some View {
-        ContentUnavailableView(title, systemImage: "rectangle.on.rectangle.angled", description: Text(text))
+        ContentUnavailableView(title, systemImage: "rectangle.on.rectangle.angled", description: Text(text).foregroundStyle(Color.quiet))
     }
 }
 
@@ -426,13 +426,13 @@ struct PhoneApprove: View {
         VStack(spacing: 0) {
             HStack {
                 Text("\(list.count) waiting" + (requests > 0 ? " · \(requests) change request\(requests == 1 ? "" : "s")" : ""))
-                    .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    .font(.caption.monospacedDigit()).foregroundStyle(Color.quiet)
                 Spacer()
             }
             .padding(.vertical, 8)
             if requests > 0 {
                 Text("Your Mac sends change requests to the AI; the revised cards come back here to re-check.")
-                    .font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, 6)
+                    .font(.caption).foregroundStyle(Color.quiet).frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, 6)
             }
             if let card {
                 SwipeCard(
@@ -449,7 +449,7 @@ struct PhoneApprove: View {
                     HStack {
                         Text("← Exclude").foregroundStyle(Grade.again.tone)
                         Spacer()
-                        Text("Hold to change").font(.subheadline).foregroundStyle(.secondary)
+                        Text("Hold to change").font(.subheadline).foregroundStyle(Color.quiet)
                         Spacer()
                         Text("Approve →").foregroundStyle(Grade.good.tone)
                     }
@@ -468,7 +468,7 @@ struct PhoneApprove: View {
                 ContentUnavailableView {
                     Label("Nothing waiting", systemImage: "checkmark.circle")
                 } description: {
-                    Text("New cards from your notebooks wait here for a first look before they’re scheduled.")
+                    Text("New cards from your notebooks wait here for a first look before they’re scheduled.").foregroundStyle(Color.quiet)
                 } actions: {
                     Button("Review due cards", action: onReview)
                 }

@@ -34,7 +34,7 @@ export function SourcePreview({ host, course, source, onText, onOpenPath, locati
     const id = sourcePdfId(source);
     return <PdfPreview key={`${id}:${url}`} id={id} url={url} onText={onText} location={location} />;
   }
-  if (!host) return <Empty>Connect the Mac bridge to view this file.</Empty>;
+  if (!host) return <Empty>Open padSync on your Mac to view this file.</Empty>;
   switch (kind) {
     case "markdown":
     case "text":
