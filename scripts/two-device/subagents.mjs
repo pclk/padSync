@@ -129,6 +129,31 @@ export async function run(roomArg) {
     }
     await mac.page.screenshot({ path: path.join(shots, "mac-done.png") });
     await ipad.page.screenshot({ path: path.join(shots, "ipad-done.png") });
+
+    // Send from the initial New chat (no thread ID yet), stop, then continue on the iPad.
+    const message = (page) => page.getByRole("textbox", { name: "Message" });
+    const send = async (page, text) => {
+      await message(page).fill(text);
+      await page.getByRole("button", { name: "Send", exact: true }).click();
+      await page.getByRole("button", { name: "Stop the reply" }).waitFor();
+    };
+    const question = "How can I split (1, 2) into two vectors?";
+    await mac.page.reload();
+    await send(mac.page, question);
+    await mac.page.getByRole("button", { name: "Stop the reply" }).click();
+    await mac.page.getByText("· stopped", { exact: true }).waitFor();
+    await ipad.page.reload();
+    await ipad.page.locator("[data-chat-switcher] > button").first().click();
+    await ipad.page.getByRole("dialog", { name: "Chats" }).getByText(question, { exact: true }).click();
+    await ipad.page.getByText("· stopped", { exact: true }).waitFor();
+    const followup = "Continue with a single example, please.";
+    await send(ipad.page, followup);
+    await mac.page.getByRole("article").filter({ hasText: followup }).waitFor();
+    check(await mac.page.getByRole("article").count() === 2, "the Mac sees one continuation from the iPad");
+    await mac.page.reload();
+    await mac.page.getByRole("heading", { name: "Ask about this page." }).waitFor();
+    check(await message(mac.page).inputValue() === "" && await mac.page.getByRole("button", { name: "Send", exact: true }).isDisabled(),
+      "New chat stays blank with Send disabled after reloading the Mac");
   } finally {
     await close();
     if (owns) await room.close();

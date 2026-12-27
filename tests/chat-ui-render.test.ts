@@ -7,11 +7,15 @@ import type { Turn } from "@/lib/chat-types";
 // Rendering the chat (PS-110, PS-086, PS-087): reselecting the open chat, typing a draft, and
 // folded thinking, with the network mocked.
 
-const { getThread, renders } = vi.hoisted(() => ({ getThread: vi.fn(), renders: { markdown: 0, message: 0 } }));
+const { getThread, createThread, sendTurn, renders } = vi.hoisted(() => ({
+  getThread: vi.fn(), createThread: vi.fn(), sendTurn: vi.fn(), renders: { markdown: 0, message: 0 },
+}));
 
 vi.mock("@/lib/chat-api", async (original) => ({
   ...(await original<typeof import("@/lib/chat-api")>()),
   getThread,
+  createThread,
+  sendTurn,
   listThreads: vi.fn(async () => ({ threads: [], bridgeSeenAt: null })),
   getCatalog: vi.fn(async () => ({ accounts: [] })),
   getPricing: vi.fn(async () => ({ prices: {} })),
@@ -20,6 +24,10 @@ vi.mock("@/lib/chat-api", async (original) => ({
   addTrace: vi.fn(async () => ({})),
 }));
 vi.mock("@/lib/sync-socket", () => ({ onRoomFrame: () => () => {}, roomSocketOpen: () => false }));
+vi.mock("@/lib/offline-ask", async (original) => ({
+  ...(await original<typeof import("@/lib/offline-ask")>()),
+  enqueueAsk: vi.fn(),
+}));
 vi.mock("dexie-react-hooks", () => ({ useLiveQuery: () => undefined }));
 vi.mock("@/lib/db", () => ({ deviceKind: () => "desktop" }));
 vi.mock("@/lib/study", () => ({ noteTurn: vi.fn(), startStudyRecorder: () => () => {} }));
@@ -100,6 +108,99 @@ describe("reselecting the open chat (PS-110)", () => {
     // "" again is nothing.
     await act(async () => seen.at(-1)!.select("t2"));
     expect(seen.at(-1)!.turns).toHaveLength(1);
+  });
+});
+
+describe("sending from New chat", () => {
+  const thread = { id: "t1", agent: "claude", options: {}, updatedAt: "x" };
+  const question = "How can I split (1, 2) into two vectors?";
+  const sent = { turn: turn({ question, status: "queued", output: "" }) };
+
+  async function composer() {
+    const { useChat } = await import("@/components/chat/useChat");
+    const { saveDraftSoon, flushDrafts } = await import("@/lib/chat-ui");
+    createThread.mockResolvedValue({ thread });
+    getThread.mockResolvedValue({ thread, turns: [], bridgeSeenAt: null, now: "n" });
+    sendTurn.mockResolvedValue(sent);
+    let chat!: ReturnType<typeof useChat>;
+    function Harness() {
+      chat = useChat({ notebookId: "nb", visible: true });
+      return null;
+    }
+    const type = (text: string) => act(async () => {
+      chat.setDraft(text);
+      saveDraftSoon(chat.id, text);
+    });
+    await render(createElement(Harness));
+    await type(question);
+    return {
+      current: () => chat,
+      type,
+      send: () => chat.send(chat.draft.trim(), null, [], {}),
+      async reload() {
+        flushDrafts();
+        await render(null);
+        await render(createElement(Harness));
+        expect(chat.id).toBe("");
+        return chat.draft;
+      },
+    };
+  }
+
+  it("does not restore the first question on reload after the thread gets its ID", async () => {
+    const c = await composer();
+    await act(c.send);
+    expect(c.current().turns[0].question).toBe(question);
+    expect(c.current().draft).toBe("");
+    expect(await c.reload()).toBe("");
+  });
+
+  it("keeps a rejected first question available for retry", async () => {
+    const c = await composer();
+    sendTurn.mockRejectedValueOnce(new Error("Send failed"));
+    await act(async () => { await expect(c.send()).rejects.toThrow("Send failed"); });
+    expect(c.current().draft).toBe(question);
+    expect(await c.reload()).toBe(question);
+  });
+
+  it("clears the draft once the offline queue takes the question", async () => {
+    const { OfflineError, enqueueAsk } = await import("@/lib/offline-ask");
+    const c = await composer();
+    sendTurn.mockRejectedValueOnce(new OfflineError("Offline"));
+    await act(c.send);
+    expect(enqueueAsk).toHaveBeenCalledWith(expect.objectContaining({ question, threadId: thread.id }));
+    expect(c.current().draft).toBe("");
+    expect(await c.reload()).toBe("");
+  });
+
+  it("does not clear a separate draft already saved on the destination thread", async () => {
+    const c = await composer();
+    localStorage.setItem("padsync.chat.draft.t1", JSON.stringify(question));
+    await act(c.send);
+    expect(c.current().draft).toBe(question);
+    expect(await c.reload()).toBe("");
+    await act(async () => c.current().select(thread.id));
+    expect(c.current().draft).toBe(question);
+  });
+
+  it("keeps a newer draft typed while the first turn is sending", async () => {
+    const c = await composer();
+    const pending = Promise.withResolvers<typeof sent>();
+    sendTurn.mockReturnValueOnce(pending.promise);
+    let sending!: Promise<void>;
+    await act(async () => { sending = c.send(); });
+    await c.type("What about the negative vector?");
+    await act(async () => { pending.resolve(sent); await sending; });
+    expect(c.current().draft).toBe("What about the negative vector?");
+    expect(await c.reload()).toBe("");
+    await act(async () => c.current().select(thread.id));
+    expect(c.current().draft).toBe("What about the negative vector?");
+  });
+
+  it("leaves an unrelated New chat draft alone when a toolbar prompt sends its own text", async () => {
+    const c = await composer();
+    await act(() => c.current().send("Explain this page", null, [], {}));
+    expect(await c.reload()).toBe(question);
   });
 });
 
