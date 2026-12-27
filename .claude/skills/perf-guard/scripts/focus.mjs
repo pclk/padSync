@@ -25,7 +25,7 @@ export const areas = [
     "Synthetic pointer release through next paint, excluding the drawing gesture",
   ],
   ["cards", "src/components/cards", "Open /cards", 200, "Ready review surface with 200 cards and states"],
-  ["sources", "src/components/sources", "Open /sources", 200, "Visible seeded course name and file pane"],
+  ["sources", "src/components/sources", "Open /sources", 200, "Populated course mounting PipelineWorkspace with 12 seeded source files"],
   ["navigation", "src/components/Settings", "SPA navigate Settings", 100, "Settings to populated Library"],
   ["worker", "worker/src", "API GET /notebooks", 50, "Local page history request including response body"],
   ["bridge", "bridge/", null, 15, "scripts/perf-bench.ts, 3. Bridge, rasterizeSvg 800x600", "bridge-svg"],

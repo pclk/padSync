@@ -175,7 +175,7 @@ export function useChat(p: { initialThread?: string; notebookId: string; visible
     activeAt.current = Date.now();
   }, []);
   const idle = () => Date.now() - activeAt.current > CHAT_IDLE_AFTER_MS;
-  const select = (next: string) => {
+  const select = (next: string, sentDraft?: string) => {
     activeAt.current = Date.now();
     // The chat already open: its replies stay and are refreshed in place (nothing is cleared, so
     // nothing goes blank until the next poll), and its draft stays as typed.
@@ -184,8 +184,15 @@ export function useChat(p: { initialThread?: string; notebookId: string; visible
       return;
     }
     flushDrafts();
-    writeDraftNow(id, draft);
-    setDraft(readDraft(next));
+    const saved = readDraft(next);
+    if (sentDraft !== undefined && draft !== sentDraft && !saved) {
+      // Carry a follow-up typed while New chat was getting its ID into that thread.
+      writeDraftNow(next, draft);
+      if (readDraft(id) === draft) writeDraftNow(id, "");
+    } else {
+      if (draft !== sentDraft) writeDraftNow(id, draft);
+      setDraft(saved);
+    }
     selected.current = next;
     turnsRef.current = [];
     setPendingSettings(null);
@@ -404,7 +411,7 @@ export function useChat(p: { initialThread?: string; notebookId: string; visible
       0,
     );
   /** "New chat" goes to an untouched chat if there is one, else makes one. */
-  const create = async () => {
+  const prepareThread = async () => {
     // A toolbar prompt can open the panel and send before its preference poll finishes; once it
     // has (the poll repeats every minute), the default is known without another round trip.
     const savedModel = pendingSettings
@@ -429,9 +436,6 @@ export function useChat(p: { initialThread?: string; notebookId: string; visible
       const wanted = options as Record<string, unknown>;
       const same = empty.agent === start.agent && Object.keys({ ...current, ...wanted }).every((k) => JSON.stringify(current[k]) === JSON.stringify(wanted[k]));
       if (!same) empty = (await api.updateThread(empty.id, { agent: start.agent, options })).thread;
-      if (empty.id !== id) select(empty.id);
-      setThread(empty);
-      focusComposer();
       return empty;
     }
     const data = await api.createThread({
@@ -440,12 +444,16 @@ export function useChat(p: { initialThread?: string; notebookId: string; visible
       options,
     });
     setThreads((old) => [data.thread, ...old]);
-    select(data.thread.id);
-    setThread(data.thread);
     refresh();
-    focusComposer();
     return data.thread;
   };
+  const openThread = (next: ThreadSummary, sentDraft?: string) => {
+    if (selected.current !== id) return;
+    if (next.id !== id) selectRef.current(next.id, sentDraft);
+    setThread(next);
+    focusComposer();
+  };
+  const create = async () => openThread(await prepareThread());
   const patch = (input: ThreadPatch) => {
     if (thread)
       run(async () => {
@@ -531,8 +539,18 @@ export function useChat(p: { initialThread?: string; notebookId: string; visible
     extra: Partial<ChatOptions> = {},
   ) => {
     setBusy(true);
+    // The draft belongs to the composer that sent it ("" for New chat), even if
+    // the first turn opens a different ID. A toolbar prompt can supply its own text.
+    const question = text.trim();
+    const sentDraft = question && draft.trim() === question ? draft : undefined;
+    const clearSentDraft = () => {
+      if (sentDraft === undefined) return;
+      if (selected.current === id && draftNow.current === sentDraft) setDraft("");
+      flushDrafts();
+      if (readDraft(id) === sentDraft) writeDraft(id, "");
+    };
     const startedAt = Date.now();
-    setOutgoing({ threadId: thread?.id ?? null, question: text.trim() || (voice ? "Voice message" : ""), stage: "context", since: startedAt, files: files.length });
+    setOutgoing({ threadId: thread?.id ?? null, question: question || (voice ? "Voice message" : ""), stage: "context", since: startedAt, files: files.length });
     try {
       const readBase64 = (blob: Blob, name: string) =>
         new Promise<string>((resolve, reject) => {
@@ -579,13 +597,12 @@ export function useChat(p: { initialThread?: string; notebookId: string; visible
           agent: s.agent, threadOptions: { ...s.options, ...toolsOf(s.options) }, question: text, files: turnFiles, context: bundle?.context,
           options: { ...s.options, ...toolsOf(s.options), allowEdits: (bundle?.options.allowEdits ?? true) || toolsOf(s.options).allowCode, ...extra },
         });
-        const sentText = text.trim();
-        if (draftNow.current.trim() === sentText) setDraft("");
+        clearSentDraft();
       };
       if (typeof navigator !== "undefined" && navigator.onLine === false) return await queue();
       let target: ThreadSummary;
       try {
-        target = thread ?? (await create());
+        target = thread ?? (await prepareThread());
       } catch (e) {
         if (isOffline(e)) return await queue();
         throw e;
@@ -618,6 +635,8 @@ export function useChat(p: { initialThread?: string; notebookId: string; visible
         throw e;
       }
       const responseAt = Date.now();
+      // A failed first turn must leave the New chat draft in place for retry.
+      if (!thread) openThread(target, sentDraft);
       if (sent.serverTime) noteServerTime(sent.serverTime, sentAt, responseAt);
       markLocal(sent.turn.jobId, "client.response", responseAt);
       // A new chat's first message goes before any poll has measured the clock; its own round trip just did.
@@ -634,12 +653,7 @@ export function useChat(p: { initialThread?: string; notebookId: string; visible
       }
       setOutgoing(null);
       await api.uploadTurnInputs(sent.turn.jobId, inputs, onProgress);
-      // Clears the box only if it still holds what was sent: not a draft typed during a slow
-      // upload, nor one a toolbar prompt (which sends its own text) found there.
-      const sentText = text.trim();
-      if (selected.current === target.id && draftNow.current.trim() === sentText) setDraft("");
-      flushDrafts();
-      if (readDraft(target.id).trim() === sentText) writeDraft(target.id, "");
+      clearSentDraft();
       refresh();
     } finally {
       setOutgoing(null);
