@@ -2,6 +2,7 @@ import type { CourseJob, CourseJobProgress, RunRecord } from "./course-jobs";
 import type { PipelineJob, PipelineStep } from "./pipeline";
 
 export type RemoteRun = PipelineJob & { question: string; options?: { pipelineStep?: PipelineStep } };
+export type FinishedStatus = "done" | "error" | "cancelled";
 
 export async function fetchPipelineRuns(courseId: string, signal?: AbortSignal): Promise<RemoteRun[]> {
   const response = await fetch("/api/jobs?notebookId=" + encodeURIComponent(courseId), { signal, cache: "no-store" });
@@ -19,7 +20,10 @@ function legacyStep(title = ""): PipelineStep {
   return "pages";
 }
 
-export function pipelineRuns(history: RunRecord[], jobs: (CourseJob & Partial<CourseJobProgress>)[], remote: RemoteRun[], chosen?: string) {
+export function pipelineRuns(
+  history: RunRecord[], jobs: (CourseJob & Partial<CourseJobProgress>)[], remote: RemoteRun[],
+  chosen?: string, finished?: ReadonlyMap<string, FinishedStatus>,
+) {
   const records = new Map(history.map(run => [run.jobId, run]));
   for (const job of jobs) {
     if (job.kind !== "scan" && !records.has(job.id)) records.set(job.id, { jobId: job.id, kind: job.kind, at: job.at });
@@ -32,11 +36,13 @@ export function pipelineRuns(history: RunRecord[], jobs: (CourseJob & Partial<Co
   const runs = [...records.values()].sort((a, b) => b.at - a.at).map(record => {
     const local = jobs.find(job => job.id === record.jobId);
     const server = remote.find(job => job.id === record.jobId);
-    const status = server?.status ?? (local ? "running" : "done");
-    const observed = !local && (status === "running" || status === "queued");
+    // Workspace updates can finish a run while the course list still says running
+    // and the device that started it is applying the result.
+    const status = finished?.get(record.jobId) ?? server?.status ?? (local ? "running" : "done");
+    const live = status === "running" || status === "queued" || (status === "uploading" && !!local);
     return {
-      ...record, status, observed, live: !!local || observed, title: server?.question || record.kind,
-      queued: local?.status ? local.status !== "running" : status === "queued",
+      ...record, status, observed: !local && live, live, title: server?.question || record.kind,
+      queued: live && (local?.status ? local.status !== "running" : status === "queued"),
       output: server?.error || local?.output || server?.output,
     };
   });

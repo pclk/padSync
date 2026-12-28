@@ -463,6 +463,11 @@ export async function run(roomArg) {
     assert.equal(reread.planning.requireAll, true);
     assert.equal(reread.sources.find((s) => s.id === file).state, "processed");
     const retry = (await claimPipeline(course)).value;
+    // Open the observer while history still lists the job as running. A workspace
+    // update must retire its controls before the next 15-second history refresh.
+    await ipad.page.goto(room.base + "/sources?course=" + course);
+    const pause = ipad.page.getByRole("button", { name: "Pause after current calls", exact: true });
+    await pause.waitFor({ timeout: 10000 });
     await api("/api/bridge/jobs/" + retry.id, {
       claimId: retry.claimId, status: "done", output: "Read one file.",
       files: [{ path: "result.json", mime: "application/json", text: JSON.stringify({
@@ -471,7 +476,7 @@ export async function run(roomArg) {
         report: { version: 1, sources: [{ id: file, units: 1, dropped: [], droppedCount: 0, mathsPictures: [] }], weeks: [] },
       }) }],
     }, token);
-    await ipad.page.goto(room.base + "/sources?course=" + course);
+    await pause.waitFor({ state: "hidden", timeout: 6000 });
     assert.ok(await until(async () => (await rows(ipad.page, course, "source")).some((s) => s.id === file && s.data.processed?.units === 1), 20000));
     console.log("✓ Reprocessing updates the selected file on both devices and leaves pending files out of the job");
   } finally {

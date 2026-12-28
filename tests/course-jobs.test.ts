@@ -932,6 +932,22 @@ describe("course jobs", () => {
     expect(pipelineRuns([], [local], []).selected?.jobId).toBe("local");
   });
 
+  it("keeps a finished workspace closed to controls while history and the publishing client catch up", async () => {
+    const { pipelineRuns } = await import("@/lib/pipeline-runs");
+    const current = { id: "one", kind: "process" as const, at: 20, code: "X", courseId: "x" };
+    const stale = { id: current.id, question: "Process X", createdAt: new Date(20).toISOString(),
+      status: "running" as const, output: "", error: null };
+    const queued = { ...stale, id: "two", status: "queued" as const };
+    for (const status of ["done", "error", "cancelled"] as const) {
+      const finished = new Map([[current.id, status]]);
+      for (const local of [[current], []]) {
+        const list = pipelineRuns([], local, [stale, queued], current.id, finished);
+        expect(list.selected).toMatchObject({ status, live: false, observed: false, queued: false });
+        expect(list.runs.find(r => r.jobId === queued.id)).toMatchObject({ live: true, observed: true, queued: true });
+      }
+    }
+  });
+
   it("discards a malformed answer instead of retrying it on every poll", async () => {
     const { addStudyJob, pendingTools, pollStudyJob } = await import("@/lib/study-jobs");
     const course = await makeCourse("Incomplete");

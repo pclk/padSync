@@ -1,6 +1,6 @@
 import type { PipelineProgress } from "./pipeline-progress";
 import type { RecoveryControls, RecoveryStatus } from "../../bridge/live-routing";
-import { getPipelineJob, parseResult, type PipelineResult } from "./pipeline";
+import { getPipelineJob, parseResult, type PipelineJob, type PipelineResult } from "./pipeline";
 import { PHASE_LABELS, RUN_PHASES } from "./run-steps";
 
 /** Sort by reported volume. Cached input and reasoning are subsets of these totals. */
@@ -46,7 +46,11 @@ export const workspaceURL = (id: string) => `/api/jobs/${encodeURIComponent(id)}
 export async function readWorkspace(id: string, since = 0, signal?: AbortSignal) {
   const response = await fetch(workspaceURL(id) + "?since=" + since, { signal });
   if (!response.ok) throw new Error("Could not load this run’s previews.");
-  const { rows, progress } = (await response.json()) as { progress?: PipelineProgress; rows: { key: string; data: string; revision: number }[] };
+  const { rows, progress, status } = (await response.json()) as {
+    status?: PipelineJob["status"];
+    progress?: PipelineProgress;
+    rows: { key: string; data: string; revision: number }[];
+  };
   const snapshots: Snapshot[] = [];
   let usage: (NonNullable<PipelineResult["tokenUsage"]> & { maxCalls: number; maxTokens?: number }) | undefined;
   let recovery: RecoveryStatus | undefined;
@@ -62,7 +66,7 @@ export async function readWorkspace(id: string, since = 0, signal?: AbortSignal)
     }
     since = Math.max(since, row.revision);
   }
-  return { snapshots, control, since, usage, recovery, progress };
+  return { snapshots, control, since, usage, recovery, progress, status };
 }
 
 export async function changeControls(id: string, control: Partial<Controls>) {

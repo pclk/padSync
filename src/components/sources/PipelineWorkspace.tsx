@@ -1,5 +1,5 @@
 import { CourseModelPicker } from "./CourseModelPicker";
-import { fetchPipelineRuns, pipelineRuns, type RemoteRun } from "@/lib/pipeline-runs";
+import { fetchPipelineRuns, pipelineRuns, type FinishedStatus, type RemoteRun } from "@/lib/pipeline-runs";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { Link } from "react-router";
@@ -78,6 +78,10 @@ export function PipelineWorkspace(props: Props) {
   const jobs = useCourseJobs(course.id);
   const [local] = useCourseValue<RunRecord[]>(courseKeys(course.id).runs, []);
   const [remote, setRemote] = useState<{ courseId: string; rows: RemoteRun[] }>();
+  const [finished, setFinished] = useState(() => new Map<string, FinishedStatus>());
+  const onFinished = useCallback((id: string, status: FinishedStatus) => {
+    setFinished(previous => new Map(previous).set(id, status));
+  }, []);
   useEffect(() => {
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
@@ -100,7 +104,7 @@ export function PipelineWorkspace(props: Props) {
   const queue = useReviewQueue(course.id);
   const [reviewOpen, openReview] = useState(false);
   const [chosen, choose] = useState("");
-  const { runs, selected: run } = pipelineRuns(local, jobs, remote?.courseId === course.id ? remote.rows : [], chosen);
+  const { runs, selected: run } = pipelineRuns(local, jobs, remote?.courseId === course.id ? remote.rows : [], chosen, finished);
   const [error, fail] = useState("");
   return (
     <section className="pipeline-workspace" aria-label="Sources">
@@ -144,6 +148,7 @@ export function PipelineWorkspace(props: Props) {
         {...props}
         run={run}
         live={!!run?.live}
+        onFinished={onFinished}
         queued={run?.queued ?? false}
         output={run?.output}
       />
@@ -181,7 +186,10 @@ function LessonChange({ course, lesson, run }: { course: FolderEntity; lesson: L
   );
 }
 
-function Run({ course, sources, run, live, queued, output, ...board }: Props & { run?: RunRecord; live: boolean; queued: boolean; output?: string }) {
+function Run({ course, sources, run, live, queued, output, onFinished, ...board }: Props & {
+  run?: RunRecord; live: boolean; queued: boolean; output?: string;
+  onFinished(id: string, status: FinishedStatus): void;
+}) {
   const [models, setModels] = useState<ReturnType<typeof liveModels>>([]);
   const [recovery, setRecovery] = useState<Awaited<ReturnType<typeof readWorkspace>>["recovery"]>();
   const [snapshot, setProgress] = useState<PipelineProgress>();
@@ -293,6 +301,8 @@ function Run({ course, sources, run, live, queued, output, ...board }: Props & {
         if (delta.usage) setUsage(delta.usage);
         if (delta.recovery) setRecovery(delta.recovery);
         if (delta.control) setControl(delta.control);
+        if (live && (delta.status === "done" || delta.status === "error" || delta.status === "cancelled"))
+          onFinished(id, delta.status);
         if (!live) {
           const result = await finishedPages(id, delta.snapshots);
           if (result) delta.snapshots.push(...result.pages);
@@ -320,7 +330,7 @@ function Run({ course, sources, run, live, queued, output, ...board }: Props & {
       if (timer) clearTimeout(timer);
       controller.abort();
     };
-  }, [id, live]);
+  }, [id, live, onFinished]);
 
   const weeks = [
     ...new Set([

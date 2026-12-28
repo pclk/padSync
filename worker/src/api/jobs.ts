@@ -763,8 +763,9 @@ export const jobs: Area = {
         (a.deviceId ? "key='control'" : a.data ? "key='control'" : a.key ? "key=?" : "key not like 'call/%'") + " order by revision",
         a.id, a.since ?? 0, ...(!a.deviceId && !a.data && a.key ? [a.key] : []),
       ).toArray();
-      if (job.status === "running" && !a.deviceId && !a.key)
-        return { rows, progress: liveProgress(room, a.id) };
+      // An empty delta can be a queued job or the last poll of a finished one.
+      if (!a.deviceId && !a.key)
+        return { rows, status: job.status, progress: job.status === "running" ? liveProgress(room, a.id) : undefined };
       return { rows };
     },
     create(room: RoomContext, input: NewJob) {
