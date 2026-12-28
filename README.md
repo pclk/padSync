@@ -19,6 +19,7 @@ The [source chapters](docs/developer/) are organised by responsibility.
 | Work on a client | [Web app](docs/developer/04-web-app.md), [ink](docs/developer/05-ink-and-editor.md), [iPad and iPhone](ios/README.md) or [Mac](mac/README.md) |
 | Set up the AI or trace a slow answer | [Mac bridge](docs/developer/08-bridge.md) and [chat and voice](docs/developer/09-chat-and-voice.md) |
 | Follow a file into a study page or card | [Course processing](docs/developer/10-courses-and-pipeline.md) and [studying](docs/developer/11-studying.md) |
+| Automate a course from chat, an MCP client or a script | [Course access, commands and unattended updates](docs/developer/10-courses-and-pipeline.md#let-an-ai-work-on-a-course) |
 | Verify and ship | [Testing and operations](docs/developer/12-testing-and-operations.md), [two-device setup](scripts/two-device/README.md) and [accessibility review](docs/accessibility-review-checklist.md) |
 | Understand an older design or maintain this guide | [History and decisions](docs/developer/13-history.md) |
 

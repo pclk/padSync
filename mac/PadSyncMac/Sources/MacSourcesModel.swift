@@ -413,7 +413,7 @@ final class MacSourcesModel {
             let line = [job.runningLabel, job.progressStage, job.routing].compactMap { $0 }.joined(separator: " · ")
             files.append(.object([
                 "path": .string("source/pipeline.txt"), "mime": .string("text/plain"),
-                "text": .string("Current activity: " + line + ". The user can run /pause, /resume, /next WEEK, /skip WEEK, /direct INSTRUCTIONS, /revise WEEK CHANGES or /repair WEEK. Suggest commands when relevant. Do not claim to have executed them."),
+                "text": .string("Current activity: " + line + ". The user can run /pause, /resume, /next WEEK, /skip WEEK, /direct INSTRUCTIONS, /revise WEEK CHANGES or /repair WEEK. Use available tools on /course requests. Otherwise suggest commands. Report only confirmed actions."),
             ]))
         }
         if let src = selectedSource, let text = previewedTextContext, !text.isEmpty {

@@ -1152,3 +1152,67 @@ describe("a run's place from its progress lines (performance plan 2.2)", () => {
     expect(etaMs({ done: 0, total: 5, stage: "weeks", since: 0 }, 240_000)).toBeNull();
   });
 });
+
+describe("course automation on the collecting desktop", () => {
+  it("scans, approves topics, freezes file versions, approves a reading plan and verifies publication", async () => {
+    const { executeCourseTool: call } = await import("@/lib/course-automation");
+    const { courseId } = await call("create_course", { code: "AI101", name: "Trees" }) as { courseId: string };
+    await expect(call("create_course", { code: "ai101" })).rejects.toThrow("exists");
+    expect(await call("list_courses", {})).toMatchObject([{ courseId, topics: 0 }]);
+    const run = async (name: string, more = {}) => (await call(name, { courseId, ...more }) as { jobId: string }).jobId;
+    await run("configure_processing", { workflow: { mode: "assisted" }, scope: { autoAssign: false }, policy: { maxCalls: 20 } });
+    const scan = await run("scan_sources");
+    const path = "Week 1/notes.md", fingerprint = "a".repeat(64);
+    server.set(scan, { ...server.get(scan)!, status: "done", output: JSON.stringify({
+      version: 1, course: "AI101", folder: "AI101", found: true, skipped: [], scannedAt: Date.now(),
+      files: [{ path, sha256: fingerprint, class: "readable", size: 900, mtime: 1 }],
+    }) });
+    await pollCourseJobs();
+    const [file] = await courseSources(courseId);
+    expect(await call("list_sources", { courseId })).toMatchObject([{ id: file.id, fingerprint }]);
+    const concepts = [{ id: "C1", label: "Trees", week: 1 }];
+    const jobId = await run("propose_topics");
+    finish(jobId, proposal(concepts));
+    await pollCourseJobs();
+    expect(await call("get_course", { courseId, view: "proposals" })).toMatchObject({ topics: { jobId, concepts } });
+    await expect(run("approve_topics", { jobId: "stale", decision: "approve" })).rejects.toThrow("changed");
+    await run("approve_topics", { jobId, decision: "approve" });
+    await expect(run("process_files", { files: [{ id: file.id, fingerprint: "old" }] })).rejects.toThrow("changed");
+    const plan = await run("process_files", { files: [{ id: file.id, fingerprint }] });
+    expect(posted.at(-1)?.pipeline?.step).toBe("plan");
+    const sourcePlan = { strategy: "Definitions", criteria: ["Examples"], files: [
+      { id: file.id, path, fingerprint, week: 1, use: "read" as const, reason: "primary" },
+    ] };
+    finish(plan, { ...proposal([]), proposal: undefined, step: "plan", sourcePlan });
+    await pollCourseJobs();
+    const process = await run("review_reading_plan", { jobId: plan, decision: "approve" });
+    expect(posted.at(-1)?.pipeline).toMatchObject({ step: "process", planning: { approved: sourcePlan } });
+    finish(process, { ...proposal([]), proposal: undefined, step: "process", sourcePlan,
+      processed: [{ id: file.id, fingerprint, units: 1, dropped: 0, events: 0 }],
+      pages: [{ doc: "AI101/w01/reference", week: 1, kind: "reference", title: "Trees", solutions: {},
+        html: '<section data-concept="C1"><p>Each tree has a root.</p></section>' }],
+    });
+    await pollCourseJobs();
+    expect(await call("verify_results", { courseId })).toMatchObject({
+      weeks: [{ week: 1, lesson: expect.any(String), missingLessonSections: [] }], active: [], pending: { count: 0 },
+    });
+  });
+
+  it("only applies the exact review the agent previewed", async () => {
+    const { webcrypto } = await import("node:crypto");
+    vi.stubGlobal("crypto", webcrypto);
+    const { executeCourseTool: call } = await import("@/lib/course-automation");
+    const { id: courseId } = await makeCourse("AI101");
+    const jobId = "review1";
+    await queueReview(courseId, { jobId, result: { ...proposal([]), step: "pages", pages: [
+      { doc: "AI101/w01/overview", week: 1, kind: "overview", title: "Trees", solutions: {}, html: '<section data-concept="C1"><p>Root</p></section>' },
+    ] } });
+    const args = { courseId, jobId };
+    const { signature } = await call("preview_changes", args) as { signature: string };
+    await expect(call("apply_changes", { ...args, decision: "apply", signature: "stale" })).rejects.toThrow("Preview");
+    expect(await courseNotebooks(courseId)).toHaveLength(0);
+    await call("apply_changes", { ...args, decision: "apply", signature });
+    expect(await courseNotebooks(courseId)).toHaveLength(1);
+    await expect(call("preview_changes", args)).rejects.toThrow("no longer");
+  });
+});

@@ -1,5 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import type { Env } from "./api/types";
+import { waitingTools } from "./api/course-tools";
 import { pendingCourses } from "./api/jobs";
 import { MAC, PAD, nearbyRole, notifyNearby } from "./nearby";
 import { PROTOCOL } from "./auth";
@@ -77,7 +78,7 @@ export class SyncRoom extends DurableObject<Env> {
       this.ctx.acceptWebSocket(server, [tag, ...(sid ? [sessionTag(sid)] : []), ...(role ? [role] : [])]);
       if (tag === DEVICE) this.refreshNearby(!!role);
       // A request may have arrived while the desktop or its bridge was asleep.
-      for (const target of new Set(pendingCourses(this.core.api).map(r => r.target))) {
+      for (const target of new Set([...pendingCourses(this.core.api), ...waitingTools(this.core.api)].map(r => r.target))) {
         if (tag === DEVICE) server.send(JSON.stringify({ t: "job", courseRequest: target }));
         else if (target === "mac") server.send(JSON.stringify({ t: "course" }));
       }

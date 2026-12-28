@@ -43,7 +43,7 @@ export async function startWeekTopics(folder: FolderEntity, week: number, revise
 }
 
 /** Reads a week's files again and writes its pages again, with the topics just approved. */
-async function rereadWeek(folder: FolderEntity, week: number) {
+export async function rereadWeek(folder: FolderEntity, week: number, outputs?: import("../../bridge/course-workflow").RunOutputs) {
   const own = await weekFiles(folder, week);
   if (!own.length) throw new Error(`No files are assigned to Week ${week} yet. Set a week for its slides first.`);
   // Files on hold, kept for reference or shut out by the preset stay out, as in any other run.
@@ -51,7 +51,7 @@ async function rereadWeek(folder: FolderEntity, week: number) {
   const { files, rows } = sourceSelection(await courseSources(folder.id), plan, folder.data.course!, own.map((s) => s.id),
     courseProcessing(folder.id).excludeBookPdfs, true);
   if (!files.length) throw new Error(rows.find((r) => r.reason)?.reason || `Week ${week} has no files to read.`);
-  return processFilesNow(folder, Object.fromEntries(files.map((s) => [s.id, s.data.fingerprint])), week);
+  return processFilesNow(folder, Object.fromEntries(files.map((s) => [s.id, s.data.fingerprint])), week, outputs);
 }
 
 /** A proposal's topics as a tree, to send back when you ask for changes to it. */

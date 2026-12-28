@@ -47,6 +47,12 @@ without a session.
 | `/pencil-test`, `/pencil-lab` | `PencilTestView.tsx`, `PencilLab.tsx` | Recording raw Pencil input, and replaying it through the handwriting engine. |
 | `/doc` | `src/components/doc/` | This guide, rendered at build time from `docs/developer/`. |
 
+**Settings → AI on your Mac** includes **Course access** per device token in
+`src/components/DeviceTokens.tsx`. With `/course @browser` or the external
+server's `--browser` option, a signed-in desktop tab handles course requests
+through `src/lib/course-jobs.ts` even when the Sources screen is closed.
+Keep the intended profile visible so it receives wake-ups and collects results.
+
 ## Working offline: the service worker
 
 To add a screen, update `src/main.tsx`, the static copies in `scripts/vite-plugins.ts`

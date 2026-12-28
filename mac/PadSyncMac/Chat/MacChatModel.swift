@@ -571,7 +571,7 @@ final class MacChatModel {
         let conversation = selectedThreadId
         let question = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !question.isEmpty else { return }
-        if let sourceCommand, question.range(of: #"^/(pause|resume|next|skip|direct|repair|create|rewrite)(?:\s|$)"#, options: [.regularExpression, .caseInsensitive]) != nil {
+        if let sourceCommand, question.range(of: #"^/(pause|resume|next|skip|direct|repair|create|revise|rewrite)(?:\s|$)"#, options: [.regularExpression, .caseInsensitive]) != nil {
             do {
                 try await sourceCommand(question)
                 if draft.trimmingCharacters(in: .whitespacesAndNewlines) == question { draft = "" }

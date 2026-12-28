@@ -77,6 +77,8 @@ export interface CourseJob {
   scheduled?: boolean;
   /** Keep collecting a phone request if the Mac app quits before it finishes. */
   fromPhone?: boolean;
+  automated?: boolean;
+  parentJobId?: string;
   syllabus?: string;
   workflow?: Workflow;
   review?: Omit<ReadingPlan, "jobId" | "proposal">;
@@ -424,7 +426,7 @@ async function queueAssignments(folder: FolderEntity, picked?: string[], afterSc
     policy: { ...defaultPolicy, maxCalls, maxTokens, mechanicalModel },
   }, {}, processing.model, sources.filter(s => ids.has(s.id)));
   add({ id, courseId: folder.id, code: course.code, kind: "assign", at: Date.now(), count: pending.length,
-    processing, syllabus: syllabusKey(course), scheduled: afterScan?.scheduled, fromPhone: afterScan?.fromPhone });
+    processing, syllabus: syllabusKey(course), scheduled: afterScan?.scheduled, automated: afterScan?.automated, parentJobId: afterScan?.id, fromPhone: afterScan?.fromPhone });
   return id;
 }
 
@@ -470,7 +472,7 @@ export async function processFilesNow(folder: FolderEntity, files: Record<string
   return startPipeline(folder,"process",{only:Object.keys(files),reusePending:true,outputs},{direct:files, week});
 }
 
-type PipelineOptions = { request?: CourseRequest; fromPhone?: boolean; background?: boolean; chain?: number; processing?: Processing; workflow?: Workflow; approved?: ReadingPlan; direct?: Record<string,string>; week?: number };
+type PipelineOptions = { request?: CourseRequest; fromPhone?: boolean; automated?: boolean; parentJobId?: string; background?: boolean; chain?: number; processing?: Processing; workflow?: Workflow; approved?: ReadingPlan; direct?: Record<string,string>; week?: number };
 
 /** Share the exact source filters, notes, study data and models with the Mac's read-only estimate. */
 async function preparePipeline(folder: FolderEntity, step: PipelineStep, extra: NonNullable<Parameters<typeof requestPipeline>[2]>, opts: PipelineOptions) {
@@ -622,6 +624,8 @@ export async function startPipeline(folder: FolderEntity, step: PipelineStep, ex
   if (step === "concepts") writeValue(courseKeys(folder.id).proposal, null);
   const job: CourseJob = { id, outputs: extra.outputs, courseId: folder.id, code: folder.data.course?.code ?? folder.data.name, kind: step, processing, workflow, review, weekScope:extra.weekScope, receipts:extra.receipts, at: Date.now(), ...(count !== undefined ? { count } : {}), ...(opts.chain ? { chain: opts.chain } : {}) };
   if (opts.fromPhone) job.fromPhone = true;
+  if (opts.automated) job.automated = true;
+  if (opts.parentJobId) job.parentJobId = opts.parentJobId;
   if (extra.revise || extra.rewrite) job.change = extra.revise ? "revise" : "rewrite";
   if (opts.request) {
     const body = pipelineJobBody(folder, sources, step, extra, {}, processing.model);
@@ -847,7 +851,7 @@ async function finish(job: CourseJob, done: ServerJob) {
   if (next.length && (job.chain ?? 0) < MAX_CHAIN) {
     const folder = await course(job.courseId);
     const receipts = job.receipts ?? result.processed.map(({id,fingerprint,parts})=>({id,fingerprint,parts}));
-    if (folder) await startPipeline(folder, "pages", { weeksToRender: next, weekScope:job.weekScope, outputs:job.outputs, receipts, routing: result.routing }, { chain: (job.chain ?? 0) + 1, fromPhone: job.fromPhone, processing: job.processing, workflow: job.workflow }).catch((e: Error) => writeValue(keys.notes, `Couldn't queue weeks ${next.join(", ")}: ${e.message}`));
+    if (folder) await startPipeline(folder, "pages", { weeksToRender: next, weekScope:job.weekScope, outputs:job.outputs, receipts, routing: result.routing }, { chain: (job.chain ?? 0) + 1, automated: job.automated, parentJobId: job.id, fromPhone: job.fromPhone, processing: job.processing, workflow: job.workflow }).catch((e: Error) => writeValue(keys.notes, `Couldn't queue weeks ${next.join(", ")}: ${e.message}`));
   }
   if (job.kind === "concepts") {
     writeValue<{ jobId: string; result: PipelineResult }>(keys.proposal, { jobId: job.id, result });
@@ -1060,7 +1064,7 @@ async function syncWake() {
   if (!canUseMacNative()) return;
   const days = Object.keys(localStorage).filter(k => k.startsWith("padsync.pipeline.daily.") && !k.endsWith(".last"))
     .map(k => ({ time: read(k, ""), last: localStorage.getItem(k + ".last") ?? "" })).filter(d => !!d.time);
-  const pending = jobs().some(j => days.length > 0 || j.fromPhone) || Object.keys(localStorage).some(k => k.startsWith(STAGED));
+  const pending = jobs().some(j => days.length > 0 || j.fromPhone || j.automated) || Object.keys(localStorage).some(k => k.startsWith(STAGED));
   const state = JSON.stringify([days,pending]);
   if (wakeState === state) return;
   wakeState = state;
@@ -1160,6 +1164,36 @@ export function checkCourseRequests() {
   return checkRequests?.();
 }
 
+// Only one signed-in desktop may claim a tool call. A lost reply must never
+// resubmit a job. Keep waiting and status reads independent of other actions.
+async function answerTool(id: string, target: string) {
+  const send = (op: string, body: unknown) => fetch(`/api/course-tools/${encodeURIComponent(id)}/${op}`, {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+  });
+  const response = await send("claim", { target });
+  if (!response.ok) return;
+  const { call, claim } = await response.json() as { call: { name: string; args: unknown }; claim: string };
+  let answer: { result?: unknown; error?: string };
+  try {
+    const { executeCourseTool } = await import("./course-automation");
+    const execute = async () => {
+      freshJobs();
+      const result = await executeCourseTool(call.name, call.args);
+      if (call.name !== "get_job_status" && result && typeof result === "object" && "jobId" in result) {
+        const list = freshJobs();
+        if (list.some(j => j.id === result.jobId && !j.automated))
+          setJobs(list.map(j => j.id === result.jobId ? { ...j, automated: true } : j));
+      }
+      return result;
+    };
+    const result = navigator.locks && call.name !== "get_job_status"
+      ? await navigator.locks.request("padsync.course-tools", { signal: AbortSignal.timeout(10000) }, execute) : await execute();
+    answer = { result };
+    if (JSON.stringify(answer).length > 1_400_000) answer = { error: "Course result too large. Select a smaller item." };
+  } catch (e) { answer = { error: String((e as Error).message ?? e).slice(0, 2000) }; }
+  await send("reply", { claim, ...answer });
+}
+
 function listenForCourseRequests() {
   const target = inMacApp() ? "mac" : "browser";
   if (target === "browser" && deviceKind() !== "desktop") return;
@@ -1183,10 +1217,10 @@ function listenForCourseRequests() {
         if (response.status >= 500) schedule(10000);
         return;
       }
-      const { requests, head } = await response.json() as { requests: CourseRequest[]; head: number };
+      const { requests, tools = [], head } = await response.json() as { requests: CourseRequest[]; tools?: string[]; head: number };
       afterSync?.();
       afterSync = undefined;
-      if (!requests.length) return;
+      if (!requests.length && !tools.length) return;
       // A newly opened collector may still be downloading its first snapshot.
       if ((await getMeta<number>("cursor") ?? 0) < head || await getMeta("snapshot")) {
         const sync = await import("./sync");
@@ -1197,6 +1231,7 @@ function listenForCourseRequests() {
         schedule(3000);
         return;
       }
+      for (const id of tools) void once(id, () => answerTool(id, target)).catch(() => schedule(3000));
       for (const request of requests) await once(request.id, async () => {
         try { await prepareRequested(request); }
         catch (e) {

@@ -47,6 +47,20 @@ course work off), `courseJobs` (how many courses may run side by side, 1 to 8, d
 off; they use the chat's own model unless `claudeModel`, `codexModel` or `effort` override it; see
 the live voice section of [Chat, sub-agents and voice](#md-chat-sub-agents-and-voice)).
 
+## Course automation
+
+The local server and script entry point is `bridge/course-mcp.ts`. Use
+`--tools` for the complete schema list. `bridge/course-tools.ts` defines the
+same operations and permission levels for the Worker, desktop and agent.
+`bridge/course-client.ts` keeps imports local and checks a scanned file's
+fingerprint before reading the original. `bridge/course-update.ts` runs
+unattended updates and follows jobs through collection. See
+[Courses and the pipeline](#md-courses-and-the-pipeline) for setup and examples.
+
+When a typed course request is waiting for a scan or pipeline, the bridge keeps
+polling with `courseOnly`. It can run the job the lead just requested while
+other chat turns and questions stay queued. This preserves the one-chat limit.
+
 ## Study tools in typed chat
 
 ![With Keep Codex ready enabled, plain text without context or extra tools can reuse a per-login server. Attachments and verification use regular jobs.](figures/typed-routing.svg)

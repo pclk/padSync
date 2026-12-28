@@ -249,7 +249,7 @@
   },
   "mcp": {
     "term": "MCP",
-    "tip": "Model Context Protocol: a standard way to give an AI command-line tool extra tools. padSync gives the lead model its sub-agent tools this way, for one run only."
+    "tip": "Model Context Protocol lets AI clients discover and call tools. padSync uses it for chat sessions and the standalone course server."
   },
   "migration": {
     "term": "Migration",

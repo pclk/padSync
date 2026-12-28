@@ -31,6 +31,12 @@ result and keeps the desktop’s usual review rules. The shared web view uses
 `inactiveSchedulingPolicy = .none` so its job and sync timers can run even
 before the view is attached to a window. Document previews keep their own settings.
 
+**Settings → Advanced → AI on this Mac** includes **Course access** for each
+bridge token. A `/course` request or external agent can wake the same background
+service as the phone. The service waits for sync, claims one request and uses
+`src/lib/course-automation.ts` for the course action. Automated jobs keep the
+normal collector awake, including follow-up writing jobs.
+
 The Dock badge counts pending card approvals. When the app is out of view,
 notifications report completed jobs, replies and cards awaiting approval.
 The menu bar shows bridge status, detected AI tools and setup controls.

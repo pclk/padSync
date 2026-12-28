@@ -146,6 +146,7 @@ const runStepsSchema = z.object({ claimId: claimIdSchema.optional(), steps: z.ar
 const followUpSchema = z.object({ studyPack: z.boolean().optional(), claimId: claimIdSchema.optional(), results: z.string().min(1).max(1_000_000), subtasks: z.array(z.string().max(10)).max(12) });
 
 const claimSchema = z.object({
+  courseOnly: z.boolean().optional(),
   agents: z.array(z.enum(AGENTS)).min(1).max(AGENTS.length),
   info: z.object({ hostname: z.string().max(100).optional(), version: z.string().max(40).optional() }).optional(),
   /** Job kinds this bridge understands besides questions (unknown ones are ignored). */
@@ -268,7 +269,7 @@ export const bridge: Area = {
         const features = (parsed.data.features ?? []).filter((f) => (BRIDGE_FEATURES as readonly string[]).includes(f));
         const { deviceId } = device(ctx);
         const [job, config] = await Promise.all([
-          ctx.room<ClaimedJob | null>("jobs", "claim", { deviceId, agents: parsed.data.agents, features, info: parsed.data.info, busy: parsed.data.busy, notebookId: parsed.data.notebookId }),
+          ctx.room<ClaimedJob | null>("jobs", "claim", { deviceId, agents: parsed.data.agents, features, info: parsed.data.info, busy: parsed.data.busy, courseOnly: parsed.data.courseOnly, notebookId: parsed.data.notebookId }),
           ctx.room<SyncConfig>("account", "syncConfig"),
         ]);
         // serverTime lets the bridge line its clock up with ours for latency traces; livePass lets it

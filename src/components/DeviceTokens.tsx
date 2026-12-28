@@ -13,6 +13,7 @@ interface DeviceToken {
   lastUsedAt: string | null;
   lastSeenInfo: { hostname?: string; version?: string } | null;
   revokedAt: string | null;
+  courseAccess?: string;
 }
 
 async function fetchTokens() {
@@ -44,6 +45,15 @@ export function DeviceTokens() {
     await load();
   };
 
+  const grant = async (token: DeviceToken, access: string) => {
+    setError(null);
+    const response = await fetch(`/api/tokens/${token.id}/courses`, {
+      method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ access }),
+    }).catch(() => null);
+    if (!response?.ok) return setError("Could not save course access. Check your connection.");
+    await load();
+  };
+
   const revoke = async (t: DeviceToken) => {
     if (!confirm(`Revoke “${t.name}”? The Mac using it stops answering AI requests at once.`)) return;
     await fetch(`/api/tokens/${t.id}`, { method: "DELETE" });
@@ -63,7 +73,7 @@ export function DeviceTokens() {
   return (
     <SettingsSection
       id="bridge"
-      description="Device tokens let your Mac answer AI requests for your account, with Claude Code, Codex or Antigravity. A token can only pick up and answer those requests: it cannot read your notebooks or create more tokens."
+      description="Device tokens let your Mac answer AI requests for your account, with Claude Code, Codex or Antigravity. Course access is off by default. Read shares course material with the AI. Run also spends model usage and can publish new pages. Full allows changes to settings, sources, topics and existing pages. Use /course in chat or connect the course MCP server."
     >
       {fresh && (
         <div>
@@ -122,6 +132,14 @@ export function DeviceTokens() {
                   {t.lastSeenInfo?.hostname ? ` · ${t.lastSeenInfo.hostname}` : ""}
                 </div>
               </div>
+              <label className="text-xs text-slate-600">Course access
+                <select className="field block" value={t.courseAccess ?? "off"} onChange={e => void grant(t, e.target.value)}>
+                  <option value="off">Off</option>
+                  <option value="read">Read</option>
+                  <option value="run">Run</option>
+                  <option value="full">Full</option>
+                </select>
+              </label>
               <button className="btn btn-danger btn-sm" onClick={() => revoke(t)}>
                 Revoke
               </button>

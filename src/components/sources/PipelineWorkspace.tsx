@@ -1196,7 +1196,7 @@ function Run({ course, sources, run, live, queued, output, ...board }: Props & {
                   chip: <small>{info || file?.data.name || code}</small>,
                   command,
                   intro: {
-                    text: "Discuss this run or use /pause, /resume, /next 5, /skip 5, /direct instructions, /repair 5, /revise 5 what to change, /create 5 description or /rewrite instructions.",
+                    text: "Use /course @browser followed by a request to let AI work on this desktop. Or use /pause, /resume, /next 5, /skip 5, /direct instructions, /repair 5, /revise 5 what to change, /create 5 description or /rewrite instructions.",
                     suggestions: ["Explain the current run", "What needs repair?"],
                   },
                   prepare: async () => {

@@ -148,6 +148,16 @@ model. An excerpt can remain readable when no notebook page id is available.
 A citation tells you what to inspect. A disagreement between models is a
 different signal, recorded separately below.
 
+## Course requests in chat
+
+Start a typed turn with `/course` and a request to let the lead use the
+course tools granted to this bridge. The Mac app is the default desktop.
+Use `/course @browser` for a desktop tab. The command opens a fresh
+[[MCP|mcp]] session for that turn, even with other models disabled.
+The session exposes only course tools. Ordinary chat, voice, background
+follow-ups and helpers never inherit it. A submitted job may outlast the
+chat turn. Use its ID to check progress in a later course request.
+
 ## Sub-agents: the harness
 
 The model you're chatting with is the **[[lead]]**. It can call on other models as

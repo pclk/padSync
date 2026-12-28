@@ -170,6 +170,20 @@ AI on your Mac:
   the token, but cannot claim a job.
 - The bridge's model catalog (which AI logins and models the Mac has) is stored on its token's row.
 
+### Course tools
+
+Migration 18 adds an opt-in course grant on each device token. Only a signed-in
+session can change it with `PUT /api/tokens/:id/courses`. The bridge reads the
+grant and submits a validated operation at `/api/bridge/courses`.
+`worker/src/api/course-tools.ts` keeps the request in memory in the account's
+room for up to 40 seconds. A wake-up tells the chosen desktop to check its
+course requests. One desktop claims the request and returns the result using
+a single-use claim ID. The room rechecks access on claim and reply.
+
+An expired request is never replayed. A lost reply after claim leaves the
+outcome uncertain. Check the desktop's current state and normal job history
+before retrying. Durable jobs and synced entities keep their usual lifetimes.
+
 ## Jobs
 
 A [[job]] is a piece of work for the Mac. There are four kinds:

@@ -10,6 +10,8 @@
 // than the ~4 minutes after which WebKit throttles a hidden page hard (docs/developer/06-mac-app.md).
 // MAC_APP points at a built padSync.app; without it the Debug build in mac/build is updated incrementally
 // (xcodegen and Xcode). The app's window appears on this Mac while the check runs.
+import { BridgeApi } from "../../bridge/lib.ts";
+import { runCourseTool } from "../../bridge/course-client.ts";
 import { createHash } from "node:crypto";
 import { execFileSync, spawn } from "node:child_process";
 import { rmSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
@@ -261,6 +263,61 @@ async function phoneCourseJobs(notebook, bridge) {
   await phone("/api/jobs/" + rest.id + "/cancel", {});
 }
 
+// Use the real external agent transport with a private token. Only the scanner
+// and writer are fixtures. The Mac must collect, publish and sync each result.
+async function courseAgentCheck(token) {
+  const cfg = { server: BASE, token };
+  const client = new BridgeApi(cfg);
+  const { device } = await client.whoami();
+  await api("PUT", "/api/tokens/" + device.id + "/courses", { access: "full" });
+  const access = await client.courseAccess();
+  const call = async (name, args) => {
+    const result = await runCourseTool(client, cfg, "mac", access, name, args);
+    if (result.isError) throw new Error(name + ": " + result.text);
+    return JSON.parse(result.text);
+  };
+  const code = "AUTO101";
+  const { courseId } = await call("create_course", { code });
+  check((await call("list_courses", {})).some(c => c.courseId === courseId), "A course created by an agent is visible to the Mac");
+  const tool = (name, extra = {}) => call(name, { courseId, ...extra });
+  const run = async (name, args, path, result) => {
+    const { jobId } = await tool(name, args);
+    const { job } = await api("POST", "/api/bridge/claim", {
+      agents: ["claude", "codex", "antigravity"], features: ["pipeline", "sources"], notebookId: courseId, courseOnly: true,
+    }, token);
+    if (job?.id !== jobId) throw new Error("Missing course job " + jobId);
+    await api("POST", "/api/bridge/jobs/" + jobId, {
+      claimId: job.claimId, status: "done", files: [{ path, mime: "application/json", text: JSON.stringify({ version: 1, course: code, ...result }) }],
+    }, token);
+    const done = await tool("get_job_status", { jobId, waitSeconds: 15 });
+    if (done.collecting || done.status !== "done") throw new Error("Collection failed " + JSON.stringify(done));
+    return jobId;
+  };
+  await tool("configure_processing", { workflow: { mode: "manual" }, scope: { autoAssign: false } });
+  await run("scan_sources", {}, "scan.json", { folder: code, found: true, scannedAt: Date.now(), skipped: [],
+    files: [{ path: "Week 1 Logic.md", class: "readable", size: 600, mtime: 1, sha256: "1".repeat(64) }] });
+  const [{ id, fingerprint }] = await tool("list_sources");
+  const result = { processed: [], failed: [], skipped: [], pages: [], deferredWeeks: [], touched: [], warnings: [] };
+  const jobId = await run("propose_topics", {}, "result.json", { ...result, step: "concepts",
+    proposal: { concepts: [{ id: "C1", week: 1, label: "Logic" }], weeks: [], added: ["C1"] } });
+  await tool("approve_topics", { jobId, decision: "approve" });
+  await run("process_files", { files: [{ id, fingerprint }] }, "result.json", { ...result, step: "process",
+    processed: [{ id, fingerprint, units: 1, dropped: 0, events: 0 }],
+    pages: [{ doc: "auto101/w01/reference", week: 1, kind: "reference", title: "Logic", solutions: {},
+      html: '<section data-concept="C1"><p>Logical statements.</p></section>' }] });
+  const report = await tool("verify_results");
+  const book = report.weeks[0]?.lesson;
+  check(book && !report.pending.count && !report.weeks[0].missingLessonSections.length &&
+    (await tool("read_course_page", { book })).sections.some(s => s.text.includes("Logical statements")),
+    "The agent can verify the exact published lesson", JSON.stringify(report));
+  const synced = book && await until(async () => {
+    const res = await ipad.page.request.post(BASE + "/api/sync", { data: { since: 0, events: [], changes: [] }, headers: { origin: BASE } });
+    return (await res.json()).changes.some(r => r.id === book);
+  }, 15000, 250);
+  check(!!synced, "The second device sees the agent's published notebook");
+  await api("PUT", "/api/tokens/" + device.id + "/courses", { access: "off" });
+}
+
 /** The saved window the app is started with. */
 const OPENS = { width: 1400, height: 900 };
 
@@ -367,6 +424,7 @@ async function nativeShell(notebook, bridge) {
   await act("open", { path: "/" });
 
   await phoneCourseJobs(notebook, bridge);
+  await courseAgentCheck(bridge);
   const courseId = "course-" + notebook;
   const now = Date.now();
   const row = (id, kind, data, n) => ({ id, kind, notebookId: courseId, parentId: "", deleted: 0, data, hlc: `${now}-000${n}-maccheck` });

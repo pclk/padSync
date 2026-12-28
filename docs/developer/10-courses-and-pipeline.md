@@ -45,6 +45,96 @@ See `src/lib/source-plan.ts`, `src/lib/course-processing.ts` and
 `bridge/course-workflow.ts` for the defaults. To reproduce a run, record its scope,
 settings, selected inputs and model choices together.
 
+## Let an AI work on a course
+
+On the Mac, open **Settings → Advanced → AI on this Mac**. In a browser, use
+**Settings → AI on your Mac**. Set **Course access** on the token used by the
+bridge. The grant covers all courses in the signed-in account. New and
+existing tokens start with access off.
+
+| Permission | What the agent can do |
+| --- | --- |
+| Off | Course tools are unavailable. Ordinary chat and existing manual jobs still work. |
+| Read | Inspect courses, original pages, handwriting, study records, settings, forecasts, job results and previews. The selected AI can see this material. |
+| Run | Also scan, propose topics, match weeks, process or reread files, generate pages, and control or cancel jobs. Processing can spend model usage and publish new pages. |
+| Full | Also create courses, import originals, change settings, make study materials, approve proposals, apply or discard edits, and remove content. |
+
+Use a typed request such as `/course Check CS1231S for missing Week 5 topics`.
+For a course managed in a desktop browser use `/course @browser` and keep the
+signed-in tab visible. The first eligible desktop of the chosen type claims
+each call. Stick to one profile throughout a run. Course settings, job collection
+and pending reviews belong to that desktop. The Mac bridge runs the actual jobs.
+Turn the grant off to stop new calls. Jobs already accepted continue until they
+finish or you cancel them.
+
+### Connect an external agent
+
+On the bridge Mac, install the repository packages with `npm ci`. In your
+[[MCP|mcp]] client, add a local server with command `node` and the absolute
+path to `bridge/course-mcp.ts` as its argument. Leave out the tool name to
+serve requests over standard input and output. It reads the existing bridge
+configuration. Keep the device token out of chat and command arguments.
+Use `--read-only` to narrow the grant for this client or `--browser` to
+choose the desktop browser. Restart the client after changing the grant to
+refresh its tool list. The Worker checks the current permission on each call.
+
+For scripts, run commands from the repository root. Replace the example IDs
+with the ones returned by the preceding commands.
+
+```bash
+node bridge/course-mcp.ts --tools
+node bridge/course-mcp.ts list_courses
+node bridge/course-mcp.ts create_course '{"code":"CS1231S","name":"Discrete structures"}'
+node bridge/course-mcp.ts --import-dir "$HOME/Slides" import_course_file '{"courseId":"COURSE_ID","attachment":"lecture.pdf","path":"Week 5/Lecture.pdf"}'
+node bridge/course-mcp.ts scan_sources '{"courseId":"COURSE_ID"}'
+node bridge/course-mcp.ts get_job_status '{"courseId":"COURSE_ID","jobId":"JOB_ID","waitSeconds":12}'
+node bridge/course-mcp.ts estimate_cost '{"courseId":"COURSE_ID","week":5}'
+```
+
+`--tools` prints the input schemas offline. A connected client sees just the
+tools its grant allows. Import can also use a chat attachment or inline text.
+Use an import directory containing only files the agent may copy. Originals
+stay in the Mac course folder. Import refuses existing paths, hidden names,
+links and traversal. For large results, repeat the query with `offset` set
+to `nextOffset` and join the returned fragments.
+
+### Run an update unattended
+
+```bash
+node bridge/course-mcp.ts --update COURSE_ID
+node bridge/course-mcp.ts --update COURSE_ID --approve-topics --approve-plan --apply-changes
+```
+
+The first command scans, proposes topics for a new course, and processes eligible
+pending files using the desktop’s saved settings. It stops at any required
+decision. The second command authorises all three kinds of review for this run.
+Use only the flags you intend. Each flag needs Full access. Automatic application
+can change annotated notebooks. Pre-existing reviews and unrelated jobs remain
+untouched. The command writes job IDs to standard error and a JSON report to
+standard output. Inspect `state` and `verification` for failures, skipped work,
+missing sections, warnings and reviews. The command waits up to six hours.
+If interrupted, inspect the last job ID and outstanding decisions before restarting.
+
+### Direct individual steps
+
+1. Use `list_courses` and `get_course`. The configuration, model list, topics,
+   history, proposals and study insights have separate views.
+2. Use `list_sources` after collection. Pass both the file ID and fingerprint
+   when inspecting, changing or reprocessing a specific version. Read original
+   text or PDF images with `inspect_source`. A processed recording has a cached transcript.
+3. Use `propose_topics` and `approve_topics`, or enter an approved syllabus with
+   `add_topics`. Use `assign_weeks` or `configure_source` to refine file choices.
+   `configure_processing` sets models, budgets, workflow, scope and the daily schedule.
+4. Run `process_files`, `reprocess_week` or `write_course_page`. In Assisted mode
+   inspect the proposal and pass the plan's job ID to `review_reading_plan`.
+   Follow each job until collection finishes. `get_job_status` can show activity,
+   individual calls, live drafts, usage and results. Use `control_job` for
+   pause, resume, routing, retry, priority and limits.
+5. Inspect `preview_changes` before sending its signature to `apply_changes`.
+   A stale signature requires another preview. Use `read_course_page` and
+   `verify_results` to check publication and any remaining gaps. The report
+   checks structure and recorded outcomes. Review factual accuracy against originals.
+
 ## Making a course
 
 ![The course code connects a synced library folder to a directory on the Mac. The course folder stores topics and weeks while the Mac holds originals.](figures/course-roots.svg)

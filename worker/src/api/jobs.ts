@@ -8,6 +8,7 @@ import { MAX_FILE_CHARS, MAX_TOTAL_CHARS, MAX_UPLOAD_FILES, PART_CHARS, partLeng
 import { base64url } from "../auth";
 import type { SqlValue } from "../core";
 import { error, json, type Area, type RoomContext } from "./types";
+import { waitingTools } from "./course-tools";
 import { courseActivity, courseFiles, picks, resolvePicks, sameFiles, saveFiles, selectedFiles } from "./course-activity";
 
 // AI jobs: the iPad/Mac queue a question about a section, or a chat turn
@@ -683,8 +684,9 @@ export const jobs: Area = {
         const files = selectedFiles(room, r.id);
         return files && !a.selection ? [] : [{ ...r, files }];
       });
-      const head = requests.length ? room.sql.exec<{ n: number }>("select coalesce(max(seq),0) n from entities").toArray()[0].n : 0;
-      return { requests, head };
+      const tools = waitingTools(room).filter(t => t.target === a.target).map(t => t.id);
+      const head = requests.length || tools.length ? room.sql.exec<{ n: number }>("select coalesce(max(seq),0) n from entities").toArray()[0].n : 0;
+      return { requests, head, ...(tools.length ? { tools } : {}) };
     },
     /** The bridge's half: keeps a running course run's pictures. Null: not this claim's job, or full. */
     addPictures(room: RoomContext, a: { id: string; deviceId: string; claimId?: string; pictures: RunPicture[] }) {
@@ -856,7 +858,7 @@ export const jobs: Area = {
       return { ok: true };
     },
     /** Hands the oldest runnable job to this device (or reclaims a stale one). A claim doubles as its heartbeat. */
-    claim(room: RoomContext, a: { deviceId: string; agents: Agent[]; features: string[]; info?: Record<string, unknown>; busy?: string[]; notebookId?: string }): ClaimedJob | null {
+    claim(room: RoomContext, a: { deviceId: string; agents: Agent[]; features: string[]; info?: Record<string, unknown>; busy?: string[]; courseOnly?: boolean; notebookId?: string }): ClaimedJob | null {
       const now = room.now();
       if (a.info) room.sql.exec("update device_tokens set last_used_at = ?, last_seen_info = ? where id = ?", now, JSON.stringify(a.info), a.deviceId);
       if (!a.agents.length) return null;
@@ -883,6 +885,7 @@ export const jobs: Area = {
            and (? = 1 or not ${NEEDS_TRANSCRIPT("j")})
            and (j.thread_id is null or not exists (select 1 from jobs earlier where earlier.thread_id = j.thread_id and earlier.turn < j.turn and earlier.status in ('uploading', 'queued', 'running')))
            and (status = 'queued' or (status = 'running' and updated_at < ?))
+           ${a.courseOnly ? "and kind in ('pipeline', 'sources')" : ""}
            ${busy.length ? `and not (kind in ('pipeline', 'sources') and notebook_id in (${busy.map(() => "?").join(", ")}))` : ""}
            ${a.notebookId !== undefined ? "and notebook_id = ?" : ""}
          order by created_at, rowid limit 1`,

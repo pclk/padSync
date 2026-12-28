@@ -92,6 +92,13 @@ export interface ClaimedJob {
   subagents?: { pref: SubagentPref | null; disabled: Record<string, string[]> };
 }
 
+export function courseRequest(job: Pick<ClaimedJob, "question" | "kind" | "options" | "files" | "uploads">): "mac" | "browser" | undefined {
+  if (job.kind !== "chat" || job.options?.dialogue || job.options?.followup) return;
+  if (job.files?.some(f => f.mime.startsWith("audio/")) || job.uploads?.some(f => f.mime.startsWith("audio/"))) return;
+  const command = /^\/courses?(?:\s+@(browser|mac))?\s+\S/i.exec(job.question.trim());
+  if (command) return command[1]?.toLowerCase() === "browser" ? "browser" : "mac";
+}
+
 export interface BridgeConfig {
   server: string;
   token: string;
@@ -1300,14 +1307,23 @@ export class BridgeApi {
     return data as T;
   }
 
+  async courseAccess(signal?: AbortSignal) {
+    return (await this.call<{ access: import("./course-tools.ts").CourseAccess }>(
+      "GET", "/api/bridge/courses", undefined, { signal, timeoutMs: 8000 })).access;
+  }
+
+  courseTool(target: "mac" | "browser", name: string, args: unknown, signal?: AbortSignal) {
+    return this.call<{ result: unknown }>("POST", "/api/bridge/courses", { target, name, args }, { signal, timeoutMs: 50000 });
+  }
+
   whoami() {
     return this.call<{ device: { id: string; name: string } }>("GET", "/api/bridge/whoami");
   }
 
   /** `busy`: the courses (folder ids) with a course job running here, whose other course jobs must wait. */
-  async claim(agents: Agent[], info: { hostname?: string; version?: string }, features?: string[], busy: string[] = []) {
+  async claim(agents: Agent[], info: { hostname?: string; version?: string }, features?: string[], busy: string[] = [], courseOnly = false) {
     // "voice": it transcribes voice messages, so it may claim a turn whose question is still empty.
-    const res = await this.call<{ job: ClaimedJob | null; serverTime?: number; livePass?: string; flushMs?: number }>("POST", "/api/bridge/claim", { agents, info, features: features ?? ["chat"], ...(busy.length ? { busy } : {}) });
+    const res = await this.call<{ job: ClaimedJob | null; serverTime?: number; livePass?: string; flushMs?: number }>("POST", "/api/bridge/claim", { agents, info, features: features ?? ["chat"], ...(busy.length ? { busy } : {}), ...(courseOnly ? { courseOnly } : {}) });
     if (!("job" in res)) throw new TypeError("Missing claim response");
     if (res.livePass) this.livePass = res.livePass;
     if (res.job?.claimId) {

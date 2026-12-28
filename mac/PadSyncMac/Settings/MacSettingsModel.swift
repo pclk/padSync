@@ -27,6 +27,7 @@ final class MacSettingsModel {
         let name: String
         let createdAt: String
         let lastUsedAt: String?
+        var courseAccess: String = "off"
     }
 
     private(set) var loading = false
@@ -93,7 +94,8 @@ final class MacSettingsModel {
                     id: id,
                     name: t["name"]?.string ?? "Bridge token",
                     createdAt: t["createdAt"]?.string ?? "",
-                    lastUsedAt: t["lastUsedAt"]?.string
+                    lastUsedAt: t["lastUsedAt"]?.string,
+                    courseAccess: t["courseAccess"]?.string ?? "off"
                 )
             }
         }
@@ -193,7 +195,8 @@ final class MacSettingsModel {
                         id: id,
                         name: t["name"]?.string ?? "Bridge token",
                         createdAt: t["createdAt"]?.string ?? "",
-                        lastUsedAt: t["lastUsedAt"]?.string
+                        lastUsedAt: t["lastUsedAt"]?.string,
+                        courseAccess: t["courseAccess"]?.string ?? "off"
                     )
                 }
             }
@@ -201,6 +204,17 @@ final class MacSettingsModel {
         } catch {
             self.error = error.localizedDescription
         }
+    }
+
+    func setCourseAccess(_ id: String, level: String) async {
+        guard !saving else { return }
+        saving = true
+        defer { saving = false }
+        do {
+            _ = try await client.json("/api/tokens/\(id)/courses", method: "PUT", body: .object(["access": .string(level)]))
+            if let index = tokens.firstIndex(where: { $0.id == id }) { tokens[index].courseAccess = level }
+            flash("Course access saved")
+        } catch { self.error = error.localizedDescription }
     }
 
     func revokeToken(_ id: String) async {

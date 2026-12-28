@@ -78,7 +78,7 @@ struct MacSettingsView: View {
         Section(id: "agents", title: "Other models consulted", icon: "person.2", keywords: "ai consult limits parallel running turn subagents sub-agents"),
         Section(id: "performance", title: "Performance", icon: "speedometer", keywords: "direct ipad local network lan 120 fps sync timings stroke live ink save delay erase move scroll follow replies retry poll fast saver balanced"),
         Section(id: "canvas", title: "NUS Canvas", icon: "graduationcap", keywords: "courses connection token"),
-        Section(id: "advanced", title: "Advanced", icon: "wrench.and.screwdriver", keywords: "server data folder live updates tokens ai on this mac bridge troubleshooting full settings"),
+        Section(id: "advanced", title: "Advanced", icon: "wrench.and.screwdriver", keywords: "server data folder live updates tokens ai on this mac bridge course access automation mcp troubleshooting full settings"),
     ]
 
     var body: some View {
@@ -339,7 +339,7 @@ struct MacSettingsView: View {
             .padding(.horizontal, 20).padding(.vertical, 16)
             divider
             Text("AI on this Mac").font(Pad.smMedium).foregroundStyle(Pad.text).padding(.horizontal, 20).padding(.top, 16)
-            Text("Device tokens let this Mac answer AI requests for your account. Set it up from the menu-bar item.")
+            Text("Course access applies to /course chat requests and the course MCP server. Read shares course material. Run also spends model usage and can publish new pages. Full allows changes to settings, sources, topics and existing pages.")
                 .font(Pad.font(13)).foregroundStyle(Pad.textMuted).padding(.horizontal, 20).padding(.top, 2)
             tokens
         }
@@ -514,6 +514,15 @@ struct MacSettingsView: View {
                         Text(t.lastUsedAt.map { "Last used \(Self.short($0))" } ?? "Created \(Self.short(t.createdAt))").font(Pad.xs).foregroundStyle(Pad.textMuted)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    Picker("Course access", selection: Binding(
+                        get: { t.courseAccess },
+                        set: { level in Task { await model.setCourseAccess(t.id, level: level) } }
+                    )) {
+                        Text("Off").tag("off")
+                        Text("Read").tag("read")
+                        Text("Run").tag("run")
+                        Text("Full").tag("full")
+                    }.fixedSize().disabled(model.saving)
                     Button("Revoke") { Task { await model.revokeToken(t.id) } }.buttonStyle(.pad(.dangerOutline, small: true))
                 }
                 .padding(.horizontal, 24).padding(.vertical, 12)

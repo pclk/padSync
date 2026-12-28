@@ -122,6 +122,7 @@ interface Task {
 }
 
 export interface SessionOpts {
+  courseTool?: (name: string, args: unknown, signal: AbortSignal) => Promise<ToolResult>;
   studyPack?: boolean;
   libraryRoot?: string;
   notebooks?: (query: string, fingerprints: string[], signal: AbortSignal) => Promise<{ notebooks: NotebookHit[]; sources: { hash: string; name: string }[] }>;
@@ -354,6 +355,10 @@ export class HarnessHub {
 
   /** Runs one tool for a lead. Errors come back as text the lead can act on. */
   async call(session: HarnessSession, tool: string, args: Record<string, unknown>): Promise<ToolResult> {
+    if (session.opts.courseTool) {
+      if (session.detached || session.abort.signal.aborted) return { text: "Course session ended.", isError: true };
+      return session.opts.courseTool(tool, args, session.abort.signal);
+    }
     switch (tool) {
       case "search_library":
       case "study_python": {

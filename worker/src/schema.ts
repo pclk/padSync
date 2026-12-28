@@ -202,6 +202,13 @@ export const MIGRATIONS: readonly Migration[] = [
       sql.exec("create table course_job_files (job_id text primary key, files text not null, selected integer not null)");
     },
   },
+  {
+    version: 18,
+    name: "opt-in course access for bridge tokens",
+    up(sql) {
+      sql.exec("alter table device_tokens add column course_access text not null default 'off'");
+    },
+  },
 ];
 
 export const SCHEMA_VERSION = Math.max(...MIGRATIONS.map(m => m.version));

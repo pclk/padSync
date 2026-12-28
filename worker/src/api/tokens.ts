@@ -5,7 +5,7 @@ import { error, json, type Area, type RoomContext } from "./types";
 // Device tokens let the Mac bridge call padSync without a GitHub session.
 // - The plaintext token is shown once at creation; only its SHA-256 is stored.
 // - 256 random bits, so a plain hash is enough and lookup is one indexed equality.
-// - Scoped to /api/bridge/*: a token can't read notebooks, sync, or mint more tokens.
+// - Scoped to /api/bridge/*: no sync or token management. The user grants course tools separately.
 // - Revocation is immediate: every request re-checks revoked_at.
 
 export const TOKEN_PREFIX = "psd_";
@@ -21,16 +21,18 @@ export interface DeviceToken {
   lastUsedAt: string | null;
   lastSeenInfo: Record<string, unknown> | null;
   revokedAt: string | null;
+  courseAccess?: string;
 }
 
 interface Row extends Record<string, string | number | null> {
-  id: string; name: string; hint: string; created_by: string; created_at: number;
+  course_access: string; id: string; name: string; hint: string; created_by: string; created_at: number;
   last_used_at: number | null; last_seen_info: string | null; revoked_at: number | null;
 }
 
 const iso = (ms: number | null) => (ms == null ? null : new Date(ms).toISOString());
-const COLS = "id, name, hint, created_by, created_at, last_used_at, last_seen_info, revoked_at";
+const COLS = "id, name, hint, created_by, created_at, last_used_at, last_seen_info, revoked_at, course_access";
 const toToken = (r: Row): DeviceToken => ({
+  ...(r.course_access !== "off" ? { courseAccess: r.course_access } : {}),
   id: r.id, name: r.name, hint: r.hint, createdBy: r.created_by, createdAt: iso(r.created_at)!,
   lastUsedAt: iso(r.last_used_at), lastSeenInfo: r.last_seen_info ? JSON.parse(r.last_seen_info) : null, revokedAt: iso(r.revoked_at),
 });
