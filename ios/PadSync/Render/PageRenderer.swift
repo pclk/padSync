@@ -26,8 +26,10 @@ enum PageRenderer {
 
     nonisolated static var folder: URL? { Bundle.main.url(forResource: "Renderer", withExtension: nil) }
 
-    /// Who lays out: the engine ("webkit-mac", "webkit-ios") and the renderer bundle's digest.
-    nonisolated static func producer(_ engine: String) -> String { "\(engine):2-\(folder.map(resourceDigest(in:)) ?? "missing")" }
+    /// Who lays out: the engine ("webkit-mac", "webkit-ios"), this file's version and the renderer bundle's digest.
+    /// It names what's kept of a page drawn with lines open too (OpenedPage.key), so a change here that draws
+    /// differently takes the next number. 3: strips are cut at their edges.
+    nonisolated static func producer(_ engine: String) -> String { "\(engine):3-\(folder.map(resourceDigest(in:)) ?? "missing")" }
 
     /// The section as the renderer takes it.
     nonisolated static func json(_ section: Entity) -> String {
@@ -77,6 +79,9 @@ enum PageRenderer {
             guard let provider = CGDataProvider(data: part as CFData), let page = CGPDFDocument(provider)?.page(at: 1) else { throw CocoaError(.coderReadCorrupt) }
             ctx.saveGState()
             ctx.translateBy(x: 0, y: height - y - h)
+            // A strip can hold more than it shows: the column's backdrop is the whole page's height, and would
+            // cover the strips above.
+            ctx.clip(to: CGRect(x: 0, y: 0, width: width, height: h))
             ctx.drawPDFPage(page)
             ctx.restoreGState()
             y += h

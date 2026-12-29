@@ -106,7 +106,7 @@ public struct SheetFold: Sendable, Equatable {
 public enum FoldSheet {
     /// As `sheetRevision` in src/lib/page-opening.ts.
     public static func revision(of page: String) -> String {
-        SHA256.hash(data: Data("folds:1:\(page)".utf8)).prefix(16).map { String(format: "%02x", $0) }.joined()
+        SHA256.hash(data: Data("folds:2:\(page)".utf8)).prefix(16).map { String(format: "%02x", $0) }.joined()
     }
 
     /// Whether a page has drop-downs, so a sheet.

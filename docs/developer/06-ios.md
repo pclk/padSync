@@ -146,7 +146,8 @@ Markdown, [[KaTeX|katex]] maths, code, study blocks and HTML pages.
   using the web components built from `ios/renderer/` by `npm run build:ios-renderer`.
   Worker route `/api/artifacts/<rev>` stores the vector PDF and geometry, including block tops,
   tap regions (reveals, citations and “Work on it on its sheet”) and text
-  runs for search and AI. A page is always one PDF page, however tall. What's inside a closed
+  runs for search and AI. A page is always one PDF page, however tall: past 14,400
+  units it's drawn in strips, each cut at its own edges (`PageRenderer.onePage`). What's inside a closed
   drop-down is measured with no size, so it leaves no stray tap region.
 - **iPad.** `Render/ArtifactView.swift` draws visible `CATiledLayer` tiles
   over a small full-page preview to bound memory and avoid blanks while

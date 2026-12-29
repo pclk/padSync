@@ -128,7 +128,7 @@
     {
       "ts": "src/lib/page-opening.ts",
       "swift": "ios/Packages/PadData/Sources/PadData/PageOpening.swift",
-      "sha256": "d52373ead669d15e56628278d9ce4e37665836998024258a61bf8c652527c568"
+      "sha256": "a66f55e76ae374ce37d455cfd0a6903d256fd135d126a1041aa83b25ccf4d8f5"
     },
     {
       "ts": "src/lib/lesson-spacing.ts",

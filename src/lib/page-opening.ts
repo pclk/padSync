@@ -35,9 +35,11 @@ export function foldKeys(titles: string[]): string[] {
   });
 }
 
-/** The fold sheet's artifact is one more beside the page's own, under this revision (PageOpening.swift `FoldSheet`). */
+/** The fold sheet's artifact is one more beside the page's own, under this revision (PageOpening.swift `FoldSheet`).
+ *  2: a tall one with a book's pages came out blank at the top (29 Dec 2026, PageRenderer.swift), and an artifact is
+ *  never replaced under its name. */
 export async function sheetRevision(page: string): Promise<string> {
-  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`folds:1:${page}`)));
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`folds:2:${page}`)));
   return [...digest.slice(0, 16)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
