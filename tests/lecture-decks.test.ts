@@ -336,3 +336,12 @@ it("rewrites every section from nothing, and keeps the saved lesson of a lecture
   expect(t.texts(await writeWeek({...t.o,warnings:[],kept:keptWriting(["job-5"])}),"C1.1")[0]).toBe("Translate an arrow.");
   expect(t.texts(await writeWeek({...t.o,warnings:[]}),"C1.1")).toEqual(["A fresh start."]);
 });
+
+it("starts a new pad at the shared heading that first teaches its primary method", () => {
+  const readings = [["A"],["B","A"],["B"],["C","B"],["C","B"],["C"]].map((topics,i): Reading => ({
+    title:String(i),topics,flexible:true,body:[],problems:[],recall:[],concept:"R"+i,
+  }));
+  expect([...readingOrder(readings)].map(([k,v])=>[k,v.map(r=>r.title)])).toEqual([
+    ["A",["0"]],["B",["1","2"]],["C",["3","4","5"]],
+  ]);
+});

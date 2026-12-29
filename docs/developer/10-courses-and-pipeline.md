@@ -1113,7 +1113,9 @@ number on the closest one. It adds nothing when a block already opens with that
 number, or when no block seems to state the result. The bridge skips OCR text and
 protected sources when extracting numbers.
 
-The weekly summary draws on the assembled previews and asks for a task from each lecture. Other material can share
+The weekly summary draws on the assembled previews. It asks for a task from each lecture,
+the conditions for choosing a method and what to do when those conditions fail. A specific
+weekly title can replace the broad subject heading when no week label was supplied. Other material can share
 a call across up to seven concepts within the evidence budget. A single fresh
 batch outside the lecture path can include the summary in the same call.
 
@@ -1166,7 +1168,10 @@ batch outside the lecture path can include the summary in the same call.
    `cutDrawings` in `bridge/pipeline.ts` cuts them from the PDF and keeps them in the
    course's `.padsync/figures` folder. Each box gets a little room so that no label is cut in half, and
    `without_scraps` in `bridge/ink_math.py` then removes any edge of a neighbouring drawing that it caught.
-2. **The week**: a summary, why it matters, and the week's one idea.
+2. **The week** includes a summary, why it matters and the week's one idea.
+   The writer also proposes an application that changes the givens. A reviewer
+   checks its question and answer together. Only the Lesson shows it, with
+   the answer folded. The Overview keeps the earlier refresh questions.
 3. **Checks** match citations to the supplied material locally. Balanced and
    Learning-first also run supported symbolic checks on derivations. A detected
    mismatch removes the claim. An unknown result gives no assurance. Routine
@@ -1182,7 +1187,11 @@ batch outside the lecture path can include the summary in the same call.
    lectures without rewriting them. A cache-only rebuild makes no such call.
    These rules can miss arguments or flag a routine one. The reviewer
    reworks the selected claims from the stated givens and checks individual
-   steps, including proof hypotheses and exceptions. The bridge batches text
+   steps, including proof hypotheses and exceptions. The checker sees the preceding
+   definitions and equations in the same reading as context. It must verify them
+   independently. When a maths check rejects a step for missing givens, the bridge
+   can recheck it against the original images. Only an explicit pass restores it.
+   The bridge batches text
    separately from required image checks so a text-only reviewer can check
    the maths. Image checks then go to the planner's model, or the writer's if the
    planner can't read images either. A batch with reasoning requires an explicit verdict for every key.
@@ -1273,7 +1282,7 @@ What the pages contain:
 | --- | --- | --- |
 | Top | A key: shaded blocks are sources word for word; plain text is the AI's, with the slide or passage it rests on under it; amber blocks are the textbook | *Week N at a glance*: summary, why it matters, *Short on time?* (three questions to guess, in weeks with more than three), a map of the week's concepts and the earlier ones they build on, one refresh question per earlier concept, and the week's biggest past-paper question, not to try yet |
 | Per concept | The blended explanation (lecture clips with their key frame and a ▶ that plays it in the Lecture tab), *Check yourself* (answers folded), *Problems* with folded solutions, *From the book*, *More from your sources*, *Also uses* | The preview, a figure, key frame or drawing, *Guess before the lecture* with *Check your guess* under it, *Watch for in the lecture*, *Your questions* |
-| Last section | **Consolidation and Review** (`review-wNN`): the week's idea, how concepts connect, what past papers ask, *Can you do these now?* with each question in its drop-down, a problem from each earlier concept, and the week's book pages that belong to no single concept | — |
+| Last section | **Consolidation and Review** (`review-wNN`): the week's idea, a checked new case when available, how concepts connect, what past papers ask, *Can you do these now?* with each question in its drop-down, a problem from each earlier concept, and the week's book pages that belong to no single concept | — |
 | Solutions | Checked source solutions can become grading keys. Practice derivations remain labelled separately. | — |
 
 *Short on time?* favours questions about the week's key idea, rationale and
@@ -1353,7 +1362,9 @@ folder. Nobody files it under a week or types a page range (`bridge/week-book.ts
    gets local OCR. No model is called. Page numbers are the printed ones, worked out from the pages
    around each one, so a block says *p. 41* and an answer *p. A11*, as the book does.
 3. **Matching a week.** The same numbered result in both ("Theorem 1.2.12") counts most, because a
-   lecturer who teaches from a book keeps its numbers. Otherwise code compares the words. A week takes
+   lecturer who teaches from a book keeps its numbers. The matcher keeps exact section
+   headings too, even alongside another section's numbered results. A match by word
+   similarity needs evidence for the section's subject in the week's material. A week takes
    at most two books and 120 of their pages.
 4. **Choosing the parts.** A model sees those sections' numbered lines (down to a lone `x = 4` or a
    row of a matrix), what each concept's section already covers and works through, and what the
@@ -1567,8 +1578,13 @@ activities. If no new exercises would help, the run explains why and leaves
 the Lesson alone. This also works alongside **Overview** for saved Lessons.
 
 The writer cites the relevant sources. For each supported coding request,
-`bridge/code-practice.ts` asks for questions and test cases and has a reviewer
-trace them. Interactive exercises go through the same offline checks as a
+If a programming week has no activity, the bridge can choose a cited example
+in a supported language for a practice set. `bridge/code-practice.ts` asks for
+private reference answers and an ordering for each shuffled exercise. A disposable
+worker in `bridge/practice-check.mjs` runs them against the player's tests before
+publication, including when reusing a cached set. A reviewer sees runtime errors
+and can replace the set. A replacement must pass the same tests. The reference
+answers and order stay on the Mac. Interactive exercises go through the same offline checks as a
 custom page. Regular notebook runs can reuse approved activities for unchanged
 inputs. If a replacement fails review, the previous activity stays on the
 retained section and the other exercises can still publish. The bridge never
@@ -1581,7 +1597,9 @@ Choose **Next question**, pick any step from the list or turn on **Auto-next**.
 
 The player in `src/code-practice/player.html` runs each submission in a fresh [[sandbox]]
 on the device with a three-second limit. Python uses [[micropython]]. The MATLAB subset
-supports numeric row vectors. The shell subset runs text pipelines against a supplied
+supports real vectors and small matrices, including literals, dotted operations,
+products, transpose, row reduction and solving square nonsingular systems.
+The shell subset runs text pipelines against a supplied
 `app.log`. Both use small local interpreters in `src/code-practice/runner.js`.
 The player sends only progress to the app. Drafts and completed steps sync in the
 concept's [[study record|study-record]]. Changing the questions starts a new attempt.

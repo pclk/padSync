@@ -37,7 +37,11 @@ export function tex(src: string, displayMode: boolean, mode?: "chat"): string {
     texCache.set(key, out);
     return out;
   }
-  out = katex.renderToString(src, { displayMode, throwOnError: false, strict: "ignore", trust: trustColour, macros: { ...matrixRows(src), ...(mode === "chat" ? CHAT_MACROS : {}), ...COLOR_MACROS } });
+  // KaTeX does not accept LaTeX intercolumn material. Drop spacing alone
+  // in array preambles, never mathematical labels or content in the cells.
+  const formula = src.replace(/(\\begin\{array\}\s*\{)((?:[lcr|\s]|@\{\s*\\(?:q?quad|[,;:!])\s*\})+)\}/g,
+    (_, start, spec: string) => start + spec.replace(/@\{[^}]*\}/g, "") + "}");
+  out = katex.renderToString(formula, { displayMode, throwOnError: false, strict: "ignore", trust: trustColour, macros: { ...matrixRows(src), ...(mode === "chat" ? CHAT_MACROS : {}), ...COLOR_MACROS } });
   texCache.set(key, out);
   if (texCache.size > TEX_CACHE_MAX) texCache.delete(texCache.keys().next().value!);
   return out;

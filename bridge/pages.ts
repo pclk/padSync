@@ -18,6 +18,7 @@ import type { SourceClass } from "./sources.ts";
 import { ROLE_LABELS, solved, type ConceptReport, type CoverageRole, type WeekReport } from "./report.ts";
 import type { BookPartKind } from "./textbook.ts";
 import { needsPicture, POINTS_AT_PICTURE, selfContained } from "./self-contained.ts";
+import { repeatedCheck } from "./second-look.ts";
 import { fenceParts, proseOnly } from "./code-fences.ts";
 import { esc, h, joined, mark, quoted, semanticOf, toHtml, type Attrs, type ClaimRole, type Child, type PageEl, type PageNode, type PageSemantic } from "./page-tree.ts";
 
@@ -686,7 +687,7 @@ function alsoNeeds(units: PageUnit[], self: string, tree: Map<string, ConceptNod
 
 function weekTitle(ctx: PageContext) {
   const groups = [...new Set(ctx.concepts.flatMap(c => c.parent ? ctx.tree.get(c.parent)?.label ?? [] : []))];
-  const name = ctx.weekInfo?.label || (ctx.week && groups.length <= 2 ? groups.join(" and ") : "");
+  const name = ctx.weekInfo?.label || ctx.writing?.week.title?.text || (ctx.week && groups.length <= 2 ? groups.join(" and ") : "");
   return (ctx.week ? `Week ${ctx.week}` : "Unscheduled") + (name ? " · " + name : "");
 }
 
@@ -783,11 +784,18 @@ function readingHeading(title: string, topics: string[]) {
     {k:"heading",level:3,text:title});
 }
 
-function sharedHeadings(w: Composed) {
-  return (w.coveredBy??[]).map(({title,owner})=>{
-    const line = "Also covered in " + owner + " · " + title;
-    return frame("p",{class:"crumbs","data-frame":true},line,esc(line));
+// The reader opens one pad at a time. An in-page disclosure works on all
+// devices and keeps the relevant explanation available even when offline.
+function sharedHeadings(w: Composed, ctx?: PageContext) {
+  const headings = (w.coveredBy ?? []).map(({title,owner}) => {
+    const line = owner + " · " + title;
+    const reading = ctx?.writing?.composed.get(owner)?.readings?.find(r => r.title === title && r.topics.includes(w.concept));
+    const steps = reading?.body.filter(b => b.t === "say" && !b.question && b !== w.sharedExcerpt) ?? [];
+    if (ctx && steps.length) return fold("src", line, "source", steps.map(b =>
+      "text" in b ? written(b, ctx.byId, "ai", "say") : ""));
+    return frame("p", {class:"crumbs","data-frame":true}, line, esc(line));
   });
+  return headings.length ? fold("src", "Related headings (" + headings.length + ")", "source", headings) : "";
 }
 
 /** A concept's section as the model wrote it: the explanation, the questions to check yourself, the problems, and what's left. */
@@ -816,6 +824,7 @@ function writtenSection(c: ConceptNode, w: Composed, ctx: PageContext): Child[] 
   const folded = new Set([...(ctx.writing?.alsoIn.values() ?? [])].flat().map((a) => a.id));
   // Skip a replay of an Overview answer, but two distinct recall prompts may both answer “false”.
   const answers = new Set<string>();
+  const seen: { q: string; text: string }[] = [];
   const questions = new Set<string>();
   const checks = [
     ...guessesOf(w).map((g) => ({ q: g.q, a: g as Said, tag: "From the Overview" })),
@@ -823,7 +832,8 @@ function writtenSection(c: ConceptNode, w: Composed, ctx: PageContext): Child[] 
   ].filter(({ q, a, tag }) => {
     const answer = a.text.toLowerCase().replace(/[\s.]+/g, " ").trim();
     if (tag) answers.add(answer);
-    else if (answers.has(answer)) return false;
+    else if (answers.has(answer) || seen.some(prev => repeatedCheck(prev, {q, text: a.text}))) return false;
+    seen.push({q, text: a.text});
     const pair = JSON.stringify([q, a.text]);
     return !questions.has(pair) && !!questions.add(pair);
   }).map((r) => recall(r.q, r.a, ctx, st, "answer", { tag: r.tag }));
@@ -832,7 +842,7 @@ function writtenSection(c: ConceptNode, w: Composed, ctx: PageContext): Child[] 
     .sort(byPriority);
   return [
     joined(body, "\n"),
-    "\n", sharedHeadings(w),
+    "\n", sharedHeadings(w, ctx),
     "\n", gap,
     "\n",
     checks.length ? [h3("Check yourself"), "\n", joined(checks, "\n")] : "",
@@ -1119,16 +1129,19 @@ function reviewNode(ctx: PageContext): PageEl {
   const earlier = ctx.extras?.buildsOn.map((b) => b.id) ?? [...new Set(ctx.concepts.flatMap((c) => [...(ctx.units.get(c.id) ?? []).flatMap((u) => u.concepts.slice(1)), ...relatedTo(c.id, ctx.tree)]))].filter((id) => !here.has(id) && ctx.tree.has(id));
   const asked = ctx.concepts.flatMap((c) => (ctx.units.get(c.id) ?? []).filter((u) => u.kind === "problem" && u.concepts[0] === c.id).sort((a, b) => Number(!!b.pastYear) - Number(!!a.pastYear) || a.quote.length - b.quote.length).slice(0, 2).map((u) => ({ c, u })));
   const one = ctx.writing?.week.oneIdea;
+  const application = ctx.writing?.week.application;
   const papers = ctx.extras?.pastPapers.filter((p) => p.papers.length) ?? [];
   const prompt = "What is the one idea of this week? How do these concepts connect, to each other and to earlier weeks? Talk it through, then write and draw it in your own words.";
   const title = `${weekTitle(ctx)}: Consolidation & Review`;
   return section(`review-w${week}`, title,
     "\n", mark(h("h2", { "data-frame": true }, "Consolidation &amp; Review ", h("span", { class: "cid" }, esc(weekTitle(ctx)))), { k: "heading", level: 2, text: `Consolidation & Review (${weekTitle(ctx)})` }),
     "\n", one ? [h3("The week in one idea"), "\n", written(one, undefined, "ai", "summary")] : "",
+    "\n", application ? [h3("Try a new case"), "\n", recall(application.question, application, ctx, undefined,
+      "answer", {tag: application.origin === "generated" ? "AI practice" : undefined})] : "",
     "\n", frame("p", { class: "slot", "data-frame": true }, prompt, prompt),
     "\n", h3("This week"),
     "\n", conceptList(ctx.concepts),
-    "\n", earlier.length ? [h3("It builds on"), "\n", conceptList(earlier.map((id) => ({ id, label: ctx.tree.get(id)?.label ?? "" }))), "\n", refreshers(ctx, newShown([], ctx.pictures !== false))] : "",
+    "\n", earlier.length ? [h3("It builds on"), "\n", conceptList(earlier.map((id) => ({ id, label: ctx.tree.get(id)?.label ?? "" })))] : "",
     "\n", papers.length ? [h3("What past papers ask"), "\n", conceptList(papers.map((p) => ({ id: p.id, label: ctx.tree.get(p.id)?.label ?? "", extra: `: ${p.papers.length} paper${p.papers.length === 1 ? "" : "s"} (${p.papers.join(", ")})` })))] : "",
     "\n", asked.length ? [h3("Can you do these now?"), "\n", joined(asked.map(({ c, u }) => fold("src", `${problemTitle(u) || "Problem"} (${c.id})`, "source", [problem(u, ctx.pictures !== false, false, undefined, true)], { "data-source": u.sourceId })), "\n")] : "",
     "\n", ctx.extras?.interleave.length ? [h3("From earlier weeks"), "\n", joined(ctx.extras.interleave.map((u) => problem(u, ctx.pictures !== false)), "\n")] : "",

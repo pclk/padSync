@@ -510,3 +510,16 @@ describe("the book's part of a week", () => {
     expect(alone.size).toBe(0);
   });
 });
+
+it("keeps explicit section headings alongside strong theorem matches", () => {
+  const week = [pages[14], "1.3 Vector Equations of\nLines and Planes", "1.1 Unrelated heading"];
+  expect(matchSections(book,week,[]).map(m=>m.section.id)).toEqual(["1.2","1.3"]);
+});
+
+it("does not file a chapter with an unrelated subject just for shared background vocabulary", () => {
+  const text = "A population sample has a mean and variance. Random sample variance.";
+  const matches = matchSections({pages:[text,text], sections:[
+    {id:"1",title:"Sample variance",from:1,to:1}, {id:"2",title:"Bayesian priors",from:2,to:2},
+  ]}, [text], ["Sample variance"]);
+  expect(matches.map(m=>m.section.id)).toEqual(["1"]);
+});

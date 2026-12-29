@@ -1145,6 +1145,13 @@ input, textarea, pre, .prose-pad {
   max-width: 100%;
   height: auto;
 }
+.html-page .for-you li[data-settled] {
+  text-decoration: line-through;
+  opacity: 0.6;
+}
+.html-page .for-you[data-settled] {
+  opacity: 0.6;
+}
 .html-page [data-fold-body] {
   --rule: #2f6fdf;
   display: flow-root;
@@ -2141,6 +2148,7 @@ code .doc-term, .doc-term code {
   .segmented > button {
     display: inline-flex;
     align-items: center;
+    justify-content: center;
     gap: 0.35rem;
     border-radius: 0.5rem;
     padding: 0.25rem 0.65rem;
@@ -2429,17 +2437,6 @@ code .doc-term, .doc-term code {
   border-radius: 1rem;
   box-shadow: 0 2px 5px var(--shadow-color-soft);
 }
-.study-contours {
-  position: absolute;
-  inset: 0 0 0 auto;
-  height: 100%;
-  width: min(46%, 25rem);
-  mask-image: linear-gradient(to right, transparent, black 50%);
-  color: var(--color-brand-500);
-  opacity: 0.38;
-  pointer-events: none;
-  border-radius: inherit;
-}
 .library-tools {
   background: var(--chrome-bg);
   @supports (color: color-mix(in lab, red, red)) {
@@ -2486,8 +2483,14 @@ code .doc-term, .doc-term code {
   }
 }
 @media (pointer: coarse) {
-  .library-tools :is(.btn, .field), .workspace-nav :is(a, button) {
+  .library-tools :is(.btn, .field), .workspace-nav :is(a, button), .touch-tools :is(button, .btn, .icon-btn, .field, select, summary, label:has(> input[type="checkbox"])) {
     min-height: 44px;
+  }
+  .touch-tools :is(button, .icon-btn) {
+    min-width: 44px;
+  }
+  .touch-tools summary {
+    align-content: center;
   }
 }
 @media (prefers-reduced-motion: reduce) {

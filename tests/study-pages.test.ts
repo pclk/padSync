@@ -652,3 +652,21 @@ describe("partial rejection of unsupported prose", () => {
     } finally { await rm(cacheDir,{recursive:true,force:true}); }
   });
 });
+
+it("retains a prediction, removes a paraphrase and hides a new application answer until review", () => {
+  const question = "Predict the counts from \\((12,4,32,10)\\).";
+  const w = written([{t:"say", ...said("Group the observations.","u1")}],{
+    prequestion:{q:question,...said("Yes. The counts are \\(3,2,1\\).","u1")},
+    recall:[{q:"What counts result from \\((12,4,32,10)\\)?",...said("\\(3,2,1\\), respectively.","u1")},
+      {q:"How about \\((12,4,32,11)\\)?",...said("\\(3,2,1\\), respectively.","u1")}],
+  });
+  const ctx = context(w,[slide(1)]);
+  ctx.writing!.week = {title:said("Comparing samples","C1"),application:{question:"Predict the effect of one more observation.",...said("Add one to its group.","C1")}};
+  const page = referencePage(ctx).html;
+  expect(page).toContain("Predict the counts");
+  expect(page).not.toContain("What counts result");
+  expect(page).toContain("How about");
+  expect(page).toMatch(/Try a new case[\s\S]*Predict the effect[\s\S]*<summary>Answer<\/summary>[\s\S]*Add one to its group/);
+  expect(overviewPage(ctx).html).not.toContain("Add one to its group");
+  expect(page).toContain("Comparing samples");
+});

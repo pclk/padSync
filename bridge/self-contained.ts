@@ -61,9 +61,15 @@ export function selfContainedGaps(sections: { semantic: PageSemantic; html: stri
     const where = semantic.concept || semantic.title;
     const say = (what: string, text: string) => out.push(`${where}: ${what} ("${text.replace(/\s+/g, " ").slice(0, 80)}${text.length > 80 ? "…" : ""}")`);
     const pictured = /<(?:img|svg|table)\b/.test(html);
+    let step = 0;
     const visit = (n: SemNode) => {
       if (n.k === "claim" || n.k === "question" || n.k === "frame") {
         const prose = proseOnly(n.text);
+        if (n.k === "claim") for (const m of prose.matchAll(/(?:^|\n)\s*[#*_\d. )-]*step\s+(\d+)\b/gi)) {
+          const next = Number(m[1]);
+          if (step && next > step + 1) say("skips from Step " + step + " to Step " + next, n.text);
+          step = next;
+        }
         if (sendsElsewhere(prose)) say("sends you somewhere else", n.text);
         else if (n.k !== "frame" && !pictured && needsPicture(prose)) say("mentions a picture its sources don't have", n.text);
       }

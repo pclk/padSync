@@ -96,7 +96,7 @@ export type PipelineStep = "concepts" | "assign" | "plan" | "process" | "pages";
 import { studioPage, type StudioRequest } from "./studio.ts";
 import { createActivities, interactiveActivity, lessonActivities, type ActivityLesson, type ActivityTarget } from "./lesson-activities.ts";
 import { activitiesOnly, activityExcerptLength, runOutputs, type RunOutputs } from "./course-workflow.ts";
-import { codeActivity } from "./code-practice.ts";
+import { codeActivity, practiceExample } from "./code-practice.ts";
 import { keptWriting } from "./kept.ts";
 import type { Revision } from "./revise.ts";
 export interface PipelineRequest {
@@ -2748,7 +2748,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
         const doc = docId(req.course, week, kind);
         const ctx = { course: req.course, week, doc, weekInfo: req.weeks.find(w => w.n === week), concepts, tree: byId, units: byConcept, byId: unitById, writing: draft };
         const page = kind === "reference" ? referencePage(ctx) : overviewPage(ctx);
-        await deps.snapshot!({ doc, week, kind, title: pageTitle(req.course, week, kind, req.weeks), html: pictures ? await pictures.page(page.html) : inlinePictures(page.html), solutions: {} }, "draft", []);
+        await deps.snapshot!({ doc, week, kind, title: pageTitle(req.course, week, kind, req.weeks, draft.week.title?.text), html: pictures ? await pictures.page(page.html) : inlinePictures(page.html), solutions: {} }, "draft", []);
       }
     } : undefined;
     const direction = [control?.instructions, policy?.instructions].filter(Boolean).join("\n");
@@ -2858,7 +2858,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     const priority = req.priority?.length ? new Map(req.priority.map((p, rank) => [p.id, { rank, level: p.level }])) : undefined;
     const base = { course: req.course, week, writing, extras, report: weekReport, byId: unitById, weekInfo: req.weeks.find((w) => w.n === week), concepts, tree: byId, units: byConcept, ...(priority ? { priority } : {}) };
     const pageOut = (kind: "reference" | "overview", page: { html: string; solutions: PageOut["solutions"]; sections: PageSection[] }, more: Partial<PageOut> = {}): PageOut =>
-      ({ doc: docId(req.course, week, kind), week, kind, title: pageTitle(req.course, week, kind, req.weeks), html: pictures ? page.html : inlinePictures(page.html), solutions: page.solutions, semantic: semantics(page.sections), ...more });
+      ({ doc: docId(req.course, week, kind), week, kind, title: pageTitle(req.course, week, kind, req.weeks, writing?.week.title?.text), html: pictures ? page.html : inlinePictures(page.html), solutions: page.solutions, semantic: semantics(page.sections), ...more });
     // Anything a page would still leave you to look up is a fault of the run, said with its other notes.
     const lookUps = (name: string, page: { sections: PageSection[] }) =>
       selfContainedGaps(page.sections.map(({ semantic, tree }) => ({ semantic, html: toHtml(tree) }))).map((g) => `${label}: ${name}: ${g}`);
@@ -2907,7 +2907,8 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     const tools: Record<string, string> = {};
     const addActivities = async (warnings: string[]) => {
       if (estimate) return;
-      for (const [id, section] of outputs.lesson && outputs.practice ? writing?.composed ?? [] : []) {
+      if (!outputs.lesson || !outputs.practice || !writing) return;
+      for (const [id, section] of writing.composed) {
         if (section.report?.outlineOnly || !section.body.length) continue;
         // Several headings can share the same notebook section and its activity slot.
         const code = section.codePractice ?? section.readings?.find(r => r.codePractice)?.codePractice;
@@ -2922,6 +2923,22 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
         } catch (e) {
           aborted();
           warnings.push(`${label} · ${id} ${code ? "code practice" : "activity"} omitted: ${(e as Error).message}`);
+        }
+      }
+      if (!Object.keys(tools).length) {
+        const example = practiceExample(writing.composed, unitById);
+        if (example) {
+          const { id, brief } = example;
+          const section = writing.composed.get(id)!;
+          if (section.codePractice || section.readings?.some(r => r.codePractice)) return;
+          try {
+            aborted();
+            const tool = await codeActivity(week, id, brief, unitById, work, cacheOnly, deps, inspect);
+            if (tool) tools[id] = tool;
+          } catch (e) {
+            aborted();
+            warnings.push(label + " · " + id + " code practice omitted: " + (e as Error).message);
+          }
         }
       }
     };
@@ -3100,8 +3117,8 @@ export function conceptStats(breakdowns: Iterable<Breakdown>): Record<string, Co
   return out;
 }
 
-export function pageTitle(course: string, week: number, kind: "overview" | "reference", weeks: Week[]) {
-  const label = weeks.find((w) => w.n === week)?.label;
+export function pageTitle(course: string, week: number, kind: "overview" | "reference", weeks: Week[], suggested?: string) {
+  const label = weeks.find((w) => w.n === week)?.label || suggested;
   return `${course} · ${week ? `Week ${week}` : "Unscheduled"} ${kind === "overview" ? "Overview" : "Lesson"}${label ? ` · ${label}` : ""}`;
 }
 

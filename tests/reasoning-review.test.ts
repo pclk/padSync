@@ -155,3 +155,30 @@ describe("targeted checks", () => {
     expect((await writeForYou(options)).get("C1")?.body).toHaveLength(2);
   });
 });
+
+it("rechecks missing premises against the original, retaining only valid reasoning", async () => {
+  const image: PageUnit = { ...passage, kind:"figure", visual:"page", image:"data:image/jpeg;base64,YQ==", quote:"" };
+  const setup = "Step 1. Let W be the even integers.";
+  const valid = "Step 2. To prove closure, suppose a=2k and b=2m. Hence a+b=2(k+m) belongs to W.";
+  const invalid = "Step 3. To prove closure, suppose a is even. Hence a+1 belongs to W.";
+  const calls:string[] = [];
+  const options = {...taskOptions(async task => {
+    if (task.phase === "write") return {C1:{body:[say(setup),say(valid),say(invalid)]}};
+    const {claims} = JSON.parse(String(task.files["claims.json"]));
+    calls.push(task.images?.length ? "original" : "text");
+    expect(claims[0].context).toEqual([setup]);
+    if (!task.images?.length) return {accept:[],reject:claims.map(({key}:{key:string})=>({key,why:"Missing givens"}))};
+    expect(claims[0].reasoningOnly).toBe(false);
+    return {accept:[claims[0].key],reject:[{key:claims[1].key,why:"An even number plus one is odd."}]};
+  }), units:()=>[image],inspect:async()=>Buffer.from("source")};
+  const result = await writeWeek(options);
+  expect(calls).toEqual(["text","original"]);
+  expect(result.composed.get("C1")?.body).toMatchObject([{text:setup},{text:valid}]);
+});
+
+it("keys reasoning verdicts by preceding givens", async () => {
+  const agent = vi.fn(async()=>({accept:["k"],reject:[]}));
+  for (const premise of ["Let a be even.","Let a be odd.","Let a be even."])
+    await verifyClaims({cacheDir,agent},"Review",[{key:"k",text:proof,reasoning:"proof",context:[premise],cites:[]}]);
+  expect(agent).toHaveBeenCalledTimes(2);
+});
