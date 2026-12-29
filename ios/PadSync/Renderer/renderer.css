@@ -1209,6 +1209,57 @@ input, textarea, pre, .prose-pad {
 :where(.html-page) :where(summary) {
   cursor: pointer;
 }
+.html-page:not([data-compact]) :where(details:not([open]), details[data-fold]):not(.your-questions) > summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  box-sizing: border-box;
+  min-height: 44px;
+  margin: 0;
+  padding: 10px 14px;
+  font: 500 15px/1.35 ui-sans-serif, system-ui, sans-serif;
+  list-style: none;
+  border-radius: 10px;
+  background: currentColor;
+  @supports (color: color-mix(in lab, red, red)) {
+    background: color-mix(in srgb, currentColor 8%, #fff);
+  }
+}
+.html-page:not([data-compact]) :where(details:not([open]), details[data-fold]):not(.your-questions) > summary::-webkit-details-marker {
+  display: none;
+}
+.html-page:not([data-compact]) :where(details:not([open]), details[data-fold]):not(.your-questions) > summary::after {
+  content: "";
+  flex: none;
+  box-sizing: border-box;
+  width: 9px;
+  height: 9px;
+  margin: -4px 4px 0 auto;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+.html-page:not([data-compact]) details[data-fold][open] > summary::after {
+  margin-top: 5px;
+  transform: rotate(225deg);
+}
+.html-page details > summary[data-mark]::after {
+  visibility: hidden;
+}
+.html-page:not([data-compact]) details:not(.your-questions):has(+ details) {
+  margin-bottom: 0;
+}
+.html-page:not([data-compact]) details:not(.your-questions) + details {
+  margin-top: 3px;
+}
+.html-page:not([data-compact]) details:not(.your-questions):has(+ details) > summary {
+  border-bottom-left-radius: 3px;
+  border-bottom-right-radius: 3px;
+}
+.html-page:not([data-compact]) details:not(.your-questions) + details > summary {
+  border-top-left-radius: 3px;
+  border-top-right-radius: 3px;
+}
 .html-page .problem[data-unit] {
   position: relative;
 }

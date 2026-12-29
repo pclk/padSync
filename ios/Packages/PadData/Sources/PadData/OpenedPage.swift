@@ -11,7 +11,7 @@ extension PageOpening {
 
     /// The row with everything in it moved by `dy`. A stroke's archived PencilKit copy (`pk`, `pkAt`) stays
     /// as it was drawn: it's read by how far `pts` moved from it (StrokeCodec.original).
-    private static func moved(_ row: Entity, by dy: Double) -> Entity {
+    static func moved(_ row: Entity, by dy: Double) -> Entity {
         guard abs(dy) > 0.004, var data = row.data.object else { return row }
         var row = row
         if row.kind == .stroke {

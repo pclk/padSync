@@ -7,7 +7,7 @@ The room stores threads and orders turns across clients. The
 | --- | --- | --- |
 | Native Mac | `mac/PadSyncMac/Chat/MacChatModel.swift`, `MacChatClient.swift`, `MacChatView.swift` | Notebook and card conversations, context, streaming, review and local dialogue |
 | Browser | `src/components/chat/`, `src/lib/chat-api.ts`, `src/lib/chat-types.ts` | Web composer, context, messages, source viewers and audio |
-| Native iPad | `ios/PadSync/Chat/` | Send a prompt, queue it offline, inspect the reply and open a citation |
+| Native iPad | `ios/PadSync/Chat/` | Send a prompt, or queue it offline. The reply is read on the Mac |
 | Worker | `worker/src/api/chat.ts`, `worker/src/api/jobs.ts` | Order turns, retain history and deliver updates to clients |
 
 ## Threads and turns
@@ -107,7 +107,9 @@ A hidden solution can be included by a separate switch.
 
 An iPad prompt can target a `chatfocus-` row under 12 hours old. The 10-minute
 open-chat indicator is separate. A successful online send can publish `chatping-`
-to bring that conversation into view. These are synced hints. The
+to bring that conversation into view, in the Mac app (`MacNotebookModel.observePrompts`)
+and the browser (`useChat.ts`). A question the Mac is sending goes first, and its
+draft stays. These are synced hints. The
 turn itself lives in the chat API. If the answer exists in another thread, check
 the notebook id and the age of the focus row before investigating the provider.
 See [The iOS app](#md-the-ios-app) for offline delivery.

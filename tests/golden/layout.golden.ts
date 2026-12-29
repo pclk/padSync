@@ -26,6 +26,8 @@ it("writes layout goldens", async () => {
     { name: "matrix-fractions", data: { ...base, blocks: [], html: { body: "<p>\\[\\begin{bmatrix} 1 & \\tfrac72 \\\\ 0 & 1 \\end{bmatrix}\\]</p>", width: 0.55 } as never }, index: 0 },
     { name: "matrix-fraction-outside", data: { ...base, blocks: [], html: { body: "<p>\\(\\begin{pmatrix} 1 \\\\ 2 \\end{pmatrix} = \\frac12\\), \\begin{cases} \\frac12 \\end{cases}</p>", width: 0.55 } as never }, index: 0 },
     { name: "matrix-fractions-in-blocks", data: { ...base, blocks: [{ type: "steps", steps: [{ text: "$$\\left(\\begin{array}{cc|c} 1 & \\dfrac{1}{2} & 0 \\end{array}\\right)$$" }] } as never] }, index: 0 },
+    { name: "drop-downs", data: { ...base, blocks: [], html: { body: "<details><summary>Hint</summary><p>x</p></details>", width: 0.55 } as never }, index: 0 },
+    { name: "drop-downs-compact", data: { ...base, compactRows: true, blocks: [], html: { body: "<details><summary>Hint</summary><p>x</p></details>", width: 0.55 } as never }, index: 0 },
     { name: "nested-null", data: { ...base, blocks: [{ type: "glossary", terms: [{ term: "x", definition: null }] } as never] }, index: 0 },
   ];
   const cases = [];

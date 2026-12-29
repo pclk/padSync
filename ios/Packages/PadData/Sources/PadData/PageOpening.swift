@@ -106,7 +106,7 @@ public struct SheetFold: Sendable, Equatable {
 public enum FoldSheet {
     /// As `sheetRevision` in src/lib/page-opening.ts.
     public static func revision(of page: String) -> String {
-        SHA256.hash(data: Data("folds:1:\(page)".utf8)).prefix(16).map { String(format: "%02x", $0) }.joined()
+        SHA256.hash(data: Data("folds:2:\(page)".utf8)).prefix(16).map { String(format: "%02x", $0) }.joined()
     }
 
     /// Whether a page has drop-downs, so a sheet.
@@ -142,6 +142,8 @@ public struct PageOpening: Sendable {
         public var gold: Bool, wide: Bool
         /// Drawn from the sheet, which leaves the marker out.
         public var bare: Bool
+        /// A full-height row, not a line of small print (isRow, src/lib/artifact-geometry.ts).
+        public var row: Bool
         /// What it opened, when open.
         public var top: Double, height: Double
         public var pages: [SheetFold.Page]
@@ -230,9 +232,10 @@ public struct PageOpening: Sendable {
         top = top.sorted { (nodes[$0].at, nodes[$0].n) < (nodes[$1].at, nodes[$1].n) }
         grown = Self.r2(total(top))
         show(top, 0)
-        dividers = cuts.map { cut in
+        let rules = Self.questionRules(closed, cuts)
+        dividers = zip(cuts, rules).map { cut, by in
             let row = byKey[cut.key], y = Self.r2(cut.at + shift(top, cut.at + 0.01, nil, 0))
-            return Divider(key: cut.key, at: cut.at, y: y, space: row?.space ?? 0, keep: row?.keep ?? [])
+            return Divider(key: cut.key, at: cut.at, y: y, space: row?.space ?? 0, keep: row?.keep ?? [], rule: by.map { Self.r2(y + $0) })
         }
     }
 
@@ -460,7 +463,7 @@ public struct PageOpening: Sendable {
             let w = Self.words(a, up != nil ? sheet.text : closed.text)
             let y = up.map { fromSheet($0, a.y, 0.01) } ?? Self.r2(a.y + shift(top, a.y + 0.01, nil, 0))
             out.append(Line(n: node.n, key: f.key, title: Self.title(sheetFolds[node.n]), open: node.open, x: a.x, y: Self.r2(y), w: a.w, h: a.h,
-                            end: w.end, mid: Self.r2(y + w.mid - a.y), mark: f.mark, color: f.color, gold: f.gold, wide: f.wide, bare: up != nil || node.open,
+                            end: w.end, mid: Self.r2(y + w.mid - a.y), mark: f.mark, color: f.color, gold: f.gold, wide: f.wide, bare: up != nil || node.open, row: a.data["row"]?.bool == true,
                             top: node.open ? node.top : 0, height: node.open ? Self.r2(node.total - node.lead) : 0, pages: node.open ? f.pages : []))
             if node.open { for c in node.children { add(c, node) } }
         }
@@ -476,7 +479,7 @@ public struct PageOpening: Sendable {
             guard a.w > 0, a.h > 0 else { return nil }
             let w = words(a, closed.text)
             return Line(n: n, key: keys[n], title: title(a), open: false, x: a.x, y: a.y, w: a.w, h: a.h, end: w.end, mid: w.mid, mark: 0, color: blue,
-                        gold: false, wide: false, bare: false, top: 0, height: 0, pages: [])
+                        gold: false, wide: false, bare: false, row: a.data["row"]?.bool == true, top: 0, height: 0, pages: [])
         }
     }
 

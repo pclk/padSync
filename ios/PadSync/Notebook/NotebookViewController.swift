@@ -361,6 +361,7 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
         LatencyProbe.shared.write()
         #endif
         observation?.cancel()
+        growing?.cancel()
         readTimer?.cancel()
         dialogueObservation?.cancel()
         layerObservation?.cancel()
@@ -432,6 +433,99 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
         reportPosition()
         // The first place in this notebook, once its pages are laid out (they can arrive after it appeared).
         if !wasRestored, restored, Self.onScreen === self { publishPresence(now: true) }
+        growRows()
+    }
+
+    // MARK: Full-height rows for pages already written on (PadData.RowMove)
+
+    private var growing: Task<Void, Never>?
+    /// Moved, or not to be moved, since the notebook opened: a page that can't be keeps its small lines.
+    private var grown = Set<String>()
+
+    /// Drop-downs were small lines when these pages were written on. Each page and its ink move to the
+    /// full-height rows in one go, the page being read first, while nothing is under a hand.
+    private func growRows() {
+        guard !context.readOnly, growing == nil, restored, sections.contains(where: RowMove.waits) else { return }
+        growing = Task { [weak self] in
+            while !Task.isCancelled, let section = self?.nextToGrow() { await self?.grow(section) }
+            self?.growing = nil
+        }
+    }
+
+    private func nextToGrow() -> Entity? {
+        let here = position.index
+        return sections.enumerated().filter { RowMove.waits($1) && !grown.contains($1.id) }.min { abs($0.offset - here) < abs($1.offset - here) }?.element
+    }
+
+    /// Nothing drawn, dragged, picked up or typed. Just after writing isn't quiet either: the next word is coming.
+    private var isQuiet: Bool {
+        context.inking.isEmpty && Date.now.timeIntervalSince(context.liftedAt) > 3 && context.selection == nil && !context.pasting && crop == nil
+            && !scrollView.isTracking && !scrollView.isDecelerating && !scrollView.isZooming && !views.values.contains(where: \.isTyping)
+    }
+
+    private func isStill(_ section: Entity, at index: Int) -> Bool {
+        sections.indices.contains(index) && sections[index].id == section.id && sections[index].hlc == section.hlc
+    }
+
+    private func layout(_ section: Entity, _ index: Int) async -> RowMove.Layout? {
+        guard let page = await PrintedContent.make(section, index: index, urgent: true) else { return nil }
+        guard FoldSheet.needed(page.geometry) else { return .init(closed: page.geometry, sheet: page.geometry) }
+        guard let sheet = await PrintedContent.make(section, index: index, sheet: true, urgent: true) else { return nil }
+        return .init(closed: page.geometry, sheet: sheet.geometry)
+    }
+
+    private func grow(_ section: Entity) async {
+        let id = section.id, database = context.database
+        grown.insert(id)
+        guard let index = sections.firstIndex(where: { $0.id == id }) else { return }
+        // Revisions are kept by stamp, and this one is another layout.
+        var next = RowMove.grown(section)
+        next.hlc += "-rows"
+        guard let old = await layout(section, index), let new = await layout(next, index) else { return }
+        while !Task.isCancelled {
+            // Rewritten or moved meanwhile: from the start.
+            guard isStill(section, at: index) else { grown.remove(id); return }
+            guard isQuiet, views[id]?.saveInk() != false else { try? await Task.sleep(for: .milliseconds(250)); continue }
+            guard let read = try? await database.writer.read({ try RowMove.rows($0, section: id) }) else { return }
+            let moved = await Task.detached(priority: .userInitiated) { RowMove.moved(section: section, rows: read, from: old, to: new) }.value
+            guard let moved else { return }
+            guard isStill(section, at: index), isQuiet, !Task.isCancelled, views[id]?.saveInk() != false else { continue }
+            do { return try show(moved, of: section, read: read, at: index, taller: new.closed.contentHeight - old.closed.contentHeight) }
+            catch is RowMove.Changed { try? await Task.sleep(for: .milliseconds(250)) }
+            catch { return }
+        }
+    }
+
+    /// Stores a page's move and shows it: the page is made again, under a picture of itself until its ink is
+    /// back, with what's at the top of the screen where it was.
+    private func show(_ moved: RowMove.Moved, of section: Entity, read rows: [Entity], at index: Int, taller: Double) throws {
+        let id = section.id, zoom = scrollView.zoomScale
+        let cover = views[id]?.isOnScreen == true && view.window != nil ? scrollView.snapshotView(afterScreenUpdates: false) : nil
+        staged[id]?.teardown()
+        staged[id] = nil
+        // First, so nothing on the canvas is stored by the layout that's going. If the move isn't, it comes back.
+        unmount(id)
+        defer { mountVisible() }
+        let saved = try RowMove.save(moved, of: section, read: rows, in: context.database)
+        // Steps from before would put ink back where the page no longer has its words.
+        view.window?.undoManager?.removeAllActions()
+        sections[index] = saved
+        let height = Double(heights[id] ?? 0), top = Double(scrollView.contentOffset.y / zoom - tops[index])
+        heights[id] = height + moved.shift(height)
+        context.writingHeights[id]? += taller
+        layoutColumn(holding: id)
+        // Only a page the screen starts inside can move what's at its top; layoutColumn holds the rest.
+        if top > 0, top < height { scrollView.contentOffset.y += moved.shift(top) * zoom }
+        context.sync.requestEditSync(reason: "full-height rows")
+        guard let cover else { return }
+        cover.isUserInteractionEnabled = false
+        cover.frame = scrollView.frame
+        view.insertSubview(cover, aboveSubview: scrollView)
+        let at = scrollView.contentOffset
+        Task { [weak self] in
+            for _ in 0..<60 where self?.views[id]?.isSettled != true && self?.scrollView.contentOffset == at { try? await Task.sleep(for: .milliseconds(16)) }
+            UIView.animate(withDuration: 0.2) { cover.alpha = 0 } completion: { _ in cover.removeFromSuperview() }
+        }
     }
 
     private static let addButtonHeight: CGFloat = 60

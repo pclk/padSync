@@ -20,8 +20,9 @@ public struct PageOutline: Sendable, Equatable {
     /// Panels come before what's on them.
     public let pieces: [Piece]
 
-    public init(body: String, css: String = "", column: Double) {
-        var scan = Scan(css: css, column: column)
+    /// `rows`: its drop-downs' lines are full-height rows (false on a page that keeps small ones, `compactRows`).
+    public init(body: String, css: String = "", column: Double, rows: Bool = true) {
+        var scan = Scan(css: css, column: column, rows: rows)
         var body = body
         body.withUTF8 { scan.read($0) }
         self.column = column
@@ -61,11 +62,13 @@ private struct Scan {
     /// The space under the last thing placed, which the next one's own space above runs into.
     private var gap = 0.0
     private let base: Double
+    private let rows: Bool
     /// The words gathered since the last thing placed, in characters, line by line.
     private var words = [0.0]
     private var space = true
 
-    init(css: String, column: Double) {
+    init(css: String, column: Double, rows: Bool) {
+        self.rows = rows
         let size = Self.bodySize(css)
         base = size ?? 19
         stack = [Open(tag: "", hidden: false, left: 40, right: max(80, column - 40), style: Style(size: base, line: size == nil ? 1.6 : 1.55))]
@@ -201,6 +204,7 @@ private struct Scan {
         case "pre": box.style = Style(size: base * 0.87, line: 1.5, em: 0.62); box.verbatim = true; pad = (12, 10); above = 6; box.marginBottom = 10
         case "table": above = 4; box.marginBottom = 10
         case "tr": box.padBottom = 6
+        case "summary" where rows: box.style = Style(size: 15, line: 1.35); pad = (14, 11.9)
         case "summary": box.style = small
         case "figcaption": box.style = small; above = 4
         case "figure": above = own ? 0 : base * 0.5; box.marginBottom = own ? 0 : base * 0.5

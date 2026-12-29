@@ -66,4 +66,33 @@ struct PageMakerTests {
         for _ in 0..<300 where v.lines.filter(\.open).count != 2 { try await Task.sleep(for: .milliseconds(20)) }
         #expect(v.lines.filter(\.open).map(\.title) == ["Slide 3", "More"])
     }
+
+    /// Which 500-unit bands of a page, from the top, have nothing drawn in them.
+    private func blankBands(_ pdf: Data, height: Double) throws -> [Int] {
+        let bytes = try #require(CGDataProvider(data: pdf as CFData)), doc = try #require(CGPDFDocument(bytes)), page = try #require(doc.page(at: 1))
+        #expect(doc.numberOfPages == 1)
+        let scale = 0.1, w = 138, h = Int(height * scale), bands = Int(height / 500)
+        var px = [UInt8](repeating: 255, count: w * h)
+        let ctx = try #require(CGContext(data: &px, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue))
+        ctx.scaleBy(x: scale, y: scale)
+        ctx.drawPDFPage(page)
+        return (0..<bands).filter { b in !px[(b * 50 * w)..<((b + 1) * 50 * w)].contains { $0 < 200 } }
+    }
+
+    /// A lesson with every drop-down open can be taller than a PDF page, which WebKit gives in strips. Each has the
+    /// column's white backdrop at its full height, uncut when something goes on into the pad (a book's pages): one
+    /// strip's once covered all those above it.
+    @Test(arguments: [5_000, 9_500, 14_000, 15_000, 18_000]) func aTallPageIsDrawnWhole(_ tall: Int) async throws {
+        var section = lesson("tall-\(tall)")
+        let rows = (0..<(tall / 100)).map { "<p style=\"height:80px;margin:0 0 20px\">Paragraph \($0) has some words in it, enough of them to see.</p>" }.joined()
+        section.data = .object(["order": .double(1), "title": .string("Tall"), "html": .object(["css": .string(""), "body": .string("<details><summary>All of it</summary>\(rows)</details><details class=\"book-pages\"><summary>Book pages</summary><figure><figcaption>A spread</figcaption></figure></details>"), "width": .double(0.55)])])
+        // Each test's window goes, and the web view in it no longer paints.
+        PageMaker.shared.release()
+        defer { PageMaker.shared.release() }
+        let (vc, window, _) = try open([Entity(id: "plain", kind: .section, notebookId: "n", parentId: "", data: .object(["order": .double(1)]), hlc: "", deleted: false, dirty: false)])
+        defer { vc.stop(); window.isHidden = true }
+        let made = try #require(await PageMaker.shared.make(section, index: 0, rev: "tall-\(tall)", sheet: true))
+        #expect(made.geometry.contentHeight > Double(tall))
+        #expect(try blankBands(made.pdf, height: made.geometry.snapshotHeight) == [])
+    }
 }

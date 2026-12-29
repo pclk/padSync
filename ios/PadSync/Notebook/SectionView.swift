@@ -14,6 +14,8 @@ final class EditorContext {
     /// Extra paper survives scrolling a section off screen, and goes away on reopening the notebook.
     /// Heights are in closed-page coordinates so opening a hint doesn't leave a gap when it closes.
     var writingHeights: [String: CGFloat] = [:]
+    /// When the Pencil last came up from a canvas.
+    var liftedAt = Date.distantPast
     /// A word to the person from a page (NotebookViewController.note).
     var onNote: (String) -> Void = { _ in }
     /// A photo (true) or voice note (false) from the iPhone landed on this section (P-46, H-024).
@@ -574,6 +576,8 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
     private var turnWaits = false
     /// The line just tapped: what's under it slides (NotebookViewController.turn).
     private var tapped: (cut: CGFloat, opens: Bool)?
+    /// A text box is being typed in, or one that couldn't be stored is still here.
+    var isTyping: Bool { editor != nil || textSaveFailed }
     /// Every drop-down's line, where it shows, and the marks on them.
     private(set) var lines: [PageOpening.Line] = []
     private(set) var hiding: Set<Int> = []
@@ -734,7 +738,7 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
     private func mark() {
         let written = inkOn.union((keptBoxes + keptImages).map(\.parentId))
         hiding = opening.map { o in Set(lines.map(\.n).filter { o.hides($0, written: written) }) } ?? []
-        marks.showDividers(dividers, column: FoldSheet.column(of: section.data))
+        marks.showDividers(dividers, column: FoldSheet.column(of: section.data), width: Self.pageWidth)
         marks.show(lines, hiding: hiding, column: FoldSheet.column(of: section.data), scale: marksScale)
     }
 
@@ -976,11 +980,18 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
     /// What a finger does something on: a source's words are already the page's.
     private static let taps: Set = ["reveal", "link", "fold", "clip"]
 
-    /// The tap region under a finger at `p` (section units), with a little slack: chips are small.
+    /// The tap region under a finger at `p` (section units), with some slack: chips are small, and a drop-down's
+    /// line takes a fingertip's height (44 points) on screen however far out the page is zoomed.
     func action(at p: CGPoint) -> ArtifactGeometry.Action? {
-        let here = (artifact?.geometry.actions ?? []).filter { Self.taps.contains($0.kind) && $0.w > 0 && $0.h > 0 && $0.rect.insetBy(dx: -8, dy: -8).contains(p) }
-        // A link in a drop-down's title, or two lines close together: the one the finger is in.
-        return here.filter { $0.rect.contains(p) }.min { $0.w * $0.h < $1.w * $1.h } ?? here.first
+        let finger = 44 / max(0.2, convert(CGRect(x: 0, y: 0, width: 1, height: 1), to: nil).width)
+        let near = (artifact?.geometry.actions ?? []).compactMap { a -> (action: ArtifactGeometry.Action, away: CGFloat)? in
+            guard Self.taps.contains(a.kind), a.w > 0, a.h > 0 else { return nil }
+            let r = a.rect, tall = a.kind == "fold" ? max(8, (finger - r.height) / 2) : 8
+            guard r.insetBy(dx: -8, dy: -tall).contains(p) else { return nil }
+            return (a, max(0, r.minX - p.x, p.x - r.maxX) + max(0, r.minY - p.y, p.y - r.maxY))
+        }
+        // The one the finger is in or nearest to; a link in a drop-down's title before the title.
+        return near.min { ($0.away, $0.action.w * $0.action.h) < ($1.away, $1.action.w * $1.action.h) }?.action
     }
 
     /// The drop-down's line a fold's tap region is.
@@ -1712,6 +1723,7 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
 
     func canvasViewDidEndUsingTool(_ canvasView: PKCanvasView) {
         context.inking.remove(ObjectIdentifier(canvasView))
+        context.liftedAt = .now
         expandAfterLift()
         if layoutAfterLift {
             layoutAfterLift = false
@@ -2237,11 +2249,14 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
         if save { canvasViewDrawingDidChange(canvas) }
     }
 
+    /// Its ink and layout are on it.
+    var isSettled: Bool { strokesLoaded && blocksSettled && pdfSettled && imagesLoaded }
+
     /// Waits (up to `timeout`) for the ink, blocks and PDF page, for drawing off screen.
     func settle(timeout: TimeInterval = 5) async {
         renderPDF(zoom: 1, displayScale: 2)
         let end = Date.now.addingTimeInterval(timeout)
-        while Date.now < end, !(strokesLoaded && blocksSettled && pdfSettled && imagesLoaded) {
+        while Date.now < end, !isSettled {
             try? await Task.sleep(for: .milliseconds(50))
         }
         // A picture of the page has its words, if its layout still isn't here.

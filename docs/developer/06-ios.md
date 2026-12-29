@@ -146,7 +146,8 @@ Markdown, [[KaTeX|katex]] maths, code, study blocks and HTML pages.
   using the web components built from `ios/renderer/` by `npm run build:ios-renderer`.
   Worker route `/api/artifacts/<rev>` stores the vector PDF and geometry, including block tops,
   tap regions (reveals, citations and “Work on it on its sheet”) and text
-  runs for search and AI. A page is always one PDF page, however tall. What's inside a closed
+  runs for search and AI. A page is always one PDF page, however tall: past 14,400
+  units it's drawn in strips, each cut at its own edges (`PageRenderer.onePage`). What's inside a closed
   drop-down is measured with no size, so it leaves no stray tap region.
 - **iPad.** `Render/ArtifactView.swift` draws visible `CATiledLayer` tiles
   over a small full-page preview to bound memory and avoid blanks while
@@ -181,6 +182,9 @@ snaps to rows of paper. Lift to move the following blocks and their handwriting.
 Double-tap the handle to fit the space to the working above it. Dragging up
 takes back unused space. The Pencil can write straight across a handle.
 
+A dotted line through the handle marks where a question starts or ends, across the
+printed column and the pad. `PageLinesLayer` draws it under the ink here and in the Mac app.
+
 **Settings → Writing → Add writing space automatically** starts on. Finish a pen
 stroke on the pad within one row of the next block and the iPad adds three rows
 after you lift the Pencil. A long stroke can add more. Highlighting, writing on the
@@ -196,8 +200,9 @@ layout and stored stroke points stay unchanged.
 
 Tap a drop-down's line and what it holds opens under it in the page: a slide or an answer at the
 column's width, with the pad beside it free, and a book's pages two across over the whole page.
-Tap the line again to close it. A closed line runs on in dots to the column's edge, so it shows that
-something is behind it. If you have written on what it holds, the dots go on into the pad in ink with a
+Tap the line again to close it. Each line is a full-height row (44 units, `src/globals.css`) with an arrow
+at its end, and takes a tap over at least 44 points on screen however far out you zoom
+(`SectionView.action(at:)`). If you have written on what it holds, dots go into the pad from it in ink with a
 pencil at the end. Inside a book's pages, a bar at the top names them, jumps between them and closes them.
 
 An artifact shows its page with every line closed and never changes. So a page with drop-downs has a
@@ -217,6 +222,15 @@ and actions work on it as on any artifact.
 - **A line without its sheet** still opens. The iPad makes the sheet itself, a moment after you stop at the
   page or when you tap the line. A browser tab can't make one, so it lays the lines out from the page's own HTML.
   Offline course downloads include the sheets that exist.
+- **Pages written on before rows** had small lines, which left everything lower on the page higher up. Such a page
+  has `compactRows: true` in its section's data (`RowMove.markWritten`, once, as the iPad app starts) and is
+  drawn the old way under its old revision. When the iPad opens its notebook it lays the page out both
+  ways, waits until nothing is under your hand, and moves the ink with the words beside it in one
+  transaction, a line of handwriting at a time (`RowMove`, `NotebookViewController.growRows`). Then the flag is
+  `false`. If the two layouts don't match, the page keeps its small lines. The mark is stamped just after the
+  page it's put on, so an edit made elsewhere that hasn't arrived still wins, and is marked as it's
+  stored (`RowMove.remark`). Undo steps from before the
+  move are dropped, and strokes restored from older page history return to their old height.
 - **Page history** includes what's written on what a line opened, and names the line. The preview
   shows that line open, and restoring the writing opens it in the page.
 
@@ -353,10 +367,10 @@ The iPad uses `chatfocus-<device>` [[presence]] rows for two different decisions
 After a successful online turn with files from `AskBundles`, the iPad attempts
 to save `chatping-<device>` so the Mac can show the thread.
 
-Tap the status below the notes (queued, waiting for the Mac, answering, ready)
-to open the **reply viewer**. It shows the question, model, folded thinking,
-sub-agents, answer, one hint at a time and citations that open at their sources. Apply returned files
-and proposed edits on the Mac.
+The iPad says nothing about a prompt that went through. Only a queued or failed one leaves a
+note. The reply appears on the Mac: with this notebook open there, the ping switches it to that chat
+and opens a hidden chat panel. A Mac that ignores the ping looks like a prompt that never sent. Check
+`MacNotebookModel.observePrompts` in the Mac app and `latestChatPing` in the browser.
 
 Offline, `AskOutbox` freezes the request and retries with the same
 [[idempotent]] client request id. It reuses a known thread or creates one

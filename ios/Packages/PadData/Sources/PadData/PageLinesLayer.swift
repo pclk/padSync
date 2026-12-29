@@ -1,10 +1,11 @@
 import CoreGraphics
 import QuartzCore
 
-/// What marks a page's drop-downs over its drawing: a closed line runs on in dots to the column's edge, so
-/// it shows that something is behind it; where that has your own writing on it, the dots go on into the pad
-/// in ink with a pencil at the end. Lines drawn out of the fold sheet get their triangle here too (the
-/// sheet has none, since the same line is drawn open and closed). The web's is `FoldMarks.tsx`.
+/// What marks a page's drop-downs over its drawing. A line is a full-height row, which shows that something
+/// is behind it; a small one, on a page from before rows, runs on in dots to the column's edge instead. Where
+/// what's behind it has your own writing on it, dots go on into the pad in ink with a pencil at the end. Lines
+/// drawn out of the fold sheet get their arrow here too (the sheet has none, since the same line is drawn
+/// open and closed). The web's is `FoldMarks.tsx`.
 public final class PageLinesLayer: CALayer {
     public static let dots = "#8497ad", ink = "#2447a8"
 
@@ -14,22 +15,39 @@ public final class PageLinesLayer: CALayer {
         var all: [CAShapeLayer] { [dots, ink, pencil, triangle] }
     }
 
-    private var grips: [CAShapeLayer] = []
+    private var grips: [CAShapeLayer] = [], rules: [CAShapeLayer] = []
     private var dividers: [PageOpening.Divider] = []
     private var column = 0.0
 
-    /// Small grips in the gutter. The layer never takes touches away from the Pencil.
-    public func showDividers(_ values: [PageOpening.Divider], column: Double) {
+    /// Small grips in the gutter, and a dotted line across the page, pad and all, wherever a question starts
+    /// or ends: what's written above it stays with what's above. The web's are `LessonDividers.tsx`.
+    /// The layer never takes touches away from the Pencil.
+    public func showDividers(_ values: [PageOpening.Divider], column: Double, width: Double) {
         guard values != dividers || column != self.column else { return }
         dividers = values
         self.column = column
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
-        grips.forEach { $0.removeFromSuperlayer() }
+        (rules + grips).forEach { $0.removeFromSuperlayer() }
+        rules = values.compactMap(\.rule).map { y in
+            let rule = CAShapeLayer()
+            rule.contentsScale = max(2, scale)
+            rule.strokeColor = Self.color("#818cf8")
+            rule.fillColor = nil
+            rule.lineWidth = 2.2
+            rule.lineCap = .round
+            rule.lineDashPattern = [0, 7]
+            let path = CGMutablePath()
+            path.addPath(Self.rule(4, column - 2, y))
+            path.addPath(Self.rule(column + 40, width - 4, y))
+            rule.path = path
+            addSublayer(rule)
+            return rule
+        }
         grips = values.map { d in
             let grip = CAShapeLayer()
-            grip.frame = CGRect(x: column + 3, y: d.y - 9, width: 30, height: 18)
+            grip.frame = CGRect(x: column + 3, y: (d.rule ?? d.y) - 9, width: 30, height: 18)
             grip.cornerRadius = 6
             grip.backgroundColor = Self.color(d.space > 0 ? "#e0e7ff" : "#f1f5f9")
             grip.strokeColor = Self.color(d.space > 0 ? "#4338ca" : "#71839b")
@@ -67,6 +85,7 @@ public final class PageLinesLayer: CALayer {
         shown = lines
         self.hiding = hiding
         self.scale = scale
+        rules.forEach { $0.contentsScale = max(2, scale) }
         while marks.count > lines.count { marks.removeLast().all.forEach { $0.removeFromSuperlayer() } }
         while marks.count < lines.count {
             let m = Marks()
@@ -84,12 +103,16 @@ public final class PageLinesLayer: CALayer {
         for (line, m) in zip(lines, marks) {
             m.all.forEach { $0.contentsScale = scale }
             let y = line.mid + 3, right = line.x + line.w, from = max(right, column) + 14, to = from + 72
-            m.dots.path = !line.open && right - line.end > 24 ? Self.rule(line.end + 11, right - 2, y) : nil
+            m.dots.path = !line.open && !line.row && right - line.end > 24 ? Self.rule(line.end + 11, right - 2, y) : nil
             let written = !line.open && hiding.contains(line.n)
             m.ink.path = written ? Self.rule(from, to, y) : nil
             m.pencil.path = written ? Self.pencil(at: CGPoint(x: to + 9, y: y + 1)) : nil
-            m.triangle.path = line.bare ? Self.triangle(line) : nil
-            m.triangle.fillColor = Self.color(line.color)
+            m.triangle.path = !line.bare ? nil : line.row ? Self.chevron(line) : Self.triangle(line)
+            m.triangle.fillColor = line.row ? nil : Self.color(line.color)
+            m.triangle.strokeColor = line.row ? Self.color(line.color) : nil
+            m.triangle.lineWidth = 2
+            m.triangle.lineCap = .round
+            m.triangle.lineJoin = .round
         }
     }
 
@@ -106,6 +129,13 @@ public final class PageLinesLayer: CALayer {
             ? [CGPoint(x: c.x - 4, y: c.y - 3), CGPoint(x: c.x + 4, y: c.y - 3), CGPoint(x: c.x, y: c.y + 4)]
             : [CGPoint(x: c.x - 3, y: c.y - 4), CGPoint(x: c.x + 4, y: c.y), CGPoint(x: c.x - 3, y: c.y + 4)])
         path.closeSubpath()
+        return path
+    }
+
+    /// A row's arrow, where the page's own is (globals.css): down when closed, up when open.
+    private static func chevron(_ line: PageOpening.Line) -> CGPath {
+        let c = CGPoint(x: line.x + line.w - 23, y: line.y + line.h / 2), d = line.open ? 2.5 : -2.5, path = CGMutablePath()
+        path.addLines(between: [CGPoint(x: c.x - 5, y: c.y + d), CGPoint(x: c.x, y: c.y - d), CGPoint(x: c.x + 5, y: c.y + d)])
         return path
     }
 

@@ -64,10 +64,11 @@ export const htmlPx = (html: HtmlSide) => Math.round(PAGE_WIDTH * htmlWidth(html
 
 /**
  * A padSync HTML page's side of a section: its sanitised HTML under its own scoped stylesheet.
+ * `compact` keeps its drop-downs' lines small (SectionData.compactRows).
  * `questions` (by concept) fills the page's "Your questions" slots, and `settled` strikes what its
  * For-you block no longer needs to say (src/lib/your-questions.ts).
  */
-export const HtmlColumn = memo(function HtmlColumn({ html, questions, settled }: { html: HtmlSide; questions?: Map<string, SlotQuestion[]>; settled?: ReadonlySet<string> }) {
+export const HtmlColumn = memo(function HtmlColumn({ html, compact, questions, settled }: { html: HtmlSide; compact?: boolean; questions?: Map<string, SlotQuestion[]>; settled?: ReadonlySet<string> }) {
   const css = useMemo(() => scopeCss(html.css), [html.css]);
   const body = useMemo(() => renderHtmlBody(html.body), [html.body]);
   const ref = useRef<HTMLDivElement>(null);
@@ -78,7 +79,7 @@ export const HtmlColumn = memo(function HtmlColumn({ html, questions, settled }:
     if (ref.current) markSettled(ref.current, settled);
   }, [body, settled]);
   return (
-    <div data-html-page className="html-page" style={{ width: htmlPx(html) }}>
+    <div data-html-page data-compact={compact || undefined} className="html-page" style={{ width: htmlPx(html) }}>
       {css && <style>{css}</style>}
       <div ref={ref} dangerouslySetInnerHTML={{ __html: body }} />
     </div>

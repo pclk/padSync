@@ -420,6 +420,50 @@ final class FullNativeTests: XCTestCase {
         XCTAssertTrue(settings.tokens.isEmpty)
     }
 
+    /// The server keeps revoked tokens in its list, and answers 404 to revoking one again.
+    func testRevokedBridgeTokensStayGone() async throws {
+        final class Fake: @unchecked Sendable {
+            private let lock = NSLock()
+            private var revoked: Set<String> = ["old"]
+            private var offline = false
+            func set(revoked id: String) { lock.withLock { _ = revoked.insert(id) } }
+            func set(offline value: Bool) { lock.withLock { offline = value } }
+            func answer(_ path: String, _ method: String) throws -> (Data, Int) {
+                try lock.withLock {
+                    if offline { throw URLError(.notConnectedToInternet) }
+                    if method == "DELETE", let id = path.split(separator: "/").last.map(String.init) {
+                        return revoked.insert(id).inserted ? (Data(), 204) : (Data(#"{"error":"not found or already revoked"}"#.utf8), 404)
+                    }
+                    guard path == "/api/tokens" else { return (Data("{}".utf8), 200) }
+                    let rows = ["old", "here", "elsewhere", "kept"].map { id in
+                        let at = revoked.contains(id) ? #""2026-12-02T00:00:00.000Z""# : "null"
+                        return #"{"id":"\#(id)","name":"MacBook bridge","createdAt":"2026-12-01","revokedAt":\#(at)}"#
+                    }
+                    return (Data(#"{"tokens":[\#(rows.joined(separator: ","))]}"#.utf8), 200)
+                }
+            }
+        }
+        let server = Fake()
+        let client = MacChatClient { try server.answer($0.url?.path ?? "", $0.httpMethod ?? "GET") }
+        let settings = MacSettingsModel(store: MacStore(database: try AppDatabase.inMemory(), transport: StubSyncTransport()), client: client)
+        await settings.refresh()
+        XCTAssertEqual(settings.tokens.map(\.id), ["here", "elsewhere", "kept"])
+
+        await settings.revokeToken("here")
+        await settings.refresh()
+        XCTAssertEqual(settings.tokens.map(\.id), ["elsewhere", "kept"], "a revoked token doesn't come back")
+
+        server.set(revoked: "elsewhere")
+        await settings.revokeToken("elsewhere")
+        XCTAssertEqual(settings.tokens.map(\.id), ["kept"], "one revoked from another device goes too")
+        XCTAssertNil(settings.error)
+
+        server.set(offline: true)
+        await settings.revokeToken("kept")
+        XCTAssertEqual(settings.tokens.map(\.id), ["kept"], "a token that wasn't revoked stays listed")
+        XCTAssertNotNil(settings.error)
+    }
+
     // MARK: - Tier 3: Native Course Sources & Pipeline
 
     func testSourceImportNeverOverwrites() throws {

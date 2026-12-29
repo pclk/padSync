@@ -617,6 +617,62 @@ final class HybridShellTests: XCTestCase {
         XCTAssertNil(model.iPadScreen)
     }
 
+    /// Prompts sent from the iPad went unseen: the reply was in a chat the Mac never opened.
+    func testAPromptFromTheIPadOpensItsChat() async throws {
+        let db = try AppDatabase.inMemory()
+        let store = MacStore(database: db, transport: StubTransport())
+        let listed = #"{"threads":[{"id":"chat_new","notebookId":"book","title":"Check my working"}]}"#
+        let model = MacNotebookModel(notebookId: "book", store: store, artifactMaker: ArtifactMaker(), chatClient: MacChatClient(transport: { request in
+            (Data((request.url?.path == "/api/chat/threads" ? listed : "{}").utf8), 200)
+        }))
+        model.showChatPanel = false
+        func ping(_ chat: String, book: String = "book", device: String = "ipad", ago: Double = 0) throws {
+            try db.save([Entity(id: "chatping-\(device)", kind: .presence, notebookId: book, parentId: "",
+                                data: .object(["device": .string(device), "deviceKind": .string("chat"), "chatThreadId": .string(chat),
+                                               "at": .int(Int64((Date.now.timeIntervalSince1970 - ago) * 1000))]),
+                                hlc: "", deleted: false, dirty: true)])
+        }
+        try ping("chat_yesterday", ago: 86_400)
+        let watching = Task { await model.observePrompts() }
+        defer { watching.cancel() }
+        try ping("chat_elsewhere", book: "other", device: "ipad-2")
+        try ping("chat_mine", device: db.device)
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertNil(model.chat.selectedThreadId, "an old ping, another notebook's and this Mac's own change nothing")
+        XCTAssertFalse(model.showChatPanel)
+
+        model.chat.draft = "Half a question"
+        try ping("chat_new")
+        for _ in 0..<100 where model.chat.selectedThread == nil { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(model.chat.selectedThreadId, "chat_new")
+        XCTAssertEqual(model.chat.selectedThread?.title, "Check my working")
+        XCTAssertTrue(model.showChatPanel)
+        XCTAssertEqual(model.chat.draft, "Half a question")
+    }
+
+    func testAPromptFromTheIPadWaitsForAQuestionBeingSentHere() async throws {
+        let chat = MacChatModel(scopeId: "book", client: MacChatClient(transport: { request in
+            let post = request.httpMethod == "POST"
+            let reply = post && request.url?.path == "/api/chat/threads" ? #"{"thread":{"id":"chat_mac"}}"#
+                : post ? #"{"turn":{"turn":1,"jobId":"job","status":"done"}}"# : "{}"
+            return (Data(reply.utf8), 200)
+        }))
+        chat.contextProvider = { _ in
+            try await Task.sleep(for: .milliseconds(300))
+            return .init()
+        }
+        chat.draft = "Why does it converge?"
+        let sending = Task { await chat.send() }
+        for _ in 0..<100 where chat.outgoing == nil { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertNotNil(chat.outgoing)
+        let shown = await chat.showAsked(in: "chat_ipad")
+        await sending.value
+        XCTAssertTrue(shown)
+        XCTAssertEqual(chat.selectedThreadId, "chat_ipad")
+        XCTAssertEqual(chat.draft, "", "the question went; it isn't back in the box")
+        XCTAssertNil(chat.error)
+    }
+
     func testContextFollowsIPadUntilPaused() async throws {
         let db = try AppDatabase.inMemory()
         let store = MacStore(database: db, transport: StubTransport())

@@ -63,6 +63,8 @@ struct MacNotebookView: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         }
         .task { await store.observeSavedView() }
+        // Outside the chat panel: a prompt from the iPad opens a hidden one.
+        .task { await model.observePrompts() }
         .onChange(of: model.findPages) {
             showContents = true
             finding = true

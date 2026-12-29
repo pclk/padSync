@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { spaceBlocks } from "@/lib/lesson-blocks";
-import { AUTO_SPACE_KEY, growth, lessonCuts, resizeSpace, type Divider } from "@/lib/lesson-spacing";
+import { AUTO_SPACE_KEY, growth, lessonCuts, questionRules, resizeSpace, type Divider } from "@/lib/lesson-spacing";
 import { PAPER_PATTERNS } from "@/lib/paper";
 import { dataBox } from "@/ink/geometry";
 import type { StrokeData } from "@/lib/types";
@@ -174,7 +174,11 @@ export function usePageLines({ section, root, rows, foreign, questions, zoom, to
   useLayoutEffect(() => { pageHeight.current = page.current?.offsetHeight ?? 0; });
 
   const { id: sectionId, notebookId } = section, html = section.data.html;
-  const dividers = useMemo<Divider[]>(() => opening?.dividers ?? (closed && html ? lessonCuts(closed).map(c => ({...c, y: c.at, space: 0, keep: []})) : []), [opening, closed, html]);
+  const dividers = useMemo<Divider[]>(() => {
+    if (opening || !closed || !html) return opening?.dividers ?? [];
+    const cuts = lessonCuts(closed), rules = questionRules(closed, cuts);
+    return cuts.map((c, i) => ({ ...c, y: c.at, space: 0, keep: [], ...(rules[i] === undefined ? {} : { rule: c.at + rules[i] }) }));
+  }, [opening, closed, html]);
   const [spacingError, setSpacingError] = useState<number | null>(null);
   const template = section.data.template;
   const lineHeight = template === "graph" ? 20 : template === "music" || template === "handwriting" ? 36 : PAPER_PATTERNS[template]?.tile?.h ?? 36;

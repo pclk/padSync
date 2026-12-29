@@ -30,7 +30,7 @@
       "input": {
         "page": "0123456789abcdef0123456789abcdef"
       },
-      "output": "a157cb0cc8689a1e04c272242471f808"
+      "output": "900b4b2e7f5d7c0973e5ba7fce8452f2"
     },
     {
       "name": "closed-lines",
@@ -170,6 +170,7 @@
           "gold": false,
           "wide": false,
           "bare": false,
+          "row": false,
           "top": 0,
           "height": 0,
           "pages": []
@@ -190,6 +191,7 @@
           "gold": false,
           "wide": false,
           "bare": false,
+          "row": false,
           "top": 0,
           "height": 0,
           "pages": []
@@ -210,6 +212,7 @@
           "gold": false,
           "wide": false,
           "bare": false,
+          "row": false,
           "top": 0,
           "height": 0,
           "pages": []
@@ -230,6 +233,7 @@
           "gold": false,
           "wide": false,
           "bare": false,
+          "row": false,
           "top": 0,
           "height": 0,
           "pages": []
@@ -250,6 +254,7 @@
           "gold": false,
           "wide": false,
           "bare": false,
+          "row": false,
           "top": 0,
           "height": 0,
           "pages": []
@@ -912,6 +917,7 @@
             "gold": false,
             "wide": false,
             "bare": false,
+            "row": false,
             "top": 0,
             "height": 0,
             "pages": []
@@ -932,6 +938,7 @@
             "gold": false,
             "wide": false,
             "bare": false,
+            "row": false,
             "top": 0,
             "height": 0,
             "pages": []
@@ -952,6 +959,7 @@
             "gold": false,
             "wide": false,
             "bare": false,
+            "row": false,
             "top": 0,
             "height": 0,
             "pages": []
@@ -972,6 +980,7 @@
             "gold": false,
             "wide": true,
             "bare": false,
+            "row": false,
             "top": 0,
             "height": 0,
             "pages": []
@@ -992,6 +1001,7 @@
             "gold": false,
             "wide": false,
             "bare": false,
+            "row": false,
             "top": 0,
             "height": 0,
             "pages": []
@@ -2142,6 +2152,7 @@
             "gold": false,
             "wide": false,
             "bare": true,
+            "row": false,
             "top": 116,
             "height": 400,
             "pages": []
@@ -2162,6 +2173,7 @@
             "gold": false,
             "wide": false,
             "bare": false,
+            "row": false,
             "top": 0,
             "height": 0,
             "pages": []
@@ -2182,6 +2194,7 @@
             "gold": false,
             "wide": false,
             "bare": false,
+            "row": false,
             "top": 0,
             "height": 0,
             "pages": []
@@ -2202,6 +2215,7 @@
             "gold": false,
             "wide": true,
             "bare": false,
+            "row": false,
             "top": 0,
             "height": 0,
             "pages": []
@@ -2222,6 +2236,7 @@
             "gold": false,
             "wide": false,
             "bare": false,
+            "row": false,
             "top": 0,
             "height": 0,
             "pages": []
@@ -3404,6 +3419,7 @@
             "gold": false,
             "wide": false,
             "bare": false,
+            "row": false,
             "top": 0,
             "height": 0,
             "pages": []
@@ -3424,6 +3440,7 @@
             "gold": false,
             "wide": false,
             "bare": false,
+            "row": false,
             "top": 0,
             "height": 0,
             "pages": []
@@ -3444,6 +3461,7 @@
             "gold": false,
             "wide": false,
             "bare": true,
+            "row": false,
             "top": 353,
             "height": 442,
             "pages": []
@@ -3464,6 +3482,7 @@
             "gold": false,
             "wide": false,
             "bare": true,
+            "row": false,
             "top": 0,
             "height": 0,
             "pages": []
@@ -3484,6 +3503,7 @@
             "gold": false,
             "wide": false,
             "bare": true,
+            "row": false,
             "top": 545,
             "height": 100,
             "pages": []
@@ -3504,6 +3524,7 @@
             "gold": false,
             "wide": true,
             "bare": false,
+            "row": false,
             "top": 0,
             "height": 0,
             "pages": []
@@ -3524,6 +3545,7 @@
             "gold": false,
             "wide": false,
             "bare": false,
+            "row": false,
             "top": 0,
             "height": 0,
             "pages": []
@@ -4734,6 +4756,7 @@
             "gold": false,
             "wide": false,
             "bare": false,
+            "row": false,
             "top": 0,
             "height": 0,
             "pages": []
@@ -4754,6 +4777,7 @@
             "gold": false,
             "wide": false,
             "bare": false,
+            "row": false,
             "top": 0,
             "height": 0,
             "pages": []
@@ -4774,6 +4798,7 @@
             "gold": false,
             "wide": false,
             "bare": false,
+            "row": false,
             "top": 0,
             "height": 0,
             "pages": []
@@ -4794,6 +4819,7 @@
             "gold": false,
             "wide": true,
             "bare": false,
+            "row": false,
             "top": 0,
             "height": 0,
             "pages": []
@@ -4814,6 +4840,7 @@
             "gold": false,
             "wide": false,
             "bare": false,
+            "row": false,
             "top": 0,
             "height": 0,
             "pages": []
@@ -6004,6 +6031,7 @@
             "gold": false,
             "wide": false,
             "bare": true,
+            "row": false,
             "top": 116,
             "height": 400,
             "pages": []
@@ -6024,6 +6052,7 @@
             "gold": false,
             "wide": false,
             "bare": false,
+            "row": false,
             "top": 0,
             "height": 0,
             "pages": []
@@ -6044,6 +6073,7 @@
             "gold": false,
             "wide": false,
             "bare": false,
+            "row": false,
             "top": 0,
             "height": 0,
             "pages": []
@@ -6064,6 +6094,7 @@
             "gold": false,
             "wide": true,
             "bare": true,
+            "row": false,
             "top": 980.25,
             "height": 900,
             "pages": []
@@ -6084,6 +6115,7 @@
             "gold": false,
             "wide": false,
             "bare": false,
+            "row": false,
             "top": 0,
             "height": 0,
             "pages": []
@@ -7253,6 +7285,7 @@
             "gold": false,
             "wide": false,
             "bare": false,
+            "row": false,
             "top": 0,
             "height": 0,
             "pages": []
@@ -7273,6 +7306,7 @@
             "gold": false,
             "wide": false,
             "bare": true,
+            "row": false,
             "top": 332,
             "height": 50,
             "pages": []
@@ -7293,6 +7327,7 @@
             "gold": false,
             "wide": false,
             "bare": false,
+            "row": false,
             "top": 0,
             "height": 0,
             "pages": []
@@ -7313,6 +7348,7 @@
             "gold": false,
             "wide": true,
             "bare": false,
+            "row": false,
             "top": 0,
             "height": 0,
             "pages": []
@@ -7333,6 +7369,7 @@
             "gold": false,
             "wide": false,
             "bare": false,
+            "row": false,
             "top": 0,
             "height": 0,
             "pages": []
@@ -8640,6 +8677,7 @@
             "gold": false,
             "wide": false,
             "bare": true,
+            "row": false,
             "top": 116,
             "height": 400,
             "pages": []
@@ -8660,6 +8698,7 @@
             "gold": false,
             "wide": false,
             "bare": true,
+            "row": false,
             "top": 732,
             "height": 50,
             "pages": []
@@ -8680,6 +8719,7 @@
             "gold": false,
             "wide": false,
             "bare": true,
+            "row": false,
             "top": 803,
             "height": 862,
             "pages": []
@@ -8700,6 +8740,7 @@
             "gold": false,
             "wide": false,
             "bare": true,
+            "row": false,
             "top": 969,
             "height": 420,
             "pages": []
@@ -8720,6 +8761,7 @@
             "gold": false,
             "wide": false,
             "bare": true,
+            "row": false,
             "top": 1415,
             "height": 100,
             "pages": []
@@ -8740,6 +8782,7 @@
             "gold": false,
             "wide": true,
             "bare": true,
+            "row": false,
             "top": 1831,
             "height": 900,
             "pages": []
@@ -8760,6 +8803,7 @@
             "gold": false,
             "wide": false,
             "bare": true,
+            "row": false,
             "top": 2827,
             "height": 60,
             "pages": []
@@ -9323,6 +9367,1377 @@
           [
             60,
             627.5,
+            1
+          ]
+        ]
+      }
+    },
+    {
+      "name": "rows",
+      "input": {
+        "closed": {
+          "v": 1,
+          "producer": "t",
+          "width": 1376,
+          "contentHeight": 955,
+          "snapshotHeight": 955,
+          "blocks": [],
+          "actions": [
+            {
+              "kind": "fold",
+              "x": 64,
+              "y": 100,
+              "w": 629,
+              "h": 44,
+              "data": {
+                "text": "Slide · p. 6",
+                "row": true
+              }
+            },
+            {
+              "kind": "fold",
+              "x": 64,
+              "y": 344,
+              "w": 629,
+              "h": 44,
+              "data": {
+                "text": "Hint",
+                "row": true
+              }
+            },
+            {
+              "kind": "fold",
+              "x": 64,
+              "y": 393,
+              "w": 629,
+              "h": 44,
+              "data": {
+                "text": "Answer",
+                "row": true
+              }
+            },
+            {
+              "kind": "fold",
+              "x": 0,
+              "y": 0,
+              "w": 0,
+              "h": 0,
+              "data": {
+                "text": "Slide · p. 7",
+                "row": true
+              }
+            },
+            {
+              "kind": "fold",
+              "x": 0,
+              "y": 0,
+              "w": 0,
+              "h": 0,
+              "data": {
+                "text": "Slide · p. 8",
+                "row": true
+              }
+            },
+            {
+              "kind": "fold",
+              "x": 64,
+              "y": 587,
+              "w": 629,
+              "h": 44,
+              "data": {
+                "text": "Book pages",
+                "row": true
+              }
+            },
+            {
+              "kind": "fold",
+              "x": 64,
+              "y": 711,
+              "w": 629,
+              "h": 44,
+              "data": {
+                "text": "Answer",
+                "row": true
+              }
+            }
+          ],
+          "text": [
+            {
+              "x": 78,
+              "y": 114,
+              "w": 90,
+              "h": 16,
+              "t": "Slide · p. 6"
+            },
+            {
+              "x": 78,
+              "y": 358,
+              "w": 90,
+              "h": 16,
+              "t": "Hint"
+            },
+            {
+              "x": 78,
+              "y": 407,
+              "w": 90,
+              "h": 16,
+              "t": "Answer"
+            },
+            {
+              "x": 78,
+              "y": 601,
+              "w": 90,
+              "h": 16,
+              "t": "Book pages"
+            },
+            {
+              "x": 78,
+              "y": 725,
+              "w": 90,
+              "h": 16,
+              "t": "Answer"
+            }
+          ]
+        },
+        "sheet": {
+          "v": 1,
+          "producer": "t",
+          "width": 1376,
+          "contentHeight": 3283,
+          "snapshotHeight": 3283,
+          "blocks": [],
+          "actions": [
+            {
+              "kind": "fold",
+              "x": 64,
+              "y": 100,
+              "w": 629,
+              "h": 44,
+              "data": {
+                "text": "Slide · p. 6",
+                "row": true,
+                "fold": {
+                  "key": "afdf2e87-0",
+                  "y": 144,
+                  "h": 400,
+                  "up": null,
+                  "mark": 0,
+                  "color": "#2f6fdf"
+                }
+              }
+            },
+            {
+              "kind": "fold",
+              "x": 64,
+              "y": 744,
+              "w": 629,
+              "h": 44,
+              "data": {
+                "text": "Hint",
+                "row": true,
+                "fold": {
+                  "key": "cbf455d8-0",
+                  "y": 788,
+                  "h": 50,
+                  "up": null,
+                  "mark": 0,
+                  "color": "#2f6fdf"
+                }
+              }
+            },
+            {
+              "kind": "fold",
+              "x": 64,
+              "y": 843,
+              "w": 629,
+              "h": 44,
+              "data": {
+                "text": "Answer",
+                "row": true,
+                "fold": {
+                  "key": "f94ea0ff-0",
+                  "y": 887,
+                  "h": 918,
+                  "up": null,
+                  "mark": 0,
+                  "color": "#2f6fdf"
+                }
+              }
+            },
+            {
+              "kind": "fold",
+              "x": 64,
+              "y": 1037,
+              "w": 629,
+              "h": 44,
+              "data": {
+                "text": "Slide · p. 7",
+                "row": true,
+                "fold": {
+                  "key": "aedf2cf4-0",
+                  "y": 1081,
+                  "h": 420,
+                  "up": 2,
+                  "mark": 0,
+                  "color": "#2f6fdf"
+                }
+              }
+            },
+            {
+              "kind": "fold",
+              "x": 64,
+              "y": 1511,
+              "w": 629,
+              "h": 44,
+              "data": {
+                "text": "Slide · p. 8",
+                "row": true,
+                "fold": {
+                  "key": "a5df1ec9-0",
+                  "y": 1555,
+                  "h": 100,
+                  "up": 2,
+                  "mark": 0,
+                  "color": "#2f6fdf"
+                }
+              }
+            },
+            {
+              "kind": "fold",
+              "x": 64,
+              "y": 1955,
+              "w": 629,
+              "h": 44,
+              "data": {
+                "text": "Book pages",
+                "row": true,
+                "fold": {
+                  "key": "89c5c1c0-0",
+                  "y": 1999,
+                  "h": 900,
+                  "up": null,
+                  "wide": true,
+                  "mark": 0,
+                  "color": "#2f6fdf"
+                }
+              }
+            },
+            {
+              "kind": "fold",
+              "x": 64,
+              "y": 2979,
+              "w": 629,
+              "h": 44,
+              "data": {
+                "text": "Answer",
+                "row": true,
+                "fold": {
+                  "key": "f94ea0ff-1",
+                  "y": 3023,
+                  "h": 60,
+                  "up": null,
+                  "mark": 0,
+                  "color": "#2f6fdf"
+                }
+              }
+            }
+          ],
+          "text": [
+            {
+              "x": 78,
+              "y": 114,
+              "w": 90,
+              "h": 16,
+              "t": "Slide · p. 6"
+            },
+            {
+              "x": 64,
+              "y": 146,
+              "w": 200,
+              "h": 10,
+              "t": "in Slide · p. 6"
+            },
+            {
+              "x": 78,
+              "y": 758,
+              "w": 90,
+              "h": 16,
+              "t": "Hint"
+            },
+            {
+              "x": 64,
+              "y": 790,
+              "w": 200,
+              "h": 10,
+              "t": "in Hint"
+            },
+            {
+              "x": 78,
+              "y": 857,
+              "w": 90,
+              "h": 16,
+              "t": "Answer"
+            },
+            {
+              "x": 64,
+              "y": 889,
+              "w": 200,
+              "h": 10,
+              "t": "in Answer"
+            },
+            {
+              "x": 78,
+              "y": 1051,
+              "w": 90,
+              "h": 16,
+              "t": "Slide · p. 7"
+            },
+            {
+              "x": 64,
+              "y": 1083,
+              "w": 200,
+              "h": 10,
+              "t": "in Slide · p. 7"
+            },
+            {
+              "x": 78,
+              "y": 1525,
+              "w": 90,
+              "h": 16,
+              "t": "Slide · p. 8"
+            },
+            {
+              "x": 64,
+              "y": 1557,
+              "w": 200,
+              "h": 10,
+              "t": "in Slide · p. 8"
+            },
+            {
+              "x": 78,
+              "y": 1969,
+              "w": 90,
+              "h": 16,
+              "t": "Book pages"
+            },
+            {
+              "x": 64,
+              "y": 2001,
+              "w": 200,
+              "h": 10,
+              "t": "in Book pages"
+            },
+            {
+              "x": 78,
+              "y": 2993,
+              "w": 90,
+              "h": 16,
+              "t": "Answer"
+            },
+            {
+              "x": 64,
+              "y": 3025,
+              "w": 200,
+              "h": 10,
+              "t": "in Answer"
+            }
+          ]
+        },
+        "rows": [
+          {
+            "id": "fold-s-f94ea0ff-0",
+            "data": {
+              "key": "f94ea0ff-0",
+              "open": true
+            }
+          }
+        ],
+        "ys": [
+          576.22,
+          256.7,
+          623.54,
+          772.4,
+          222.04,
+          251.53,
+          497.89,
+          1061.68,
+          1029.59,
+          1260.57,
+          722.96,
+          17.49,
+          1214.06,
+          1026.83,
+          234.23,
+          530.62,
+          1183.57,
+          873.99,
+          1345.04,
+          166.52,
+          190.15,
+          1307.02,
+          10.07,
+          546.54
+        ],
+        "ink": [
+          {
+            "id": "i0",
+            "x0": 850,
+            "y0": 526,
+            "x1": 930,
+            "y1": 530,
+            "start": 526
+          },
+          {
+            "id": "i1",
+            "x0": 716,
+            "y0": 388,
+            "x1": 796,
+            "y1": 435,
+            "start": 388
+          },
+          {
+            "id": "i2",
+            "x0": 689,
+            "y0": 343,
+            "x1": 769,
+            "y1": 380,
+            "start": 343
+          },
+          {
+            "id": "i3",
+            "x0": 644,
+            "y0": 72,
+            "x1": 724,
+            "y1": 91,
+            "start": 72
+          },
+          {
+            "id": "i4",
+            "x0": 206,
+            "y0": 326,
+            "x1": 286,
+            "y1": 377,
+            "start": 326
+          },
+          {
+            "id": "i5",
+            "x0": 51,
+            "y0": 406,
+            "x1": 131,
+            "y1": 436,
+            "start": 406
+          },
+          {
+            "id": "i6",
+            "x0": 736,
+            "y0": 661,
+            "x1": 816,
+            "y1": 678,
+            "start": 661
+          },
+          {
+            "id": "i7",
+            "x0": 736,
+            "y0": 842,
+            "x1": 816,
+            "y1": 847,
+            "start": 842
+          },
+          {
+            "id": "i8",
+            "x0": 605,
+            "y0": 1194,
+            "x1": 685,
+            "y1": 1200,
+            "start": 1194
+          },
+          {
+            "id": "i9",
+            "x0": 167,
+            "y0": 646,
+            "x1": 247,
+            "y1": 702,
+            "start": 646
+          },
+          {
+            "id": "i10",
+            "x0": 1065,
+            "y0": 890,
+            "x1": 1145,
+            "y1": 939,
+            "start": 890
+          },
+          {
+            "id": "i11",
+            "x0": 448,
+            "y0": 49,
+            "x1": 528,
+            "y1": 54,
+            "start": 49
+          },
+          {
+            "id": "i12",
+            "x0": 1090,
+            "y0": 60,
+            "x1": 1170,
+            "y1": 77,
+            "start": 60
+          },
+          {
+            "id": "i13",
+            "x0": 215,
+            "y0": 241,
+            "x1": 295,
+            "y1": 257,
+            "start": 241
+          },
+          {
+            "id": "i14",
+            "x0": 15,
+            "y0": 1181,
+            "x1": 95,
+            "y1": 1191,
+            "start": 1181
+          },
+          {
+            "id": "i15",
+            "x0": 211,
+            "y0": 9,
+            "x1": 291,
+            "y1": 39,
+            "start": 9
+          },
+          {
+            "id": "i16",
+            "x0": 324,
+            "y0": 647,
+            "x1": 404,
+            "y1": 700,
+            "start": 647
+          },
+          {
+            "id": "i17",
+            "x0": 457,
+            "y0": 531,
+            "x1": 537,
+            "y1": 562,
+            "start": 531
+          },
+          {
+            "id": "i18",
+            "x0": 143,
+            "y0": 1110,
+            "x1": 223,
+            "y1": 1130,
+            "start": 1110
+          },
+          {
+            "id": "i19",
+            "x0": 250,
+            "y0": 1227,
+            "x1": 330,
+            "y1": 1232,
+            "start": 1227
+          },
+          {
+            "id": "i20",
+            "x0": 844,
+            "y0": 1056,
+            "x1": 924,
+            "y1": 1087,
+            "start": 1056
+          },
+          {
+            "id": "i21",
+            "x0": 517,
+            "y0": 636,
+            "x1": 597,
+            "y1": 687,
+            "start": 636
+          },
+          {
+            "id": "i22",
+            "x0": 1126,
+            "y0": 368,
+            "x1": 1206,
+            "y1": 369,
+            "start": 368
+          },
+          {
+            "id": "i23",
+            "x0": 487,
+            "y0": 180,
+            "x1": 567,
+            "y1": 216,
+            "start": 180
+          },
+          {
+            "id": "i24",
+            "x0": 591,
+            "y0": 270,
+            "x1": 671,
+            "y1": 322,
+            "start": 270
+          },
+          {
+            "id": "i25",
+            "x0": 849,
+            "y0": 1022,
+            "x1": 929,
+            "y1": 1055,
+            "start": 1022
+          },
+          {
+            "id": "i26",
+            "x0": 1098,
+            "y0": 903,
+            "x1": 1178,
+            "y1": 957,
+            "start": 903
+          },
+          {
+            "id": "i27",
+            "x0": 620,
+            "y0": 1194,
+            "x1": 700,
+            "y1": 1207,
+            "start": 1194
+          },
+          {
+            "id": "i28",
+            "x0": 1069,
+            "y0": 1193,
+            "x1": 1149,
+            "y1": 1245,
+            "start": 1193
+          },
+          {
+            "id": "i29",
+            "x0": 614,
+            "y0": 545,
+            "x1": 694,
+            "y1": 559,
+            "start": 545
+          }
+        ],
+        "written": [
+          "fold-s-f94ea0ff-0"
+        ]
+      },
+      "output": {
+        "grown": 398,
+        "isOpen": true,
+        "slices": [
+          {
+            "sheet": false,
+            "from": 0,
+            "to": 437,
+            "top": 0
+          },
+          {
+            "sheet": true,
+            "from": 887,
+            "to": 1081,
+            "top": 437
+          },
+          {
+            "sheet": true,
+            "from": 1501,
+            "to": 1555,
+            "top": 631
+          },
+          {
+            "sheet": true,
+            "from": 1655,
+            "to": 1805,
+            "top": 685
+          },
+          {
+            "sheet": false,
+            "from": 437,
+            "to": 955,
+            "top": 835
+          },
+          {
+            "sheet": true,
+            "from": 843,
+            "to": 887,
+            "top": 393
+          }
+        ],
+        "lines": [
+          {
+            "n": 0,
+            "key": "afdf2e87-0",
+            "title": "Slide · p. 6",
+            "open": false,
+            "x": 64,
+            "y": 100,
+            "w": 629,
+            "h": 44,
+            "end": 168,
+            "mid": 122,
+            "mark": 0,
+            "color": "#2f6fdf",
+            "gold": false,
+            "wide": false,
+            "bare": false,
+            "row": true,
+            "top": 0,
+            "height": 0,
+            "pages": []
+          },
+          {
+            "n": 1,
+            "key": "cbf455d8-0",
+            "title": "Hint",
+            "open": false,
+            "x": 64,
+            "y": 344,
+            "w": 629,
+            "h": 44,
+            "end": 168,
+            "mid": 366,
+            "mark": 0,
+            "color": "#2f6fdf",
+            "gold": false,
+            "wide": false,
+            "bare": false,
+            "row": true,
+            "top": 0,
+            "height": 0,
+            "pages": []
+          },
+          {
+            "n": 2,
+            "key": "f94ea0ff-0",
+            "title": "Answer",
+            "open": true,
+            "x": 64,
+            "y": 393,
+            "w": 629,
+            "h": 44,
+            "end": 168,
+            "mid": 415,
+            "mark": 0,
+            "color": "#2f6fdf",
+            "gold": false,
+            "wide": false,
+            "bare": true,
+            "row": true,
+            "top": 437,
+            "height": 398,
+            "pages": []
+          },
+          {
+            "n": 3,
+            "key": "aedf2cf4-0",
+            "title": "Slide · p. 7",
+            "open": false,
+            "x": 64,
+            "y": 587,
+            "w": 629,
+            "h": 44,
+            "end": 168,
+            "mid": 609,
+            "mark": 0,
+            "color": "#2f6fdf",
+            "gold": false,
+            "wide": false,
+            "bare": true,
+            "row": true,
+            "top": 0,
+            "height": 0,
+            "pages": []
+          },
+          {
+            "n": 4,
+            "key": "a5df1ec9-0",
+            "title": "Slide · p. 8",
+            "open": false,
+            "x": 64,
+            "y": 641,
+            "w": 629,
+            "h": 44,
+            "end": 168,
+            "mid": 663,
+            "mark": 0,
+            "color": "#2f6fdf",
+            "gold": false,
+            "wide": false,
+            "bare": true,
+            "row": true,
+            "top": 0,
+            "height": 0,
+            "pages": []
+          },
+          {
+            "n": 5,
+            "key": "89c5c1c0-0",
+            "title": "Book pages",
+            "open": false,
+            "x": 64,
+            "y": 985,
+            "w": 629,
+            "h": 44,
+            "end": 168,
+            "mid": 1007,
+            "mark": 0,
+            "color": "#2f6fdf",
+            "gold": false,
+            "wide": true,
+            "bare": false,
+            "row": true,
+            "top": 0,
+            "height": 0,
+            "pages": []
+          },
+          {
+            "n": 6,
+            "key": "f94ea0ff-1",
+            "title": "Answer",
+            "open": false,
+            "x": 64,
+            "y": 1109,
+            "w": 629,
+            "h": 44,
+            "end": 168,
+            "mid": 1131,
+            "mark": 0,
+            "color": "#2f6fdf",
+            "gold": false,
+            "wide": false,
+            "bare": false,
+            "row": true,
+            "top": 0,
+            "height": 0,
+            "pages": []
+          }
+        ],
+        "geometry": {
+          "v": 1,
+          "producer": "t",
+          "width": 1376,
+          "contentHeight": 1353,
+          "snapshotHeight": 1353,
+          "blocks": [],
+          "actions": [
+            {
+              "kind": "fold",
+              "x": 64,
+              "y": 100,
+              "w": 629,
+              "h": 44,
+              "data": {
+                "text": "Slide · p. 6",
+                "row": true,
+                "n": 0
+              }
+            },
+            {
+              "kind": "fold",
+              "x": 64,
+              "y": 344,
+              "w": 629,
+              "h": 44,
+              "data": {
+                "text": "Hint",
+                "row": true,
+                "n": 1
+              }
+            },
+            {
+              "kind": "fold",
+              "x": 64,
+              "y": 393,
+              "w": 629,
+              "h": 44,
+              "data": {
+                "text": "Answer",
+                "row": true,
+                "n": 2
+              }
+            },
+            {
+              "kind": "fold",
+              "x": 64,
+              "y": 985,
+              "w": 629,
+              "h": 44,
+              "data": {
+                "text": "Book pages",
+                "row": true,
+                "n": 5
+              }
+            },
+            {
+              "kind": "fold",
+              "x": 64,
+              "y": 1109,
+              "w": 629,
+              "h": 44,
+              "data": {
+                "text": "Answer",
+                "row": true,
+                "n": 6
+              }
+            },
+            {
+              "kind": "fold",
+              "x": 64,
+              "y": 587,
+              "w": 629,
+              "h": 44,
+              "data": {
+                "text": "Slide · p. 7",
+                "row": true,
+                "fold": {
+                  "key": "aedf2cf4-0",
+                  "y": 1081,
+                  "h": 420,
+                  "up": 2,
+                  "mark": 0,
+                  "color": "#2f6fdf"
+                },
+                "n": 3
+              }
+            },
+            {
+              "kind": "fold",
+              "x": 64,
+              "y": 641,
+              "w": 629,
+              "h": 44,
+              "data": {
+                "text": "Slide · p. 8",
+                "row": true,
+                "fold": {
+                  "key": "a5df1ec9-0",
+                  "y": 1555,
+                  "h": 100,
+                  "up": 2,
+                  "mark": 0,
+                  "color": "#2f6fdf"
+                },
+                "n": 4
+              }
+            }
+          ],
+          "text": [
+            {
+              "x": 78,
+              "y": 114,
+              "w": 90,
+              "h": 16,
+              "t": "Slide · p. 6"
+            },
+            {
+              "x": 78,
+              "y": 358,
+              "w": 90,
+              "h": 16,
+              "t": "Hint"
+            },
+            {
+              "x": 78,
+              "y": 407,
+              "w": 90,
+              "h": 16,
+              "t": "Answer"
+            },
+            {
+              "x": 78,
+              "y": 999,
+              "w": 90,
+              "h": 16,
+              "t": "Book pages"
+            },
+            {
+              "x": 78,
+              "y": 1123,
+              "w": 90,
+              "h": 16,
+              "t": "Answer"
+            },
+            {
+              "x": 64,
+              "y": 439,
+              "w": 200,
+              "h": 10,
+              "t": "in Answer"
+            },
+            {
+              "x": 78,
+              "y": 601,
+              "w": 90,
+              "h": 16,
+              "t": "Slide · p. 7"
+            },
+            {
+              "x": 78,
+              "y": 655,
+              "w": 90,
+              "h": 16,
+              "t": "Slide · p. 8"
+            }
+          ]
+        },
+        "located": [
+          {
+            "owner": "fold-s-f94ea0ff-0",
+            "y": 139.22
+          },
+          {
+            "owner": "",
+            "y": 256.7
+          },
+          {
+            "owner": "fold-s-f94ea0ff-0",
+            "y": 186.54
+          },
+          {
+            "owner": "fold-s-f94ea0ff-0",
+            "y": 335.4
+          },
+          {
+            "owner": "",
+            "y": 222.04
+          },
+          {
+            "owner": "",
+            "y": 251.53
+          },
+          {
+            "owner": "fold-s-f94ea0ff-0",
+            "y": 60.89
+          },
+          {
+            "owner": "",
+            "y": 663.68
+          },
+          {
+            "owner": "",
+            "y": 631.59
+          },
+          {
+            "owner": "",
+            "y": 862.57
+          },
+          {
+            "owner": "fold-s-f94ea0ff-0",
+            "y": 285.96
+          },
+          {
+            "owner": "",
+            "y": 17.49
+          },
+          {
+            "owner": "",
+            "y": 816.06
+          },
+          {
+            "owner": "",
+            "y": 628.83
+          },
+          {
+            "owner": "",
+            "y": 234.23
+          },
+          {
+            "owner": "fold-s-f94ea0ff-0",
+            "y": 93.62
+          },
+          {
+            "owner": "",
+            "y": 785.57
+          },
+          {
+            "owner": "",
+            "y": 475.99
+          },
+          {
+            "owner": "",
+            "y": 947.04
+          },
+          {
+            "owner": "",
+            "y": 166.52
+          },
+          {
+            "owner": "",
+            "y": 190.15
+          },
+          {
+            "owner": "",
+            "y": 909.02
+          },
+          {
+            "owner": "",
+            "y": 10.07
+          },
+          {
+            "owner": "fold-s-f94ea0ff-0",
+            "y": 109.54
+          }
+        ],
+        "keptLocated": [
+          {
+            "owner": "fold-s-f94ea0ff-0",
+            "y": 139.22
+          },
+          {
+            "owner": "",
+            "y": 256.7
+          },
+          {
+            "owner": "fold-s-f94ea0ff-0",
+            "y": 186.54
+          },
+          {
+            "owner": "fold-s-f94ea0ff-0",
+            "y": 335.4
+          },
+          {
+            "owner": "",
+            "y": 222.04
+          },
+          {
+            "owner": "",
+            "y": 251.53
+          },
+          {
+            "owner": "fold-s-f94ea0ff-0",
+            "y": 60.89
+          },
+          {
+            "owner": "",
+            "y": 663.68
+          },
+          {
+            "owner": "",
+            "y": 631.59
+          },
+          {
+            "owner": "",
+            "y": 862.57
+          },
+          {
+            "owner": "fold-s-f94ea0ff-0",
+            "y": 285.96
+          },
+          {
+            "owner": "",
+            "y": 17.49
+          },
+          {
+            "owner": "",
+            "y": 816.06
+          },
+          {
+            "owner": "",
+            "y": 628.83
+          },
+          {
+            "owner": "",
+            "y": 234.23
+          },
+          {
+            "owner": "fold-s-f94ea0ff-0",
+            "y": 93.62
+          },
+          {
+            "owner": "",
+            "y": 785.57
+          },
+          {
+            "owner": "",
+            "y": 475.99
+          },
+          {
+            "owner": "",
+            "y": 947.04
+          },
+          {
+            "owner": "",
+            "y": 166.52
+          },
+          {
+            "owner": "",
+            "y": 190.15
+          },
+          {
+            "owner": "",
+            "y": 909.02
+          },
+          {
+            "owner": "",
+            "y": 10.07
+          },
+          {
+            "owner": "fold-s-f94ea0ff-0",
+            "y": 109.54
+          }
+        ],
+        "placed": [
+          974.22,
+          256.7,
+          1021.54,
+          1170.4,
+          222.04,
+          251.53,
+          895.89,
+          1459.68,
+          1427.59,
+          1658.57,
+          1120.96,
+          17.49,
+          1612.06,
+          1424.83,
+          234.23,
+          928.62,
+          1581.57,
+          1271.99,
+          1743.04,
+          166.52,
+          190.15,
+          1705.02,
+          10.07,
+          944.54
+        ],
+        "keptPlaced": [
+          974.22,
+          256.7,
+          1021.54,
+          1170.4,
+          222.04,
+          251.53,
+          895.89,
+          1459.68,
+          1427.59,
+          1658.57,
+          1120.96,
+          17.49,
+          1612.06,
+          1424.83,
+          234.23,
+          928.62,
+          1581.57,
+          1271.99,
+          1743.04,
+          166.52,
+          190.15,
+          1705.02,
+          10.07,
+          944.54
+        ],
+        "inside": [
+          449.5
+        ],
+        "toggled": [
+          {
+            "key": "afdf2e87-0",
+            "at": 144,
+            "open": true
+          },
+          {
+            "key": "cbf455d8-0",
+            "at": 388,
+            "open": true,
+            "keep": [
+              "i5"
+            ]
+          },
+          {
+            "key": "f94ea0ff-0",
+            "at": 437,
+            "open": false
+          },
+          {
+            "key": "aedf2cf4-0",
+            "at": 631,
+            "open": true
+          },
+          {
+            "key": "a5df1ec9-0",
+            "at": 685,
+            "open": true
+          },
+          {
+            "key": "89c5c1c0-0",
+            "at": 631,
+            "open": true,
+            "keep": [
+              "i20"
+            ],
+            "lead": 71
+          },
+          {
+            "key": "f94ea0ff-1",
+            "at": 755,
+            "open": true
+          }
+        ],
+        "hides": [
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false
+        ],
+        "next": [
+          0,
+          1,
+          null,
+          3,
+          4,
+          5,
+          6
+        ],
+        "titles": [
+          "Slide · p. 6",
+          "Hint",
+          "Answer",
+          "Slide · p. 7",
+          "Slide · p. 8",
+          "Book pages",
+          "Answer"
+        ],
+        "showing": [
+          [
+            400,
+            156.5,
+            1
+          ],
+          [
+            50,
+            400.5,
+            1
+          ],
+          [
+            398,
+            449.5,
+            1
+          ],
+          [
+            818,
+            643.5,
+            2
+          ],
+          [
+            498,
+            697.5,
+            2
+          ],
+          [
+            900,
+            643.5,
+            1
+          ],
+          [
+            60,
+            767.5,
             1
           ]
         ]

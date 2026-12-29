@@ -1,5 +1,5 @@
 import type { ArtifactGeometry, GeometryAction, GeometryText } from "./artifact-geometry";
-import { matchCuts, type Divider } from "./lesson-spacing";
+import { matchCuts, questionRules, type Divider } from "./lesson-spacing";
 import type { FoldData } from "./types";
 
 // A page with some of its drop-downs open, in the page itself. The page's own layout (its canonical
@@ -35,9 +35,11 @@ export function foldKeys(titles: string[]): string[] {
   });
 }
 
-/** The fold sheet's artifact is one more beside the page's own, under this revision (PageOpening.swift `FoldSheet`). */
+/** The fold sheet's artifact is one more beside the page's own, under this revision (PageOpening.swift `FoldSheet`).
+ *  2: a tall one with a book's pages came out blank at the top (29 Dec 2026, PageRenderer.swift), and an artifact is
+ *  never replaced under its name. */
 export async function sheetRevision(page: string): Promise<string> {
-  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`folds:1:${page}`)));
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`folds:2:${page}`)));
   return [...digest.slice(0, 16)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
@@ -77,6 +79,8 @@ export interface FoldLine {
   wide: boolean;
   /** Drawn from the sheet, which leaves the marker out. */
   bare: boolean;
+  /** A full-height row, not a line of small print (isRow, artifact-geometry.ts). */
+  row: boolean;
   /** What it opened, when open. */
   top: number;
   height: number;
@@ -184,9 +188,10 @@ export class PageOpening {
       }
     };
     show(this.top, 0);
-    this.dividers = cuts.map(({ key, blockKey, at }) => {
-      const data = byKey.get(key)?.data;
-      return { key, blockKey, at, y: r2(at + this.shift(this.top, at + 0.01, undefined, 0)), space: data?.space ?? 0, keep: data?.keep ?? [] };
+    const rules = questionRules(closed, cuts);
+    this.dividers = cuts.map(({ key, blockKey, at }, i) => {
+      const data = byKey.get(key)?.data, y = r2(at + this.shift(this.top, at + 0.01, undefined, 0)), by = rules[i];
+      return { key, blockKey, at, y, space: data?.space ?? 0, keep: data?.keep ?? [], ...(by === undefined ? {} : { rule: r2(y + by) }) };
     });
   }
 
@@ -360,7 +365,7 @@ export class PageOpening {
       const f = node.fold;
       out.push({
         n: node.n, key: f.key, title: titleOf(this.sheetFolds[node.n]), open: node.open, x: a.x, y: r2(y), w: a.w, h: a.h, end: w.end, mid: r2(y + w.mid - a.y),
-        mark: f.mark ?? 0, color: f.color ?? "#2f6fdf", gold: !!f.gold, wide: !!f.wide, bare: !!up || node.open,
+        mark: f.mark ?? 0, color: f.color ?? "#2f6fdf", gold: !!f.gold, wide: !!f.wide, bare: !!up || node.open, row: a.data?.row === true,
         top: node.open ? node.top : 0, height: node.open ? r2(node.total - node.lead) : 0, pages: node.open ? (f.pages ?? []) : [],
       });
       if (node.open) for (const c of node.children) add(c, node);
@@ -434,6 +439,6 @@ export function closedLines(closed: ArtifactGeometry): FoldLine[] {
   return folds.flatMap((a, n) => {
     if (!a.w || !a.h) return [];
     const w = words(a, closed.text);
-    return [{ n, key: keys[n], title: titleOf(a), open: false, x: a.x, y: a.y, w: a.w, h: a.h, end: w.end, mid: w.mid, mark: 0, color: "#2f6fdf", gold: false, wide: false, bare: false, top: 0, height: 0, pages: [] }];
+    return [{ n, key: keys[n], title: titleOf(a), open: false, x: a.x, y: a.y, w: a.w, h: a.h, end: w.end, mid: w.mid, mark: 0, color: "#2f6fdf", gold: false, wide: false, bare: false, row: a.data?.row === true, top: 0, height: 0, pages: [] }];
   });
 }
