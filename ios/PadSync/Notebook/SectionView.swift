@@ -10,11 +10,7 @@ final class EditorContext {
     let database: AppDatabase
     let sync: SyncEngine
     /// Canvases with the Pencil down; sync holds off while any is.
-    var inking = Set<ObjectIdentifier>() {
-        didSet { if inking.isEmpty != oldValue.isEmpty { onWriting?(!inking.isEmpty) } }
-    }
-    /// The Pencil went down on a page (true) or lifted from every page (false).
-    var onWriting: ((Bool) -> Void)?
+    var inking = Set<ObjectIdentifier>()
     /// A word to the person from a page (NotebookViewController.note).
     var onNote: (String) -> Void = { _ in }
     /// A photo (true) or voice note (false) from the iPhone landed on this section (P-46, H-024).

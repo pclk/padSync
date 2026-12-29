@@ -1,8 +1,7 @@
 import SwiftUI
 import UIKit
 
-/// Under the notebook's bar while the screen is inside a book's pages opened in the page, and only then:
-/// which book, its pages to jump between, and Close, which goes back to the line they're behind.
+/// While reading an expanded book excerpt, jump between its pages or close it to return to its line.
 final class BookBar: UIView {
     static let height: CGFloat = 48
 

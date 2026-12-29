@@ -10,15 +10,20 @@ final class ShellUITests: XCTestCase {
         return app
     }
 
-    /// Closes the editor as a user does: More in the tool circle's dial (iPad) or the reader bar
-    /// (iPhone), then its Library button.
+    private func toolCircle(_ app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Tools'")).firstMatch
+    }
+
+    private func openMore(_ app: XCUIApplication) {
+        let circle = toolCircle(app)
+        XCTAssertTrue(circle.waitForExistence(timeout: 10), "the tool circle")
+        circle.tap()
+        app.buttons["More"].firstMatch.tap()
+    }
+
+    /// The Library button is in More on iPad and the reader bar on iPhone.
     private func closeEditor(_ app: XCUIApplication) {
-        if isPad {
-            let circle = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Tools'")).firstMatch
-            XCTAssertTrue(circle.waitForExistence(timeout: 10), "the tool circle")
-            circle.tap()
-            app.buttons["More"].firstMatch.tap()
-        }
+        if isPad { openMore(app) }
         let back = app.buttons.matching(NSPredicate(format: "label == 'Library' OR label == 'Back to the library'")).allElementsBoundByIndex.first { $0.isHittable }
         XCTAssertNotNil(back, "the editor's Library button")
         back?.tap()
@@ -111,7 +116,7 @@ final class ShellUITests: XCTestCase {
         XCTAssertFalse(app.buttons["sources-download"].isEnabled)
         app.buttons["New notebook"].firstMatch.tap()
         // Sources closes and the notebook opens to write on.
-        XCTAssertTrue(app.buttons["notebook.contents"].waitForExistence(timeout: 15))
+        XCTAssertTrue(toolCircle(app).waitForExistence(timeout: 15))
         shot("notebook")
     }
 
@@ -124,7 +129,9 @@ final class ShellUITests: XCTestCase {
         let sketch = card(app, "Sketches")
         XCTAssertTrue(sketch.waitForExistence(timeout: 10))
         sketch.tap()
-        XCTAssertTrue(app.buttons["notebook.contents"].waitForExistence(timeout: 10))
+        XCTAssertTrue(toolCircle(app).waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["notebook.contents"].exists)
+        XCTAssertFalse(app.buttons["Show notebook controls"].exists)
         let route = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Notebook connection,'")).firstMatch
         XCTAssertFalse(route.exists)
         closeEditor(app)
@@ -143,9 +150,8 @@ final class ShellUITests: XCTestCase {
         let sketches = card(app, "Sketches")
         XCTAssertTrue(sketches.waitForExistence(timeout: 5))
         sketches.tap()
-        let contents = app.buttons["notebook.contents"]
-        XCTAssertTrue(contents.waitForExistence(timeout: 10))
-        contents.tap()
+        openMore(app)
+        app.buttons["Contents"].firstMatch.tap()
         let search = app.textFields["Page number or heading"]
         XCTAssertTrue(search.waitForExistence(timeout: 5))
         search.tap()
@@ -156,13 +162,12 @@ final class ShellUITests: XCTestCase {
         search.tap()
         search.typeText("1")
         app.buttons["Go to page 1"].tap()
+        XCTAssertTrue(search.waitForNonExistence(timeout: 5))
+        openMore(app)
+        app.buttons["Contents"].firstMatch.tap()
         XCTAssertTrue(app.buttons["Return to last position"].firstMatch.waitForExistence(timeout: 5))
         app.buttons["Return to last position"].firstMatch.tap()
-        app.buttons["Hide notebook controls"].tap()
-        let folded = app.buttons["Show notebook controls"]
-        XCTAssertTrue(folded.waitForExistence(timeout: 5))
-        folded.tap()
-        XCTAssertTrue(contents.isHittable)
+        XCTAssertTrue(search.waitForNonExistence(timeout: 5))
         closeEditor(app)
         XCTAssertTrue(list.waitForExistence(timeout: 5))
         XCTAssertTrue(list.isSelected)

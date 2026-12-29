@@ -306,8 +306,8 @@ final class HoldRingView: UIView {
 final class NoteView: PaddedLabel {
     private var hide: Task<Void, Never>?
     private var undo: (() -> Void)?
-    /// The page locator, which a note goes under rather than over.
-    weak var locator: UIView?
+    /// Keep Undo clear of the page buttons in an expanded book excerpt.
+    weak var bookBar: BookBar?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -350,7 +350,7 @@ final class NoteView: PaddedLabel {
         let s = sizeThatFits(CGSize(width: 600, height: 40))
         bounds.size = CGSize(width: s.width, height: 32)
         if let sv = superview { center = CGPoint(x: sv.bounds.midX, y: sv.safeAreaInsets.top + 28) }
-        if let locator, !locator.isHidden, locator.frame.intersects(frame) { center.y = locator.frame.maxY + 8 + bounds.height / 2 }
+        if let bookBar, !bookBar.isHidden, bookBar.frame.intersects(frame) { center.y = bookBar.frame.maxY + 8 + bounds.height / 2 }
         alpha = 1
         hide?.cancel()
         hide = Task { [weak self] in

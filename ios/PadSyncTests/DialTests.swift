@@ -84,6 +84,35 @@ struct DialTests {
         #expect(desk.overlay.dialView == nil)
     }
 
+    @Test func writingKeepsTheTopClearAndTheToolCircleSteady() throws {
+        let db = try AppDatabase.inMemory()
+        let context = EditorContext(notebookId: "n", database: db, sync: SyncEngine(db: db))
+        let editor = NotebookViewController(context: context)
+        defer { editor.stop() }
+        editor.view.frame = CGRect(origin: .zero, size: Self.landscape)
+        editor.view.layoutIfNeeded()
+        let overlay = try #require(editor.overlay)
+        #expect(!overlay.subviews.contains { $0 is ReaderBar })
+        #expect(overlay.isOnPage(CGPoint(x: overlay.bounds.midX, y: 32)))
+        #expect(editor.scrollView.contentInset.top == 0)
+        let canvas = UIView()
+        #expect(overlay.toolCircle.alpha == 1)
+        context.inking.insert(ObjectIdentifier(canvas))
+        #expect(overlay.toolCircle.alpha == 1)
+        context.inking.remove(ObjectIdentifier(canvas))
+        #expect(overlay.toolCircle.alpha == 1)
+    }
+
+    @Test func readOnlyNotebooksKeepTheirNavigationAboveThePage() throws {
+        let db = try AppDatabase.inMemory()
+        let reader = NotebookViewController(context: EditorContext(notebookId: "n", database: db, sync: SyncEngine(db: db), readOnly: true))
+        defer { reader.stop() }
+        reader.view.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
+        reader.view.layoutIfNeeded()
+        let bar = try #require(reader.view.subviews.first { $0 is ReaderBar })
+        #expect(!bar.isHidden && bar.frame.maxY <= reader.scrollView.frame.minY)
+    }
+
     @Test func aTapOpensTheToolsWithTheCurrentOnesColoursAndSizes() throws {
         let desk = Desk()
         desk.tap()
@@ -116,20 +145,18 @@ struct DialTests {
     @Test func moreHoldsOnlyWhatIsWantedWhileWriting() throws {
         let desk = Desk()
         let more = { try #require(desk.overlay.dialItems().last) }
-        #expect(try more().options.map(\.action) == [.library, .page, .newPage, .redo, .undo])
+        #expect(try more().options.map(\.action) == [.library, .contents, .page, .newPage, .redo, .undo])
         // Nothing to say while edits save.
         #expect(try more().header == nil)
         desk.trouble = "Offline"
         #expect(try more().header == "Offline")
-        // An exam's clock hides the locator, and with it the way to Contents.
-        let bar = ReaderBar(reader: false, close: {}, contents: {}, returnToPlace: {}, cards: {})
-        desk.overlay.locator = bar
-        #expect(try more().options.count == 5)
-        bar.isHidden = true
-        #expect(try more().options.map(\.action) == [.library, .contents, .page, .newPage, .redo, .undo])
+        desk.tap()
+        try desk.tapItem(.more)
+        try desk.tapItem(.contents)
+        #expect(desk.did == ["contents"] && desk.overlay.dialView == nil)
         // A new page is one stroke.
         try desk.drag(to: .more, wait: 0.2, option: .newPage)
-        #expect(desk.did == ["new page"] && desk.overlay.dialView == nil)
+        #expect(desk.did == ["contents", "new page"] && desk.overlay.dialView == nil)
     }
 
     @Test func pageOpensInMoresPlaceWithOnlyWhatApplies() throws {
@@ -155,7 +182,7 @@ struct DialTests {
         #expect(now.options.filter { !$0.enabled }.map(\.label) == ["Move up"])
         // More goes back.
         try desk.tapItem(.more)
-        #expect(desk.overlay.dialView?.state.options.count == 5)
+        #expect(desk.overlay.dialView?.state.options.count == 6)
         // Letting go of a drag on Page opens it to be tapped. The rest are done once.
         try desk.drag(to: .more, wait: 0.2, option: .page)
         try desk.tapItem(.pageAction(.delete))
@@ -163,17 +190,18 @@ struct DialTests {
         // The dial opens at More's own ring the next time, and a notebook's only page can't go anywhere.
         desk.page = PageStatus(title: "Page 1 of 1")
         desk.overlay.openDial(.more)
-        #expect(desk.overlay.dialView?.state.options.count == 5)
+        #expect(desk.overlay.dialView?.state.options.count == 6)
         try desk.tapItem(.page)
         #expect(desk.overlay.dialView?.state.options.map(\.label) == ["Paper", "Layers", "History"])
     }
 
-    @Test func aNoteOffersUndoClearOfTheLocator() throws {
+    @Test func aNoteOffersUndoClearOfTheBookBar() throws {
         let desk = Desk(), note = desk.overlay.note
-        let bar = ReaderBar(reader: false, close: {}, contents: {}, returnToPlace: {}, cards: {})
+        let bar = BookBar()
         desk.overlay.addSubview(bar)
-        bar.frame = CGRect(x: 517, y: 8, width: 342, height: 50)
-        desk.overlay.locator = bar
+        bar.frame = CGRect(x: 308, y: 10, width: 760, height: BookBar.height)
+        bar.isHidden = false
+        note.bookBar = bar
         note.show("Page deleted", seconds: 5) { desk.did.append("restored") }
         #expect(note.text == "Page deleted   Undo" && !note.frame.intersects(bar.frame))
         #expect(desk.overlay.hitTest(note.center, with: nil) === note)

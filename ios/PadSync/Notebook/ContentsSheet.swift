@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The Contents panel, from the page locator: where things are in this notebook (an
+/// The Contents panel opens from the iPad dial or iPhone reader bar. It shows the notebook's contents (an
 /// annotation pack's questions, a book's chapters), the notebooks used last, and the ways to the
 /// library and the cards. Choosing nothing leaves the page exactly where it was.
 struct ContentsSheet: View {
