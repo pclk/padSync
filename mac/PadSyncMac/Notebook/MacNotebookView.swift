@@ -450,12 +450,13 @@ struct MacNotebookView: View {
                     scrollTarget: scrollTarget,
                     following: model.followIPad && iPadHere && !model.editor.isEditing,
                     marker: contextMarker,
-                    onColumn: { column in
+                    onColumn: { [model] column in
                         model.column = column
                         model.editor.column = column
                         column.editor = model.editor
                         column.resizeSpace = { [weak model] in model?.resizeSpace($0, on: $1, delta: $2) }
                         column.toggleLine = { [weak model] in model?.toggle($0, on: $1) }
+                        column.loadReply = { [weak model] in await model?.sheet(for: $0) }
                     },
                     onVisibleSectionChanged: { secId in
                         if model.remoteFollowTarget == nil && scrollTarget == nil { model.activeSectionId = secId }

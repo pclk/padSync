@@ -46,6 +46,7 @@ targets:
       - path: ../ios/PadSync/Library/ClassicBook.swift
       - path: ../ios/PadSync/Library/CodePractice.swift
       - path: ../ios/PadSync/Render/PageRenderer.swift
+      - path: ../ios/PadSync/Render/QuestionPreview.swift
       - path: ../ios/PadSync/Settings/NotebookConnection.swift
       - path: ../docs/developer
         type: folder
