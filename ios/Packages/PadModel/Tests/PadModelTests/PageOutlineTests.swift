@@ -35,6 +35,27 @@ import Testing
         #expect(shut == outline("<details class=\"src\"><summary>Slide 3</summary></details><p>After</p>"))
     }
 
+    /// Its drop-downs in the page's order, and the shape of what one holds: what shows while that's on its way.
+    @Test func aDropDownHoldsAShape() {
+        let body = "<section><details class=\"src\"><summary>Slide 3</summary><p>\(long)</p><details><summary>More</summary><p>\(long)</p></details><p>Last</p></details><!-- <details><summary>no</summary> --><details open><summary>Out</summary><details><summary>In</summary>x</details></details><details class=\"src book-pages\"><summary>Pages</summary><figure><img width=\"300\" height=\"400\" src=\"a\"><figcaption>Page 1</figcaption></figure><figure><img width=\"300\" height=\"400\" src=\"b\"></figure><figure><img width=\"300\" height=\"400\" src=\"c\"></figure></details></section>"
+        let folds = PageOutline.folds(in: body)
+        #expect(folds.map(\.up) == [nil, 0, nil, nil, nil])
+        #expect(folds.map(\.open) == [false, false, true, false, false])
+        #expect(folds.map(\.wide) == [false, false, false, false, true])
+        // From the start of its line and no wider, with the one inside it closed.
+        let held = PageOutline(folds[0], of: body, css: css, width: 600)
+        #expect(held.pieces.allSatisfy { $0.x >= 0 && $0.x + $0.w <= 600.01 && $0.y >= 0 && $0.y + $0.h <= held.height })
+        #expect(held.pieces.filter { $0.kind == .panel }.count == 1 && held.pieces.last?.kind == .text)
+        #expect(held.pieces.count > PageOutline(folds[1], of: body, css: css, width: 600).pieces.count)
+        // A book's pages: two across the whole page, then the third.
+        let wide = PageOutline(folds[4], of: body, css: css, width: 600)
+        #expect(wide.pieces.map(\.kind) == [.picture, .picture, .picture])
+        #expect(wide.pieces.map(\.x) == [38, 698, 38] && wide.pieces[2].y > wide.pieces[0].y + wide.pieces[0].h)
+        for body in ["", "<details>", "<details><summary>", "</details></summary>", "<summary>a</summary>", "<details><summary>a</summary>"] {
+            for fold in PageOutline.folds(in: body) { #expect(PageOutline(fold, of: body, width: 600).height > 0) }
+        }
+    }
+
     @Test func aPictureHasItsOwnSize() {
         var png: [UInt8] = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13] + Array("IHDR".utf8)
         png += [0, 0, 4, 0, 0, 0, 2, 0] + [UInt8](repeating: 0, count: 40)

@@ -500,7 +500,7 @@ export async function pickFromBook(o: {
   }
   const picks = featuredPicks(out.picks, o.previous);
   if (picks.length < out.picks.length)
-    o.progress?.(o.label + ": featured " + picks.length + " of " + out.picks.length + " textbook selections across sections. All matched pages remain available.");
+    o.progress?.(o.label + ": featured " + picks.length + " of " + out.picks.length + " textbook selections across sections.");
   return { ...out, picks };
 }
 

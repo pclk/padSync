@@ -529,7 +529,8 @@
   byId("title").textContent = lesson.title;
   byId("meta").textContent = "Week " + lesson.week + " · Code practice";
   byId("language").textContent = names[language];
-  byId("reading").append(el("p", lesson.reason));
+  // The original brief may promise more than the reviewed questions require.
+  byId("reading").append(el("p", qlist.map((step) => step.title).join(" · ")));
   for (const source of lesson.sources) {
     byId("reading").append(
       el("b", source.file + (source.page ? " · p. " + source.page : "")),
@@ -781,7 +782,10 @@
       const choices = el("div", null, "pick");
       // Rotate presentation only. Saved choices always use the original indices.
       const seed = Array.from(lesson.id).reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 0);
-      const shift = (seed + state.at) % q.choices.length;
+      const target = lesson.predictionSlots?.[state.at];
+      const shift = Number.isInteger(target)
+        ? (q.answer - target + q.choices.length) % q.choices.length
+        : (seed + state.at) % q.choices.length;
       q.choices.forEach((_, slot) => {
         const i = (slot + shift) % q.choices.length;
         const s = q.choices[i];

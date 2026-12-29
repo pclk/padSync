@@ -39,7 +39,7 @@ through **one route**, `AppModel.route`: `padsync://notebook/<id>?section=…&of
 | `PadSync/Jobs/` | The signed-in job list, new course requests, progress, recovery and cancellation. |
 | `PadSync/Capture/` | The iPhone's camera and voice capture to a notebook page. |
 | `PadSync/Chat/` | Prompts' outbox and client, the reply viewer, citations. |
-| `PadSync/Render/` | Printed pages: `PrintedContent` (which layout a page draws), `ArtifactView` (an artifact as tiles), `PageMaker` (lays out an HTML page no device has laid out yet) on `PageRenderer` (the part it shares with the Mac's `ArtifactMaker`), `NativePageLayout` (this device's own layout of any other page with no artifact yet), `PageSkeleton` (what an HTML page shows until then), `PageActionsView` (its tap regions); and `RichText`, the flow renderer: Markdown with maths for card faces, replies and solutions. |
+| `PadSync/Render/` | Printed pages: `PrintedContent` (which layout a page draws), `ArtifactView` (an artifact as tiles), `PageMaker` (lays out an HTML page no device has laid out yet) on `PageRenderer` (the part it shares with the Mac's `ArtifactMaker`), `NativePageLayout` (this device's own layout of any other page with no artifact yet), `PageSkeleton` (what an HTML page, or a drop-down just opened, shows until then), `PageActionsView` (its tap regions); and `RichText`, the flow renderer: Markdown with maths for card faces, replies and solutions. |
 | `PadSync/Settings/` | Account, sync, appearance, writing, gestures, lasso, prompts, cards, reminders. |
 | `PadSync/Store/` | Recovery from legacy WebKit storage. |
 | `PadSync/Sync/` | `HTTPTransport`: PadData's requests with the app's session, and the engine and socket built on it. |
@@ -224,9 +224,13 @@ and actions work on it as on any artifact.
   rows are read and saved, and every editor works in shown places.
 - **A note that runs past a line** stays in one piece beside it. The row's `keep` lists the strokes, and
   `lead` leaves room above a book's pages.
-- **A line without its sheet** still opens. The iPad makes the sheet itself, a moment after you stop at the
-  page or when you tap the line. A browser tab can't make one, so it lays the lines out from the page's own HTML.
-  Offline course downloads include the sheets that exist.
+- **A line without its sheet** still opens as you tap it. `FoldGuess` stands in for the sheet: the closed page with
+  room under the line, about as tall as `PageOutline` works out from what the line holds in the HTML. A
+  `PageSkeleton` shows those shapes in the room, with light passing over them. The `fold` row is saved at the tap,
+  and ink written meanwhile stays by its line when the sheet comes. If the sheet can't be had, the line closes again.
+- **Who makes the sheet.** The iPad makes it itself, a moment after you stop at the page or when you tap the line. A
+  browser tab can't make one, so it lays the lines out from the page's own HTML. Offline course downloads include
+  the sheets that exist.
 - **Pages written on before rows** had small lines, which left everything lower on the page higher up. Such a page
   has `compactRows: true` in its section's data (`RowMove.markWritten`, once, as the iPad app starts) and is
   drawn the old way under its old revision. When the iPad opens its notebook it lays the page out both

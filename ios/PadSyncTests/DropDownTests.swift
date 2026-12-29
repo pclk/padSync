@@ -53,6 +53,37 @@ struct DropDownTests {
         #expect(v.lines.first { $0.n == n }?.open == open)
     }
 
+    /// What it holds can't be had: the line opens at the tap, then closes again as it was, and can be tapped again.
+    @Test func aLineClosesAgainWhenItsContentsCannotBeHad() async throws {
+        let id = "drop-\(UUID().uuidString.prefix(6))"
+        // Laid out elsewhere, with no HTML here to lay out again.
+        let section = Entity(id: id, kind: .section, notebookId: "n", parentId: "", data: .object(["order": .double(1), "title": .string(id), "html": .object(["width": .double(0.55)])]), hlc: "", deleted: false, dirty: false)
+        let rev = LayoutRevision.revision(section.data, index: 0)
+        try LayoutArtifacts.store(rev, pdf: pdf(900), geometry: pages().closed)
+        defer { LayoutArtifacts.removeAll(rev) }
+        let db = try AppDatabase.inMemory()
+        _ = try db.save([section])
+        let vc = NotebookViewController(context: EditorContext(notebookId: "n", database: db, sync: SyncEngine(db: db)))
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 1376, height: 1032))
+        window.rootViewController = vc
+        window.isHidden = false
+        window.makeKeyAndVisible()
+        vc.view.layoutIfNeeded()
+        defer { vc.stop(); window.isHidden = true }
+        for _ in 0..<150 where vc.views[id]?.strokesLoaded != true { try await Task.sleep(for: .milliseconds(20)) }
+        let v = try #require(vc.views[id]), height = v.height
+        let row = FoldRow.id(section: id, key: PageOpening.keys(["Slide", "Answer"])[0])
+        let kept = { try db.writer.read { try Entity.fetchOne($0, key: row) }?.data["open"]?.bool }
+        for _ in 0..<2 {
+            #expect(v.toggle(0))
+            #expect(try kept() == true)
+            for _ in 0..<250 where v.opening != nil || !v.isSettled { try await Task.sleep(for: .milliseconds(20)) }
+            #expect(v.lines.map(\.open) == [false, false])
+            #expect(v.lineSkeletons.isEmpty && v.isSettled && v.height == height)
+            #expect(try kept() != true)
+        }
+    }
+
     @Test func aLineOpensInThePageAndInkStaysWithItsWords() async throws {
         let id = "drop-\(UUID().uuidString.prefix(6))"
         let section = Entity(id: id, kind: .section, notebookId: "n", parentId: "", data: .object(["order": .double(1), "title": .string(id), "html": .object(["body": .string("<p>\(id)</p>"), "width": .double(0.55)])]), hlc: "", deleted: false, dirty: false)

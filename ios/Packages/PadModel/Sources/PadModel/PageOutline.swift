@@ -29,6 +29,50 @@ public struct PageOutline: Sendable, Equatable {
         height = scan.finish()
         pieces = scan.pieces
     }
+
+    // MARK: What a drop-down holds
+
+    /// One of a page's drop-downs, in the page's order (`pageFolds`, src/lib/fold-sheet.ts).
+    public struct Fold: Sendable, Equatable {
+        /// The one it's inside, by its place among them.
+        public var up: Int?
+        /// It starts open: part of the page, with no line to tap.
+        public var open: Bool
+        /// A book's pages, laid out two across over the whole page.
+        public var wide: Bool
+        /// Where what it holds is in the page's HTML, in bytes.
+        var holds: Range<Int>
+    }
+
+    public static func folds(in body: String) -> [Fold] {
+        guard body.utf8.count > 0 else { return [] }
+        var body = body
+        return body.withUTF8 { Scan.folds($0) }
+    }
+
+    /// The shape of what `fold` holds, from the top of the room it opens and the start of its line, `width` wide.
+    /// A book's pages are placed from the page's edge.
+    public init(_ fold: Fold, of body: String, css: String = "", width: Double, rows: Bool = true) {
+        let across = 640.0, room = fold.wide ? across : width
+        var scan = Scan(css: css, holds: room, rows: rows)
+        var body = body
+        body.withUTF8 { b in scan.read(UnsafeBufferPointer(rebasing: b[fold.holds.clamped(to: 0..<b.count)])) }
+        column = room
+        let end = scan.finishHeld()
+        guard fold.wide else { (height, pieces) = (end, scan.pieces); return }
+        // globals.css, `[data-wide]`.
+        let pictures = scan.pieces.filter { $0.kind == .picture }
+        var y = 10.0, placed: [Piece] = []
+        for i in stride(from: 0, to: pictures.count, by: 2) {
+            let pair = pictures[i..<min(i + 2, pictures.count)]
+            for (k, p) in pair.enumerated() {
+                let h = p.h * across / p.w
+                placed.append(Piece(kind: .picture, x: 38 + Double(k) * (across + 20), y: y, w: across, h: h))
+            }
+            y += pair.map { $0.h * across / $0.w }.max()! + 18
+        }
+        (height, pieces) = (placed.isEmpty ? end : y - 18 + 22, placed)
+    }
 }
 
 /// One pass over the page's bytes. Tags in, boxes out: enough of HTML for what a page is made of.
@@ -66,6 +110,16 @@ private struct Scan {
     /// The words gathered since the last thing placed, in characters, line by line.
     private var words = [0.0]
     private var space = true
+    /// What a drop-down holds, not a page: captions there don't show.
+    private var held = false
+
+    init(css: String, holds width: Double, rows: Bool) {
+        self.init(css: css, column: width, rows: rows)
+        held = true
+        stack[0].left = 0
+        stack[0].right = width
+        y = 2
+    }
 
     init(css: String, column: Double, rows: Bool) {
         self.rows = rows
@@ -190,6 +244,7 @@ private struct Scan {
         let named = Set(classes.split(separator: " "))
         var box = Open(tag: tag, hidden: parent.hidden || (parent.tag == "details" && tag != "summary"),
                        left: parent.left, right: parent.right, style: parent.style, tallest: parent.tallest)
+        if held, tag == "figcaption" { box.hidden = true }
         var above = 0.0, pad: (x: Double, y: Double)?
         func has(_ names: Substring...) -> Bool { !named.isDisjoint(with: names) }
         let small = Style(size: base * 0.8, line: 1.25)
@@ -299,6 +354,47 @@ private struct Scan {
     mutating func finish() -> Double {
         while stack.count > 1 { close(stack[stack.count - 1].tag) }
         return (y + 24).rounded(.up)
+    }
+
+    mutating func finishHeld() -> Double {
+        while stack.count > 1 { close(stack[stack.count - 1].tag) }
+        return (y + gap + 16).rounded(.up)
+    }
+
+    /// The page's drop-downs, each counted at its line.
+    static func folds(_ b: UnsafeBufferPointer<UInt8>) -> [PageOutline.Fold] {
+        var out: [PageOutline.Fold] = []
+        /// Those being read: their place in `out`, once their line is.
+        var inside: [(n: Int?, open: Bool, wide: Bool)] = []
+        var i = 0
+        while let at = next(UInt8(ascii: "<"), in: b, from: i) {
+            guard at + 1 < b.count else { break }
+            if b[at + 1] == UInt8(ascii: "!") { i = b[at...].starts(with: Array("<!--".utf8)) ? find("-->", in: b, from: at + 4) : at + 2; continue }
+            let closing = b[at + 1] == UInt8(ascii: "/")
+            var j = at + (closing ? 2 : 1)
+            let nameStart = j
+            while j < b.count, isName(b[j]) { j += 1 }
+            guard j > nameStart else { i = at + 1; continue }
+            let tag = String(decoding: b[nameStart..<j], as: UTF8.self).lowercased()
+            let (attrs, end) = attributes(b, from: j)
+            i = end
+            switch (tag, closing) {
+            case ("details", false):
+                let named = attrs["class"].map { String(decoding: b[$0], as: UTF8.self).split(separator: " ") } ?? []
+                inside.append((nil, attrs["open"] != nil, named.contains("book-pages")))
+            case ("summary", false):
+                guard let own = inside.last, own.n == nil else { continue }
+                inside[inside.count - 1].n = out.count
+                out.append(.init(up: inside.dropLast().last { $0.n != nil && !$0.open }?.n, open: own.open, wide: own.wide, holds: end..<b.count))
+            case ("summary", true):
+                if let n = inside.last?.n, out[n].holds.upperBound == b.count { out[n].holds = end..<b.count }
+            case ("details", true):
+                if let n = inside.popLast()?.n { out[n].holds = min(out[n].holds.lowerBound, at)..<at }
+            case ("script", false), ("style", false): i = find("</\(tag)", in: b, from: i)
+            default: break
+            }
+        }
+        return out
     }
 
     // MARK: Bytes
