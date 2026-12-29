@@ -11,12 +11,13 @@ import UIKit
 @MainActor
 @Suite(.serialized)
 struct InkConvergenceTests {
-    private func host(_ database: AppDatabase? = nil) throws -> (AppDatabase, NotebookViewController, UIWindow) {
+    private func host(_ database: AppDatabase? = nil, pages: Int = 1, template: String = "lines") throws -> (AppDatabase, NotebookViewController, UIWindow) {
         let db = try database ?? AppDatabase.inMemory()
-        let section = Entity(id: "s0", kind: .section, notebookId: "n", parentId: "",
-                             data: .object(["order": .double(0), "template": .string("lines"), "minHeight": .double(1032)]),
-                             hlc: "", deleted: false, dirty: false)
-        _ = try db.save([section])
+        _ = try db.save((0..<pages).map { i in
+            Entity(id: "s\(i)", kind: .section, notebookId: "n", parentId: "",
+                   data: .object(["order": .double(Double(i)), "template": .string(template), "minHeight": .double(1032)]),
+                   hlc: "", deleted: false, dirty: false)
+        })
         let context = EditorContext(notebookId: "n", database: db, sync: SyncEngine(db: db))
         let vc = NotebookViewController(context: context)
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 1376, height: 1032))
@@ -55,6 +56,67 @@ struct InkConvergenceTests {
         page.canvas.drawing = PKDrawing(strokes: page.canvas.drawing.strokes + [stroke])
         page.canvasViewDidEndUsingTool(page.canvas)
         page.canvasViewDrawingDidChange(page.canvas)
+    }
+
+    @Test func writingNearTheEdgeAddsSixLinesAtLiftAndKeepsTheStrokeStill() async throws {
+        let (_, vc, window) = try host(pages: 3)
+        defer { vc.stop(); window.isHidden = true }
+        let page = try await sectionView(vc)
+        let base = page.height
+        // Most of the screen shows the next page. Hold the one being written on.
+        vc.jump(toSection: "s0", offset: base - 140)
+        write(line(y: base - 90), on: page)
+        page.finishWriting()
+        #expect(page.height == base)
+
+        let point = CGPoint(x: 200, y: base - 12)
+        let before = page.convert(point, to: window)
+        // The change and even the save can arrive before lift.
+        page.canvasViewDidBeginUsingTool(page.canvas)
+        page.canvas.drawing = PKDrawing(strokes: page.canvas.drawing.strokes + [line(y: point.y, created: 1001)])
+        page.canvasViewDrawingDidChange(page.canvas)
+        page.finishWriting()
+        #expect(page.height == base)
+        page.canvasViewDidEndUsingTool(page.canvas)
+        #expect(page.height == base + 216)
+        #expect(page.convert(point, to: window) == before)
+        write(line(y: base + 16, created: 1002), on: page)
+        #expect(page.height == base + 216)
+        // This time the drawing change follows the lift.
+        write(line(y: base + 216 - 60, created: 1003), on: page)
+        #expect(page.height == base + 432)
+        #expect(page.convert(point, to: window) == before)
+    }
+
+    @Test func writingRoomSurvivesScrollingAndCompactsOnReopen() async throws {
+        let (db, vc, window) = try host(pages: 8, template: "dots")
+        defer { vc.stop(); window.isHidden = true }
+        let page = try await sectionView(vc)
+        let base = page.height
+        write(line(y: base - 42), on: page)
+        #expect(page.height == base + 6 * 28)
+        let last = line(y: page.height - 40, created: 1001)
+        write(last, on: page)
+        #expect(page.height == base + 12 * 28)
+        vc.jump(toSection: "s7")
+        #expect(vc.views["s0"] == nil)
+        vc.jump(toSection: "s0")
+        let back = try await sectionView(vc)
+        #expect(back !== page)
+        #expect(back.height == base + 12 * 28)
+
+        let context = EditorContext(notebookId: "n", database: db, sync: SyncEngine(db: db))
+        let reopened = SectionView(section: back.section, index: 0, context: context)
+        defer { reopened.teardown() }
+        await reopened.reloadStrokes()
+        let compact = CGFloat(ceil(StrokeCodec.bottom(StrokeCodec.data(for: last, device: db.device)) + 28))
+        #expect(reopened.canvas.drawing.strokes.count == 2)
+        #expect(reopened.height == compact)
+        write(line(y: 120, created: 1002), on: reopened)
+        reopened.finishWriting()
+        #expect(reopened.height == compact)
+        write(line(y: compact - 22, created: 1003), on: reopened)
+        #expect(reopened.height == compact + 6 * 28)
     }
 
     // A word must be drawable even when the previous letter is waiting for the store.

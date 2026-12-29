@@ -11,6 +11,9 @@ final class EditorContext {
     let sync: SyncEngine
     /// Canvases with the Pencil down; sync holds off while any is.
     var inking = Set<ObjectIdentifier>()
+    /// Extra paper survives scrolling a section off screen, and goes away on reopening the notebook.
+    /// Heights are in closed-page coordinates so opening a hint doesn't leave a gap when it closes.
+    var writingHeights: [String: CGFloat] = [:]
     /// A word to the person from a page (NotebookViewController.note).
     var onNote: (String) -> Void = { _ in }
     /// A photo (true) or voice note (false) from the iPhone landed on this section (P-46, H-024).
@@ -135,6 +138,7 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
     private lazy var inkWrites = InkWrites()
     private var writingKeys = Set<StrokeCodec.Key>()
     private var penGesture = false
+    private var layoutAfterLift = false
     /// Last drawing accounted for, including inserts still on the writer.
     private var trackedStrokes: [PKStroke] = []
     /// The stroke being drawn, sent live to other devices (LiveInk).
@@ -1158,7 +1162,26 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
         return b
     }
 
+    /// Check only new Pencil strokes so reopening or editing old ink never adds another six lines.
+    /// Use the displayed stroke so a busy SQLite writer doesn't delay the extra paper.
+    @discardableResult
+    private func reserveWritingRoom(for stroke: PKStroke) -> Bool {
+        let line = paper.writingLineHeight, bottom = stroke.renderBounds.maxY
+        guard bottom.isFinite, bottom >= height - 2 * line else { return false }
+        let step = 6 * line
+        // A long stroke can continue across the old edge before the Pencil lifts.
+        let steps = max(1, ceil((bottom + line - height) / step))
+        let closedHeight = height + steps * step - (opening?.grown ?? 0)
+        context.writingHeights[section.id] = max(context.writingHeights[section.id] ?? 0, closedHeight)
+        return true
+    }
+
     private func relayout() {
+        // PencilKit can deliver the drawing change on either side of the lift.
+        guard !context.inking.contains(ObjectIdentifier(canvas)) else {
+            layoutAfterLift = true
+            return
+        }
         var inkBottom = 0.0
         for e in entities.values {
             let b = cachedBottom(e)
@@ -1173,11 +1196,12 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
         }
         let textBottom = textboxes.map { ($0.data["y"]?.double ?? 0) + 120 }.max() ?? 0
         let imageBottom = images.map { Self.frame(ofImage: $0).maxY + 200 }.max() ?? 0
-        // Sections grow as you write near the bottom, so there's always room below the ink (SectionView.tsx).
         let printed = blocksView.image != nil || artifact != nil
         let content = !printed ? Self.baseHeight(section, index: index) : max(CGFloat(section.data["minHeight"]?.double ?? 0), contentHeight + 80)
-        let next = ceil(max(content, inkBottom + 360, textBottom + 200, imageBottom))
         let pdfHeight = CGFloat(section.data["pdf"]?["height"]?.double ?? 0)
+        let writingHeight = context.writingHeights[section.id].map { $0 + (opening?.grown ?? 0) } ?? 0
+        let inkHeight = inkBottom + (context.readOnly ? 360 : paper.writingLineHeight)
+        let next = ceil(max(360, content, pdfHeight, inkHeight, writingHeight, textBottom + 200, imageBottom))
         paper.frame = CGRect(x: 0, y: 0, width: Self.pageWidth, height: next)
         // A PDF read as a book is narrower, with the notes margin beside it (pdfWidth in pdf-meta.ts).
         let pdfWidth = CGFloat(section.data["pdf"]?["width"]?.double ?? Self.pageWidth)
@@ -1581,6 +1605,10 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
 
     func canvasViewDidEndUsingTool(_ canvasView: PKCanvasView) {
         context.inking.remove(ObjectIdentifier(canvasView))
+        if layoutAfterLift {
+            layoutAfterLift = false
+            relayout()
+        }
         // Provisional erases are settled before a held-back reload, which would otherwise take a
         // stroke PencilKit kept off the canvas to match the store.
         if !provisionalErased.isEmpty { scheduleEraseReconcile() }
@@ -1627,6 +1655,7 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
                          opening: opening, save: context.save) { [weak self] in
             self?.finishWriting(wait: false)
         }
+        if reserveWritingRoom(for: stroke) { relayout() }
         return true
     }
 
@@ -1634,7 +1663,7 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
     /// Normal writing only takes completed inserts and never waits on SQLite.
     func finishWriting(wait: Bool = true) {
         guard !writingKeys.isEmpty else { return }
-        var added = false, grow = false
+        var added = false
         for write in inkWrites.take(wait: wait) {
             let key = StrokeCodec.key(write.stroke)
             writingKeys.remove(key)
@@ -1649,12 +1678,11 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
             known[row.id] = row.hlc
             seenStrokes[row.id] = row.hlc
             added = true
-            if cachedBottom(row) + 360 > height { grow = true }
             if write.preview == liveWatcher.ink?.previewID { liveWatcher.ink?.saved(row.id) }
         }
         if added {
             context.sync.requestSync()
-            if grow { relayout() } else { adoptIfAnnotated() }
+            adoptIfAnnotated()
         }
         if pendingRemote, writingKeys.isEmpty, !wait, !unsavedInk, context.inking.isEmpty {
             Task { [weak self] in
@@ -1717,6 +1745,8 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
                 if var ids = unusedPending[key], !ids.isEmpty {
                     id = ids.removeFirst()
                     unusedPending[key] = ids
+                } else if penGesture {
+                    reserveWritingRoom(for: stroke)
                 }
                 nextPending[key, default: []].append(id)
                 let e = Entity(id: id, kind: .stroke, notebookId: context.notebookId, parentId: section.id,
@@ -2430,6 +2460,7 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
 /// A page's paper (src/lib/paper.ts, Paper.swift): its colour, the pattern as a tiled fill, and any
 /// whole-page rules (a margin, a Cornell summary line).
 final class PaperView: UIView {
+    private(set) var writingLineHeight: CGFloat = 36
     var template = "plain" {
         didSet { if template != oldValue { updatePattern() } }
     }
@@ -2475,8 +2506,15 @@ final class PaperView: UIView {
 
     private func updatePattern() {
         pattern.backgroundColor = Paper.patternColor(template, weight: weight) ?? .clear
+        let spec = Paper.pattern(template)
+        // A graph tile spans five rows. Use standard ruling for blank paper and grouped guides.
+        writingLineHeight = switch template {
+        case "graph": 20
+        case "music", "handwriting": 36
+        default: spec.tile?.size.height ?? 36
+        }
         decorViews.forEach { $0.removeFromSuperview() }
-        decorViews = Paper.pattern(template).decor.map { decor in
+        decorViews = spec.decor.map { decor in
             let v = UIView()
             switch decor {
             case let .vline(_, _, role), let .hlineBottom(_, _, role): v.backgroundColor = Paper.lineColor(role, weight: weight)

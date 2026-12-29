@@ -78,6 +78,12 @@ saves don't reload the drawing. Edits that need the stroke ids, closing the
 notebook and going into the background finish pending writes first. For a
 change to existing ink, `saveInk()` compares the full drawing with the saved rows.
 
+On iPad, writing in the last two lines adds six lines of paper below the section
+when the Pencil lifts. The writing stays in place. On dotted paper, a line is
+one row of dots. `EditorContext` remembers that extra room as you scroll. When
+you reopen the notebook, the page fits its content again, keeping at least
+one line below your handwriting and respecting the original page size.
+
 **Opening a page.** PencilKit draws a canvas's ink as 512-point tiles in the background, and it can
 lose one when several canvases draw at once or one changes while it's still drawing. The page then
 showed a blank square where there was handwriting; the ink itself was safe in the store. So a page's
