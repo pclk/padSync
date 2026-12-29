@@ -261,6 +261,13 @@ difference between hiding an attempt and deleting its strokes.
 
 ## Courses on the iPad
 
+Courses open **By week** in both Grid and List. The latest week comes first.
+Each heading shows the topic above its Overview, Lesson and personal notes.
+The iPad and Mac share `LibraryWeek` in PadModel. A published notebook keeps
+its assigned week after a rename. For your own notes, a title such as “Week 2
+practice” puts the notebook in Week 2. **Other notebooks** comes last.
+The course sort menu remembers your choice separately from folders and search.
+
 Open a course in **Library** and tap **Sources**. Search by file or folder,
 or show only **PDFs** or what's **Downloaded**. Quick Look opens the whole document.
 Opening a document also saves it here. **Requires Mac** marks files that

@@ -377,8 +377,7 @@ struct MacLibraryView: View {
 
     /// Under its week's heading an Overview or Lesson needs only that name. Your own titles stay as you wrote them.
     private func nameInWeek(_ nb: LibraryNotebook) -> String {
-        guard model.snapshot.weeks[nb.id] != nil, let page = model.snapshot.weekPages[nb.id], page.topic(in: nb.title) != nil else { return nb.title }
-        return page.kind.label
+        model.snapshot.weekPages[nb.id]?.titleInWeek(nb.title) ?? nb.title
     }
 
     private func sectionTitle(order: [String]) -> some View {
