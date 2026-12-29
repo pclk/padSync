@@ -1,6 +1,6 @@
 // Puts the course's textbooks on a week's pages (docs/developer/10-courses-and-pipeline.md, "The textbook"): which
 // of the course's files are books, which of their sections the week is about, and pictures of the
-// parts the model picked (bridge/textbook.ts) and of every page of those sections, each under the
+// parts the model picked (bridge/textbook.ts) and their full pages, each under the
 // concept it teaches. Nobody files a book under a week or types a page range.
 // Erasable TypeScript only (see lib.ts).
 
@@ -60,6 +60,24 @@ const MOST_BOOKS = 2;
 const MOST_PAGES = 120;
 /** Pages behind one drop-down: more would be too big for one section to sync (src/lib/html-page.ts). */
 const FOLD_PAGES = 12;
+
+/** Keep short readings intact. On long readings retain every page used by
+ * a selection (including a failed crop) and the beginning of each section.
+ * An unmatched chapter or a failed picker still needs its full-page fallback. */
+export function readingPages(pages: number[], sections: BookSection[], picks: BookPick[], fullBooks?: boolean) {
+  if (fullBooks || pages.length <= FOLD_PAGES || !picks.length) return pages;
+  const keep = new Set(picks.flatMap(p => p.from.map(line => line.page)));
+  // Two sections can start and end on the same page. A selection in the
+  // first one does not supply any reading for the second.
+  const selected = new Set(picks.map(p => p.section));
+  for (const {id, from, to} of sections) {
+    if (!selected.has(id)) {
+      for (const p of range(from, to)) keep.add(p);
+    }
+    keep.add(from);
+  }
+  return pages.filter(p => keep.has(p));
+}
 /** Lines of the book in sight are a JPEG, for the iPad's PDF of the page (bridge/pictures.ts). */
 const LINES_OPEN = { kind: "jpg", width: 1100, quality: 62 } as const;
 const PAGE_FOLDED = { ...FOLDED_PICTURE, quality: 45 } as const;
@@ -174,6 +192,7 @@ export class CourseBooks {
     agent: AgentTask;
     /** Only what an earlier run picked. */
     cacheOnly?: boolean;
+    fullBooks?: boolean;
     /** A revised or rewritten lesson keeps the parts chosen for it before ("keep") or gets them chosen afresh ("again"). */
     parts?: "keep" | "again";
     kept?: KeptWriting;
@@ -227,7 +246,7 @@ export class CourseBooks {
       }
       // Every picture in one go: opening a 280 MB scan is most of the time a clip takes.
       const open: string[] = [];
-      const folded: string[] = pageNumbers.map(String);
+      const folded = readingPages(pageNumbers, matches.map(m => m.section), picks, o.fullBooks).map(String);
       const specs = (boxes: Box[], hidden: boolean) => boxes.map((b) => {
         const spec = specOf(b);
         (hidden ? folded : open).push(spec);

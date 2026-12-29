@@ -61,6 +61,23 @@ it("distinguishes matrix operations from dotted arithmetic and reads literal row
   expect(await attempt("matlab", "A=reshape(1:4,2,2)'; y=A*eye(size(A))", [1])).toEqual({results:[{value:[[1,2],[3,4]]}]});
 });
 
+it("uses stepped ranges and the proper end for linear, row and column indices", async () => {
+  expect(await attempt("matlab","y=(1:3:x)'",8)).toEqual({results:[{value:[[1],[4],[7]]}]});
+  expect(await attempt("matlab","y=x(2:end)",[4,5,6])).toEqual({results:[{value:[5,6]}]});
+  const a = [[1,2,3],[4,5,6]];
+  expect(await attempt("matlab","y=x(end, end:-1:1)",a)).toEqual({results:[{value:[6,5,4]}]});
+  expect(await attempt("matlab","y=x(3:end-1)",a)).toEqual({results:[{value:[2,5,3]}]});
+  expect(await attempt("matlab","y=x([1,end],end)",a)).toEqual({results:[{value:[[3],[6]]}]});
+  for (const code of ["y=1:0:6","y=1:2:300","y=1:end"]) expect(await attempt("matlab",code,a)).toHaveProperty("error");
+});
+
+it("compares function and operator results and reduces logical values by column", async () => {
+  expect(await attempt("matlab","a=abs(x); y=[plus(a,3) a+3]",-5)).toEqual({results:[{value:[8,8]}]});
+  expect(await attempt("matlab","y=isequal(x,x')",[1,2])).toEqual({results:[{value:false}]});
+  expect(await attempt("matlab","y=isequal(plus(x,2),x+2)",[1,2])).toEqual({results:[{value:true}]});
+  expect(await attempt("matlab","y=[any(x>0);all(x>0)]",[[1,0],[2,3]])).toEqual({results:[{value:[[true,true],[true,false]]}]});
+});
+
 it("checks the whole augmented matrix and rejects singular solves", async () => {
   expect(await attempt("matlab", "A=[1 2; 2 4]; y=rref([A x]);", [[4],[3]], [[4],[8]])).toEqual({
     results:[{value:[[1,2,0],[0,0,1]]},{value:[[1,2,4],[0,0,0]]}],
