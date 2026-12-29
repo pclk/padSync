@@ -91,6 +91,11 @@ canvas joins it only once its ink is on it, and pages with ink take turns, the o
 (`TileTurns` in `InkTiles.swift`). `SectionView` also looks for lost tiles whenever it has changed a
 canvas, such as after a zoom or ink from the Mac, and has them drawn again.
 
+**Pictures of ink.** `PKDrawing.image(from:scale:)` draws into one GPU texture. Past what that
+takes, an iPad returns a solid black picture with no error, and the simulator stops the app. A long
+lesson at 2× (2,752 × 11,386 pixels) once reached the AI as a black page that way. Use `draw` or
+`picture` in `InkPicture.swift` instead, which ask for the ink in pieces. `PagePictureTests` covers it.
+
 Ink from other devices flows the other way: `SyncEngine` stores the incoming rows, and
 `InkMerge.plan` works out how to apply them to the open canvas.
 

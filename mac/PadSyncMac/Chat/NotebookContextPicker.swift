@@ -281,7 +281,7 @@ private struct AttachmentPreview: View {
     }
 }
 
-private struct ContextPDF: NSViewRepresentable {
+struct ContextPDF: NSViewRepresentable {
     let data: Data
     func makeNSView(context: Context) -> PDFView {
         let view = PDFView()

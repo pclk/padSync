@@ -21,6 +21,7 @@ import { HINTS_FENCE, splitHintLadder } from "@/lib/hints";
 import { planById, splitMoves } from "@/lib/solution-plan";
 import { splitFigures } from "@/lib/figures";
 import { FigureCard } from "./FigureCard";
+import { SentPictures } from "./SentPictures";
 import { dialoguePartsOf } from "@/lib/dialogue";
 import { Icon, type IconName } from "../Icons";
 
@@ -324,6 +325,7 @@ function MessageView({
               <Icon name="tablet" /> From your iPad
             </p>
           )}
+          {last && t.status !== "uploading" && <SentPictures key={t.jobId} turn={t} />}
           {(t.attachments.length > 0 || t.context) && (
             <div className="flex max-w-[85%] flex-wrap justify-end gap-1">
               {t.context && t.context.scope !== "none" && (

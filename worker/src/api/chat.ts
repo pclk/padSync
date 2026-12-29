@@ -7,7 +7,7 @@ import {
   ACTIVE, ACTIVE_SQL, AGENTS, MAX_OUTPUT, keepChatInputs, bridgeSeenAt, chatHint, cpLeft, cpLength, cpSlice, holdsClaim, insertJob, iso, jobFilesSchema, jobOptionsSchema, parse,
   subtasksOf, subtasksOfThread, traceSchema, uploadSchema, wakeBridge, type JobFile, type JobOptions, type JobRow,
 } from "./jobs";
-import { error, json, type Area, type RoomContext } from "./types";
+import { error, fromBase64, json, type Area, type RoomContext } from "./types";
 
 // Chat threads (docs/developer/09-chat-and-voice.md). Each turn is one `jobs`
 // row with kind "chat", numbered from the thread's next_turn. Every change to a thread or its turns
@@ -48,6 +48,9 @@ export const newTurnSchema = z.object({
   clientRequestId,
 });
 type Context = z.infer<typeof contextSchema>;
+
+/** What a sent file can be looked at as. Never markup: it is served from the app's own origin. */
+const SHOWN_MIME = /^(image\/(png|jpeg|webp|gif)|application\/pdf)$/;
 
 /** A turn as the room stores it, once the Worker has checked its files. */
 export interface TurnInput {
@@ -496,6 +499,28 @@ export const chat: Area = {
       }, a.turn, room.now(), uploads.length ? parts : undefined);
       return created ? { turn: created } : null;
     },
+    /**
+     * One file a turn was sent with, so the student can see what the AI saw. Kept as long as the
+     * turn's replay copy is (pruneReplay: the thread's latest turn); null once it's let go.
+     */
+    sentFile(room: RoomContext, a: { jobId: string; path: string }): { mime: string; base64: string } | null {
+      const r = room.sql.exec<Pick<JobRow, "chat_files" | "uploads">>(
+        `select chat_files, uploads from jobs where id = ? and kind = 'chat'
+           and exists (select 1 from chat_threads t where t.id = jobs.thread_id and t.deleted_at is null)`,
+        a.jobId,
+      ).toArray()[0];
+      if (!r) return null;
+      const inline = parse<JobFile[]>(r.chat_files, []).find((f) => f.path === a.path);
+      if (inline) return inline.base64 === undefined ? null : { mime: inline.mime, base64: inline.base64 };
+      const spec = parse<UploadSpec[]>(r.uploads, []).find((u) => u.path === a.path);
+      if (!spec) return null;
+      const parts = room.sql.exec<ReplayPart>(
+        `select distinct path, part, data from (select * from chat_input_parts union all select * from job_inputs)
+         where job_id = ? and path = ? order by part`,
+        a.jobId, a.path,
+      ).toArray();
+      return replayGap([spec], parts, [], []) ? null : { mime: spec.mime, base64: parts.map((p) => p.data).join("") };
+    },
     fork(room: RoomContext, a: { id: string; upto: number; title?: string }) {
       return forkThread(room, a.id, a.upto, a.title);
     },
@@ -601,6 +626,17 @@ export const chat: Area = {
         }
         const turn = await ctx.room("chat", "createTurn", { id: ctx.params.id, input, receivedAt });
         return turn ? json({ turn, serverTime: Date.now() }, 201) : error(404, "Thread not found");
+      },
+    },
+    {
+      // A picture or PDF the turn was sent with (the page as the AI got it).
+      method: "GET", path: "/api/chat/turns/:jobId/file", auth: "session",
+      async handler(ctx) {
+        const file = await ctx.room<{ mime: string; base64: string } | null>("chat", "sentFile", { jobId: ctx.params.jobId, path: ctx.url.searchParams.get("path") ?? "" });
+        if (!file || !SHOWN_MIME.test(file.mime)) return error(404, "This picture is no longer kept.");
+        return new Response(fromBase64(file.base64), {
+          headers: { "Content-Type": file.mime, "Cache-Control": "private, max-age=31536000, immutable", "X-Content-Type-Options": "nosniff" },
+        });
       },
     },
     {

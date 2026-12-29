@@ -55,7 +55,9 @@ to “Thought for N s” when the answer starts.
 
 On the Mac, check the context preview and attachments before sending. Set the model, account
 and effort for the next question. After sending, the message details show the context that was
-actually sent. Open a citation to jump to its notebook page, inspect a highlighted PDF region
+actually sent. The pictures sent with the latest question also show under it, as the AI got them,
+whichever device asked. Click one to read it at full width.
+Open a citation to jump to its notebook page, inspect a highlighted PDF region
 or open a recording at the cited time. Close the source to return to the conversation. The activity line expands to show helper progress, timing and cost when available.
 
 When you start typing a notebook question on the Mac, it compares the enabled Claude models
@@ -92,6 +94,9 @@ In the web client, look for these controls.
   reply when the box is empty. Drafts are saved per thread on the device. Attach images and PDFs by
   pasting, dropping or the + button. Toggles for web search and running code; the model picker; the
   context chip.
+- **Sent pictures** show under the latest question (`SentPictures.tsx`, and `PicturePreview.swift` on
+  the Mac), from `GET /api/chat/turns/:jobId/file`. The room keeps a question's files until the next
+  one is asked, so older questions list only the names.
 - **Status lines** say why nothing is happening: "Waiting for your Mac…", "Queued after
   the previous reply", signed out, offline.
 - **Cost**: each turn can show what it would have cost through the provider's paid API

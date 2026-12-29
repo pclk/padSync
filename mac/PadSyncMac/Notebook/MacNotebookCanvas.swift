@@ -621,8 +621,10 @@ final class NotebookColumnView: NSView, NSMenuItemValidation {
         let canInsert = pasteTarget() != nil
         PadContext.show(in: self, at: point) {
             if let selected = editor.selection {
-                if selected.image != nil { Button("Crop Image") { editor.beginCrop() } }
-                else { Button("Edit Text…") { editor.editText() } }
+                if selected.image != nil {
+                    Button("View Image") { editor.previewPicture() }
+                    Button("Crop Image") { editor.beginCrop() }
+                } else { Button("Edit Text…") { editor.editText() } }
                 Button("Cut") { editor.copy(cut: true) }
                 Button("Copy") { editor.copy() }
                 Button("Duplicate") { editor.duplicate() }
@@ -642,6 +644,7 @@ final class NotebookColumnView: NSView, NSMenuItemValidation {
         let step: CGFloat = event.modifierFlags.contains(.shift) ? 10 : 1
         switch event.keyCode {
         case 53: editor.escape()
+        case 49 where editor.selection?.image != nil: editor.previewPicture()
         case 51, 117: editor.deleteSelection()
         case 36, 76:
             if editor.crop != nil { editor.applyCrop() }

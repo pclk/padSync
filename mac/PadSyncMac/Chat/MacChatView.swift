@@ -314,6 +314,7 @@ struct MacChatView: View {
                             .buttonStyle(.pad(.ghost, small: true)).font(Pad.xs).disabled(model.isStreaming)
                     }
                 }
+                if isLast && status != "uploading" { SentPictures(model: model, turn: turn).id(turn["jobId"]?.string) }
                 TurnReceipt(turn: turn)
             }
 

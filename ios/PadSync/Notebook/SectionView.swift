@@ -72,7 +72,28 @@ final class QuietCanvasView: PKCanvasView {
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        for case let menu as UIEditMenuInteraction in interactions { removeInteraction(menu) }
+        if window != nil { suppressEditMenu(in: self) }
+    }
+
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        guard let hit = super.hitTest(point, with: event) else { return nil }
+        // Catch interactions PencilKit installs after mounting, before the touch reaches them.
+        if event == nil || event?.type == .touches { suppressEditMenu(in: self) }
+        return hit
+    }
+
+    /// PencilKit puts the menu and its selection gestures on separate inner views, neither
+    /// necessarily the one hit. Page controls and the notebook's lasso live outside the canvas.
+    private func suppressEditMenu(in view: UIView) {
+        for case let menu as UIEditMenuInteraction in view.interactions { view.removeInteraction(menu) }
+        for child in view.subviews {
+            for gesture in child.gestureRecognizers ?? [] where gesture.isEnabled {
+                if gesture is UITapGestureRecognizer || gesture is UILongPressGestureRecognizer {
+                    gesture.isEnabled = false
+                }
+            }
+            suppressEditMenu(in: child)
+        }
     }
 }
 
@@ -1773,7 +1794,7 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
             let strokes = underStrokes.filter { InkLayers.role(InkLayers.layer(of: $0.data), in: context.layers) == role }
                 .compactMap { StrokeCodec.stroke(id: $0.id, data: $0.data) }
             view.isHidden = strokes.isEmpty
-            view.image = strokes.isEmpty ? nil : PKDrawing(strokes: strokes).image(from: CGRect(origin: .zero, size: size), scale: scale)
+            view.image = strokes.isEmpty ? nil : PKDrawing(strokes: strokes).picture(from: CGRect(origin: .zero, size: size), scale: scale)
             view.frame = CGRect(origin: .zero, size: size)
         }
         faintInk.alpha = context.layers.overlayOpacity
@@ -2356,13 +2377,12 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
             skeleton?.isHidden = false
             selectionView.isHidden = hidden
         }
-        let ink = canvas.drawing.image(from: shown, scale: scale)
         return UIGraphicsImageRenderer(size: shown.size, format: format).image { ctx in
             ctx.cgContext.translateBy(x: -shown.minX, y: -shown.minY)
             UIColor.white.setFill()
             ctx.fill(shown)
             layer.render(in: ctx.cgContext)
-            ink.draw(in: shown)
+            canvas.drawing.draw(shown, scale: scale)
         }
     }
 

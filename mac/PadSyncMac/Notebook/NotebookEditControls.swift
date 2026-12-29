@@ -20,6 +20,8 @@ struct NotebookEditControls: View {
             } else if let item = editor.selection {
                 bar {
                     if item.image != nil {
+                        Button { editor.previewPicture() } label: { Label("View", systemImage: "eye") }
+                            .help("View larger (Space)")
                         Button { editor.beginCrop() } label: { Label("Crop", systemImage: "crop") }
                             .help("Crop image (Return)")
                     } else {
@@ -40,6 +42,9 @@ struct NotebookEditControls: View {
             editor.column?.window?.makeFirstResponder(editor.column)
         }) { draft in
             NotebookTextSheet(editor: editor, draft: draft)
+        }
+        .padSheet(item: $editor.preview, onDismiss: { editor.column?.window?.makeFirstResponder(editor.column) }) {
+            PictureSheet(picture: $0)
         }
         .padDialog("Notebook edit", isPresented: Binding(
             get: { editor.error != nil && editor.draft == nil },
