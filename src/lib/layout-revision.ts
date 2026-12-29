@@ -10,7 +10,8 @@ import { PAGE_WIDTH, type SectionData } from "./types";
 // own version is deliberately left out: an artifact made by an older renderer stays the one drawn,
 // so an update never reflows annotated pages behind the user's back. The one change that names its pages
 // anew is `rows`: matrices with stacked fractions, whose lines ran into each other before Dec 2026. No page
-// that had one had been written on.
+// that had one had been written on. The other is `folds`: drop-downs whose lines are full-height rows, since
+// 29 Dec 2026. Pages that had been written on carry `compactRows` and keep their layout until their ink is moved.
 //
 // Ported in ios/Packages/PadModel/Sources/PadModel/LayoutRevision.swift (goldens: tests/golden/layout.golden.ts).
 
@@ -50,6 +51,7 @@ export function layoutInputs(data: Partial<SectionData>, index: number): Json {
     html: pick("html"),
     book: !!data.chapter,
     ...(hasMatrixFraction(data.html?.body) || hasMatrixFraction(data.blocks) ? { rows: 2 } : {}),
+    ...(!data.compactRows && data.html?.body?.includes("<summary") ? { folds: 2 } : {}),
   };
 }
 

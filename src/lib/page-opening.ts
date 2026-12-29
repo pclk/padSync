@@ -77,6 +77,8 @@ export interface FoldLine {
   wide: boolean;
   /** Drawn from the sheet, which leaves the marker out. */
   bare: boolean;
+  /** A full-height row, not a line of small print (isRow, artifact-geometry.ts). */
+  row: boolean;
   /** What it opened, when open. */
   top: number;
   height: number;
@@ -360,7 +362,7 @@ export class PageOpening {
       const f = node.fold;
       out.push({
         n: node.n, key: f.key, title: titleOf(this.sheetFolds[node.n]), open: node.open, x: a.x, y: r2(y), w: a.w, h: a.h, end: w.end, mid: r2(y + w.mid - a.y),
-        mark: f.mark ?? 0, color: f.color ?? "#2f6fdf", gold: !!f.gold, wide: !!f.wide, bare: !!up || node.open,
+        mark: f.mark ?? 0, color: f.color ?? "#2f6fdf", gold: !!f.gold, wide: !!f.wide, bare: !!up || node.open, row: a.data?.row === true,
         top: node.open ? node.top : 0, height: node.open ? r2(node.total - node.lead) : 0, pages: node.open ? (f.pages ?? []) : [],
       });
       if (node.open) for (const c of node.children) add(c, node);
@@ -434,6 +436,6 @@ export function closedLines(closed: ArtifactGeometry): FoldLine[] {
   return folds.flatMap((a, n) => {
     if (!a.w || !a.h) return [];
     const w = words(a, closed.text);
-    return [{ n, key: keys[n], title: titleOf(a), open: false, x: a.x, y: a.y, w: a.w, h: a.h, end: w.end, mid: w.mid, mark: 0, color: "#2f6fdf", gold: false, wide: false, bare: false, top: 0, height: 0, pages: [] }];
+    return [{ n, key: keys[n], title: titleOf(a), open: false, x: a.x, y: a.y, w: a.w, h: a.h, end: w.end, mid: w.mid, mark: 0, color: "#2f6fdf", gold: false, wide: false, bare: false, row: a.data?.row === true, top: 0, height: 0, pages: [] }];
   });
 }

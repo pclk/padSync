@@ -241,7 +241,7 @@ export const SectionView = memo(function SectionView(p: Props) {
               const summary = (e.target as Element).closest<HTMLElement>("summary");
               if (summary) { e.preventDefault(); page.toggle(page.lineOf(summary)); }
             }}>
-            <HtmlColumn html={section.data.html} questions={questions} settled={settled} />
+            <HtmlColumn html={section.data.html} compact={section.data.compactRows} questions={questions} settled={settled} />
           </div>
         </>
       ) : (

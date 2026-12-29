@@ -79,7 +79,7 @@ enum PrintedContent {
         guard let html = section.data["html"], let body = html["body"]?.string else { return nil }
         let rev = revision(section, index: index)
         if let hit = outlines[rev] { return hit }
-        let made = PageOutline(body: body, css: html["css"]?.string ?? "", column: FoldSheet.column(of: section.data))
+        let made = PageOutline(body: body, css: html["css"]?.string ?? "", column: FoldSheet.column(of: section.data), rows: section.data["compactRows"]?.bool != true)
         if outlines.count >= 200 { outlines.removeAll() }
         outlines[rev] = made
         return made

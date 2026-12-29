@@ -33,7 +33,7 @@ export function PrintSection({ section, index, minHeight, texts, images }: { sec
         <>
           <HtmlBackdrop html={section.data.html} />
           <div className="section-content relative">
-            <HtmlColumn html={section.data.html} />
+            <HtmlColumn html={section.data.html} compact={section.data.compactRows} />
           </div>
         </>
       ) : (

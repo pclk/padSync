@@ -65,7 +65,14 @@ public enum LayoutRevision {
             "book": .bool(truthy(data["chapter"])),
         ]
         if MatrixRows.hasFraction(data["html"]?["body"]) || MatrixRows.hasFraction(data["blocks"]) { inputs["rows"] = .int(2) }
+        if data["compactRows"]?.bool != true, hasDropDowns(data) { inputs["folds"] = .int(2) }
         return .object(inputs)
+    }
+
+    /// Whether a page of HTML has a drop-down. Bytes: a lesson's pictures are in its text, megabytes of them.
+    public static func hasDropDowns(_ data: JSONValue) -> Bool {
+        guard var body = data["html"]?["body"]?.string else { return false }
+        return body.withUTF8 { b in b.baseAddress.map { memmem($0, b.count, "<summary", 8) != nil } ?? false }
     }
 
     /// SHA-256 of the canonical inputs, hex, first 32 characters.

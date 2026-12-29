@@ -53,7 +53,7 @@ or `1` in place of `true`/`false`. Only the client stores `dirty`.
 | --- | --- | --- | --- |
 | `notebook` | `NotebookData`: title, description, folder, source, `reading`, `layers`, `paper`, generated page `doc` id | — | Notebook or book. Regeneration matches the page id to update it in place. |
 | `folder` | `FolderData`: name, parent folder, optional `archivedAt`, optional `CourseData` (concept tree, weeks, assessments, statistics) | — | A course code turns a library folder into a course. |
-| `section` | `SectionData`: `order`, `title`, `blocks`, `template`, `minHeight`, and optional `solution`, `pdf`, `html`, `margin`, `sources`, `marks`, `timeLimitMinutes`, … | — | One page. `order` sorts a notebook's pages. |
+| `section` | `SectionData`: `order`, `title`, `blocks`, `template`, `minHeight`, and optional `solution`, `pdf`, `html`, `margin`, `sources`, `marks`, `timeLimitMinutes`, `compactRows`, … | — | One page. `order` sorts a notebook's pages. `compactRows` keeps the small drop-down lines a page was written on with, until the iPad moves its ink. |
 | `fold` | `FoldData`: `key` (which drop-down or block), `open`, `at`, and optional `keep`, `lead` and `space` | section | A drop-down or extra writing space before a lesson block. `space` records the extra height in page units. Ink, text and pictures on what it holds have this row as their parent, with `y` from the top of it. |
 | `stroke` | `StrokeData`: tool, colour, size, the points, start time, input type, device, pen settings, layer, and for iPad strokes the PencilKit original | section or `fold` | One line of handwriting. |
 | `textbox` | `TextBoxData`: position, width, text, font size, colour, optional voice note | section or `fold` | Typed notes on a page. |

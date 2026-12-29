@@ -39,6 +39,9 @@ export function folded(el: Element): boolean {
   return false;
 }
 
+/** Whether a drop-down's line is laid out as a full-height row (globals.css), which draws like a button: no dots after it. */
+export const isRow = (summary: Element) => !summary.closest("[data-compact]") && !!summary.parentElement?.matches("details:not([open]):not(.your-questions), details[data-fold]:not(.your-questions)");
+
 export const NOWHERE = { x: 0, y: 0, w: 0, h: 0 };
 
 /** Each text node's lines: the node's words grouped by the line box each one landed on. */
@@ -120,7 +123,7 @@ export function measureGeometry(opts: {
     // A fold's hidden part isn't in the PDF (it's drawn closed): its text travels with the action.
     const details = el.tagName === "SUMMARY" ? el.parentElement : null;
     const hidden = details ? [...details.childNodes].filter((n) => n !== el).map((n) => n.textContent ?? "").join(" ").replace(/\s+/g, " ").trim().slice(0, 4000) : undefined;
-    actions.push({ kind, ...(folded(el) ? NOWHERE : rel(el.getBoundingClientRect(), origin)), data: { ...dataOf(el), text: (el.textContent ?? "").trim().slice(0, 300), block: blockOf(el), ...(hidden ? { body: hidden } : {}) } });
+    actions.push({ kind, ...(folded(el) ? NOWHERE : rel(el.getBoundingClientRect(), origin)), data: { ...dataOf(el), text: (el.textContent ?? "").trim().slice(0, 300), block: blockOf(el), ...(hidden ? { body: hidden } : {}), ...(details && isRow(el) ? { row: true } : {}) } });
   }
   // A Reference page's problems (FT-036): each device finds its sheet page by the wording and puts
   // "Work on it on its sheet" in the problem's corner (src/lib/reference-practice.ts).

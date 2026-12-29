@@ -28,7 +28,10 @@ import Testing
 
     @Test func aClosedDropDownIsItsLine() {
         let shut = outline("<details class=\"src\"><summary>Slide 3</summary><p>\(long)</p><details><summary>More</summary>\(long)</details><img src=\"x\"></details><p>After</p>")
-        #expect(shut.pieces.count == 2)
+        #expect(shut.pieces.map(\.kind) == [.panel, .text, .text])
+        #expect(abs(shut.pieces[0].h - 44) < 0.1)
+        // A page from before rows keeps its small lines.
+        #expect(PageOutline(body: "<details><summary>Slide 3</summary></details>", css: css, column: 688, rows: false).pieces.map(\.kind) == [.text])
         #expect(shut == outline("<details class=\"src\"><summary>Slide 3</summary></details><p>After</p>"))
     }
 

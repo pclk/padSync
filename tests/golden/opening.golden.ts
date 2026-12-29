@@ -16,7 +16,7 @@ it("writes opening goldens", async () => {
   cases.push({ name: "revision", input: { page: "0123456789abcdef0123456789abcdef" }, output: await sheetRevision("0123456789abcdef0123456789abcdef") });
   cases.push({ name: "closed-lines", input: { closed: page.closed }, output: closedLines(page.closed) });
   const row = (n: number, open: boolean, more: Partial<FoldRow["data"]> = {}): FoldRow => ({ id: foldRowId("s", page.keys[n]), data: { key: page.keys[n], open, ...more } });
-  const states: [string, FoldRow[]][] = [
+  const states: [string, FoldRow[], (typeof page)?][] = [
     ["none", []],
     ["slide", [row(0, true)]],
     ["answer-in-two", [row(2, true), row(4, true)]],
@@ -24,17 +24,19 @@ it("writes opening goldens", async () => {
     ["kept-note", [row(0, true, { keep: ["k"] }), row(5, true, { keep: ["k"], lead: 61.25 })]],
     ["stray", [row(1, true), { id: "fold-s-gone-0", data: { key: "gone-0", open: false, at: 333.33 } }]],
     ["all", page.keys.map((_, n) => row(n, true))],
+    ["rows", [row(2, true)], pages(LESSON, 200, 44)],
   ];
-  for (const [name, rows] of states) {
-    const o = new PageOpening(page.closed, page.sheet, rows);
-    const ys = Array.from({ length: 24 }, () => Math.round(random() * (page.closed.snapshotHeight + o.grown) * 100) / 100);
+  for (const [name, rows, laid = page] of states) {
+    const { closed, sheet } = laid;
+    const o = new PageOpening(closed, sheet, rows);
+    const ys = Array.from({ length: 24 }, () => Math.round(random() * (closed.snapshotHeight + o.grown) * 100) / 100);
     const ink: InkBox[] = Array.from({ length: 30 }, (_, i) => {
-      const x = Math.round(random() * 1200), y = Math.round(random() * (page.closed.snapshotHeight + o.grown)), h = Math.round(random() * 60);
+      const x = Math.round(random() * 1200), y = Math.round(random() * (closed.snapshotHeight + o.grown)), h = Math.round(random() * 60);
       return { id: `i${i}`, x0: x, y0: y, x1: x + 80, y1: y + h, start: y };
     });
     cases.push({
       name,
-      input: { closed: page.closed, sheet: page.sheet, rows, ys, ink, written: rows.map((r) => r.id) },
+      input: { closed, sheet, rows, ys, ink, written: rows.map((r) => r.id) },
       output: {
         grown: o.grown, isOpen: o.isOpen, slices: o.slices(), lines: o.lines(), geometry: o.geometry(),
         located: ys.map((y) => o.locate(y)), keptLocated: ys.map((y) => o.locate(y, "k")),

@@ -196,8 +196,9 @@ layout and stored stroke points stay unchanged.
 
 Tap a drop-down's line and what it holds opens under it in the page: a slide or an answer at the
 column's width, with the pad beside it free, and a book's pages two across over the whole page.
-Tap the line again to close it. A closed line runs on in dots to the column's edge, so it shows that
-something is behind it. If you have written on what it holds, the dots go on into the pad in ink with a
+Tap the line again to close it. Each line is a full-height row (44 units, `src/globals.css`) with an arrow
+at its end, and takes a tap over at least 44 points on screen however far out you zoom
+(`SectionView.action(at:)`). If you have written on what it holds, dots go into the pad from it in ink with a
 pencil at the end. Inside a book's pages, a bar at the top names them, jumps between them and closes them.
 
 An artifact shows its page with every line closed and never changes. So a page with drop-downs has a
@@ -217,6 +218,15 @@ and actions work on it as on any artifact.
 - **A line without its sheet** still opens. The iPad makes the sheet itself, a moment after you stop at the
   page or when you tap the line. A browser tab can't make one, so it lays the lines out from the page's own HTML.
   Offline course downloads include the sheets that exist.
+- **Pages written on before rows** had small lines, which left everything lower on the page higher up. Such a page
+  has `compactRows: true` in its section's data (`RowMove.markWritten`, once, as the iPad app starts) and is
+  drawn the old way under its old revision. When the iPad opens its notebook it lays the page out both
+  ways, waits until nothing is under your hand, and moves the ink with the words beside it in one
+  transaction, a line of handwriting at a time (`RowMove`, `NotebookViewController.growRows`). Then the flag is
+  `false`. If the two layouts don't match, the page keeps its small lines. The mark is stamped just after the
+  page it's put on, so an edit made elsewhere that hasn't arrived still wins, and is marked as it's
+  stored (`RowMove.remark`). Undo steps from before the
+  move are dropped, and strokes restored from older page history return to their old height.
 - **Page history** includes what's written on what a line opened, and names the line. The preview
   shows that line open, and restoring the writing opens it in the page.
 

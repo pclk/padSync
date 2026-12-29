@@ -120,4 +120,53 @@ struct DropDownTests {
         let shown = Dictionary(uniqueKeysWithValues: zip(v.strokeIds(v.canvas.drawing).map { $0 ?? "" }, v.canvas.drawing.strokes.map { $0.renderBounds.midY.rounded() }))
         #expect(shown == [above: 100, on: 330, below: 800, under: 1300])
     }
+
+    /// Written on while its drop-downs were small lines: opened, the page gets full-height rows and its ink
+    /// goes where its words went, in the store and on the canvas, and new ink is kept by the new layout.
+    @Test func aPageWrittenOnGetsFullHeightRowsWithItsInk() async throws {
+        let id = "rows-\(UUID().uuidString.prefix(6))"
+        let section = Entity(id: id, kind: .section, notebookId: "n", parentId: "", data: .object(["order": .double(1), "html": .object(["body": .string("<details><summary>Slide \(id)</summary></details>"), "width": .double(0.55)]), "compactRows": .bool(true)]), hlc: "", deleted: false, dirty: false)
+        let rev = LayoutRevision.revision(section.data, index: 0), next = LayoutRevision.revision(RowMove.grown(section).data, index: 0)
+        #expect(rev != next)
+        let (closed, sheet) = pages()
+        // The same page with 44-point rows: 14 more above the second, 28 more under it.
+        func taller(_ g: ArtifactGeometry) -> ArtifactGeometry {
+            var g = g
+            g.contentHeight += 28; g.snapshotHeight += 28
+            g.actions = g.actions.enumerated().map { i, a in
+                var a = a, data = a.data.object ?? [:]
+                a.y += Double(i) * 14; a.h = 44
+                data["row"] = .bool(true)
+                if let f = SheetFold(data["fold"]) { data["fold"] = SheetFold(key: f.key, y: a.y + 44, h: f.h).json }
+                a.data = .object(data)
+                return a
+            }
+            return g
+        }
+        try LayoutArtifacts.store(rev, pdf: pdf(900), geometry: closed)
+        try LayoutArtifacts.store(FoldSheet.revision(of: rev), pdf: pdf(1600), geometry: sheet)
+        try LayoutArtifacts.store(next, pdf: pdf(928), geometry: taller(closed))
+        try LayoutArtifacts.store(FoldSheet.revision(of: next), pdf: pdf(1628), geometry: taller(sheet))
+        defer { for r in [rev, next].flatMap({ [$0, FoldSheet.revision(of: $0)] }) { LayoutArtifacts.removeAll(r) } }
+        let db = try AppDatabase.inMemory()
+        let ink = { (id: String, y: CGFloat) in Entity(id: id, kind: .stroke, notebookId: "n", parentId: section.id, data: StrokeCodec.data(for: self.line(x: 800, y: y, created: y), device: "pad"), hlc: "", deleted: false, dirty: false) }
+        _ = try db.save([section, ink("above", 100), ink("between", 400), ink("below", 700)])
+        let vc = NotebookViewController(context: EditorContext(notebookId: "n", database: db, sync: SyncEngine(db: db)))
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 1376, height: 1032))
+        window.rootViewController = vc
+        window.isHidden = false
+        window.makeKeyAndVisible()
+        vc.view.layoutIfNeeded()
+        defer { vc.stop(); window.isHidden = true }
+        for _ in 0..<250 where vc.views[id]?.section.data["compactRows"]?.bool != false || vc.views[id]?.isSettled != true { try await Task.sleep(for: .milliseconds(20)) }
+        let v = try #require(vc.views[id])
+        #expect(v.artifact?.revision == next && v.lines.map(\.h) == [44, 44])
+        #expect(Dictionary(uniqueKeysWithValues: zip(v.strokeIds(v.canvas.drawing).map { $0 ?? "" }, v.canvas.drawing.strokes.map { $0.renderBounds.midY.rounded() })) == ["above": 100, "between": 414, "below": 728])
+        let row = { (id: String) in try db.writer.read { try Entity.fetchOne($0, key: id) } }
+        #expect(abs((y(try row("below")) ?? 0) - 728) < 0.02)
+        let new = try #require(draw(line(x: 800, y: 800, created: 9000), on: v))
+        #expect(abs((y(try row(new)) ?? 0) - 800) < 0.02)
+        // The row takes a tap anywhere on it, and just past it when the page is zoomed out.
+        #expect(v.action(at: CGPoint(x: 300, y: 240))?.kind == "fold" && v.action(at: CGPoint(x: 300, y: 400)) == nil)
+    }
 }

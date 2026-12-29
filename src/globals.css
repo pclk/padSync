@@ -337,6 +337,26 @@ pre,
 .html-page:has(details[open] > [data-wide], [data-wide][data-fold-moved]) { contain: style; overflow: visible; isolation: isolate; }
 :where(.html-page) :where(code) { font-size: 0.9em; background: var(--prose-code-bg); border-radius: 4px; padding: 0.05em 0.3em; }
 :where(.html-page) :where(summary) { cursor: pointer; }
+/* A drop-down's line is a row a finger can hit, whatever the page's own style says of it, in the line's own
+   colour (isRow, src/lib/artifact-geometry.ts). One that starts open is part of the page. A page written on
+   while its lines were small keeps them (data-compact) until the iPad has moved its ink (RowMove.swift). */
+.html-page:not([data-compact]) :where(details:not([open]), details[data-fold]):not(.your-questions) > summary {
+  display: flex; align-items: center; gap: 12px; box-sizing: border-box; min-height: 44px; margin: 0; padding: 10px 14px;
+  font: 500 15px/1.35 ui-sans-serif, system-ui, sans-serif; list-style: none; border-radius: 10px;
+  background: color-mix(in srgb, currentColor 8%, #fff);
+}
+.html-page:not([data-compact]) :where(details:not([open]), details[data-fold]):not(.your-questions) > summary::-webkit-details-marker { display: none; }
+.html-page:not([data-compact]) :where(details:not([open]), details[data-fold]):not(.your-questions) > summary::after {
+  content: ""; flex: none; box-sizing: border-box; width: 9px; height: 9px; margin: -4px 4px 0 auto; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg);
+}
+.html-page:not([data-compact]) details[data-fold][open] > summary::after { margin-top: 5px; transform: rotate(225deg); }
+/* The fold sheet leaves it out: the apps draw it, open or closed (FoldMarks.tsx, PageLinesLayer.swift). */
+.html-page details > summary[data-mark]::after { visibility: hidden; }
+/* Lines that follow each other are one list. */
+.html-page:not([data-compact]) details:not(.your-questions):has(+ details) { margin-bottom: 0; }
+.html-page:not([data-compact]) details:not(.your-questions) + details { margin-top: 3px; }
+.html-page:not([data-compact]) details:not(.your-questions):has(+ details) > summary { border-bottom-left-radius: 3px; border-bottom-right-radius: 3px; }
+.html-page:not([data-compact]) details:not(.your-questions) + details > summary { border-top-left-radius: 3px; border-top-right-radius: 3px; }
 /* Pinned in the problem's corner, so a sheet imported later adds the link without moving a line of
    the page (native app plan §6.5): ink written there stays put, and the page's canonical
    artifact, made without it, keeps matching the live page. */

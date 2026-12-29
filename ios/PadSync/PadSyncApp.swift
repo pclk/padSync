@@ -118,6 +118,9 @@ final class AppModel {
         let opened: AppDatabase
         do {
             opened = try openDatabase()
+            // Before any notebook opens, so ink never shows beside a layout it wasn't written on. The iPad's
+            // alone to do: it's where the ink is, and where it's moved.
+            if UIDevice.current.userInterfaceIdiom == .pad, !PadSyncApp.isRunningUnitTests { _ = try? RowMove.markWritten(opened) }
         } catch {
             // The web screens still work; the native store stays shut rather than silently in memory.
             storageError = Self.describe(error)

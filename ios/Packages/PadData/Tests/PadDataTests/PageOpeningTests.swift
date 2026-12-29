@@ -27,7 +27,7 @@ struct PageOpeningTests {
 
     private func check(_ line: PageOpening.Line, _ v: JSONValue, _ name: String) {
         #expect(line.n == v["n"]?.int.map { Int($0) } && line.key == v["key"]?.string && line.title == v["title"]?.string, "\(name)")
-        #expect(line.open == v["open"]?.bool && line.bare == v["bare"]?.bool && line.wide == v["wide"]?.bool && line.gold == v["gold"]?.bool, "\(name) \(line.n)")
+        #expect(line.open == v["open"]?.bool && line.bare == v["bare"]?.bool && line.wide == v["wide"]?.bool && line.gold == v["gold"]?.bool && line.row == (v["row"]?.bool == true), "\(name) \(line.n)")
         #expect(line.color == v["color"]?.string && line.pages.count == v["pages"]?.array?.count)
         for (k, d) in ["x": line.x, "y": line.y, "w": line.w, "h": line.h, "end": line.end, "mid": line.mid, "mark": line.mark, "top": line.top, "height": line.height] {
             same(d, v[k], "\(name) line \(line.n) \(k)")

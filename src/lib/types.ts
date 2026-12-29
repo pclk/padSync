@@ -205,6 +205,9 @@ export interface SectionData {
   margin?: SectionMargin;
   /** A padSync HTML page on the left, the pad on the right (html-page.ts). Blocks are empty then. */
   html?: HtmlSide;
+  /** Written on while its drop-downs' lines were small (Dec 2026): it keeps them, so its ink stays put, until
+   *  the iPad has moved the ink to full-height rows (RowMove.swift). */
+  compactRows?: boolean;
   /** Emptied when a source it was made from was removed (src/lib/sources.ts): hidden from the
    *  notebook, kept with its ink in the course's orphan tray until put back. */
   orphaned?: { sourceId: string; sourceName: string; at: number };

@@ -1,10 +1,11 @@
 import CoreGraphics
 import QuartzCore
 
-/// What marks a page's drop-downs over its drawing: a closed line runs on in dots to the column's edge, so
-/// it shows that something is behind it; where that has your own writing on it, the dots go on into the pad
-/// in ink with a pencil at the end. Lines drawn out of the fold sheet get their triangle here too (the
-/// sheet has none, since the same line is drawn open and closed). The web's is `FoldMarks.tsx`.
+/// What marks a page's drop-downs over its drawing. A line is a full-height row, which shows that something
+/// is behind it; a small one, on a page from before rows, runs on in dots to the column's edge instead. Where
+/// what's behind it has your own writing on it, dots go on into the pad in ink with a pencil at the end. Lines
+/// drawn out of the fold sheet get their arrow here too (the sheet has none, since the same line is drawn
+/// open and closed). The web's is `FoldMarks.tsx`.
 public final class PageLinesLayer: CALayer {
     public static let dots = "#8497ad", ink = "#2447a8"
 
@@ -84,12 +85,16 @@ public final class PageLinesLayer: CALayer {
         for (line, m) in zip(lines, marks) {
             m.all.forEach { $0.contentsScale = scale }
             let y = line.mid + 3, right = line.x + line.w, from = max(right, column) + 14, to = from + 72
-            m.dots.path = !line.open && right - line.end > 24 ? Self.rule(line.end + 11, right - 2, y) : nil
+            m.dots.path = !line.open && !line.row && right - line.end > 24 ? Self.rule(line.end + 11, right - 2, y) : nil
             let written = !line.open && hiding.contains(line.n)
             m.ink.path = written ? Self.rule(from, to, y) : nil
             m.pencil.path = written ? Self.pencil(at: CGPoint(x: to + 9, y: y + 1)) : nil
-            m.triangle.path = line.bare ? Self.triangle(line) : nil
-            m.triangle.fillColor = Self.color(line.color)
+            m.triangle.path = !line.bare ? nil : line.row ? Self.chevron(line) : Self.triangle(line)
+            m.triangle.fillColor = line.row ? nil : Self.color(line.color)
+            m.triangle.strokeColor = line.row ? Self.color(line.color) : nil
+            m.triangle.lineWidth = 2
+            m.triangle.lineCap = .round
+            m.triangle.lineJoin = .round
         }
     }
 
@@ -106,6 +111,13 @@ public final class PageLinesLayer: CALayer {
             ? [CGPoint(x: c.x - 4, y: c.y - 3), CGPoint(x: c.x + 4, y: c.y - 3), CGPoint(x: c.x, y: c.y + 4)]
             : [CGPoint(x: c.x - 3, y: c.y - 4), CGPoint(x: c.x + 4, y: c.y), CGPoint(x: c.x - 3, y: c.y + 4)])
         path.closeSubpath()
+        return path
+    }
+
+    /// A row's arrow, where the page's own is (globals.css): down when closed, up when open.
+    private static func chevron(_ line: PageOpening.Line) -> CGPath {
+        let c = CGPoint(x: line.x + line.w - 23, y: line.y + line.h / 2), d = line.open ? 2.5 : -2.5, path = CGMutablePath()
+        path.addLines(between: [CGPoint(x: c.x - 5, y: c.y + d), CGPoint(x: c.x, y: c.y - d), CGPoint(x: c.x + 5, y: c.y + d)])
         return path
     }
 

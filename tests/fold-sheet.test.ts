@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from "vitest";
+import { isRow } from "@/lib/artifact-geometry";
 import { lineGeometry, liveSheet, pageFolds, setOpen, wrapFolds } from "@/lib/fold-sheet";
 
 // A page's lines opened in the page's own HTML (src/lib/fold-sheet.ts).
@@ -19,6 +20,20 @@ const key = (name: string) => pageFolds(root).find((d) => d.querySelector("summa
 const open = (...which: string[]) => { const keys = new Set(which.map(key)); setOpen(root, (k) => keys.has(k)); };
 
 describe("a page's lines", () => {
+  it("are full-height rows, unless the page was written on before rows, or it's part of the page", () => {
+    const rows = () => [...root.querySelectorAll("summary")].filter(isRow).map((s) => s.textContent);
+    const html = `<details><summary>Hint</summary>a</details><details open><summary>Starts open</summary>b</details><details class="your-questions"><summary>Yours</summary>c</details>`;
+    page(html);
+    expect(rows()).toEqual(["Hint"]);
+    // Opened in the page, it's still a row.
+    wrapFolds(root);
+    open("Hint");
+    expect(rows()).toEqual(["Hint"]);
+    root.remove();
+    page(`<div data-compact="">${html}</div>`);
+    expect(rows()).toEqual([]);
+  });
+
   it("open where they are, and close to the page as it was", () => {
     page(`<p>One</p><details><summary>Hint</summary><p>Look</p> at it</details><p>Two</p>`);
     wrapFolds(root);

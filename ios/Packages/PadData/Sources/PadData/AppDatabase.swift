@@ -476,7 +476,7 @@ public final class AppDatabase: Sendable {
             applied.append(remote)
         }
         if let maxValidHlc { hlc.observe(maxValidHlc) }
-        return applied
+        return try RowMove.remark(db, applied, device: device)
     }
 
     // MARK: Snapshots

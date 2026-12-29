@@ -21,7 +21,7 @@ function Section({ section, index, questions }: { section: SectionEntity; index:
     return (
       <section className="paper relative" style={{ width: PAGE_WIDTH, background: "transparent" }}>
         <div id="content" className="section-content">
-          <HtmlColumn html={section.data.html} questions={questions} />
+          <HtmlColumn html={section.data.html} compact={section.data.compactRows} questions={questions} />
         </div>
       </section>
     );

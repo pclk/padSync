@@ -387,6 +387,51 @@
       }
     },
     {
+      "name": "drop-downs",
+      "input": {
+        "data": {
+          "order": 0,
+          "template": "lines",
+          "createdAt": 1,
+          "minHeight": 900,
+          "blocks": [],
+          "html": {
+            "body": "<details><summary>Hint</summary><p>x</p></details>",
+            "width": 0.55
+          }
+        },
+        "index": 0
+      },
+      "output": {
+        "canonical": "{\"blocks\":[],\"book\":false,\"folds\":2,\"html\":{\"body\":\"<details><summary>Hint</summary><p>x</p></details>\",\"width\":0.55},\"index\":null,\"kind\":null,\"margin\":null,\"marks\":null,\"objectives\":null,\"pdf\":false,\"sources\":null,\"tags\":null,\"timeLimitMinutes\":null,\"title\":null,\"v\":1,\"width\":1376}",
+        "revision": "2a1e445c4d19d320335833a98ff3c815",
+        "printed": true
+      }
+    },
+    {
+      "name": "drop-downs-compact",
+      "input": {
+        "data": {
+          "order": 0,
+          "template": "lines",
+          "createdAt": 1,
+          "minHeight": 900,
+          "compactRows": true,
+          "blocks": [],
+          "html": {
+            "body": "<details><summary>Hint</summary><p>x</p></details>",
+            "width": 0.55
+          }
+        },
+        "index": 0
+      },
+      "output": {
+        "canonical": "{\"blocks\":[],\"book\":false,\"html\":{\"body\":\"<details><summary>Hint</summary><p>x</p></details>\",\"width\":0.55},\"index\":null,\"kind\":null,\"margin\":null,\"marks\":null,\"objectives\":null,\"pdf\":false,\"sources\":null,\"tags\":null,\"timeLimitMinutes\":null,\"title\":null,\"v\":1,\"width\":1376}",
+        "revision": "a8221b270694c7d0069331ae0ec9e7f5",
+        "printed": true
+      }
+    },
+    {
       "name": "nested-null",
       "input": {
         "data": {

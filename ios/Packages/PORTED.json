@@ -123,12 +123,12 @@
     {
       "ts": "src/lib/layout-revision.ts",
       "swift": "ios/Packages/PadModel/Sources/PadModel/LayoutRevision.swift",
-      "sha256": "d31ea94b809973349124c72a675f4dfea39a2680abbe6141892e34c95f5f665e"
+      "sha256": "ad48683cddf52e32877863913eeb76c16ff53972a294f18ddfca4ad733798df4"
     },
     {
       "ts": "src/lib/page-opening.ts",
       "swift": "ios/Packages/PadData/Sources/PadData/PageOpening.swift",
-      "sha256": "a4a9902cebcc3ea78f2078218f1d5b955fc0aba6616855055c9653613ad7f3f8"
+      "sha256": "f326bf7d33b8dc0dea08466db0272910e530bfe2aa58de6ec5ec773f1c946ae4"
     },
     {
       "ts": "src/lib/lesson-spacing.ts",
