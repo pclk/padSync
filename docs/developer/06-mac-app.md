@@ -190,6 +190,7 @@ or **Insert Image…**. `MacNotebookEditor.swift` holds the selection, draft and
 history across recycled page views. `NotebookGeometry.swift` maps edits back to
 section coordinates. Move, resize, duplicate or delete an item, edit text and font
 size, or crop a picture. Applying a crop replaces `src` and the picture frame.
+Select a picture and press Space, or choose **View**, to see it larger.
 
 `NotebookObject.swift` limits the encoded image URL to 1,100,000 bytes. The editor
 rejects text payloads over 6,000,000 bytes. Each completed edit validates the live

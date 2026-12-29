@@ -93,6 +93,9 @@ export const putPref = (key: string, value: unknown) =>
   call<{ prefs: Record<string, unknown>; updatedAt: Record<string, string> }>("/api/prefs", "PUT", { key, value });
 export const cancelTurn = (jobId: string) =>
   call<unknown>(`/api/jobs/${encodeURIComponent(jobId)}/cancel`, "POST");
+/** A picture or PDF a turn was sent with. The room keeps them for a chat's latest question only. */
+export const sentFileUrl = (jobId: string, path: string) =>
+  `/api/chat/turns/${encodeURIComponent(jobId)}/file?path=${encodeURIComponent(path)}`;
 /** Stops one of a turn's sub-agents (docs/developer/09-chat-and-voice.md); the Mac hears it within seconds. */
 export const cancelSubtask = (jobId: string, id: string) =>
   call<{ ok: true }>(`/api/jobs/${encodeURIComponent(jobId)}/subtasks/${encodeURIComponent(id)}/cancel`, "POST");

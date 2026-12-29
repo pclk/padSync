@@ -34,6 +34,8 @@ final class MacNotebookEditor {
     private(set) var crop: CGRect?
     private(set) var processing = false
     var draft: Draft?
+    /// The page's picture being looked at, larger.
+    var preview: ShownPicture?
     var error: String?
 
     var isEditing: Bool { selection != nil || draft != nil || processing }
@@ -78,6 +80,12 @@ final class MacNotebookEditor {
         row.data["fontSize"] = .int(20)
         row.data["color"] = .string("#1f2937")
         return row
+    }
+
+    func previewPicture() {
+        guard available, let selection, let image = selection.image else { return }
+        preview = ShownPicture(id: selection.row.id, title: "Picture on this page", src: image.src)
+        if preview == nil { error = "This picture couldn’t be opened." }
     }
 
     func addText() {

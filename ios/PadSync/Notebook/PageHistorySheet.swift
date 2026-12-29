@@ -112,7 +112,7 @@ struct PageHistorySheet: View {
         let height = max(800, strokes.map { $0.1.renderBounds.maxY }.max() ?? 0) + 20
         let width = SectionView.pageWidth
         let scale = 320 / width
-        let image = drawing.image(from: CGRect(x: 0, y: 0, width: width, height: height), scale: 1)
+        let image = drawing.picture(from: CGRect(x: 0, y: 0, width: width, height: height), scale: 1)
         ZStack(alignment: .topLeading) {
             Image(uiImage: image).resizable().frame(width: 320, height: height * scale)
             ForEach(live.filter { $0.kind == .textbox }, id: \.id) { t in

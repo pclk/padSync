@@ -92,3 +92,11 @@ export interface Area {
 export const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
   Response.json(body, { status, headers: { "Cache-Control": "no-store", ...headers } });
 export const error = (status: number, message: string) => json({ error: message }, status);
+
+/** The bytes of a base64 string; throws on anything else. */
+export const fromBase64 = (s: string) => {
+  const bin = atob(s);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+};
