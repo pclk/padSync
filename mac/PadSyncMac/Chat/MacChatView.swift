@@ -17,11 +17,7 @@ struct MacChatView: View {
     var contextPages: String?
 
     @AppStorage("mac.chat.readingSize") private var readingSize = 16
-    @State private var following = true
-    @State private var scrolling = false
-    @State private var copiedTurn: Int?
-    @State private var editingTurn: Int?
-    @State private var questionDraft = ""
+    @State private var reader = ConversationReader()
     @FocusState private var writing: Bool
 
     var body: some View {
@@ -72,8 +68,10 @@ struct MacChatView: View {
                 }
         }
         .background(Pad.surface)
-        .onChange(of: model.selectedThreadId) { editingTurn = nil }
-        .onAppear { model.start() }
+        .onAppear {
+            AnswerPages.shared.warm()
+            model.start()
+        }
         .onDisappear { model.stop() }
     }
 
@@ -225,188 +223,55 @@ struct MacChatView: View {
             .padding(.horizontal, 18).padding(.vertical, 8)
         }
         .defaultScrollAnchor(.center, for: .alignment)
-        .onAppear { following = true; scrolling = false }
     }
 
     private var conversationArea: some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 24) {
-                    ForEach(Array(model.turns.enumerated()), id: \.offset) { idx, turn in
-                        turnView(turn, isLast: idx == model.turns.count - 1)
-                            .id(turn["jobId"]?.string ?? "turn-\(idx)")
-                    }
-
-                    if let out = model.outgoing {
-                        VStack(alignment: .leading, spacing: 8) {
-                            userBubble(out.question)
-                            HStack(spacing: 8) {
-                                ProgressView()
-                                Text(out.stage).font(Pad.sm).foregroundStyle(Pad.textBody)
-                                Text(out.startedAt, style: .timer).font(Pad.sm).monospacedDigit()
-                                    .multilineTextAlignment(.trailing).foregroundStyle(Pad.textMuted)
-                            }
-                            .padding(.leading, 4)
-                        }
-                        .id("outgoing")
-                    }
-                    Color.clear.frame(height: 1).id("latest")
-                }
-                .padding(.horizontal, 18).padding(.top, 16)
-            }
-            .scrollContentBackground(.hidden)
-            .onScrollPhaseChange { _, phase in
-                scrolling = phase == .interacting || phase == .decelerating
-            }
-            .onScrollGeometryChange(for: CGFloat.self) { geometry in
-                geometry.contentSize.height - geometry.visibleRect.maxY
-            } action: { _, distance in
-                if scrolling || distance < 24 { following = distance < 24 }
-            }
-            .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.height } action: { _, _ in
-                if following && !scrolling { proxy.scrollTo("latest", anchor: .bottom) }
-            }
-            .onChange(of: model.selectedThreadId) { _, _ in following = true }
+        ConversationScroll(chat: model.selectedThreadId, rows: rows, reader: reader, onReview: onReview)
             .onChange(of: model.outgoing != nil) { _, sending in
-                if sending { following = true; proxy.scrollTo("latest", anchor: .bottom) }
+                if sending { reader.showLatest() }
             }
             .overlay(alignment: .bottom) {
-                if !following {
-                    Button {
-                        following = true
-                        proxy.scrollTo("latest", anchor: .bottom)
-                    } label: {
+                if reader.away {
+                    Button { reader.showLatest() } label: {
                         Label("Jump to latest", systemImage: "arrow.down")
                     }
                     .buttonStyle(.padPrimary).clipShape(Capsule()).padding(.bottom, 6)
                 }
             }
-        }
     }
 
-    @ViewBuilder
-    private func turnView(_ turn: JSONValue, isLast: Bool) -> some View {
-        let turnNum = Int(turn["turn"]?.jsNumber ?? 0)
-        let question = turn["question"]?.string ?? ""
-        let thinking = turn["thinking"]?.string ?? ""
-        let reply = MacReply(turn["output"]?.string ?? "")
-        let output = reply.text
-        let status = turn["status"]?.string ?? "done"
-        let errMsg = turn["error"]?.string
-        let live = status == "queued" || status == "running" || status == "uploading"
-
-        VStack(alignment: .leading, spacing: 10) {
-            if !question.isEmpty {
-                if editingTurn == turnNum {
-                    PadTextArea(placeholder: "Question", text: $questionDraft, minHeight: 76)
-                    HStack {
-                        Button("Cancel") { editingTurn = nil }
-                        Button("Send edited question") {
-                            let question = questionDraft
-                            editingTurn = nil
-                            Task { await model.editQuestion(question, turn: turnNum) }
-                        }.disabled(questionDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    }
-                } else {
-                    userBubble(question)
-                    if !live {
-                        Button("Edit question") { editingTurn = turnNum; questionDraft = question }
-                            .buttonStyle(.pad(.ghost, small: true)).font(Pad.xs).disabled(model.isStreaming)
-                    }
-                }
-                TurnReceipt(turn: turn)
-            }
-
-            let subtasks = turn["subtasks"]?.array ?? []
-            if live || !thinking.isEmpty || !subtasks.isEmpty || !reply.evidence.isEmpty || turn["finishedAt"]?.string != nil {
-                ActivityLine(model: model, evidence: reply.evidence, turn: turn, live: live, thinking: thinking, subtasks: subtasks,
-                             size: CGFloat(readingSize - 1), following: $following)
-            }
-            if !output.isEmpty {
-                if turn["options"]?["dialogue"]?.bool == true {
-                    DialogueReply(turn: turn, size: CGFloat(readingSize))
-                } else {
-                    MacChatAnswer(markdown: output, fontSize: CGFloat(readingSize), streaming: live)
-                }
-            }
-
-            ForEach(reply.sources) { source in
-                if let anchor = source.anchor {
-                    Button { model.openCitation?(anchor) } label: {
-                        Label(source.label, systemImage: "doc.text.magnifyingglass").multilineTextAlignment(.leading)
-                    }.buttonStyle(.pad(.ghost, small: true)).help(anchor["quote"]?.string ?? "Open source")
-                } else {
-                    Text("Source unavailable · the reply did not include a location.").font(Pad.sm)
-                }
-            }
-            if isLast && (status == "error" || status == "cancelled") {
-                Button("Retry") { Task { await model.regenerate(turnNumber: turnNum) } }
-            }
-
-            // What the AI sent back is reviewed in its own view (P-27, L-275).
-            let returned = (turn["resultFiles"]?.array ?? []).filter { !($0["path"]?.string ?? "").hasPrefix("visual/") }
-            if !live, !returned.isEmpty, let job = turn["jobId"]?.string, let onReview {
-                Button("Review AI results (\(returned.count))") { onReview(job) }.buttonStyle(.pad(.secondary, small: true))
-            }
-
-            if let errMsg, !errMsg.isEmpty {
-                PadInlineError(message: errMsg.components(separatedBy: "\n").first ?? errMsg, detail: errMsg)
-            }
-
-            // Turn footer actions
-            if !live && !output.isEmpty {
-                HStack(spacing: 10) {
-                    Button {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(output, forType: .string)
-                        copiedTurn = turnNum
-                        Task {
-                            try? await Task.sleep(for: .seconds(1.4))
-                            if copiedTurn == turnNum { copiedTurn = nil }
-                        }
-                    } label: {
-                        Image(systemName: copiedTurn == turnNum ? "checkmark" : "doc.on.doc")
-                            .font(.caption)
-                    }
-                    .buttonStyle(.pad(.ghost, small: true))
-                    .help("Copy answer")
-
-                    if isLast && status == "done" {
-                        Button {
-                            Task { await model.regenerate(turnNumber: turnNum) }
-                        } label: {
-                            Image(systemName: "arrow.clockwise").font(.caption)
-                        }
-                        .buttonStyle(.pad(.ghost, small: true))
-                        .help("Regenerate")
-                    }
-
-                    Button {
-                        Task { await model.fork(uptoTurn: turnNum) }
-                    } label: {
-                        Image(systemName: "arrow.triangle.branch").font(.caption)
-                    }
-                    .buttonStyle(.pad(.ghost, small: true))
-                    .help("Start new chat from here")
-
-                    Spacer()
-                }
-                .foregroundStyle(Pad.textFaint)
-            }
+    /// Two rows to a turn: what was asked with its activity, then the reply. The activity folds up when a
+    /// reply finishes, and the line being read in that reply stays where it is.
+    private var rows: [ConversationRow] {
+        let model = model, size = CGFloat(readingSize), busy = model.isStreaming, reader = reader
+        let review: ((String) -> Void)? = onReview == nil ? nil : { reader.onReview?($0) }
+        var rows: [ConversationRow] = []
+        for (index, turn) in model.turns.enumerated() {
+            let last = index == model.turns.count - 1
+            let id = "\(model.selectedThreadId ?? "")/\(Int(turn["turn"]?.jsNumber ?? Double(index)))"
+            rows.append(ConversationRow(id: id, gap: index == 0 ? 16 : 24, value: [turn, .int(Int64(readingSize)), .bool(busy)]) {
+                AnyView(TurnQuestion(model: model, turn: turn, size: size, busy: busy) { reader.stay() })
+            })
+            rows.append(ConversationRow(id: id + "/reply", gap: 10, value: [turn, .int(Int64(readingSize)), .bool(last)]) {
+                AnyView(TurnReply(model: model, turn: turn, size: size, isLast: last, onReview: review))
+            })
         }
-    }
-
-    private func userBubble(_ text: String) -> some View {
-        HStack {
-            Spacer(minLength: 28)
-            Text(text).lineSpacing(3)
-                .font(.system(size: CGFloat(readingSize)))
-                .foregroundStyle(Pad.text)
-                .textSelection(.enabled)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 9)
-                .background(Pad.brand50, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        if let out = model.outgoing {
+            rows.append(ConversationRow(id: "outgoing", gap: rows.isEmpty ? 16 : 24,
+                                        value: [.string(out.question), .string(out.stage), .int(Int64(readingSize))]) {
+                AnyView(VStack(alignment: .leading, spacing: 8) {
+                    UserBubble(text: out.question, size: size)
+                    HStack(spacing: 8) {
+                        ProgressView()
+                        Text(out.stage).font(Pad.sm).foregroundStyle(Pad.textBody)
+                        Text(out.startedAt, style: .timer).font(Pad.sm).monospacedDigit()
+                            .multilineTextAlignment(.trailing).foregroundStyle(Pad.textMuted)
+                    }
+                    .padding(.leading, 4)
+                })
+            })
         }
+        return rows
     }
 
     // MARK: - Composer
@@ -584,6 +449,164 @@ struct MacChatView: View {
     }
 }
 
+private func isLive(_ turn: JSONValue) -> Bool {
+    ["queued", "running", "uploading"].contains(turn["status"]?.string ?? "done")
+}
+
+private struct UserBubble: View {
+    let text: String
+    let size: CGFloat
+    var body: some View {
+        HStack {
+            Spacer(minLength: 28)
+            Text(text).lineSpacing(3)
+                .font(.system(size: size))
+                .foregroundStyle(Pad.text)
+                .textSelection(.enabled)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 9)
+                .background(Pad.brand50, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+    }
+}
+
+/// What was asked and sent, and what the AI did with it.
+private struct TurnQuestion: View {
+    let model: MacChatModel
+    let turn: JSONValue
+    let size: CGFloat
+    let busy: Bool
+    let onOpen: () -> Void
+    @State private var editing = false
+    @State private var draft = ""
+
+    var body: some View {
+        let question = turn["question"]?.string ?? ""
+        let thinking = turn["thinking"]?.string ?? ""
+        let subtasks = turn["subtasks"]?.array ?? []
+        let evidence = MacReply(turn["output"]?.string ?? "").evidence
+        let live = isLive(turn)
+
+        VStack(alignment: .leading, spacing: 10) {
+            if !question.isEmpty {
+                if editing {
+                    PadTextArea(placeholder: "Question", text: $draft, minHeight: 76)
+                    HStack {
+                        Button("Cancel") { editing = false }
+                        Button("Send edited question") {
+                            let question = draft
+                            editing = false
+                            Task { await model.editQuestion(question, turn: Int(turn["turn"]?.jsNumber ?? 0)) }
+                        }.disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+                } else {
+                    UserBubble(text: question, size: size)
+                    if !live {
+                        Button("Edit question") { editing = true; draft = question }
+                            .buttonStyle(.pad(.ghost, small: true)).font(Pad.xs).disabled(busy)
+                    }
+                }
+                TurnReceipt(turn: turn)
+            }
+            if live || !thinking.isEmpty || !subtasks.isEmpty || !evidence.isEmpty || turn["finishedAt"]?.string != nil {
+                ActivityLine(model: model, evidence: evidence, turn: turn, live: live, thinking: thinking, subtasks: subtasks,
+                             size: size - 1, onOpen: onOpen)
+            }
+        }
+    }
+}
+
+/// The answer, its sources and what can be done with it.
+private struct TurnReply: View {
+    let model: MacChatModel
+    let turn: JSONValue
+    let size: CGFloat
+    let isLast: Bool
+    let onReview: ((String) -> Void)?
+    @State private var copied = false
+
+    var body: some View {
+        let number = Int(turn["turn"]?.jsNumber ?? 0)
+        let reply = MacReply(turn["output"]?.string ?? "")
+        let output = reply.text
+        let status = turn["status"]?.string ?? "done"
+        let error = turn["error"]?.string ?? ""
+        let live = isLive(turn)
+
+        VStack(alignment: .leading, spacing: 10) {
+            if !output.isEmpty {
+                if turn["options"]?["dialogue"]?.bool == true {
+                    DialogueReply(turn: turn, size: size)
+                } else {
+                    MacChatAnswer(markdown: output, fontSize: size, streaming: live)
+                }
+            }
+
+            ForEach(reply.sources) { source in
+                if let anchor = source.anchor {
+                    Button { model.openCitation?(anchor) } label: {
+                        Label(source.label, systemImage: "doc.text.magnifyingglass").multilineTextAlignment(.leading)
+                    }.buttonStyle(.pad(.ghost, small: true)).help(anchor["quote"]?.string ?? "Open source")
+                } else {
+                    Text("Source unavailable · the reply did not include a location.").font(Pad.sm)
+                }
+            }
+            if isLast && (status == "error" || status == "cancelled") {
+                Button("Retry") { Task { await model.regenerate(turnNumber: number) } }
+            }
+
+            // What the AI sent back is reviewed in its own view (P-27, L-275).
+            let returned = (turn["resultFiles"]?.array ?? []).filter { !($0["path"]?.string ?? "").hasPrefix("visual/") }
+            if !live, !returned.isEmpty, let job = turn["jobId"]?.string, let onReview {
+                Button("Review AI results (\(returned.count))") { onReview(job) }.buttonStyle(.pad(.secondary, small: true))
+            }
+
+            if !error.isEmpty {
+                PadInlineError(message: error.components(separatedBy: "\n").first ?? error, detail: error)
+            }
+
+            if !live && !output.isEmpty {
+                HStack(spacing: 10) {
+                    Button {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(output, forType: .string)
+                        copied = true
+                        Task {
+                            try? await Task.sleep(for: .seconds(1.4))
+                            copied = false
+                        }
+                    } label: {
+                        Image(systemName: copied ? "checkmark" : "doc.on.doc").font(.caption)
+                    }
+                    .buttonStyle(.pad(.ghost, small: true))
+                    .help("Copy answer")
+
+                    if isLast && status == "done" {
+                        Button {
+                            Task { await model.regenerate(turnNumber: number) }
+                        } label: {
+                            Image(systemName: "arrow.clockwise").font(.caption)
+                        }
+                        .buttonStyle(.pad(.ghost, small: true))
+                        .help("Regenerate")
+                    }
+
+                    Button {
+                        Task { await model.fork(uptoTurn: number) }
+                    } label: {
+                        Image(systemName: "arrow.triangle.branch").font(.caption)
+                    }
+                    .buttonStyle(.pad(.ghost, small: true))
+                    .help("Start new chat from here")
+
+                    Spacer()
+                }
+                .foregroundStyle(Pad.textFaint)
+            }
+        }
+    }
+}
+
 /// Subtitles follow playback independently. Each turn keeps a readable transcript
 /// even when no reference was requested or the model only returned speech.
 private struct DialogueReply: View {
@@ -631,7 +654,7 @@ private struct ActivityLine: View {
     let thinking: String
     let subtasks: [JSONValue]
     let size: CGFloat
-    @Binding var following: Bool
+    let onOpen: () -> Void
     @State private var open = false
     @State private var firstSeen = Date()
 
@@ -678,7 +701,7 @@ private struct ActivityLine: View {
             if details {
                 Button {
                     // Keep the start of a long disclosure in view for reading.
-                    if !open { following = false }
+                    if !open { onOpen() }
                     open.toggle()
                 } label: { status(opens: true) }
                 .buttonStyle(.plain)
@@ -799,8 +822,24 @@ struct MacChatAnswer: View {
         ForEach(Array(parts.enumerated()), id: \.offset) { _, part in
             switch part {
             case .text(let text): ChatAnswer(markdown: text, fontSize: fontSize, streaming: streaming)
-            case .widget(let block): MacRichTextView(markdown: block, fontSize: fontSize)
+            case .widget(let block): ChatWidget(block: block, fontSize: fontSize)
             }
         }
+    }
+}
+
+/// Runs from when it's first scrolled near, and keeps what you did in it when you scroll away.
+private struct ChatWidget: View {
+    let block: String
+    let fontSize: CGFloat
+    @Environment(\.conversationPlace) private var place
+    @State private var seen = false
+
+    var body: some View {
+        let near = place?.near != false
+        Group {
+            if seen || near { MacRichTextView(markdown: block, fontSize: fontSize) } else { Color.clear.frame(height: 280) }
+        }
+        .onChange(of: near, initial: true) { if near { seen = true } }
     }
 }

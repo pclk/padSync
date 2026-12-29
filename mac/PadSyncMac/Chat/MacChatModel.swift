@@ -505,7 +505,8 @@ final class MacChatModel {
             )
             guard tid == selectedThreadId else { return }
             let incoming = res["turns"]?.array ?? []
-            let merged = ChatTurns.merge(turns, incoming)
+            // A full answer replaces what's shown in one go: emptied first, the chat would lose your place in it.
+            let merged = ChatTurns.merge(full ? [] : turns, incoming)
             let rejected = incoming.contains { t in
                 guard (t["outputOffset"]?.jsNumber ?? 0) > 0,
                       let m = merged.first(where: { $0["turn"] == t["turn"] }) else { return false }
@@ -513,7 +514,6 @@ final class MacChatModel {
                 return (m["updatedAt"]?.string ?? "") < (t["updatedAt"]?.string ?? "")
             }
             if rejected && !full {
-                turns = []
                 sinceRev = nil
                 since = nil
                 await refreshSelectedThread(full: true)
