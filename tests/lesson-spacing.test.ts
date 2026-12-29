@@ -28,7 +28,7 @@ describe("lesson writing space", () => {
     expect(blocks.every(b => !b.style.translate)).toBe(true);
   });
 
-  it("keeps added paper independent of answers, including ink crossing from the question", () => {
+  it("uses existing paper first, keeping pad ink fixed and moving the next question only by the shortfall", () => {
     const o = layout(gap);
     expect(o.dividers[0].y).toBe(234);
     expect(o.lines().map(l => l.y)).toEqual([80, 280]);
@@ -36,15 +36,46 @@ describe("lesson writing space", () => {
     expect(o.locate(214)).toEqual({ owner: id, y: 64 });
     const hint = o.toggled(0, [box("note", 214, 225), box("later", 245, 275)], 757)!;
     const open = layout(gap, { id: foldRowId("s", hint.key), data: hint });
-    expect(open.dividers[0].y).toBe(359);
-    expect(open.place(id, 64, "note")).toBe(214);
-    expect(open.locate(214, "note")).toEqual({ owner: id, y: 64 });
-    expect(open.place("", 161, "later")).toBe(370);
-    expect(open.lines()[1].y).toBe(405);
-    expect(open.geometry().actions.find(a => a.data?.text === "Answer")?.y).toBe(405);
+    expect(open.dividers[0].y).toBe(275);
+    expect(open.place(id, 64, "note", 3, 820)).toBe(214);
+    expect(open.locate(214, "note", 820)).toEqual({ owner: id, y: 64 });
+    expect(open.place("", 161, "later", 3, 820)).toBe(286);
+    expect(open.lines()[1].y).toBe(321);
+    expect(open.geometry().actions.find(a => a.data?.text === "Answer")?.y).toBe(321);
     for (let y = 1; y < open.closed.snapshotHeight + open.grown; y++) {
       const stored = open.locate(y);
       expect(open.place(stored.owner, stored.y)).toBe(y);
+    }
+  });
+
+  it("shares one gap between two open replies, keeps new writing, and can still resize it", () => {
+    const q = pages([{ title: "Hint", gap: 30, body: 40 }, { title: "Answer", gap: 4, body: 105 }, { title: "Solution", gap: 120, body: 50 }]);
+    q.closed.actions.push({ kind: "spacing", x: 0, y: 150, w: 0, h: 0, data: { key } });
+    const rows = new Map([[key, gap]]);
+    const current = () => new PageOpening(q.closed, q.sheet, [...rows.values()], 757);
+    const toggle = (n: number) => {
+      const o = current();
+      for (const data of [o.roomForToggle(n), o.toggled(n, [], 757)]) {
+        if (data) rows.set(data.key, { id: foldRowId("s", data.key), data });
+      }
+      return current();
+    };
+    expect(current().roomForToggle(0)).toBeNull();
+    const hint = toggle(0);
+    expect(hint.dividers[0]).toMatchObject({ y: 234, space: 44, used: 40 });
+    expect(resizeSpace(hint.dividers[0], [], 757, 28, -100).space).toBe(40);
+    expect(resizeSpace(hint.dividers[0], [], 757, 28, 84).space).toBe(168);
+    const both = toggle(1);
+    expect(both.dividers[0]).toMatchObject({ y: 295, space: 0, used: 145 });
+    expect(both.grown).toBe(145);
+    const pad = both.locate(276, "new", 920);
+    expect(pad).toEqual({ owner: id, y: 126 });
+    expect(both.locate(125, "mark", 200).owner).toBe(foldRowId("s", q.keys[1]));
+    for (const o of [toggle(0), toggle(1), toggle(1), toggle(0)]) {
+      expect(o.place(pad.owner, pad.y, "new", 3, 920)).toBe(276);
+      expect(o.place("", 210, "later", 3, 920)).toBe(355);
+      expect(o.dividers[0].y).toBe(295);
+      expect(o.roomForToggle(1)).toBeNull();
     }
   });
 

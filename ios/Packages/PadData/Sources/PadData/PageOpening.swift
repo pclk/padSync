@@ -147,6 +147,7 @@ public struct PageOpening: Sendable {
         /// What it opened, when open.
         public var top: Double, height: Double
         public var pages: [SheetFold.Page]
+        public var isReply: Bool { !wide && PageOpening.isReply(title) }
     }
 
     /// Something written or placed on the page, as shown: its box, and the y it starts at (what `place` goes by).
@@ -173,10 +174,16 @@ public struct PageOpening: Sendable {
     public let sheet: ArtifactGeometry
     /// How much taller the page is than closed.
     public private(set) var grown = 0.0
+    /// Room reserved below handwritten work moves only with the pad. A reply
+    /// in the last question can use that room before making the page taller.
+    public var padGrowth: Double { Self.r2(pad.reduce(0) { $0 + (nodes[$1].open ? nodes[$1].total : 0) }) }
     private let rows: [FoldRow]
     public private(set) var dividers: [Divider] = []
     private var nodes: [Node] = []
     private var top: [Int] = []
+    private var pad: [Int] = []
+    private var padX = Double.infinity
+    private let column: Double
     private var byRow: [String: Int] = [:]
     private var strays: [String: FoldRow] = [:]
     private var closedFolds: [ArtifactGeometry.Action] = []
@@ -198,13 +205,14 @@ public struct PageOpening: Sendable {
         }
     }
 
-    public init(closed: ArtifactGeometry, sheet: ArtifactGeometry, rows: [FoldRow]) {
+    public init(closed: ArtifactGeometry, sheet: ArtifactGeometry, rows: [FoldRow], column: Double = 0) {
+        self.column = column
         self.closed = closed
         self.sheet = sheet
         self.rows = rows
         closedFolds = closed.actions.filter { $0.kind == "fold" }
         sheetFolds = sheet.actions.filter { $0.kind == "fold" }
-        let byKey = Dictionary(rows.map { ($0.key, $0) }, uniquingKeysWith: { _, b in b })
+        var byKey = Dictionary(rows.map { ($0.key, $0) }, uniquingKeysWith: { _, b in b })
         var at: [Int: Int] = [:]
         for (n, a) in sheetFolds.enumerated() {
             // One that starts open is part of the page. A page laid out with other lines isn't this sheet's.
@@ -219,24 +227,69 @@ public struct PageOpening: Sendable {
         }
         for r in rows where byRow[r.id] == nil { strays[r.id] = r }
         top = measure(nil, top)
-        // A blank opening owns its ink just like a fold. It has no pixels or disclosure
-        // number, and takes no room on the full sheet.
+        var height = total(top)
+        // The print opens under each summary. On the pad the same height is paper
+        // at the end of the question, so the last question has no pad cut at all.
         let cuts = Self.matchCuts(closed, rows)
+        var used: [String: Double] = [:]
+        for i in top {
+            let c = nodes[i]
+            guard c.open, reply(c), let row = c.row else { pad.append(i); continue }
+            let line = closedFolds[c.n]
+            padX = column > 0 ? column - 10 : min(padX, line.x + line.w)
+            guard let cut = cuts.first(where: { $0.at >= c.at }) else { continue }
+            used[cut.key] = Self.r2((used[cut.key] ?? 0) + c.total)
+            // During sync the reply can arrive before its paper. Use the same parent id.
+            if byKey[cut.key] == nil {
+                let id = String(row.id.dropLast(row.key.count)) + cut.key
+                byKey[cut.key] = FoldRow(id: id, key: cut.key, open: true, at: cut.at)
+            }
+        }
         for cut in cuts {
-            guard let row = byKey[cut.key], let space = row.space, space > 0, space.isFinite else { continue }
-            top.append(nodes.count)
+            guard let row = byKey[cut.key] else { continue }
+            let taken = used[cut.key] ?? 0, space = max(taken, row.space ?? 0)
+            guard space > 0, space.isFinite else { continue }
+            let blank = Self.r2(space - taken)
+            var node = Node(n: -1, fold: SheetFold(key: cut.key, y: 0, h: 0), row: row, keep: Set(row.keep), open: true, at: cut.at, own: blank, total: blank)
             byRow[row.id] = nodes.count
             strays[row.id] = nil
-            nodes.append(Node(n: -1, fold: SheetFold(key: cut.key, y: 0, h: 0), row: row, keep: Set(row.keep), open: true, at: cut.at, own: space))
+            top.append(nodes.count)
+            nodes.append(node)
+            height += blank
+            if taken > 0 {
+                node.total = space
+                pad.append(nodes.count)
+                nodes.append(node)
+            } else { pad.append(nodes.count - 1) }
         }
-        top = top.sorted { (nodes[$0].at, nodes[$0].n) < (nodes[$1].at, nodes[$1].n) }
-        grown = Self.r2(total(top))
+        // A summary ending exactly at a divider opens above its blank paper.
+        func order(_ i: Int) -> (Double, Int) { (nodes[i].at, nodes[i].n < 0 ? Int.max : nodes[i].n) }
+        top = top.sorted { order($0) < order($1) }
+        pad = pad.sorted { order($0) < order($1) }
+        grown = Self.r2(height)
         show(top, 0)
         let rules = Self.questionRules(closed, cuts)
         dividers = zip(cuts, rules).map { cut, by in
             let row = byKey[cut.key], y = Self.r2(cut.at + shift(top, cut.at + 0.01, nil, 0))
-            return Divider(key: cut.key, at: cut.at, y: y, space: row?.space ?? 0, keep: row?.keep ?? [], rule: by.map { Self.r2(y + $0) })
+            let taken = used[cut.key] ?? 0, blank = Self.r2(max(0, (row?.space ?? 0) - taken))
+            return Divider(key: cut.key, at: cut.at, y: y, space: blank, used: taken, keep: row?.keep ?? [], rule: by.map { Self.r2(y + $0) })
         }
+    }
+
+    private func reply(_ c: Node) -> Bool {
+        c.fold.up == nil && !c.fold.wide && Self.isReply(Self.title(closedFolds[c.n]))
+    }
+
+    /// Save extra height as normal, resizable paper. On closing, also cover a
+    /// reply opened before its exact height was known.
+    public func roomForToggle(_ n: Int, section: String) -> FoldRow? {
+        guard let node = nodes.first(where: { $0.n == n }) else { return nil }
+        var outer = node
+        while let up = outer.fold.up, let parent = nodes.first(where: { $0.n == up }) { outer = parent }
+        guard reply(outer), let d = dividers.first(where: { $0.at >= outer.at }) else { return nil }
+        let space = Self.r2(d.used + (node.open ? 0 : node.total))
+        guard space > (rows.first { $0.key == d.key }?.space ?? 0) else { return nil }
+        return FoldRow(id: FoldRow.id(section: section, key: d.key), key: d.key, open: true, keep: d.keep, at: d.at, space: space)
     }
 
     private mutating func measure(_ up: Int?, _ list: [Int]) -> [Int] {
@@ -287,7 +340,7 @@ public struct PageOpening: Sendable {
         let open = Set(parents.flatMap { around($0).map(\.fold.key) })
         var next = rows.map { r in var r = r; r.open = open.contains(r.key); return r }
         for key in open.sorted() where !next.contains(where: { $0.key == key }) { next.append(FoldRow(id: FoldRow.id(section: section, key: key), key: key, open: true)) }
-        return PageOpening(closed: closed, sheet: sheet, rows: next)
+        return PageOpening(closed: closed, sheet: sheet, rows: next, column: column)
     }
 
     /// The line to open first for what's kept under a `fold` row to show; nil when it shows, or its line is gone.
@@ -308,24 +361,25 @@ public struct PageOpening: Sendable {
     }
 
     /// Where something stored at `y` under `owner` (a fold row, or the page) shows; nil when it's folded away.
-    public func place(_ owner: String, _ y: Double, id: String? = nil, cut: Double = PageOpening.inkCut) -> Double? {
+    public func place(_ owner: String, _ y: Double, id: String? = nil, cut: Double = PageOpening.inkCut, x: Double = 0) -> Double? {
+        let list = x >= padX ? pad : top
         if let i = byRow[owner] {
             let node = nodes[i]
             guard node.shown else { return nil }
             // A note beside a hint can continue onto added paper. Keep both halves
             // beside the hint when it opens, even though they have different parents.
-            if node.n < 0, let id {
-                return Self.r2(node.at + y + shift(top, node.at, id, 0))
+            if node.n < 0, id != nil || x >= padX {
+                return Self.r2(node.at + y + shift(list, node.at, id, 0))
             }
             return Self.r2(node.top + y + shift(node.children, y, id, cut))
         }
         let own = (strays[owner]?.at ?? 0) + y
-        return Self.r2(own + shift(top, own, id, cut))
+        return Self.r2(own + shift(list, own, id, cut))
     }
 
     /// What a shown y belongs to: the fold row it's written on, or "" for the page, and its y there.
-    public func locate(_ y: Double, id: String? = nil) -> (owner: String, y: Double) {
-        var owner = "", base = 0.0, list = top
+    public func locate(_ y: Double, id: String? = nil, x: Double = 0) -> (owner: String, y: Double) {
+        var owner = "", base = 0.0, list = x >= padX ? pad : top
         while true {
             var shift = 0.0, kept = false
             var into: Int?
@@ -336,7 +390,7 @@ public struct PageOpening: Sendable {
                 if y <= from { break }
                 if y > from + c.total { shift += c.total; continue }
                 // The rest of a note that stays by its line can't be written on another opening half way.
-                if c.n < 0, kept { return (c.row!.id, Self.r2(y - base - c.at - shift)) }
+                if c.n < 0 { return (c.row!.id, Self.r2(y - base - c.at - shift)) }
                 if kept { return (owner, Self.r2(c.at + Self.inkCut + 0.01)) }
                 into = i
                 break

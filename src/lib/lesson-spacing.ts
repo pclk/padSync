@@ -3,8 +3,9 @@ import type { InkBox } from "./page-opening";
 import type { FoldData } from "./types";
 
 /** A handle sits at the bottom of the added paper. 'at' is the cut on the original, closed page.
+ *  'space' is the blank part left below the print. 'used' is the part occupied by open replies.
  *  'rule': where a dotted line crosses the page, when the block above or below is a question. */
-export interface Divider { key: string; blockKey?: string; at: number; y: number; space: number; keep: string[]; rule?: number }
+export interface Divider { key: string; blockKey?: string; at: number; y: number; space: number; used?: number; keep: string[]; rule?: number }
 
 /** What a question's own drop-downs are called (bridge/pages.ts). A layout names no block, but a question
  *  is the one with its answer folded under it, on pages already printed too. */
@@ -79,8 +80,10 @@ export function resizeSpace(d: Divider, ink: InkBox[], column: number, line: num
       bottom = Math.max(bottom, b.y1);
     }
   }
-  const goal = delta === undefined ? bottom + line : d.y + delta;
-  const space = Math.max(0, Math.ceil((floor - top) / line), Math.round((goal - top) / line)) * line;
+  // A reply can end between ruled lines. The drag delta already snapped at the handle.
+  const desired = delta === undefined ? Math.round((bottom + line - top) / line) * line : d.space + delta;
+  const blank = Math.max(0, Math.ceil((floor - top) / line) * line, desired);
+  const space = Math.round(((d.used ?? 0) + blank) * 100) / 100;
   return { key: d.key, at: d.at, open: space > 0, space, ...(keep.size ? { keep: [...keep].sort() } : {}) };
 }
 

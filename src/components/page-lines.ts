@@ -107,7 +107,8 @@ export function usePageLines({ section, root, rows, foreign, questions, zoom, to
 
   const closed = foreign ? foreign.geometry : live ? laid?.closed ?? null : null;
   const open = foreign ? sheet?.geometry ?? null : live ? laid?.sheet ?? null : null;
-  const opening = useMemo(() => (closed && open ? new PageOpening(closed, open, rows.map((r) => ({ id: r.id, data: r.data }))) : null), [closed, open, rows]);
+  const column = section.data.html && htmlPx(section.data.html);
+  const opening = useMemo(() => (closed && open ? new PageOpening(closed, open, rows.map((r) => ({ id: r.id, data: r.data })), column) : null), [closed, open, rows, column]);
   const ink = useMemo(() => new PageInk(section.id, opening), [section.id, opening]);
   const lines = useMemo(() => {
     const all = opening?.lines() ?? (closed ? closedLines(closed) : []);
@@ -187,7 +188,7 @@ export function usePageLines({ section, root, rows, foreign, questions, zoom, to
     const heights = new Map<string, number>();
     for (const el of page.current?.querySelectorAll<HTMLElement>("[data-textbox-id]") ?? []) heights.set(el.dataset.textboxId!, el.offsetHeight);
     const data = resizeSpace(d, inkBoxes(shownRows.current, heights), htmlPx(html), lineHeight, delta);
-    if (data.space === d.space && (data.keep?.length ?? 0) === d.keep.length) return;
+    if (data.space === d.space + (d.used ?? 0) && (data.keep?.length ?? 0) === d.keep.length) return;
     setSpacingError(null);
     const id = foldRowId(sectionId, data.key);
     const old = rows.find(r => r.id === id);
@@ -198,7 +199,7 @@ export function usePageLines({ section, root, rows, foreign, questions, zoom, to
     try { if (localStorage.getItem(AUTO_SPACE_KEY) === "false") return; } catch { /* no preference */ }
     const box = dataBox(data), start = data.pts[1];
     if (box.minX < htmlPx(html)) return;
-    const request = growth(dividers, opening?.locate(start).owner ?? "", start, box.maxY, lineHeight);
+    const request = growth(dividers, opening?.locate(start, undefined, data.pts[0]).owner ?? "", start, box.maxY, lineHeight);
     if (request) resize(request.d, request.delta);
   };
   const write = useCallback(async (o: PageOpening, n: number) => {
@@ -207,9 +208,13 @@ export function usePageLines({ section, root, rows, foreign, questions, zoom, to
     for (const el of page.current?.querySelectorAll<HTMLElement>("[data-textbox-id]") ?? []) heights.set(el.dataset.textboxId!, el.offsetHeight);
     const data = o.toggled(n, inkBoxes(shownRows.current, heights), htmlPx(html));
     if (!data) return;
-    const id = foldRowId(sectionId, data.key), row = (await db.entities.get(id)) as FoldEntity | undefined;
+    const paper = o.roomForToggle(n);
+    const updates = await Promise.all((paper ? [paper, data] : [data]).map(async data => {
+      const id = foldRowId(sectionId, data.key), row = (await db.entities.get(id)) as FoldEntity | undefined;
+      return row ? { ...row, data, deleted: 0 as const } : newEntity("fold", notebookId, sectionId, data, id);
+    }));
     pressed.current = n;
-    await putEntities([row ? { ...row, data, deleted: 0 as const } : newEntity("fold", notebookId, sectionId, data, id)]);
+    await putEntities(updates);
   }, [html, sectionId, notebookId, shownRows]);
 
   // A line pressed before what it holds was known opens once it is; so do the ones around what's to be shown.

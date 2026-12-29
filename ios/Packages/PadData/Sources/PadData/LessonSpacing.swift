@@ -8,7 +8,9 @@ extension PageOpening {
         public let key: String
         public let at: Double
         public let y: Double
+        /// The remaining blank part of the paper and the part occupied by open replies.
         public let space: Double
+        public let used: Double
         public let keep: [String]
         /// Where a dotted line crosses the page, when the block above or below is a question.
         public let rule: Double?
@@ -31,32 +33,39 @@ extension PageOpening {
                     bottom = max(bottom, b.y1)
                 }
             }
-            let goal = delta.map { y + $0 } ?? (bottom + line)
-            let height = max(0, ceil((floor - top) / line), ((goal - top) / line + 0.5).rounded(.down)) * line
+            // A reply can end between ruled lines. The drag delta already snapped at the handle.
+            let desired = delta.map { space + $0 } ?? (((bottom + line - top) / line + 0.5).rounded(.down) * line)
+            let height = PageOpening.r2(used + max(0, ceil((floor - top) / line) * line, desired))
             return FoldRow(id: FoldRow.id(section: section, key: key), key: key, open: height > 0, keep: pinned.sorted(), at: at, space: height)
         }
     }
 
-    /// Grow only the block where this stroke started, never a revealed answer.
-    public func nearbyDivider(start: Double, bottom: Double, line: Double) -> Divider? {
+    /// The pad beside an open answer is part of the question’s writing space.
+    public func nearbyDivider(start: Double, bottom: Double, line: Double, x: Double = 0) -> Divider? {
         guard let d = dividers.first(where: { start <= $0.y }),
               bottom >= d.y - line else { return nil }
-        let owner = locate(start).owner
+        let owner = locate(start, x: x).owner
         return owner.isEmpty || owner.hasSuffix("-" + d.key) ? d : nil
+    }
+
+    static func isReply(_ title: String) -> Bool {
+        switch title {
+        case "Hint", "Answer", "Solution", "Worked solution", "Check your guess", "Selected printed answers": true
+        default: title.hasPrefix("Printed answers for ")
+        }
     }
 
     /// For each of a page's cuts, in order: how far from it the line goes, or nil without a question on either
     /// side. A layout names no block, but a question is the one with its answer folded under it. An older
     /// PDF's cut is halfway between words, so beside a question's box it's on the border: half its padding off.
     static func questionRules(_ g: ArtifactGeometry, _ cuts: [(key: String, at: Double)]) -> [Double?] {
-        let reply: Set = ["Hint", "Answer", "Solution", "Worked solution", "Check your guess", "Selected printed answers"]
         let older = !g.actions.contains { $0.kind == "spacing" }
         let boxes = g.actions.filter { $0.h > 0 && ($0.kind == "problem" || $0.kind == "source") }
         // By block: how much of its edge the cuts around it missed.
         var asks: [Int: Double] = [:]
         for a in g.actions where a.h > 0 {
             let title = a.kind == "fold" ? a.data["text"]?.string ?? "" : "", y = a.y + a.h / 2
-            guard a.kind == "problem" || reply.contains(title) || title.hasPrefix("Printed answers for ") else { continue }
+            guard a.kind == "problem" || isReply(title) else { continue }
             asks[cuts.firstIndex { y < $0.at } ?? cuts.count] = older && !boxes.contains { y > $0.y && y < $0.y + $0.h } ? 4.5 : 0
         }
         return cuts.indices.map { i in asks[i] == nil && asks[i + 1] == nil ? nil : (asks[i] ?? 0) - (asks[i + 1] ?? 0) }

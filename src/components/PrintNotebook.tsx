@@ -16,7 +16,7 @@ import { foldRowId, PageOpening } from "@/lib/page-opening";
 import { liveSections, pageChildren, pageFoldRows } from "@/lib/store";
 import { PAGE_WIDTH, type FoldEntity, type ImageEntity, type SectionEntity, type StrokeEntity, type TextBoxData, type TextBoxEntity } from "@/lib/types";
 import { exportReport, type ConversionReport } from "@/lib/fidelity";
-import { Blocks, HtmlBackdrop, HtmlColumn, MarginColumn, SectionHeader } from "./SectionContent";
+import { Blocks, HtmlBackdrop, HtmlColumn, htmlPx, MarginColumn, SectionHeader } from "./SectionContent";
 
 // A read-only copy of SectionView's page markup, so sections that aren't on screen (another
 // notebook, or pages the editor folds away) can be exported. Ink and PDF pages are painted by
@@ -96,7 +96,7 @@ async function withPrinted<T>(root: Root, host: HTMLElement, s: SectionEntity, i
     const el = host.querySelector<HTMLElement>(`[data-section-id="${CSS.escape(s.id)}"]`);
     if (!el) throw new Error(`Could not render section ${index + 1}`);
     if (folds.length) {
-      const ink = openLines(el.querySelector<HTMLElement>(".section-content")!, s.id, folds, kept);
+      const ink = openLines(el.querySelector<HTMLElement>(".section-content")!, s, folds, kept);
       render(ink);
       setPageInk(el, ink);
     }
@@ -111,16 +111,17 @@ async function withPrinted<T>(root: Root, host: HTMLElement, s: SectionEntity, i
 
 /** Opens the lines of a printed page that are open in the notebook, and any with your own writing behind
  *  them, which would otherwise be left out. */
-function openLines(content: HTMLElement, sectionId: string, folds: FoldEntity[], kept: PageRow[]): PageInk {
+function openLines(content: HTMLElement, section: SectionEntity, folds: FoldEntity[], kept: PageRow[]): PageInk {
+  const sectionId = section.id, column = section.data.html && htmlPx(section.data.html);
   const laid = measureLines(content), written = new Set(kept.map((r) => r.parentId));
   const rows = new Map(folds.map((r) => [r.id, { id: r.id, data: { ...r.data, open: r.data.open || written.has(r.id) } }]));
-  let opening = new PageOpening(laid.closed, laid.sheet, [...rows.values()]);
+  let opening = new PageOpening(laid.closed, laid.sheet, [...rows.values()], column);
   for (;;) {
     const line = opening.lines().find((l) => opening.hides(l.n, written));
     if (!line) break;
     const id = foldRowId(sectionId, line.key);
     rows.set(id, { id, data: { ...rows.get(id)?.data, key: line.key, open: true } });
-    opening = new PageOpening(laid.closed, laid.sheet, [...rows.values()]);
+    opening = new PageOpening(laid.closed, laid.sheet, [...rows.values()], column);
   }
   const open = new Set(opening.lines().filter((l) => l.open).map((l) => l.key));
   setOpen(content, (key) => open.has(key), (key) => opening.leadOf(key));

@@ -578,7 +578,6 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
         }
         laidOut = Dictionary(uniqueKeysWithValues: zip(sections.map(\.id), tops))
         mountVisible()
-        placeReply()
     }
 
     /// Only an exam needs room for controls above the iPad page. The iPhone bar has its own row.
@@ -630,72 +629,6 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
         UIView.animate(withDuration: slides ? 0.22 : 0.15, delay: 0, options: [.curveEaseOut, .allowUserInteraction]) {
             if slides { cover.transform = CGAffineTransform(translationX: 0, y: by) } else { cover.alpha = 0 }
         } completion: { _ in cover.removeFromSuperview() }
-    }
-
-    /// Outside the zooming scroll view, with no backdrop to take touches from the pad.
-    private struct Reply {
-        let section: String, revision: String
-        let line: PageOpening.Line
-        let host: UIHostingController<QuestionPreview>
-        var ratio: CGFloat?
-    }
-    private var reply: Reply?
-    var previewing: (section: String, n: Int, ready: Bool)? {
-        reply.map { ($0.section, $0.line.n, $0.ratio != nil) }
-    }
-
-    private func closeReply() {
-        guard let old = reply else { return }
-        reply = nil
-        old.host.willMove(toParent: nil)
-        old.host.view.removeFromSuperview()
-        old.host.removeFromParent()
-    }
-
-    private func readReply(_ line: PageOpening.Line, on v: SectionView) {
-        let same = reply?.section == v.section.id && reply?.line.key == line.key
-        closeReply()
-        guard !same, let revision = v.page?.revision else { return }
-        let section = v.section, index = v.index
-        let card = QuestionPreview(line: line, written: v.hiding.contains(line.n), load: {
-            if let sheet = await PrintedContent.artifact(FoldSheet.revision(of: revision)) { return sheet }
-            guard !Task.isCancelled else { return nil }
-            return await PrintedContent.make(section, index: index, sheet: true, urgent: true)
-        }, expand: { [weak self, weak v] in
-            self?.closeReply()
-            guard let v, v.page?.revision == revision, v.lines.contains(where: { $0.key == line.key && !$0.open }) else { return }
-            v.toggle(line.n)
-        }, close: { [weak self] in self?.closeReply() }, fitted: { [weak self] ratio in
-            guard self?.reply?.section == section.id, self?.reply?.line.key == line.key else { return }
-            self?.reply?.ratio = ratio
-            self?.placeReply()
-        })
-        let host = UIHostingController(rootView: card)
-        host.safeAreaRegions = []
-        host.view.layer.cornerRadius = 14
-        host.view.layer.cornerCurve = .continuous
-        host.view.layer.borderWidth = 1
-        host.view.layer.borderColor = UIColor.separator.cgColor
-        host.view.clipsToBounds = true
-        reply = Reply(section: section.id, revision: revision, line: line, host: host)
-        addChild(host)
-        view.insertSubview(host.view, aboveSubview: scrollView)
-        host.didMove(toParent: self)
-        placeReply()
-        UIAccessibility.post(notification: .layoutChanged, argument: host.view)
-    }
-
-    private func placeReply() {
-        guard let reply else { return }
-        guard let v = views[reply.section], v.page?.revision == reply.revision,
-              let line = v.lines.first(where: { $0.key == reply.line.key && !$0.open }) else { return closeReply() }
-        let anchor = v.convert(line.replyAnchor(in: v.lines), to: view)
-        let screen = view.safeAreaLayoutGuide.layoutFrame.intersection(scrollView.frame).insetBy(dx: 8, dy: 8)
-        guard screen.intersects(anchor) else { return closeReply() }
-        let column = v.convert(CGRect(x: 0, y: 0, width: FoldSheet.column(of: v.section.data), height: v.height), to: view)
-        let safe = screen.intersection(view.bounds.inset(by: UIEdgeInsets(top: pageTopClearance + 6, left: 0, bottom: 0, right: 0)))
-        guard !safe.isEmpty else { return closeReply() }
-        reply.host.view.frame = QuestionPreview.frame(anchor: anchor, column: column, screen: safe, ratio: reply.ratio)
     }
 
     /// The bar with a book's page numbers, while the screen is inside its pages opened in the page.
@@ -775,10 +708,6 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
                 v.onTurn = { [weak self, weak v] tapped, change in
                     guard let self, let v else { return change() }
                     self.turn(v, tapped: tapped, change)
-                    self.placeReply()
-                }
-                v.onReply = { [weak self, weak v] line in
-                    if let v { self?.readReply(line, on: v) }
                 }
                 // A section measured before keeps that height while its ink loads again; only an
                 // estimate is replaced by the new view's.
@@ -1030,7 +959,6 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
 
     func scrollViewDidZoom(_ scrollView: UIScrollView) {
         centerColumn()
-        placeReply()
         placeLassoCircle()
         // Mid-pinch too, so a page zoomed out never shows past its canvas.
         placeCanvases()
@@ -1055,7 +983,6 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
         moved()
         mountVisible()
         placeLassoCircle()
-        placeReply()
         updateBook()
         guard restored else { return }
         let current = currentSection()?.id
@@ -2143,7 +2070,6 @@ extension NotebookViewController {
     /// Takes a section off screen (scrolled away): it reads its rows again when it mounts.
     func unmount(_ id: String) {
         guard let v = views[id] else { return }
-        if reply?.section == id { closeReply() }
         v.teardown()
         v.removeFromSuperview()
         views[id] = nil

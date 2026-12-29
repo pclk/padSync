@@ -111,14 +111,20 @@ try {
   await press(summary);
   check(!!(await until(async () => !(await lines())[2], 5_000)), "a click there closes one");
   check((await page.locator(`${at} [data-fold-marks] [data-line]`).count()) === 6, "and its line runs on in dots");
-  const preview = page.locator("[data-question-preview]");
-  await press(page.locator(`${at} .section-content summary`, { hasText: "Hint" }));
-  check((await preview.textContent())?.includes("nonzero") && !(await lines())[3], "a live HTML hint is readable without opening the page");
-  await page.keyboard.press("Escape");
+  const liveHint = page.locator(`${at} .section-content summary`, { hasText: "Hint" });
+  await press(liveHint);
+  // The extra writing space makes the browser adopt the Mac's layout. The old
+  // HTML remains mounted but hidden, so follow the visible control through the switch.
+  const hintChip = page.locator(`${at} [data-artifact-action="fold"][aria-label="Hint"]`);
+  await hintChip.waitFor({ state: "visible" });
+  check(!!(await until(async () => (await hintChip.getAttribute("aria-expanded")) === "true", 10_000)),
+    "the live hint opens inline and stays open when the browser adopts the Mac's layout");
+  await hintChip.click();
+  check(!!(await until(async () => (await hintChip.getAttribute("aria-expanded")) === "false", 5_000)), "a second click closes it in the page");
   await h.ipad.action("syncNow");
   check(!!(await until(async () => { const l = (await h.ipad.action("printed", { sectionId })).lines; return l && !l.find((x) => x.title.startsWith("Slide")).open; }, 15_000)), "on the iPad too");
 
-  // Ink on what a line opened: it's kept with the line, and the browser then draws the Mac's artifact.
+  // Ink on what a line opened stays with the line.
   await h.ipad.action("drawStroke", { sectionId, points: Array.from({ length: 16 }, (_, i) => [900 + i * 10, tapped.top + 40 + Math.sin(i) * 4]) });
   await h.ipad.action("syncNow");
   const chips = page.locator(`${at} [data-artifact-action="fold"]`);
@@ -164,28 +170,41 @@ try {
     return p.spacing?.[0]?.space === 112 && p.ink.some(([, v]) => near(v, strokeY));
   }, 15_000);
   check(!!reopened, "the gap and its handwriting survive reopening");
-  // Question previews leave both old writing and new strokes in page coordinates.
+  // The live hint already made room. Reuse it, then open both replies and write on the extra paper.
   const read = () => h.ipad.action("printed", { sectionId });
-  const { lines: rows } = await read();
-  const [hint, answer, next] = [3, 4, 5].map(n => rows.find(l => l.n === n));
+  const line = (p, n) => p.lines.find(l => l.n === n);
+  const initial = await read(), hint = line(initial, 3), answer = line(initial, 4), next = line(initial, 5);
   await h.ipad.action("scrollToSection", { sectionId, offset: Math.max(0, hint.y - 200) });
-  const stroke = y => h.ipad.action("drawStroke", { sectionId, points: [[930, y], [945, y - 4], [960, y]] });
-  await stroke(hint.y);
-  await stroke(answer.y + answer.h + 10);
-  const before = await read(), peek = await tap(hint), during = await read();
-  check(peek?.preview && peek.ready && during.height === before.height && JSON.stringify(during.ink) === JSON.stringify(before.ink),
-    "reading the hint on iPad keeps both lines of working in place", JSON.stringify(peek));
-  const added = await stroke(hint.y + hint.h + 8);
-  const other = await tap(answer), closed = await tap(answer), after = await read();
-  check(other?.preview && other.ready && !closed?.preview && after.lines.find(l => l.n === 5).y === next.y && after.ink.length === before.ink.length + 1,
-    "switching to Answer and back keeps the next question and new ink in place", JSON.stringify(other));
+  const stroke = y => h.ipad.action("drawStroke", { sectionId, points: [[930, y], [945, y], [960, y]] });
+  const has = (p, y) => p.ink.some(([x, v]) => near(x, 945, 4) && near(v, y, 2));
+  const work = [hint.y, answer.y + answer.h - 5];
+  for (const y of [...work, next.y]) await stroke(y);
+  const openedHint = await tap(hint), during = await read();
+  check(openedHint.open && openedHint.height > 0 && near(line(during, 4).y, answer.y + openedHint.height) && work.every(y => has(during, y)),
+    "Hint unfolds in the question without splitting the working beside it");
+  const openedAnswer = await tap(line(during, 4)), both = await read();
+  const divider = both.spacing.find(d => d.y > line(both, 4).y);
+  const shift = line(both, 5).y - next.y;
+  check(openedAnswer.open && shift > 0 && shift <= openedAnswer.height + 2 && has(both, next.y + shift) && work.every(y => has(both, y)),
+    "Answer shares the question's paper and moves later work with the next question", JSON.stringify({ shift, openedAnswer }));
+  const beside = hint.y + hint.h + 8, extra = divider.y - 12;
+  const added = await stroke(beside);
+  await stroke(extra);
+  await tap(line(both, 3));
+  await tap(line(await read(), 4));
+  const after = await read(), stable = p => [...work, beside, extra, next.y + shift].every(y => has(p, y));
+  check(!line(after, 3).open && !line(after, 4).open && stable(after) && near(line(after, 5).y, next.y + shift),
+    "closing both keeps old and new ink on the same paper", JSON.stringify(after.ink));
   await h.ipad.action("syncNow");
-  check((await h.ipad.rows(notebook)).some(r => r.id === added.id && r.parentId === sectionId), "writing beside a preview belongs to the original page");
-  await page.locator(`${at} [data-artifact-action="fold"][aria-label="Answer"]`).first().click();
-  check((await preview.textContent())?.includes("Divide both sides") && await preview.locator(".katex").count() === 1, "the artifact preview shows the right typeset answer");
-  await preview.getByRole("button", { name: "Open in page" }).click();
-  const expanded = await until(async () => (await read()).lines?.some(l => l.n === 4 && l.open), 15_000);
-  check(!!expanded, "only an explicit expansion opens the answer on the other device");
+  check((await h.ipad.rows(notebook)).some(r => r.id === added.id && r.parentId === sectionId), "writing beside the open hint belongs to the page");
+  const answerChip = page.locator(`${at} [data-artifact-action="fold"][aria-label="Answer"]`).first();
+  await until(async () => (await page.locator(`${at} [data-slice="sheet"]`).count()) === 0, 10_000);
+  await answerChip.click();
+  const expanded = await until(async () => {
+    const p = await read();
+    return line(p, 4).open && near(line(p, 5).y, next.y + shift) && stable(p);
+  }, 15_000);
+  check(!!expanded, "the browser reopens the answer inline on both devices without another shift");
   if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, "lines-mac.png") });
 } catch (e) {
   check(false, "the scenario ran", e.stack ?? String(e));

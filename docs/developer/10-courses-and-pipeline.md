@@ -1340,7 +1340,8 @@ drop-down right where it's needed:
 - **Slides and solution sheets** are shown as pictures of the page, never as "see the original".
   A question whose solution is known only by its page has that page's picture under *Solution*.
 - **Questions** keep their answers beside them: *Check your guess* is on the Overview itself, and
-  *Refresh first* has each earlier concept's question with its answer.
+  *Refresh first* has each earlier concept's question with its answer. Hints and answers
+  open inside the question, leaving the working on the pad in place.
 - **Wording.** Every writer is told the page must stand alone. `bridge/self-contained.ts` then
   removes words that only send you elsewhere ("see slide 14", "ask your tutor"), and lists anything
   left, such as a sentence about a picture that isn't there, in the run's notes.
@@ -1765,11 +1766,10 @@ Rules for what a page may contain:
 - **No scripts.** The page is rendered inline, not in a frame, so the lasso's *Copy image*, exports
   and the iPad renderer capture it like any other content. Scripts, frames, forms, event handlers and
   `javascript:` links are removed by [[DOMPurify|dompurify]] on import and again on every render. Fold-out
-  `<details>` and links to a problem's sheet do respond to taps. Hints, answers and solutions
-  preview over the printed column without changing the writing space. Choose **Open in page** to
-  expand one under its line. Other fold-outs expand directly. The page and its handwriting move down
-  together (`src/lib/page-opening.ts` and `src/components/page-lines.ts` in the browser). One that starts open
-  is part of the page. The study blocks' Show chips (answers, reasons, definitions, recall) open a card over the page instead
+  `<details>` and links to a problem's sheet do respond to taps. A fold-out opens **in** the page under its
+  line, and the page and its handwriting move down to make room (`src/lib/page-opening.ts`;
+  `src/components/page-lines.ts` in the browser). One that starts open is part of the page. The study
+  blocks' Show chips (answers, reasons, definitions, recall) open a card over the page instead
   (`StudyBlocks.tsx`).
 - **CSS is scoped** to the page column with [[CSS scoping|scope-css]] (`@scope (.html-page)`), so a page can't
   restyle padSync. `html`, `body` and `:root` selectors mean the page column; `@import` is dropped;

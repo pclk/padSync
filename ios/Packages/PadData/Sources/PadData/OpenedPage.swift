@@ -9,6 +9,10 @@ extension PageOpening {
         row.kind == .stroke ? row.data["pts"]?.array.flatMap { $0.count > 1 ? $0[1].double : nil } : row.data["y"]?.double
     }
 
+    private static func startX(_ row: Entity) -> Double {
+        (row.kind == .stroke ? row.data["pts"]?.array?.first?.double : row.data["x"]?.double) ?? 0
+    }
+
     /// The row with everything in it moved by `dy`. A stroke's archived PencilKit copy (`pk`, `pkAt`) stays
     /// as it was drawn: it's read by how far `pts` moved from it (StrokeCodec.original).
     static func moved(_ row: Entity, by dy: Double) -> Entity {
@@ -29,7 +33,7 @@ extension PageOpening {
     /// Ink, a text box or a picture as it shows on `section`'s page; nil when it's folded away.
     public func shown(_ row: Entity, section: String) -> Entity? {
         guard let y = Self.start(row) else { return row.parentId == section ? row : nil }
-        guard let at = place(row.parentId == section ? "" : row.parentId, y, id: row.id) else { return nil }
+        guard let at = place(row.parentId == section ? "" : row.parentId, y, id: row.id, x: Self.startX(row)) else { return nil }
         var out = Self.moved(row, by: at - y)
         out.parentId = section
         return out
@@ -38,7 +42,7 @@ extension PageOpening {
     /// The other way: a row as edited on `section`'s page, as it's kept.
     public func stored(_ row: Entity, section: String) -> Entity {
         guard row.parentId == section, let y = Self.start(row) else { return row }
-        let at = locate(y, id: row.id)
+        let at = locate(y, id: row.id, x: Self.startX(row))
         var out = Self.moved(row, by: at.y - y)
         if !at.owner.isEmpty { out.parentId = at.owner }
         return out

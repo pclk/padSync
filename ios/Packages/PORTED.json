@@ -75,7 +75,7 @@
     {
       "ts": "src/lib/chat-api.ts",
       "swift": "ios/Packages/PadModel/Sources/PadModel/ChatTurns.swift",
-      "sha256": "b58d896837be291816b913368382e61dbd37193c3cd28346fac06e4388f3d648"
+      "sha256": "0d155c5ce6b55a16b11c89e4768c01d69df715df14ecb2634f3deee4246441eb"
     },
     {
       "ts": "src/lib/hints.ts",
@@ -128,12 +128,12 @@
     {
       "ts": "src/lib/page-opening.ts",
       "swift": "ios/Packages/PadData/Sources/PadData/PageOpening.swift",
-      "sha256": "a66f55e76ae374ce37d455cfd0a6903d256fd135d126a1041aa83b25ccf4d8f5"
+      "sha256": "a498780d685e7b100f8e372e632e66c8b82f904ea45b05477c0dc1f5a04ad274"
     },
     {
       "ts": "src/lib/lesson-spacing.ts",
       "swift": "ios/Packages/PadData/Sources/PadData/LessonSpacing.swift",
-      "sha256": "fa8d8e5e500503c2db67047a3b945e1521f248ae0e30baa543f84dd97d651c3f"
+      "sha256": "68eda1ce6a85d6f2084f8b1bfabb1cb31b5e6e002ed6912dc8558bc431e8215f"
     },
     {
       "ts": "src/lib/reference-practice.ts",

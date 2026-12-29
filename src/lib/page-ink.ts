@@ -11,6 +11,7 @@ import { STROKE_STRIDE, type ImageEntity, type StrokeEntity, type TextBoxEntity 
 export type PageRow = StrokeEntity | TextBoxEntity | ImageEntity;
 
 const round = (n: number) => Math.round(n * 100) / 100;
+const startX = (r: PageRow) => r.kind === "stroke" ? r.data.pts[0] : r.data.x;
 const startOf = (r: PageRow) => (r.kind === "stroke" ? r.data.pts[1] ?? 0 : r.data.y);
 
 /** The row with everything in it `dx`, `dy` further on. */
@@ -35,7 +36,7 @@ export class PageInk {
     if (!own && pageOf(row.parentId) !== this.section) return row;
     if (!this.opening) return own ? row : null;
     if (!own && !this.opening.has(row.parentId)) return null;
-    const y = startOf(row), at = this.opening.place(own ? "" : row.parentId, y, row.id);
+    const y = startOf(row), at = this.opening.place(own ? "" : row.parentId, y, row.id, undefined, startX(row));
     if (at === null) return null;
     if (own && Math.abs(at - y) < 0.011) return row;
     const dy = round(at - y);
@@ -63,7 +64,7 @@ export class PageInk {
     if (row.parentId !== this.section) return row;
     const kept = { ...row, hlc: row.hlc.split("|")[0] };
     if (!this.opening) return kept;
-    const y = startOf(row), at = this.opening.locate(y, row.id);
+    const y = startOf(row), at = this.opening.locate(y, row.id, startX(row));
     const dy = Math.abs(at.y - y) < 0.011 ? 0 : round(at.y - y);
     return { ...shiftRow(kept, 0, dy), ...(at.owner ? { parentId: at.owner } : {}) };
   }

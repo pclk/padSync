@@ -33,8 +33,6 @@ import { setPageInk, type PageInk, type PageRow } from "@/lib/page-ink";
 import { BookBar } from "./BookBar";
 import { FoldMarks } from "./FoldMarks";
 import { LessonDividers, QuestionLines } from "./LessonDividers";
-import { QuestionPreview } from "./QuestionPreview";
-import { REPLY } from "@/lib/lesson-spacing";
 import { usePageLines } from "./page-lines";
 import { FollowUpRecord, TransferCheck } from "./PageChecks";
 
@@ -155,22 +153,6 @@ export const SectionView = memo(function SectionView(p: Props) {
   const foreign = useForeignArtifact(section.data, p.index, keptStrokes.length + keptTexts.length + keptImages.length > 0 || foldRows.some(r => r.data.space !== undefined));
   const shownRows = useRef<PageRow[]>([]);
   const page = usePageLines({ section, root: contentRef, rows: foldRows, foreign, questions, zoom: p.zoom, topInset: p.topInset ?? 0, controller, shownRows });
-  const [preview, setPreview] = useState<string | null>(null);
-  const closePreview = useCallback(() => setPreview(null), []);
-  const reading = preview && page.lines.find(l => l.key === preview && !l.open);
-  if (preview && !reading) closePreview();
-  // A normal tap only reads the answer. Explicit expansion, closing an open line,
-  // and navigation to existing ink still use the shared page layout.
-  const pressLine = (n: number) => {
-    const line = page.lines.find(l => l.n === n);
-    if (!line) return;
-    if (!line.open && !line.wide && REPLY.test(line.title)) {
-      setPreview(line.key === preview ? null : line.key);
-      return;
-    }
-    closePreview();
-    page.toggle(n);
-  };
   const { ink, opening } = page;
   const allStrokes = useMemo(() => ink.all(keptStrokes), [ink, keptStrokes]);
   const textboxes = useMemo(() => ink.all(keptTexts), [ink, keptTexts]);
@@ -257,7 +239,7 @@ export const SectionView = memo(function SectionView(p: Props) {
           <div ref={contentRef} className="section-content absolute left-0 top-0" style={{ visibility: foreign ? "hidden" : undefined }}
             onClick={(e) => {
               const summary = (e.target as Element).closest<HTMLElement>("summary");
-              if (summary) { e.preventDefault(); pressLine(page.lineOf(summary)); }
+              if (summary) { e.preventDefault(); page.toggle(page.lineOf(summary)); }
             }}>
             <HtmlColumn html={section.data.html} compact={section.data.compactRows} questions={questions} settled={settled} />
           </div>
@@ -268,7 +250,7 @@ export const SectionView = memo(function SectionView(p: Props) {
           <Blocks blocks={section.data.blocks} />
         </div>
       )}
-      {foreign && <ArtifactPage art={foreign} sheet={page.sheet} opening={opening} lines={page.lines} onLine={pressLine} blocks={section.data.blocks} zoom={p.zoom} />}
+      {foreign && <ArtifactPage art={foreign} sheet={page.sheet} opening={opening} lines={page.lines} onLine={page.toggle} blocks={section.data.blocks} zoom={p.zoom} />}
       {section.data.html && <QuestionLines dividers={page.dividers} column={htmlPx(section.data.html)} />}
       {section.data.html && <FoldMarks lines={page.lines} hiding={hiding} column={htmlPx(section.data.html)} />}
 
@@ -322,7 +304,7 @@ export const SectionView = memo(function SectionView(p: Props) {
           if (t && t.id === e.pointerId) {
             pageTap.current = null;
             if (!isTap(t, { x: e.clientX, y: e.clientY })) return;
-            if (t.tap.kind === "summary") pressLine(page.lineOf(t.tap.el));
+            if (t.tap.kind === "summary") page.toggle(page.lineOf(t.tap.el));
             else goToSheet(t.tap.el);
             return;
           }
@@ -332,12 +314,6 @@ export const SectionView = memo(function SectionView(p: Props) {
         onLostPointerCapture={(e) => controller.lostCapture(e.nativeEvent, handle)}
         onPointerLeave={() => controller.leave()}
       />
-
-      {reading && section.data.html && (
-        <QuestionPreview key={reading.key} line={reading} lines={page.lines} root={contentRef}
-          column={htmlPx(section.data.html)} css={section.data.html.css} topInset={p.topInset ?? 0}
-          written={hiding.has(reading.n)} close={closePreview} expand={() => { closePreview(); page.toggle(reading.n); }} />
-      )}
 
       {section.data.html && !sel && page.dividers.length > 0 && (
         <LessonDividers page={page} column={htmlPx(section.data.html)} zoom={p.zoom} pen={e => controller.down(e, handle)} />

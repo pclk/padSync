@@ -287,23 +287,15 @@ final class TestControlServer {
             guard let sectionId = body["sectionId"] as? String, let v = NotebookViewController.current?.views[sectionId],
                   let x = (body["x"] as? NSNumber)?.doubleValue, let y = (body["y"] as? NSNumber)?.doubleValue else { throw Failure("sectionId, x, y") }
             guard let action = v.action(at: CGPoint(x: x, y: y)) else { return ["action": NSNull()] }
+            let before = v.line(of: action)
             let done = v.perform(action)
             if action.kind == "link" {
                 try? await Task.sleep(for: .milliseconds(100))
             } else if action.kind == "fold" {
-                if let reply = v.line(of: action), reply.previewsReply {
-                    let deadline = Date.now.addingTimeInterval(8)
-                    while let card = NotebookViewController.current?.previewing, !card.ready, Date.now < deadline {
-                        try? await Task.sleep(for: .milliseconds(30))
-                    }
-                    let card = NotebookViewController.current?.previewing
-                    return ["action": action.kind, "performed": done, "title": reply.title, "open": false,
-                            "preview": card?.section == sectionId && card?.n == reply.n, "ready": card?.ready == true]
-                }
                 // Opened once it's drawn.
-                let title = action.data["text"]?.string, was = v.line(of: action)?.open
+                let title = action.data["text"]?.string, was = before?.open
                 let deadline = Date.now.addingTimeInterval(8)
-                var line: PageOpening.Line? { v.lines.first { $0.title == title && $0.open != was } }
+                var line: PageOpening.Line? { v.lines.first { $0.n == before?.n && $0.open != was } }
                 while line == nil, Date.now < deadline { try? await Task.sleep(for: .milliseconds(30)) }
                 return ["action": action.kind, "performed": done, "title": title ?? "", "open": line?.open ?? was ?? false, "top": line?.top ?? 0, "height": line?.height ?? 0]
             } else {
