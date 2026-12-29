@@ -165,7 +165,8 @@ struct CourseModelEditor: View {
             HStack(spacing: 0) {
                 sidebar
                 Divider()
-                Group {
+                VStack(alignment: .leading, spacing: 12) {
+                    if role == nil { courseHeader }
                     if backups { fallbackEditor }
                     else { choiceEditor }
                 }.padding(18).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -244,6 +245,19 @@ struct CourseModelEditor: View {
         }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
     }
 
+    private var courseHeader: some View {
+        let count = draft.fallbacks.count
+        return HStack {
+            Text("Course default").font(Pad.baseMedium)
+            Spacer()
+            PadSegmented(selection: Binding(get: { backups }, set: { show(nil, fallbacks: $0) }), items: [
+                .init(value: false, label: "Primary", icon: nil, help: "Default model and effort"),
+                .init(value: true, label: count == 0 ? "Fallbacks" : "Fallbacks (\(count))", icon: nil,
+                      help: "Choose fallback models and their order for all tasks")
+            ])
+        }
+    }
+
     private var choiceEditor: some View {
         let choice = draft.choice(for: role)
         let current = choice.resolved(in: flow.models, role: role)
@@ -252,18 +266,14 @@ struct CourseModelEditor: View {
         let id = taskBackup ? choice.fallback : choice.model
         let model = taskBackup ? flow.models.first { $0.id == id } : current
         return VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text(role?.label ?? "Course default").font(Pad.baseMedium)
-                Spacer()
-                if role == nil && !draft.roles.isEmpty && draft.base.model?.hasPrefix("antigravity:") != true {
-                    Button("Use for all tasks") { draft.roles = [:] }.buttonStyle(PadRowStyle(link: true))
-                        .help("Remove task overrides and their fallbacks from this draft")
-                }
-                if let role, draft.roles[role.id] != nil {
-                    Button("Use course default") { draft.roles[role.id] = nil; taskBackup = false }.buttonStyle(PadRowStyle(link: true))
-                }
-            }
             if let role {
+                HStack {
+                    Text(role.label).font(Pad.baseMedium)
+                    Spacer()
+                    if draft.roles[role.id] != nil {
+                        Button("Use course default") { draft.roles[role.id] = nil; taskBackup = false }.buttonStyle(PadRowStyle(link: true))
+                    }
+                }
                 HStack {
                     PadSegmented(selection: $taskBackup, items: [
                         .init(value: false, label: "Primary", icon: nil, help: "Task model"),
@@ -272,9 +282,16 @@ struct CourseModelEditor: View {
                     if draft.roles[role.id] == nil { Text("Follows course default").font(Pad.xs).foregroundStyle(Pad.textMuted) }
                 }
             } else {
-                Text(inherited.count == flow.defaults.count ? "Applies to every task." :
-                     "Applies to \(inherited.count) of \(flow.defaults.count) tasks. Pinned tasks keep their settings.")
-                    .font(Pad.sm).foregroundStyle(Pad.textMuted)
+                HStack {
+                    Text(inherited.count == flow.defaults.count ? "Applies to every task." :
+                         "Applies to \(inherited.count) of \(flow.defaults.count) tasks. Pinned tasks keep their settings.")
+                        .font(Pad.sm).foregroundStyle(Pad.textMuted)
+                    Spacer()
+                    if !draft.roles.isEmpty && draft.base.model?.hasPrefix("antigravity:") != true {
+                        Button("Use for all tasks") { draft.roles = [:] }.buttonStyle(PadRowStyle(link: true)).fixedSize()
+                            .help("Remove task overrides and their fallbacks from this draft")
+                    }
+                }
             }
             if let model {
                 SourceEffort(model: model, value: taskBackup ? choice.fallbackEffort ?? "" : choice.level(for: role)) { level in
@@ -316,9 +333,9 @@ struct CourseModelEditor: View {
     private var fallbackEditor: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("Course fallbacks").font(Pad.baseMedium)
+                Text("All tasks try these in order after any task fallback.").font(Pad.sm).foregroundStyle(Pad.textMuted)
                 Spacer()
-                Button(adding ? "Cancel" : "Add fallback") { adding.toggle() }.buttonStyle(.padSecondary)
+                Button(adding ? "Cancel add" : "Add fallback") { adding.toggle() }.buttonStyle(.padSecondary).fixedSize()
             }
             if adding {
                 SourceModelList(models: flow.models.filter { model in
@@ -328,7 +345,6 @@ struct CourseModelEditor: View {
                     adding = false
                 }
             } else {
-                Text("Tried in order after any task fallback.").font(Pad.sm).foregroundStyle(Pad.textMuted)
                 ScrollView {
                     VStack(spacing: 16) {
                         ForEach(draft.fallbacks.indices, id: \.self) { i in

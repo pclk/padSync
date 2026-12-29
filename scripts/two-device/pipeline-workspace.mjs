@@ -143,6 +143,21 @@ export async function run(roomArg) {
     await effort(models, "High").click();
     assert.equal(await effort(models, "High").getAttribute("aria-pressed"), "true");
     if (process.env.SHOTS) await models.screenshot({ path: process.env.SHOTS + "/course-models.png" });
+    const fallbacks = models.getByRole("button", { name: /^Fallbacks/ });
+    const addFallback = models.getByRole("button", { name: "Add fallback" });
+    await fallbacks.click();
+    await addFallback.click();
+    assert.equal(await opus.count(), 0);
+    await choices.getByRole("button", { name: /Sonnet/ }).click();
+    await effort(models, "Low").click();
+    await addFallback.click();
+    assert.equal(await choices.getByRole("button", { name: /Sonnet/ }).count(), 0);
+    await choices.getByRole("button", { name: /Sol/ }).click();
+    await models.getByRole("button", { name: "Move up" }).last().click();
+    const backups = [{ model: "codex:codex_work:gpt-6.2-sol" }, { model: "claude:claude:claude-sonnet-5-5", effort: "low" }];
+    await models.getByRole("button", { name: "Primary", exact: true }).click();
+    assert.equal(await effort(models, "High").getAttribute("aria-pressed"), "true");
+    assert.equal(await fallbacks.innerText(), "Fallbacks (2)");
     await models.getByRole("button", { name: /^Orchestrator \(concepts/ }).click();
     assert.equal(await search.inputValue(), "");
     await choices.getByRole("button", { name: /^Automatic/ }).click();
@@ -155,6 +170,7 @@ export async function run(roomArg) {
     assert.equal(synced.options.model, primary.split(":").slice(2).join(":"));
     assert.equal(synced.options.effort, "high");
     assert.deepEqual(synced.tasks.roles, { planner: {} });
+    assert.deepEqual(synced.tasks.fallbacks, backups);
     const panel = mac.page.locator("fieldset").filter({ has: pickerButton });
     await mac.page.locator("[data-preset=saver]").click();
     assert.match(await panel.innerText(), /1 custom/);
@@ -178,7 +194,7 @@ export async function run(roomArg) {
     await models.waitFor({ state: "hidden" });
     assert.match(await panel.innerText(), /1 custom/);
     assert.equal(await effort(panel, "High").getAttribute("aria-pressed"), "true");
-    console.log("✓ Course defaults and effort sync, task exceptions survive preset changes, and a local override can be cleared");
+    console.log("✓ Course defaults, effort and ordered fallbacks sync, task exceptions survive preset changes, and a local override can be cleared");
     await mac.page.getByRole("button", { name: "Edit strategy", exact: true }).click();
     const settings = mac.page.getByRole("dialog", { name: "Edit strategy" });
     await settings.getByLabel("Source planning").selectOption("assisted");
@@ -192,6 +208,7 @@ export async function run(roomArg) {
     assert.deepEqual(draft.outputs, {lesson:true, overview:false, practice:true});
     assert.equal(draft.roles.writer.model, primary);
     assert.equal(draft.roles.writer.effort, "high");
+    assert.deepEqual(draft.roles.writer.backups, backups);
     assert.ok(!draft.roles.planner?.model);
     assert.equal(draft.version, 3);
     assert.deepEqual(draft.weekScope, [1]);

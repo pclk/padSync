@@ -136,17 +136,27 @@ function ModelEditor({ models, draft, edit, target, show }: {
     const name = choice.model ? models.find(m => m.id === choice.model)?.name : role && roleDefaults[role].name;
     return (name ?? "Unavailable") + " · " + effortName(choice.effort ?? (!choice.model && role ? roleDefaults[role].effort : ""));
   };
-  const setBackups = (fallbacks: RoleSetting[]) => edit({ ...draft, fallbacks });
+  const course = target === "base" || target === "fallbacks";
+  const count = draft.fallbacks.length;
   return <div className="flex min-h-0 flex-1 flex-col overflow-auto md:flex-row">
     <div className="flex shrink-0 gap-1 overflow-auto bg-slate-50 p-2 md:w-64 md:flex-col" role="group" aria-label="Model settings">
       {category("base", "Course default", describe())}
       <h3 className="hidden px-3 pt-2 text-sm font-medium text-slate-600 md:block">By task</h3>
       {roles.map(role => category(role, taskLabels[role], describe(role), !!draft.roles[role]))}
       <hr className="my-1 hidden border-slate-200 md:block" />
-      {category("fallbacks", "Course fallbacks", draft.fallbacks.length + " configured")}
+      {category("fallbacks", "Course fallbacks", count + " configured")}
     </div>
     <div className="flex min-h-80 min-w-0 flex-1 flex-col gap-3 py-4 md:pl-5">
-      {target === "fallbacks" ? <Backups models={models} draft={draft} edit={edit} setBackups={setBackups} /> :
+      {course && <div className={row}>
+        <h3 className="font-semibold">Course default</h3>
+        <div className="segmented">
+          <button type="button" aria-pressed={target === "base"} onClick={() => show("base")}>Primary</button>
+          <button type="button" aria-pressed={target === "fallbacks"} onClick={() => show("fallbacks")}>
+            {count ? `Fallbacks (${count})` : "Fallbacks"}
+          </button>
+        </div>
+      </div>}
+      {target === "fallbacks" ? <Backups models={models} draft={draft} edit={edit} /> :
         <ChoiceEditor key={target} models={models} draft={draft} role={target === "base" ? undefined : target} inherited={inherited} edit={edit} />}
     </div>
   </div>;
@@ -183,7 +193,9 @@ function ChoiceEditor({ models, draft, edit, role, inherited }: {
   };
   return <>
     <div className={row}>
-      <h3 className="font-semibold">{role ? taskLabels[role] : "Course default"}</h3>
+      {role ? <h3 className="font-semibold">{taskLabels[role]}</h3> :
+        <p className="text-sm text-slate-600">{inherited.length === roles.length ? "Applies to every task." :
+          `Applies to ${inherited.length} of ${roles.length} tasks. Pinned tasks keep their settings.`}</p>}
       {!role && inherited.length !== roles.length && !draft.base.model?.startsWith("antigravity:") &&
         <button type="button" className={link} title="Remove task overrides and their fallbacks from this draft"
           onClick={() => edit({ ...draft, roles: {} })}>Use for all tasks</button>}
@@ -194,14 +206,13 @@ function ChoiceEditor({ models, draft, edit, role, inherited }: {
         edit({ ...draft, roles: next });
       }}>Use course default</button>}
     </div>
-    {role ? <div className="flex flex-wrap items-center gap-2">
+    {role && <div className="flex flex-wrap items-center gap-2">
       <div className="segmented">
         <button type="button" aria-pressed={!backup} onClick={() => switchBackup(false)}>Primary</button>
         <button type="button" aria-pressed={backup} onClick={() => switchBackup(true)}>Fallback</button>
       </div>
       {!custom && <span className="text-xs text-slate-600">Follows course default</span>}
-    </div> : <p className="text-sm text-slate-600">{inherited.length === roles.length ? "Applies to every task." :
-      `Applies to ${inherited.length} of ${roles.length} tasks. Pinned tasks keep their settings.`}</p>}
+    </div>}
     {model ? <SourceEffort model={model} value={value} choose={level => update({ ...choice, [backup ? "fallbackEffort" : "effort"]: level })} /> :
       id ? <p className="break-words text-sm text-amber-700">Unavailable · {id}</p> :
       !backup && <p className="text-sm text-slate-600">{role ?
@@ -215,18 +226,18 @@ function ChoiceEditor({ models, draft, edit, role, inherited }: {
   </>;
 }
 
-function Backups({ models, draft, edit, setBackups }: {
-  models: Options; draft: CourseModels; edit(next: CourseModels): void; setBackups(list: RoleSetting[]): void;
+function Backups({ models, draft, edit }: {
+  models: Options; draft: CourseModels; edit(next: CourseModels): void;
 }) {
   const [adding, add] = useState(false);
+  const setBackups = (fallbacks: RoleSetting[]) => edit({ ...draft, fallbacks });
   return <>
     <div className={row}>
-      <h3 className="font-semibold">Course fallbacks</h3>
+      <p className="text-sm text-slate-600">All tasks try these in order after any task fallback.</p>
       <button type="button" className="btn btn-secondary" onClick={() => add(!adding)}>{adding ? "Cancel add" : "Add fallback"}</button>
     </div>
     {adding ? <SourceModelList models={models.filter(m => m.id !== draft.base.model && !draft.fallbacks.some(f => f.model === m.id))}
       choose={model => { setBackups([...draft.fallbacks, { model }]); add(false); }} /> : <>
-      <p className="text-sm text-slate-600">Tried in order after any task fallback.</p>
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto">
         {draft.fallbacks.map((f, i, list) => {
           const model = models.find(m => m.id === f.model);

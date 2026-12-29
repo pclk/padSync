@@ -579,12 +579,16 @@ provider reports a default, it appears next to **Reasoning effort**.
 The effort menu beside the model in **Next run** saves immediately for this course.
 **Automatic** uses the task assignments below.
 
+Under **Course default**, switch from **Primary** to **Fallbacks** and choose
+**Add fallback**. Pick a model and login, then set its effort. Use the arrows
+to change the order. **Course fallbacks** in the sidebar opens the same list.
+
 Use **By task** in the Mac model editor or **Model & effort by task** in the
 browser to change one task, such as **Transcribe maths**.
 Pinned tasks keep their own model and effort when you change the course default.
 Choose **Use course default** to remove one override or **Use for all tasks**
-to remove all task overrides and their fallbacks. Use **Fallback** for
-that task's backup or **Course fallbacks** to set an ordered list and retry options.
+to remove all task overrides and their fallbacks. Use **Fallback** to choose
+a backup for one task. The task tries it before the course list.
 **Restore automatic** clears all overrides and fallbacks in the draft.
 
 **Orchestrator (concepts and plans)** drafts the concept tree, plans reading
