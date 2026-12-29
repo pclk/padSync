@@ -54,7 +54,7 @@ struct MacActivityFeed: View {
             guard stage == "All stages" || stage == phase else { return false }
             return key.isEmpty || ["id", "title", "phase", "model", "status", "output", "outcome", "error"].contains {
                 event.str($0).localizedCaseInsensitiveContains(key)
-            } || event["source"]?.str("name").localizedCaseInsensitiveContains(key) == true
+            } || modelName(event).localizedCaseInsensitiveContains(key) || event["source"]?.str("name").localizedCaseInsensitiveContains(key) == true
         }
     }
 
@@ -137,12 +137,18 @@ struct MacActivityFeed: View {
         reset()
     }
 
+    /// The model picker's name for it. Event details keep the id (P-06).
+    private func modelName(_ event: JSONValue) -> String {
+        let id = ["agent", "account", "model"].map { event.str($0) }.joined(separator: ":")
+        return data.rows("models").first { $0.rowID == id }?.str("name") ?? event.str("model")
+    }
+
     private func eventRow(_ event: JSONValue) -> some View {
         let selected = step == event.rowID
         let state = event.str("status")
         let running = state == "running"
         let date = event["startedAt"]?.double ?? event["createdAt"]?.double
-        let subtitle = [event["source"]?.str("name") ?? "", event.str("phase").capitalized, event.str("model")]
+        let subtitle = [event["source"]?.str("name") ?? "", event.str("phase").capitalized, modelName(event)]
             .filter { !$0.isEmpty }.joined(separator: " · ")
         return Button { hold(); step = event.rowID } label: {
             HStack(spacing: 12) {

@@ -894,10 +894,7 @@ private extension MacLibraryView {
         }
     }
 
-    func subject(_ nb: LibraryNotebook) -> String {
-        let path = model.breadcrumb(for: nb.folderId ?? "")
-        return path.last(where: { $0.courseCode != nil })?.courseCode ?? path.last?.name ?? "Library"
-    }
+    func subject(_ nb: LibraryNotebook) -> String { model.place(of: nb) }
 
     func modified(_ nb: LibraryNotebook) -> String {
         model.editedLabel(for: nb).replacingOccurrences(of: "Edited ", with: "")

@@ -158,7 +158,7 @@ struct PhoneJobDetail: View {
                          : "Open padSync in a signed-in desktop browser to prepare this request.")
                         .font(.callout).foregroundStyle(Color.quiet)
                 } else if job.status == "queued", let last = board.snapshot?.bridgeSeenAt, last.timeIntervalSinceNow < -120 {
-                    Text("Check that your Mac is awake and the bridge is running.").foregroundStyle(Color.warning)
+                    Text("Check that your Mac is awake and its AI is running.").foregroundStyle(Color.warning)
                 }
                 JobProgress(job: job)
                 if job.active {

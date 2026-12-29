@@ -82,12 +82,12 @@ struct MacCourseWorkflow: View {
                             : "Let the planner choose from eligible files, including scheduled updates.")
                         Text("AI week assignment also checks PDF page ranges. The week and file limits for page updates still apply.")
                             .foregroundStyle(Pad.textMuted)
-                        TextField("Course priorities", text: $config.instructions, axis: .vertical).padInput().lineLimit(2...5)
-                        TextField("Reusable strategy", text: $config.strategy, axis: .vertical).padInput().lineLimit(2...6)
+                        TextField("Course priorities", text: $config.instructions, prompt: .padHint("Course priorities"), axis: .vertical).padInput().lineLimit(2...5)
+                        TextField("Reusable strategy", text: $config.strategy, prompt: .padHint("Reusable strategy"), axis: .vertical).padInput().lineLimit(2...6)
                         TextField("Coverage criteria, one per line", text: Binding(
                             get: { config.criteria.joined(separator: "\n") },
                             set: { config.criteria = $0.components(separatedBy: "\n") }
-                        ), axis: .vertical).padInput().lineLimit(2...6)
+                        ), prompt: .padHint("Coverage criteria, one per line"), axis: .vertical).padInput().lineLimit(2...6)
                         Text("Leave these blank to learn a strategy and criteria from the first update.").foregroundStyle(Pad.textMuted)
                         Toggle("Keep my strategy and criteria unchanged", isOn: $config.locked)
                         PadSelect(selection: $config.rounds, options: (0...2).map { ($0, String($0)) }, title: "Supplementary rounds · up to two files each")

@@ -2,7 +2,7 @@ import { useLiveQuery } from "dexie-react-hooks";
 import { Link } from "react-router";
 import { useSyncExternalStore, type DragEvent, type ReactNode } from "react";
 import { isGuest } from "@/lib/guest";
-import { archivedFolders, folderOf, sortFolders } from "@/lib/library";
+import { archivedFolders, folderOf, sortFolders, twinPlaces } from "@/lib/library";
 import { courseSources, pendingFiles } from "@/lib/sources";
 import { jobLabels, useCourseJobs } from "@/lib/course-jobs";
 import type { FolderEntity, NotebookEntity, SourceEntity } from "@/lib/types";
@@ -66,6 +66,9 @@ export function LibrarySidebar({ folders, path, shelf, archive = false, recent =
   const top = sortFolders(folders.filter((f) => !folderOf(f, byId) && !archived.has(f.id)));
   // One tree: courses first, then folders (P-16).
   const tree = [...top.filter((f) => f.data.course?.code), ...top.filter((f) => !f.data.course?.code)];
+  // Two notebooks with one name here: each also says which course it's in.
+  const twins = twinPlaces(ipad ? [...recent, ipad] : recent, byId);
+  const placed = (nb: NotebookEntity) => (twins.has(nb.id) ? `${twins.get(nb.id)}: ${nb.data.title}` : nb.data.title);
 
   // The open folder's ancestors unfold, so where you are shows in the sidebar too.
   const row = (f: FolderEntity, depth: number): ReactNode => {
@@ -110,10 +113,10 @@ export function LibrarySidebar({ folders, path, shelf, archive = false, recent =
         </li>
         {ipad && (
           <li className="group flex items-center" {...(resume ? { "data-resume-session": "" } : {})}>
-            <Link to={`/notebook?id=${ipad.id}`} onClick={() => onOpenNotebook?.(ipad.id)} title={`On your iPad: ${ipad.data.title}`} className={`${rowClass(false, false)} flex-1`}>
+            <Link to={`/notebook?id=${ipad.id}`} onClick={() => onOpenNotebook?.(ipad.id)} title={`On your iPad: ${placed(ipad)}`} className={`${rowClass(false, false)} flex-1`}>
               <Icon name="tablet" className="shrink-0 text-slate-500" />
               <span className="min-w-0 flex-1">
-                <span className="block text-xs text-slate-400">On your iPad</span>
+                <span className="block truncate text-xs text-slate-500">On your iPad{twins.has(ipad.id) && ` · ${twins.get(ipad.id)}`}</span>
                 <span className="block truncate">{ipad.data.title}</span>
               </span>
             </Link>
@@ -133,10 +136,13 @@ export function LibrarySidebar({ folders, path, shelf, archive = false, recent =
             <ul className="space-y-0.5">
               {recent.map((nb) => (
                 <li key={nb.id}>
-                  <Link className={rowClass(false, false)} title={nb.data.title} to={`/notebook?id=${nb.id}`}
+                  <Link className={rowClass(false, false)} title={placed(nb)} to={`/notebook?id=${nb.id}`}
                     onClick={() => onOpenNotebook?.(nb.id)}>
                     <Icon name="clock" className="shrink-0 text-slate-500" />
-                    <span className="truncate">{nb.data.title}</span>
+                    <span className="min-w-0 flex-1">
+                      {twins.has(nb.id) && <span className="block truncate text-xs text-slate-500">{twins.get(nb.id)}</span>}
+                      <span className="block truncate">{nb.data.title}</span>
+                    </span>
                   </Link>
                 </li>
               ))}
@@ -146,8 +152,8 @@ export function LibrarySidebar({ folders, path, shelf, archive = false, recent =
         <section aria-label="Collections">
           <div className="mb-1 flex items-center px-2.5">
             <h2 className="section-label flex-1">Collections</h2>
-            <button type="button" onClick={onNewCourse} aria-label="New course" title="New course" className="icon-btn -mr-1 h-6 w-6 text-sm pointer-coarse:h-9 pointer-coarse:w-9"><Icon name="school" /></button>
-            <button type="button" onClick={onNewFolder} aria-label="New folder" title="New folder" className="icon-btn -mr-1 h-6 w-6 text-sm pointer-coarse:h-9 pointer-coarse:w-9"><Icon name="plus" /></button>
+            <button type="button" onClick={onNewCourse} aria-label="New course" title="New course" className="icon-btn -mr-1 h-6 w-6 text-sm pointer-coarse:mr-0 pointer-coarse:h-11 pointer-coarse:w-11"><Icon name="school" /></button>
+            <button type="button" onClick={onNewFolder} aria-label="New folder" title="New folder" className="icon-btn -mr-1 h-6 w-6 text-sm pointer-coarse:mr-0 pointer-coarse:h-11 pointer-coarse:w-11"><Icon name="plus" /></button>
           </div>
           <ul className="space-y-0.5">
             {tree.map((f) => row(f, 0))}

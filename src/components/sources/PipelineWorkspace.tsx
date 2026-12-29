@@ -43,7 +43,7 @@ import { sourcePdfId, sourcesBundle } from "@/lib/source-files";
 import { CourseTool } from "../CourseTool";
 import { inMacApp } from "@/lib/mac-app";
 import { RunRecovery } from "./RunRecovery";
-import { liveModels, processingCatalog } from "@/lib/mac-processing";
+import { liveModels, processingCatalog, runModelName } from "@/lib/mac-processing";
 import type { FolderEntity, NotebookEntity, SectionEntity, SourceEntity } from "@/lib/types";
 import { HtmlColumn, htmlPx } from "../SectionContent";
 import { ChatPanel } from "../chat/ChatPanel";
@@ -602,7 +602,7 @@ function Run({ course, sources, run, live, queued, output, onFinished, ...board 
         </label>
       </header>
       {error && <p role="alert">{error}</p>}
-      {live && <LiveProgress value={progress} />}
+      {live && <LiveProgress value={progress && { ...progress, model: runModelName(models, progress.model) }} />}
       <div className="pw-body">
         {left && (
           <nav>
@@ -685,7 +685,7 @@ function Run({ course, sources, run, live, queued, output, onFinished, ...board 
           </nav>
         )}
         <div className="pw-center">
-          <div className="pw-stream">
+          <div className={live || stream ? "pw-stream" : "pw-stream pw-idle"}>
             <h3>Model output
               {tokens && (
                 <span className="float-right" title={tokens.reported + " of " + tokens.calls + " calls reported usage"}>
@@ -703,7 +703,7 @@ function Run({ course, sources, run, live, queued, output, onFinished, ...board 
                 follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 28;
               }}
             >
-              {stream || "Waiting for model activity"}
+              {stream || (live ? "Waiting for model activity" : "Nothing is running")}
             </pre>
           </div>
           <div className="pw-pair">

@@ -425,7 +425,7 @@ function PlayerView({ host, target, order, onOpen, src }: Props & { src: Source 
         {videoError && (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/85 p-4 text-center text-sm text-on-accent">
             <p>{videoError}</p>
-            <p className="text-xs text-on-accent/60">Is the bridge still running on your Mac? Chapters and the transcript still work.</p>
+            <p className="text-xs text-on-accent/60">Is AI on your Mac still running? Chapters and the transcript still work.</p>
             <button className="btn bg-on-accent/15 text-on-accent hover:bg-on-accent/25" onClick={() => { setVideoError(""); video.current?.load(); }}>Try again</button>
           </div>
         )}

@@ -816,7 +816,7 @@ async function finish(job: CourseJob, done: ServerJob) {
       return { ...data, concepts: sortConcepts([...existing.values()]) };
     });
   } else if (job.newTopicWeeks?.length && result.skipped.some(s => s.reason.includes("No approved topics"))) {
-    throw new Error("Update the Mac bridge to create new week topics during processing, then try again.");
+    throw new Error("Update AI on your Mac to create new week topics during processing, then try again.");
   }
   // A plan waiting for approval keeps the file list it was made for; the run after it says the same.
   // Source-faithful reads a book like any other file, so there it still has to be processed.

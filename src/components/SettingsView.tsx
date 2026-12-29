@@ -263,7 +263,7 @@ export function AccountSettings({ status }: { status: Status | null }) {
         )}
         {authError && <p className="text-rose-700">{authError}</p>}
       </div>
-      <div className="space-y-4">
+      <div className="touch-tools space-y-4">
         {/* Signed out, there's nothing to sync or re-download (M-196). */}
         {!status?.guest && status?.authed && (
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -370,15 +370,15 @@ function NotebookSettings() {
   const [showCopy, setShowCopy] = useShowCopyButtons();
   const [followIdle, setFollowIdle] = useStoredState<number>(FOLLOW_IDLE_KEY, DEFAULT_FOLLOW_IDLE_MS);
   return (
-    <SettingsSection id="notebook" description="The side panel beside your pages, and how this computer follows the iPad.">
-      <SettingRow title="Follow the iPad again after" hint={<>After you scroll, click or type here, following waits this long. How quickly it keeps up is <Link to="/settings#performance" className="underline">Scroll follow</Link>. This device only.</>}>
-        <div className="segmented shrink-0" role="radiogroup" aria-label="Follow the iPad again after">
+    <SettingsSection id="notebook" description="The side panel beside your pages, and following the iPad.">
+      <SettingRow title="Return to iPad view after" hint={<>After you scroll, click or type here, following waits this long. How quickly it keeps up is <Link to="/settings#performance" className="underline">Scroll follow</Link>. This device only.</>}>
+        <div className="segmented shrink-0" role="radiogroup" aria-label="Return to iPad view after">
           {FOLLOW_IDLE_CHOICES.map(([ms, label]) => (
             <button key={ms} type="button" role="radio" aria-checked={followIdle === ms} onClick={() => setFollowIdle(ms)}>{label}</button>
           ))}
         </div>
       </SettingRow>
-      <SettingRow label title="Show copy buttons" hint={<>&ldquo;Copy as image&rdquo; and &ldquo;Copy question text&rdquo; in the side panel, for pasting into a chat by hand. Ask AI through the Mac bridge doesn&rsquo;t need them.</>}>
+      <SettingRow label title="Show copy buttons" hint={<>&ldquo;Copy as image&rdquo; and &ldquo;Copy question text&rdquo; in the side panel, for pasting into a chat by hand. You don&rsquo;t need these to ask AI on your Mac.</>}>
         <input type="checkbox" className="switch" checked={showCopy} onChange={(e) => setShowCopy(e.target.checked)} />
       </SettingRow>
       <LecturesRow />
@@ -400,8 +400,8 @@ function LecturesRow() {
     <SettingRow
       title="Lectures"
       hint={host
-        ? <>The Lecture tab plays your lecture library from {host.device ?? "your Mac"}, through the bridge.</>
-        : <>The bridge on your Mac serves ~/Lectern/library to the Lecture tab on any device. It needs <code>cloudflared</code> (<code>brew install cloudflared</code>).</>}
+        ? <>The Lecture tab plays your lecture library from {host.device ?? "your Mac"}.</>
+        : <>Your Mac serves ~/Lectern/library to the Lecture tab on any device. It needs <code>cloudflared</code> (<code>brew install cloudflared</code>).</>}
     >
       {host === undefined ? <StatusPill tone="off">Checking…</StatusPill> : host ? <StatusPill tone="ok">Connected</StatusPill> : <StatusPill tone="off">Offline</StatusPill>}
     </SettingRow>

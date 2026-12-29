@@ -72,6 +72,18 @@ final class PrintedPageTests: XCTestCase {
         return (page, own, sheet)
     }
 
+    func testAnImportedPageIsNamedByItsPlace() {
+        func title(_ data: [String: JSONValue], at index: Int) -> String {
+            MacNotebookModel.makeBundle(Entity(id: "s", kind: .section, notebookId: "n", parentId: "", data: .object(data), hlc: "1", deleted: false, dirty: false),
+                                        index: index, strokes: [], texts: [], images: []).title
+        }
+        let pdf = JSONValue.object(["documentId": .string("d"), "page": .int(1), "name": .string("seed.pdf")])
+        XCTAssertEqual(title(["title": .string("1"), "pdf": pdf], at: 0), "Page 1")
+        XCTAssertEqual(title(["title": .string("1"), "pdf": pdf], at: 4), "Page 5")
+        XCTAssertEqual(title(["title": .string("Seven bridges"), "pdf": pdf], at: 0), "Seven bridges")
+        XCTAssertEqual(title(["title": .string("1984")], at: 0), "1984")
+    }
+
     func testADropDownOpensInThePageAndWritingBelowMovesWithIt() async throws {
         let body = "<p>A vector has length and direction.</p><details><summary>Slide · Week 1, p. 5</summary><img src=\"\(try picture(.red))\" alt=\"Slide 5\"><details><summary>Inside</summary><p>x</p></details></details><p>After</p><details class=\"book-pages\"><summary>Book pages</summary><figure><img src=\"\(try picture(.blue))\" alt=\"\"><figcaption>§1.2, p. 23</figcaption></figure><figure><img src=\"\(try picture(.blue))\" alt=\"\"><figcaption>§1.2, p. 24</figcaption></figure></details>"
         let (page, own, sheet) = try await made(body)

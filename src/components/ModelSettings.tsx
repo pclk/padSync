@@ -84,7 +84,7 @@ export function ModelSettings() {
       {(!catalog?.length || error) && (
         <div className="space-y-2">
           {!catalog?.length && (
-            <Note>Showing built-in models. Start or restart the Mac bridge to manage your local logins and models.</Note>
+            <Note>Showing built-in models. Start or restart AI on your Mac to manage its logins and models.</Note>
           )}
           {error && <p className="text-xs text-rose-700">{error}</p>}
         </div>

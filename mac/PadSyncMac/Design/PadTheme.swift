@@ -275,7 +275,7 @@ struct PadField: View {
             if let icon {
                 Image(systemName: icon).font(Pad.font(13)).foregroundStyle(Pad.textFaint)
             }
-            TextField("", text: $text, prompt: Text(placeholder).foregroundStyle(Pad.textFaint))
+            TextField("", text: $text, prompt: .padHint(placeholder))
                 .textFieldStyle(.plain)
                 .font(Pad.sm)
                 .foregroundStyle(Pad.text)
@@ -569,7 +569,7 @@ struct PadFilterChip: View {
         Button(action: action) {
             HStack(spacing: 6) {
                 Text(label)
-                if let count { Text("\(count)").monospacedDigit().opacity(0.6) }
+                if let count { Text("\(count)").monospacedDigit() }
             }
             .font(Pad.font(13, .medium))
             .foregroundStyle(on ? Pad.surface : Pad.textBody)

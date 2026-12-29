@@ -363,7 +363,7 @@ struct MacSettingsView: View {
 
     @ViewBuilder private var ai: some View {
         if model.catalog.isEmpty {
-            row("No models available", detail: "Check that the Mac bridge is running and models are enabled.") {
+            row("No models available", detail: "Check that AI on this Mac is running and models are enabled.") {
                 Button("Refresh") { Task { await model.refresh() } }.buttonStyle(.padSecondary)
             }
         } else {

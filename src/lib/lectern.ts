@@ -80,7 +80,7 @@ export function useLecternHost(active: boolean): [HostState, () => void] {
 /** A JSON request to the library; a refused ticket is renewed once. */
 export async function lecternFetch<T>(path: string, init: RequestInit = {}, retry = true): Promise<T> {
   const host = await lecternHost();
-  if (!host) throw new Error("The lectures aren't reachable: is the bridge running on your Mac?");
+  if (!host) throw new Error("The lectures aren't reachable: is AI on your Mac running?");
   const r = await fetch(host.url + path, { ...init, headers: { ...init.headers, authorization: `Bearer ${host.ticket}` }, cache: "no-store" });
   if (r.status === 401 && retry) {
     await lecternHost(true);

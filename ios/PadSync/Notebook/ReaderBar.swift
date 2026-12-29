@@ -1,3 +1,4 @@
+import SwiftUI
 import UIKit
 
 /// Navigation above the iPhone's read-only notebook.
@@ -44,7 +45,7 @@ final class ReaderBar: UIView {
         title.lineBreakMode = .byTruncatingTail
         counter.font = UIFontMetrics(forTextStyle: .caption1).scaledFont(for: .monospacedDigitSystemFont(ofSize: 12, weight: .medium), maximumPointSize: 16)
         counter.adjustsFontForContentSizeCategory = true
-        counter.textColor = .secondaryLabel
+        counter.textColor = UIColor(Color.quiet)
         let labels = UIStackView(arrangedSubviews: [title, counter])
         labels.axis = .vertical
         labels.spacing = 1

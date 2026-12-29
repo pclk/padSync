@@ -1069,6 +1069,7 @@ code .doc-term, .doc-term code { text-decoration: inherit; }
   .segmented > button {
     display: inline-flex;
     align-items: center;
+    justify-content: center;
     gap: 0.35rem;
     border-radius: 0.5rem;
     padding: 0.25rem 0.65rem;

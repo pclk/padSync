@@ -72,7 +72,7 @@ describe("resolving", () => {
     expect(resolveAnchor(slide, env({ pdfCached: () => true }))).toEqual({ status: "ready", via: "cached-pdf" });
     expect(resolveAnchor(slide, env()).status).toBe("unavailable");
     expect(resolveAnchor(recording, env())).toEqual({ status: "ready", via: "recording" });
-    expect((resolveAnchor(recording, env({ bridge: false })) as { reason: string }).reason).toMatch(/bridge/);
+    expect((resolveAnchor(recording, env({ bridge: false })) as { reason: string }).reason).toMatch(/start AI there/);
     expect(resolveAnchor({ kind: "section", notebookId: "nb", sectionId: "s", label: "x" }, env({ sectionExists: () => false })).status).toBe("unavailable");
   });
 });
@@ -125,7 +125,7 @@ describe("in a reply, and beside it", () => {
     const unavailable = host.querySelector("[data-citation-unavailable]")!;
     expect(unavailable.textContent).toContain("L09 notes.pdf, p. 14");
     expect(unavailable.textContent).toContain("A relation is symmetric when…");
-    expect(unavailable.textContent).toMatch(/start padSync's bridge/);
+    expect(unavailable.textContent).toMatch(/start AI there/);
     // The reply underneath is the same element, chips and all.
     expect(chat.firstElementChild).toBe(message);
     await act(async () => { host.querySelector<HTMLButtonElement>("[data-citation-back]")!.click(); });

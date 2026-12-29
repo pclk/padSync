@@ -266,7 +266,7 @@ function CourseSources({ courseId, params }: { courseId: string; params: URLSear
                         className="flex shrink-0 items-center gap-1.5 rounded-full border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-600 transition-colors hover:border-slate-300 hover:text-slate-900 aria-pressed:border-slate-900 aria-pressed:bg-slate-900 aria-pressed:text-white pointer-coarse:py-1.5"
                       >
                         {st !== "all" && <span aria-hidden className={`h-1.5 w-1.5 rounded-full ${STATE[st][2]}`} />}
-                        {st === "all" ? "All" : processingFiles && st === "failed" ? "Previously failed" : STATE[st][0]} <span className="tabular-nums opacity-60">{n}</span>
+                        {st === "all" ? "All" : processingFiles && st === "failed" ? "Previously failed" : STATE[st][0]} <span className="tabular-nums">{n}</span>
                       </button>
                     );
                   })}
@@ -289,7 +289,7 @@ function CourseSources({ courseId, params }: { courseId: string; params: URLSear
                   <section key={key} aria-labelledby={`grp-${i}`}>
                     <h2 id={`grp-${i}`} className="sticky top-0 z-10 flex items-center gap-1.5 bg-white/95 px-3 pb-1 pt-3 text-xs font-semibold uppercase tracking-wide text-slate-500 backdrop-blur">
                       <Icon name={icon} className="text-slate-400" />
-                      <span className="truncate">{label}</span> <span className="tabular-nums font-medium text-slate-400">{list.length}</span>
+                      <span className="truncate">{label}</span> <span className="tabular-nums font-medium">{list.length}</span>
                     </h2>
                     <ul>
                       {list.map((s) => (
@@ -450,7 +450,7 @@ function SourceRow({ source: s, showDir, open, onOpen, picked, onPick }: { sourc
   const dir = showDir ? dirOf(s.data.path) : "";
   return (
     <li className={`relative flex items-center gap-2.5 px-3 py-1.5 text-sm transition-colors ${open ? "bg-brand-50" : picked ? "bg-slate-50" : "hover:bg-slate-50"}`} data-testid="source-row">
-      {open && <span aria-hidden className="absolute inset-y-1.5 left-0 w-[3px] rounded-r-full bg-brand-600" />}
+      {open && <span aria-hidden className="pointer-events-none absolute inset-y-1.5 left-0 w-[3px] rounded-r-full bg-brand-600" />}
       {/* Padded on touch, so ticking several doesn't open the file beside it instead. */}
       <label className="-m-1 flex shrink-0 p-1 pointer-coarse:-my-3.5 pointer-coarse:-ml-3 pointer-coarse:-mr-2.5 pointer-coarse:py-3.5 pointer-coarse:pl-3 pointer-coarse:pr-4">
         <input type="checkbox" className="h-4 w-4" aria-label={`Pick ${s.data.name} to process`} disabled={s.data.state === "deleted" || sourceStatus(s.data) === "supplementary"} checked={picked} onChange={(e) => onPick(e.target.checked)} />
@@ -476,7 +476,7 @@ function Progress({ counts, total }: { counts: Record<SourceStatus, number>; tot
     <div>
       <div className="mb-1 flex items-baseline justify-between text-xs">
         <span className="font-medium text-slate-700">{counts.processed} of {total} processed</span>
-        <span className="tabular-nums text-slate-400">{Math.round((100 * counts.processed) / total)}%</span>
+        <span className="tabular-nums text-slate-700">{Math.round((100 * counts.processed) / total)}%</span>
       </div>
       <div className="flex h-1.5 gap-px overflow-hidden rounded-full bg-slate-100" aria-hidden>
         {order.map((st) => counts[st] > 0 && <span key={st} className={STATE[st][2]} style={{ width: `${(100 * counts[st]) / total}%` }} />)}

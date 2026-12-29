@@ -10,6 +10,7 @@ import { usePopover } from "./chat/Popover";
 import { StudyPanel, StudyStrip, useSectionStudy } from "./StudyPanel";
 import { useLiveQuery } from "dexie-react-hooks";
 import { copySectionImage, sectionSource, sectionStats } from "@/lib/export";
+import { pageName } from "@/lib/pdf-meta";
 import { placeOf } from "@/lib/reading";
 import { downloadFile } from "@/lib/download";
 import { renderMarkdown } from "@/lib/markdown";
@@ -418,7 +419,7 @@ export function SidePanel(p: Props) {
             <ol className="overflow-hidden rounded-xl border border-slate-200 bg-white py-1">
               {p.sections.map((s, i) => {
                 const here = s.id === current?.id;
-                const title = p.desktop ? pageTitle(s, i, p.packMap) : s.data.title;
+                const title = p.desktop ? pageTitle(s, i, p.packMap) : pageName(s.data, i);
                 return (
                   <li key={s.id}>
                     <button
@@ -498,7 +499,7 @@ function ArrangeButton({ icon, label, short, onClick, disabled, danger }: { icon
 
 export function pageTitle(section: SectionEntity, index: number, packMap?: Map<string, PackPage>) {
   if (section.data.chapter) return placeOf(section.data, index);
-  return packMap?.get(section.id)?.title || section.data.title || (section.data.pdf ? placeOf(section.data, index) : null);
+  return packMap?.get(section.id)?.title || pageName(section.data, index) || (section.data.pdf ? placeOf(section.data, index) : null);
 }
 
 // The web editor only receives previews through the server, even inside the Mac app.

@@ -125,8 +125,8 @@ struct CaptureScreen: View {
                     if let target {
                         Text("\(target.notebookTitle) · \(target.sectionTitle)").font(.subheadline.weight(.semibold)).lineLimit(1)
                         HStack(spacing: 5) {
-                            // Live: the page is open on the iPad or Mac now (L-469).
-                            if isLive(target) { Circle().fill(.green).frame(width: 7, height: 7).accessibilityHidden(true) }
+                            // Live: the page is open on the iPad or Mac now (L-469). The glass darkens the system's green, so this one is fixed.
+                            if isLive(target) { Circle().fill(Color(UIColor(padHex: 0x30D158))).frame(width: 7, height: 7).accessibilityHidden(true) }
                             Text(origin(target)).font(.caption).opacity(0.8)
                         }
                     } else {
@@ -218,7 +218,9 @@ struct CaptureScreen: View {
                 Button { shutter() } label: {
                     Circle().fill(.white).frame(width: 66, height: 66)
                         .overlay(Circle().stroke(.white, lineWidth: 4).padding(-7))
+                        .opacity(canShoot ? 1 : 0.35)
                 }
+                .disabled(!canShoot)
                 .accessibilityLabel("Take a photo")
                 .accessibilityIdentifier("capture.shutter")
                 Spacer()
@@ -232,6 +234,18 @@ struct CaptureScreen: View {
             .padding(.horizontal, 24)
         }
     }
+
+    /// Without a camera to use, the shutter is off; the message above it says why.
+    private var canShoot: Bool {
+        #if DEBUG
+        if Self.usesTestPhoto { return true }
+        #endif
+        return camera.available
+    }
+
+    #if DEBUG
+    private static let usesTestPhoto = ProcessInfo.processInfo.arguments.contains("-captureTestPhoto")
+    #endif
 
     private func resolve() async {
         let me = model.database.device
@@ -254,11 +268,11 @@ struct CaptureScreen: View {
     private func shutter() {
         guard let bound = destinationNow() else { picking = true; return }
         #if DEBUG
-        if ProcessInfo.processInfo.arguments.contains("-captureTestPhoto") {
+        if Self.usesTestPhoto {
             return save(photo: Self.testPhoto(), to: bound)
         }
         #endif
-        guard camera.available else { status = "No camera here. Choose a photo instead."; return }
+        guard camera.available else { return }
         if scanOn, VNDocumentCameraViewController.isSupported { scanning = bound; return }
         withAnimation(.easeOut(duration: 0.12)) { flash = true }
         Task {

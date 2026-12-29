@@ -119,7 +119,7 @@ function Status({ state, retry }: { state: ReturnType<typeof useLecternHost>[0];
       <p className="mx-auto mt-1 max-w-xs text-xs leading-relaxed text-slate-500">
         {state.status === "error"
           ? state.error
-          : <>The padSync bridge on your Mac serves your lecture library (~/Lectern/library). Start it, with <code>cloudflared</code> installed, and this tab finds it by itself.</>}
+          : <>AI on your Mac also serves your lecture library (~/Lectern/library). Start it, with <code>cloudflared</code> installed, and this tab finds it by itself.</>}
       </p>
       <button className="btn btn-secondary btn-sm mt-4" onClick={retry}><Icon name="refresh" />Try again</button>
     </div>
@@ -295,7 +295,7 @@ function Home({ host, library, links, playing, onPlay, onResume }: {
               </ul>
             )}
           </Group>
-          <p className="px-1 text-xs text-slate-400">Streaming from {host.device ?? "your Mac"} through the padSync bridge.</p>
+          <p className="px-1 text-xs text-slate-400">Streaming from {host.device ?? "your Mac"}.</p>
         </>
       )}
     </div>

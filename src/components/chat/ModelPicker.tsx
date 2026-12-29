@@ -128,7 +128,7 @@ export function ModelPicker(p: {
           <div className="min-h-0 flex-1 overflow-y-auto p-1.5">
             {p.fallback && (
               <p className="px-2.5 pb-1.5 pt-1 text-xs text-slate-500">
-                Built-in list. Restart the Mac bridge (0.3+) to see your own logins and models.
+                Built-in list. Restart AI on your Mac to see your own logins and models.
               </p>
             )}
             {shown.map((a) => {

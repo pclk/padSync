@@ -92,7 +92,7 @@ In the web client, look for these controls.
   reply when the box is empty. Drafts are saved per thread on the device. Attach images and PDFs by
   pasting, dropping or the + button. Toggles for web search and running code; the model picker; the
   context chip.
-- **Status lines** say why nothing is happening: "Waiting for the bridge on your Mac", "Queued after
+- **Status lines** say why nothing is happening: "Waiting for your Mac…", "Queued after
   the previous reply", signed out, offline.
 - **Cost**: each turn can show what it would have cost through the provider's paid API
   (`src/lib/chat-cost.ts`), as a guide to how much the subscription is saving.

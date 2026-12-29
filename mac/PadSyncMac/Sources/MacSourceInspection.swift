@@ -235,7 +235,7 @@ struct MacSourceInspection: View {
             }
             if let error { PadInlineError(message: error) }
             HStack {
-                TextField("Find a file or folder", text: $search).padInput()
+                TextField("Find a file or folder", text: $search, prompt: .padHint("Find a file or folder")).padInput()
                 PadSelect(selection: $filter,
                     options: ["All", "Included", "Waiting", "Unassigned", "AI assigned", "Warnings"].map { ($0, $0) }, expands: true).frame(width: 138).accessibilityLabel("Show")
                 if checkTask != nil {
@@ -264,7 +264,7 @@ struct MacSourceInspection: View {
             VStack(alignment: .leading, spacing: 12) {
                 Text("Choose PDF pages").font(.headline)
                 Text(row.path).lineLimit(2)
-                TextField("4-12, 17", text: $pages).padInput()
+                TextField("PDF pages", text: $pages, prompt: .padHint("For example, 4-12, 17")).padInput()
                 Text("Use original PDF page numbers. A range includes just this chapter even when books are excluded. You can assign more pages later. Clear the field for automatic selection or enter all to revisit a partial file.")
                     .fixedSize(horizontal: false, vertical: true).foregroundStyle(.secondary)
                 HStack {

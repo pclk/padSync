@@ -152,7 +152,7 @@ export function BundlePreview({ bundle, onClose }: { bundle: Bundle; onClose: ()
           <PreviewFile key={f.path} f={f} />
         ))}
       </ul>
-      <p className="mt-1 text-slate-400">The Mac bridge writes these into a private temp folder for the AI and deletes it afterwards.</p>
+      <p className="mt-1 text-slate-400">Your Mac writes these into a private temp folder for the AI and deletes it afterwards.</p>
     </div>
   );
 }

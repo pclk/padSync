@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { describeOutput } from "../bridge/steps";
 import { firstCitation, readingPreview } from "../src/lib/pipeline-preview";
+import { runModelName } from "../src/lib/mac-processing";
 import { countsInWords, pipelineProgress } from "../src/lib/pipeline-progress";
 import type { RunStep } from "../src/lib/run-steps";
 
@@ -11,6 +12,18 @@ const step = (fields: Partial<RunStep> = {}): RunStep => ({
 });
 const activity = (active: RunStep[] = [], file = "Logic.pdf") =>
   pipelineProgress("(6/149) " + file + ": reading the maths on pages 1, 2", undefined, undefined, active);
+
+it("names a run's model as the picker does, with the login only where there are several", () => {
+  const model = (id: string, name: string, account: string) => ({ id, name, account });
+  const one = [model("claude:claude:sonnet", "Sonnet", "Claude"), model("codex:codex:gpt-6.3", "GPT-6.3", "Codex")];
+  expect(runModelName(one, activity([step()]).model)).toBe("Sonnet");
+  const two = [...one, model("claude:claude_work:sonnet", "Sonnet", "Claude · work")];
+  expect(runModelName(two, "sonnet · claude_work")).toBe("Sonnet · work");
+  expect(runModelName(two, "gpt-6.3 · codex")).toBe("GPT-6.3");
+  // A model or login that has since gone keeps what the run said.
+  expect(runModelName(two, "opus · claude")).toBe("opus · claude");
+  expect(runModelName(two, undefined)).toBeUndefined();
+});
 
 describe("following the source being read", () => {
   it("uses the active call's images, even with another batch in progress or a truncated title", () => {

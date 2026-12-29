@@ -232,6 +232,9 @@ final class RemoteDisplayModel {
         step = currentStep()
     }
 
+    /// How an empty deck gets its first cards, in the iPhone's words.
+    static let makeCards = "Ask the chat on your Mac to make cards from a notebook."
+
     var phoneHere: Bool { Date.now.timeIntervalSince(phoneSeen) * 1000 < Double(Remote.presentMs) }
 
     private func currentStep() -> String { cards.queue.queue.first.map { "\($0.stateId):\(revealed)" } ?? "done" }
@@ -241,7 +244,8 @@ final class RemoteDisplayModel {
         let title = "\(counts.due) due · \(counts.fresh) new"
         let undo: [RemoteAction: String] = last != nil ? [.undo: "Undo"] : [:]
         guard let item = cards.queue.queue.first else {
-            return RemoteOffer(token: token, stage: "done", title: "All caught up", snippet: "Nothing to review right now.", labels: undo)
+            let none = cards.snapshot.loaded && cards.deckCards.isEmpty
+            return RemoteOffer(token: token, stage: "done", title: none ? "No cards yet" : "All caught up", snippet: none ? Self.makeCards : "Nothing to review right now.", labels: undo)
         }
         let snippet = Remote.promptSnippet(type: item.card.type, front: item.card.front, n: item.card.type == "cloze" ? item.n : nil)
         if !revealed {
@@ -374,6 +378,10 @@ struct RemoteDisplayView: View {
                 }
                 .animation(.spring, value: display?.flash?.label)
                 Text(revealed ? "Swipe on your iPhone: left Again, right Good" : "Tap the card on your iPhone to show the answer").foregroundStyle(Color.quiet)
+            } else if !cards.snapshot.loaded {
+                Spacer()
+            } else if cards.deckCards.isEmpty {
+                ContentUnavailableView("No cards yet", systemImage: "rectangle.on.rectangle.angled", description: Text(RemoteDisplayModel.makeCards).foregroundStyle(Color.quiet))
             } else {
                 ContentUnavailableView("All caught up", systemImage: "checkmark.circle", description: Text("Nothing to review right now.").foregroundStyle(Color.quiet))
             }

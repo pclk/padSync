@@ -8,7 +8,7 @@ export type Submit = (body: unknown) => Promise<{ id: string }>;
 export const submitJob: Submit = async (body) => {
   const r = await fetch("/api/jobs", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   const d = await r.json().catch(() => ({}));
-  if (!r.ok || !d.job?.id) throw new Error(d.error ?? "Couldn't reach the Mac. Check your connection and that padSync's bridge is running.");
+  if (!r.ok || !d.job?.id) throw new Error(d.error ?? "Couldn't reach the Mac. Check your connection and that AI on your Mac is running.");
   return { id: d.job.id };
 };
 

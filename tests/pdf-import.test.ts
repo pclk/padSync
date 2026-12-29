@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { rasterScale } from '@/lib/pdf';
-import { pdfSections } from '@/lib/pdf-meta';
+import { pageName, pdfSections } from '@/lib/pdf-meta';
 import { buildBundle, DEFAULT_CONTEXT } from '@/lib/context';
 
 // The client half of PDF import. Storage is the Worker's (tests/worker-api-files.test.ts).
@@ -15,6 +15,13 @@ it('creates 149 tall sections with page text and stable page references; bounds 
   expect(md).toContain('Examples.pdf · page 2'); expect(md).toContain('Question 2'); expect(md).not.toContain('Question 1');
   expect(bundle.files.some(f => f.path.startsWith('renders/'))).toBe(true);
   expect(buildBundle({title:'Examples',sections:inputs,maxBytes:40},DEFAULT_CONTEXT).error).toBeTruthy();
+});
+it('names an imported page by its place, and keeps a title you gave it', () => {
+  const [page] = pdfSections('doc','seed.pdf',[{width:595,height:842,text:''}]);
+  expect(page.title).toBe('1');
+  expect([pageName(page,0),pageName(page,4)]).toEqual(['Page 1','Page 5']);
+  expect(pageName({...page,title:'Seven bridges'},0)).toBe('Seven bridges');
+  expect(pageName({title:'1984'},0)).toBe('1984');
 });
 it('renders PDF pages at screen density, capped for iPad canvas limits', () => {
   expect(rasterScale({height:1948},1)).toBe(1); expect(rasterScale({height:1948},2)).toBe(2); expect(rasterScale({height:1948},3)).toBe(2);

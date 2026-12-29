@@ -555,7 +555,7 @@ async function nativeShell(notebook, bridge) {
   const reading = await until(async () => {
     const view = (await state()).runProgress;
     return view?.status === "Running" && view.position === "File 6 of 149" && view.done === 5 &&
-      view.file === "Logic.pdf" && view.model === "sonnet · claude" && !view.message;
+      view.file === "Logic.pdf" && view.model === "Sonnet" && !view.message;
   }, 15000);
   check(!!reading, "Resuming replaces the old pause with the model, file and finished count");
   // The last log line belongs to a different reader. Follow the active model

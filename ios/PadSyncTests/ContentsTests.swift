@@ -20,6 +20,13 @@ struct ContentsTests {
         #expect(e.allSatisfy { $0.depth == 0 && !$0.isQuestion })
     }
 
+    @Test func anImportedPageIsNamedByItsPlace() {
+        let pdf = JSONValue.object(["documentId": .string("d"), "page": .int(1), "name": .string("seed.pdf")])
+        let s = [section("a", ["title": .string("1984")]), section("b", ["title": .string("1"), "pdf": pdf]),
+                 section("c", ["title": .string("Seven bridges"), "pdf": pdf])]
+        #expect(NotebookContents.entries(sections: s, pdfs: [:]).map(\.title) == ["1984", "Page 2", "Seven bridges"])
+    }
+
     @Test func aBookGroupsItsPartsByChapter() {
         let s = [
             section("t", ["title": .string("Title page")]),

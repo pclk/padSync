@@ -89,6 +89,7 @@ struct MacPipelineWorkspace: View {
     /// Whether you opened or closed the run's details yourself. Nil until you do.
     @State private var detailsChoice: Bool?
     @State private var workspaceWidth: CGFloat = 600
+    @State private var workspaceHeight: CGFloat = .infinity
     @State private var paneHeight: CGFloat = .infinity
     private var singlePane: Bool { workspaceWidth < 740 }
     private var needsAttention: Bool { live || !data.str("warning").isEmpty || !data.rows("queue").isEmpty }
@@ -181,10 +182,10 @@ struct MacPipelineWorkspace: View {
                 } else { logView }
             case "Settings": settings
             default:
-                workspacePanes(minHeight: Self.panesHeight(live: live) + (showsDetails ? 180 : 0)) {
+                workspacePanes(minHeight: Self.panesHeight(live: live && !shortWindow) + (showsDetails ? 180 : 0)) {
                     VStack(spacing: 0) {
                         toolbar
-                        if live { recoveryBar }
+                        if live && !shortWindow { HStack(spacing: 14) { recovery }.padding(.horizontal, 14).padding(.bottom, 10) }
                         Divider()
                         inspector
                     }
@@ -193,7 +194,7 @@ struct MacPipelineWorkspace: View {
         }
         .padding(.horizontal, LibraryGridMetrics.courseInset(workspaceWidth)).padding(.bottom, tab == "Pipeline" ? 0 : 22)
         .foregroundStyle(Pad.text)
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { workspaceWidth = $0 }
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { (workspaceWidth, workspaceHeight) = ($0.width, $0.height) }
         .onChange(of: needsAttention) { detailsChoice = nil }
         .onChange(of: autoTarget, initial: true) { _, target in
             guard model.followOriginal else { return }
@@ -454,38 +455,40 @@ struct MacPipelineWorkspace: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { paneHeight = $0 }
     }
 
-    private var recoveryBar: some View {
-        HStack(spacing: 14) {
-            if activity != .null {
-                MacRunProgress(activity: activity, compact: false)
-            } else {
-                Text(control.yes("paused") ? "Manually paused" : "Waiting for your Mac")
-                    .foregroundStyle(Pad.textMuted)
-                Spacer()
-            }
-            Button("Models & recovery…") { model.recoveryJob = data.str("jobId") }
-                .buttonStyle(.pad(.secondary, small: true))
-        }.padding(.horizontal, 14).padding(.bottom, 10)
+    @ViewBuilder private var recovery: some View {
+        if activity != .null {
+            MacRunProgress(activity: activity, compact: false)
+        } else {
+            Text(control.yes("paused") ? "Manually paused" : "Waiting for your Mac")
+                .foregroundStyle(Pad.textMuted)
+            Spacer()
+        }
+        Button("Models & recovery…") { model.recoveryJob = data.str("jobId") }
+            .buttonStyle(.pad(.secondary, small: true))
     }
 
     private var toolbar: some View {
         HStack(spacing: 10) {
-            Text("Page and original inspector").font(Pad.baseMedium)
-            Spacer()
-            if !data.str("status").isEmpty && (!singlePane || live) {
-                let status = activity["status"]?.string ?? (live && control.yes("paused") ? "Paused" : MacRunWords.status(data.str("status")))
-                Circle().fill(status == "Running" ? Color.green : live ? Color.orange : Color.secondary).frame(width: 7, height: 7)
-                Text(status).font(Pad.smMedium)
+            if live && shortWindow { recovery }
+            else {
+                Text("Page and original inspector").font(Pad.baseMedium)
+                Spacer()
+                if !data.str("status").isEmpty && (!singlePane || live) {
+                    let status = activity["status"]?.string ?? (live && control.yes("paused") ? "Paused" : MacRunWords.status(data.str("status")))
+                    Circle().fill(status == "Running" ? Color.green : live ? Color.orange : Color.secondary).frame(width: 7, height: 7)
+                    Text(status).font(Pad.smMedium)
+                }
             }
             Button { Task { await refresh(); await reloadTab() } } label: { Image(systemName: "arrow.clockwise") }
                 .buttonStyle(.padIcon).help("Refresh")
-            if detailsInToolbar { detailsToggle }
+            if shortWindow { detailsToggle }
             Button(singlePane ? "Create…" : "Create page…") { note = ""; sheet = .create }.disabled(busy || !initialized)
         }.padding(.horizontal, 14).padding(.vertical, 9)
     }
 
-    /// A short window gives the row Run details has to itself to the page and original.
-    private var detailsInToolbar: Bool { !singlePane && paneHeight < Self.panesHeight(live: live) }
+    /// A window too short for the page and original gives them the rows that Run details, a run's progress
+    /// and Compare have to themselves.
+    private var shortWindow: Bool { !singlePane && paneHeight < Self.panesHeight(live: live) }
     private var detailsToggle: some View {
         Button { detailsChoice = !showsDetails } label: {
             Label("Run details", systemImage: showsDetails ? "chevron.up" : "chevron.down")
@@ -504,7 +507,7 @@ struct MacPipelineWorkspace: View {
 
     private var inspector: some View {
         VStack(spacing: 0) {
-            if !detailsInToolbar {
+            if !shortWindow {
                 HStack {
                     if singlePane {
                         PadSegmented(selection: $originalTab, items: [
@@ -555,7 +558,7 @@ struct MacPipelineWorkspace: View {
             if !data.str("warning").isEmpty { Text(data.str("warning")).foregroundStyle(.orange) }
             ScrollViewReader { proxy in
                 ScrollView {
-                    Text(stream.isEmpty ? "Waiting for model activity" : stream)
+                    Text(stream.isEmpty ? (live ? "Waiting for model activity" : "Nothing is running") : stream)
                         .font(.system(size: 12, design: .monospaced)).textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading).padding(10)
                     Color.clear.frame(height: 1).id("end")
@@ -725,8 +728,11 @@ struct MacPipelineWorkspace: View {
         return [("", liveLabel)] + drafts + published
     }
 
+    private var compareToggle: some View { Toggle("Compare", isOn: $compare) }
+
     private var studyPage: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        let canCompare = !current.rows("comparison").isEmpty
+        return VStack(alignment: .leading, spacing: 0) {
             HStack {
                 if !singlePane {
                     Button { showOriginal.toggle() } label: { Image(systemName: "sidebar.left") }.buttonStyle(.padIcon).help("Show or hide original")
@@ -747,11 +753,11 @@ struct MacPipelineWorkspace: View {
                 }),
                     options: pageOptions, small: true, expands: true, menuWidth: 340)
                     .accessibilityLabel("Page")
+                if canCompare && shortWindow { compareToggle }
             }.padding(10)
             let early = data["early"].flatMap { $0.str("doc").isEmpty ? nil : $0 }
             let canFollow = live && (!model.followOriginal || !book.isEmpty || !doc.isEmpty || compare)
-            let canCompare = !current.rows("comparison").isEmpty
-            if early != nil || canFollow || canCompare {
+            if early != nil || canFollow || canCompare && !shortWindow {
                 PadActions {
                     if let early {
                         Button("Week \(early.num("week")) draft") { doc = early.str("doc") }
@@ -760,7 +766,7 @@ struct MacPipelineWorkspace: View {
                     if canFollow {
                         Button("Follow live", action: followLive).help("Follow the current file and live preview")
                     }
-                    if canCompare { Toggle("Compare", isOn: $compare) }
+                    if canCompare && !shortWindow { compareToggle }
                 }.padding(.horizontal, 10).padding(.bottom, 10)
             }
             Divider()
@@ -1029,11 +1035,11 @@ struct MacPipelineWorkspace: View {
                 Toggle("Let the model plan the order and add activities", isOn: $adaptive)
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Course instructions")
-                    TextField("Instructions for new runs", text: $instructions, axis: .vertical).padInput().lineLimit(3...8)
+                    TextField("Course instructions", text: $instructions, prompt: .padHint("Instructions for new runs"), axis: .vertical).padInput().lineLimit(3...8)
                 }
                 VStack(alignment: .leading, spacing: 6) {
                     Text("How you're assessed")
-                    TextField("Midterm and final on paper, with MATLAB as a calculator", text: $assessment, axis: .vertical).padInput().lineLimit(2...6)
+                    TextField("How you're assessed", text: $assessment, prompt: .padHint("For example, midterm and final on paper, with MATLAB as a calculator"), axis: .vertical).padInput().lineLimit(2...6)
                     Text("Worked examples and practice lean towards this the next time a page is written.").font(Pad.xs).foregroundStyle(Pad.textMuted)
                 }
                 PadSelect(selection: $writers, options: [(0, "Automatic")] + (1...4).map { ($0, String($0)) }, title: "Parallel writers")
@@ -1048,7 +1054,7 @@ struct MacPipelineWorkspace: View {
             }
             PadFormSection("Daily processing") {
                 LabeledContent("Local time") {
-                    TextField("Time", text: $time, prompt: Text("08:30")).padInput().frame(width: 150)
+                    TextField("Time", text: $time, prompt: .padHint("08:30")).padInput().frame(width: 150)
                 }
                 Text("Use 24-hour time or leave blank to turn scheduling off. Keep this Mac signed in. Missed scans catch up on wake.")
                 Button("Save settings") {
@@ -1289,7 +1295,7 @@ struct MacPipelineWorkspace: View {
 private extension MacPipelineWorkspace {
     @ViewBuilder var courseHeader: some View {
         if let folder = model.selectedCourse {
-            CourseHeader(app: app, course: folder, selection: tab, onSelect: { id in
+            CourseHeader(app: app, course: folder, selection: tab, titled: tab != "Inspector" || workspaceHeight >= 440, onSelect: { id in
                 compactDetail = false
                 if id == "Activity" || id == "Pipeline" { run = ""; followLive() }
             }) {

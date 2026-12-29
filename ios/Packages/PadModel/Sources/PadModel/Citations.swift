@@ -121,10 +121,10 @@ public enum Citations {
             return env.sectionExists(a["notebookId"]?.string ?? "", a["sectionId"]?.string ?? "") ? .ready("section") : .unavailable("That page isn't in this notebook any more.")
         }
         if let s = a["sourceId"]?.string, env.sourceState(s) == "deleted" { return .unavailable("The source was removed from the course.") }
-        if kind == "recording" { return env.bridge ? .ready("recording") : .unavailable("The recording is on your Mac: start padSync's bridge there to play it.") }
+        if kind == "recording" { return env.bridge ? .ready("recording") : .unavailable("The recording is on your Mac: start AI there to play it.") }
         if let d = a["documentId"]?.string, env.pdfCached(d) { return .ready("cached-pdf") }
         if a["course"]?.string != nil, a["path"]?.string != nil {
-            return env.bridge ? .ready("bridge-file") : .unavailable("The file is on your Mac: start padSync's bridge there, or download the course for offline study.")
+            return env.bridge ? .ready("bridge-file") : .unavailable("The file is on your Mac: start AI there, or download the course for offline study.")
         }
         if a["documentId"]?.string != nil { return .unavailable("The PDF isn't on this device yet: open its notebook once online, or download the course for offline study.") }
         return .unavailable("This citation doesn't say where its source is.")

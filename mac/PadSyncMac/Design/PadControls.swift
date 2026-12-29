@@ -24,6 +24,11 @@ extension View {
     func padInput() -> some View { modifier(PadInput()) }
 }
 
+extension Text {
+    /// An empty field's hint. macOS draws its own as strong as something typed, and `padInput` can't change that.
+    static func padHint(_ hint: String) -> Text { Text(hint).foregroundStyle(Pad.textFaint) }
+}
+
 private struct PadInput: ViewModifier {
     @FocusState private var focused: Bool
     @Environment(\.isEnabled) private var enabled
