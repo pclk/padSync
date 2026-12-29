@@ -169,6 +169,59 @@ describe("course jobs", () => {
     expect(await review()).toMatchObject({ weekProposals: [{ week: 3, previous: undefined }] });
   });
 
+  it("Process handles a new week in one job and saves its topics before publishing the selected pages", async () => {
+    const folder = await makeCourse("LinAlg"), courseId = folder.id, keys = courseKeys(courseId);
+    const existing = { id: "C1", label: "Vectors", week: 1 };
+    const course = { code: "LinAlg", concepts: [existing] };
+    const files = ["deck", "lab", "later"].map(id => newEntity<"source", SourceData>("source", courseId, "", {
+      name: id + ".pdf", path: id + (id === "later" ? " Week 5.pdf" : " Week 4.pdf"), class: "readable", origin: "folder",
+      fingerprint: id, size: 100, modifiedAt: 1, state: "new", addedAt: 1, seenAt: 1,
+    }, id));
+    await putEntities([{ ...folder, data: { ...folder.data, course } }, ...files]);
+    const plan = { mode: "only", week: 1, lectures: false, files: {} };
+    writeValue(keys.sourcePlan, plan);
+    const outputs = { lesson: true, overview: false, practice: false };
+    const selected = { deck: "deck", lab: "lab" };
+    const jobId = await macMaterials({ courseId, action: "processFiles", files: selected, outputs }) as string;
+    expect(posted).toHaveLength(1);
+    expect(posted[0].pipeline).toMatchObject({ step: "process", newTopicWeeks: [4], only: ["deck", "lab"], outputs,
+      sourceWeeks: { deck: 4, lab: 4 }, planning: { requireAll: true } });
+    const added = [{ id: "C2", label: "Matrices", week: 4 }, { id: "C2.1", parent: "C2", label: "Inverses", week: 4 }];
+    finish(jobId, { ...proposal([]), step: "process", proposal: undefined, newTopics: added, touched: ["C2.1"],
+      processed: Object.keys(selected).map(id => ({ id, fingerprint: id, units: 1, dropped: 0, events: 0 })),
+      pages: [{ doc: "linalg/w04/reference", title: "Week 4 Lesson", kind: "reference", week: 4, solutions: {},
+        html: '<section data-concept="C2.1"><p>Matrix inverses</p></section>' }] });
+    await pollCourseJobs();
+    expect(inFlight()).toEqual([]);
+    expect(stored(keys.proposal)).toBeNull();
+    expect(stored(keys.sourcePlan)).toEqual(plan);
+    expect(((await db.entities.get(courseId)) as FolderEntity).data.course?.concepts).toEqual([existing, ...added]);
+    expect((await courseNotebooks(courseId)).map(n => n.data.doc)).toEqual(["linalg/w04/reference"]);
+    expect((await courseSources(courseId)).map(s => s.data.state)).toEqual(["processed", "processed", "new"]);
+  });
+
+  it("does not publish a new week's pages over topics edited while Process was running", async () => {
+    const folder = await makeCourse("LinAlg"), courseId = folder.id;
+    const original = { id: "C1", label: "Vectors", week: 1 };
+    const edited = { id: "C2", label: "Hand-picked", week: 4 };
+    const save = (concepts: typeof original[]) => putEntities([{ ...folder, data: { ...folder.data, course: { code: "LinAlg", concepts } } }]);
+    await save([original]);
+    await putEntities([newEntity<"source", SourceData>("source", courseId, "", {
+      name: "lab.pdf", path: "Week 4/lab.pdf", class: "readable", origin: "folder", fingerprint: "lab",
+      size: 100, modifiedAt: 1, state: "new", addedAt: 1, seenAt: 1,
+    }, "lab")]);
+    const id = await macMaterials({ courseId, action: "process", preset: "moderate", pending: ["lab"] }) as string;
+    expect(posted[0].pipeline?.newTopicWeeks).toEqual([4]);
+    await save([original, edited]);
+    finish(id, { ...proposal([]), step: "process", proposal: undefined, newTopics: [{ ...edited, label: "Automatic" }],
+      pages: [{ doc: "linalg/w04/reference", title: "Week 4", kind: "reference", week: 4, solutions: {},
+        html: '<section data-concept="C2"><p>Matrices</p></section>' }] });
+    await pollCourseJobs();
+    expect(stored(courseKeys(courseId).notes)).toContain("topics changed");
+    expect(((await db.entities.get(courseId)) as FolderEntity).data.course?.concepts).toEqual([original, edited]);
+    expect(await courseNotebooks(courseId)).toEqual([]);
+  });
+
   it("Approve and rewrite uses the approved week and keeps the normal writer settings and budgets", async () => {
     const folder = await makeCourse("LinAlg"), courseId = folder.id, keys = courseKeys(courseId);
     const course = {code:"LinAlg", assessment:"Closed book", concepts:[{id:"C1",label:"Vectors",week:1}]};

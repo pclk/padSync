@@ -362,11 +362,12 @@ proposal shows the actual total when the run reported all its calls.
 ### One week's topics again
 
 A first proposal can file a whole deck under one topic, or make twenty of a page of syntax.
-Processing files never fixes that, because it files them under the topics you approved. On the Mac,
+**Process** keeps existing topics. To change them on the Mac,
 choose **Work out topics again…** from the week's **⋯** in **Sources**. **Study ▸ Topics** has
 **Work out a week’s topics…**, which asks for the week. In a browser, open the concept list under **Study pages** and
-pick the week. A new week that only has files is offered too, and gets its first topics this way.
-While a review waits, the Mac shows that instead. Either sends a `concepts`
+pick the week. You can also request a separate proposal for a new week.
+
+While a review waits, the Mac shows that instead. Proposing a week's topics sends a `concepts`
 job with `reorganise` (`bridge/topics.ts`). The model reads how every slide of the week's files begins and names the
 slides each topic covers. Code asks once more if slides are in no topic, if several topics come
 from the same slide, or if there are far too many. The review shows any slides still left out.
@@ -386,6 +387,18 @@ The explicit file list skips automatic file selection. When proposing topics, th
 can link a topic to up to two existing topics confirmed to be in earlier weeks.
 
 ## Step 2: processing the files
+
+In an existing course, press **Process** once in Mac or browser Sources to cover a new week.
+In Balanced and Learning-first, the reader can use topics from the file's week or topics
+that have no week of their own or inherited from a parent. When neither exists, **Next run**
+names the weeks that need topics. The same job works them out from the selected files and
+page ranges, then reads the material and writes the requested pages. This uses the run's
+model choices and budget. Page publishing still follows the course settings.
+
+`src/lib/course-jobs.ts` sends those weeks as `newTopicWeeks`. The Mac returns only
+the additions in `newTopics`. The client saves them before any follow-up writing and stops
+if the syllabus changed during processing. Scheduled updates and external tools still
+require approved topics. Choosing files outside the scheduled weeks keeps the schedule intact.
 
 A processing job sends the approved tree, source metadata and choices for this
 run. See `PipelineRequest` in `bridge/pipeline.ts`. The client estimates the

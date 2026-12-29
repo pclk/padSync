@@ -120,6 +120,34 @@ describe("in the pipeline", () => {
     calls = [];
   });
 
+  it("creates a new week's topics and both pages in one Process run using just the selected PDFs and pages", async () => {
+    const concepts = [{ id: "C1", label: "Geometry", week: 1 }, { id: "C1.1", label: "Points", parent: "C1" }];
+    answers = (out, _, files) => {
+      if (out === "topics.json") return { topics: [
+        { label: "Dot product", group: "Vectors", slides: { A: "1" }, from: ["C1.1"] },
+        { label: "Linear systems", group: "Equations", slides: { B: "1-2" } },
+      ] };
+      const dot = String(files["source.txt"]).includes("Dot product");
+      return { units: [{ kind: "passage", concepts: [dot ? "C2.1" : "C3.1"], quote: dot ? SLIDES[2] : OTHER[0] }] };
+    };
+    const r = await run({ step: "process", teaching: "balanced", commentary: false, concepts,
+      sources: [...request({}).sources, src("other", "unticked.pdf")],
+      newTopicWeeks: [1, 4, 5], sourceWeeks: { s1: 4, s2: 4, other: 5 }, only: ["s1", "s2"], pageRanges: { s1: "3" },
+      planning: { requireAll: true, instructions: "", strategy: "", criteria: [], locked: false, rounds: 0 },
+    });
+    expect(calls.filter(c => c.files["week.txt"])).toHaveLength(1);
+    expect(calls[0].files["week.txt"]).toContain("Dot product");
+    expect(calls[0].files["week.txt"]).toContain("Linear systems");
+    expect(calls[0].files["week.txt"]).not.toMatch(/Angles|Vectors as arrows|unticked/);
+    expect(r.newTopics?.map(c => [c.id, c.week])).toEqual([["C2", 4], ["C2.1", 4], ["C3", 4], ["C3.1", 4]]);
+    expect(r.proposal).toBeUndefined();
+    expect(r.failed).toEqual([]);
+    expect(r.skipped).toEqual([]);
+    expect(r.processed.map(p => p.id)).toEqual(["s1", "s2"]);
+    expect(r.pages.map(p => p.doc).sort()).toEqual(["linalg/w04/overview", "linalg/w04/reference"]);
+    expect(r.warnings.join(" ")).not.toContain("unticked");
+  });
+
   it("works a week out from how every one of its slides begins, and asks again for the slides left out", async () => {
     const first = { topics: [{ label: "Vectors as arrows", group: "C1", from: ["C1.1", "C1.2"], slides: { A: "2" } }], left: { A: "1" } };
     const whole = { topics: [...first.topics, { label: "Dot product and angles", group: "C1", from: [], slides: { A: "3-4" } }], left: { A: "1" } };

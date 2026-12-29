@@ -121,6 +121,22 @@ describe("Source review", () => {
     expect(selection.rows.find((row) => row.id === "b")?.reason).toBe("Awaiting Week 2 topics");
     expect(selection.files.map((f) => f.id)).toEqual(["a", "v"]);
   });
+  it("only prompts for weeks where the reader would have no usable approved topic", () => {
+    const next = [row("lab", "MATLAB Week 4.pdf"), row("deck", "Chapter Week 4.pdf"), row("later", "Week 5.pdf")];
+    const tree = { ...course, concepts: [...course.concepts, { id: "C1.1", parent: "C1", label: "Example" }] };
+    expect(sourceSelection(next, defaultPlan, tree)).toMatchObject({ allNeedTopics: true, topicWeeksNeeded: [4, 5] });
+    expect(sourceSelection(next, plan, tree, ["deck", "lab"], false, true)).toMatchObject({
+      allNeedTopics: true, topicWeeksNeeded: [4], scope: undefined,
+    });
+    expect(sourceSelection([...next, files[0]], defaultPlan, tree)).toMatchObject({ allNeedTopics: false, topicWeeksNeeded: [4, 5] });
+    expect(sourceSelection(next, defaultPlan, tree, [])).toMatchObject({ allNeedTopics: false, topicWeeksNeeded: [] });
+    const undated = { ...tree, concepts: [...tree.concepts, { id: "C3", label: "Vectors" }] };
+    expect(sourceSelection(next, defaultPlan, undated).topicWeeksNeeded).toEqual([]);
+    expect(sourceSelection(next, { ...defaultPlan, teaching: "faithful" }, tree).topicWeeksNeeded).toEqual([]);
+    next[0].data.class = "admin";
+    next[1].data.isBook = true;
+    expect(sourceSelection(next, defaultPlan, tree, ["lab", "deck"]).topicWeeksNeeded).toEqual([]);
+  });
   it("keeps uncertain files out, supports lecture numbering, and catches late arrivals", () => {
     expect(sourceSelection(files, plan, course).files.map((f) => f.id)).toEqual(["a", "v"]);
     expect(sourceSelection(files, { ...plan, lectures: true }, course, ["b", "c"]).files.map((f) => f.id)).toEqual(["c"]);

@@ -163,6 +163,10 @@ export function sourceSelection(
   const scope = scopeWeeks(plan, weeks);
   const matches = plan.matches && plan.matches.syllabus === syllabusKey(course) ? plan.matches.files : undefined;
   const topics = new Map(course.concepts?.map((c) => [c.id, c]));
+  // Match sourceTopics in the reader. Balanced and Learning-first can use an
+  // undated topic in any week. A child inherits its parent's week.
+  const requiresDatedTopics = plan.teaching !== "faithful" && weeks.length > 0 &&
+    !course.concepts?.some(c => !teachingWeek(c, topics));
   const matchFor = (s: SourceEntity) => {
     const match = matches?.[s.id];
     if (!match || match.fingerprint !== s.data.fingerprint || inferWeek(s.data.path, plan.lectures)) return;
@@ -300,6 +304,9 @@ export function sourceSelection(
         pdf,
         admin: d.class === "admin",
         week,
+        // Keep this independent of the saved scope. Ticking a file can override
+        // the scope, but it can't give a new week its first approved topic.
+        needsTopics: requiresDatedTopics && week > 0 && !weeks.includes(week) && d.class !== "admin" && !textbook,
         inferred,
         assignment,
         attempted: !!match,
@@ -335,10 +342,13 @@ export function sourceSelection(
     }
   }
   const included = rows.filter((row) => !row.reason);
+  const awaitingTopics = included.filter(row => row.needsTopics);
   const ids = new Set(included.map((r) => r.id));
   const outsideScope = direct && scope && included.some(row=>!row.textbook && !scope.includes(row.week));
   return {
     rows,
+    topicWeeksNeeded: [...new Set(awaitingTopics.map(row => row.week))].sort((a, b) => a - b),
+    allNeedTopics: included.length > 0 && awaitingTopics.length === included.length,
     groups: [...groups].sort((a, b) => a - b),
     candidates: rows.filter((row) => row.canAssign),
     scope: outsideScope ? undefined : scope,

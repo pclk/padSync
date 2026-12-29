@@ -15,7 +15,7 @@ import { db, deviceKind, getMeta } from "./db";
 import { progressLines, runFraction, type PipelineProgress } from "./pipeline-progress";
 export { runFraction } from "./pipeline-progress";
 import { readWorkspace, type Controls } from "./pipeline-workspace";
-import { activityLessons, planPage, writePagePlan, applyResult, applySummary, parseResult, patchCourse, pipelineJobBody, requestPipeline, weeksWithInk, type ApplySummary, type ReadingReceipt, type PipelineResult, type PipelineStep } from "./pipeline";
+import { CONCEPT_ID_RE, sortConcepts, activityLessons, planPage, writePagePlan, applyResult, applySummary, parseResult, patchCourse, pipelineJobBody, requestPipeline, weeksWithInk, type ApplySummary, type ReadingReceipt, type PipelineResult, type PipelineStep } from "./pipeline";
 import { courseNotebooks, courseSources, downloadSummary, parseScanJob, requestScan, scanJobBody, saveScan, summary } from "./sources";
 import { cardStates, liveCards } from "./cards";
 import { courseStudy } from "./study";
@@ -80,6 +80,7 @@ export interface CourseJob {
   automated?: boolean;
   parentJobId?: string;
   syllabus?: string;
+  newTopicWeeks?: number[];
   workflow?: Workflow;
   review?: Omit<ReadingPlan, "jobId" | "proposal">;
   /** Freeze the resolved model and reading choices across reloads and follow-up jobs. */
@@ -447,7 +448,7 @@ async function processScheduled(job: CourseJob, folder: FolderEntity) {
   if (!job.scheduled || read(keys.readingPlan, null) || !read(keys.schedule, "") || !folder.data.course?.concepts?.length) return;
   const selection = sourceSelection(await courseSources(job.courseId), read(keys.sourcePlan, defaultPlan),
     folder.data.course, undefined, courseProcessing(job.courseId).excludeBookPdfs);
-  if (!selection.files.length) return;
+  if (!selection.files.length || selection.allNeedTopics) return;
   const workflow = read(keys.workflow, defaultWorkflow);
   const report = read<ReadingReport | null>(keys.readingReport, null);
   if (workflow.mode !== "manual" && report?.deferredContext) {
@@ -463,16 +464,16 @@ async function processScheduled(job: CourseJob, folder: FolderEntity) {
 
 // Both Sources UIs submit the exact files visible at click time. Keep
 // required reviews, model preferences and scheduled settings intact.
-export async function processFilesNow(folder: FolderEntity, files: Record<string,string>, week?: number, outputs?: RunOutputs) {
+export async function processFilesNow(folder: FolderEntity, files: Record<string,string>, week?: number, outputs?: RunOutputs, options: Pick<PipelineOptions, "addWeekTopics"> = {}) {
   const keys = courseKeys(folder.id);
   if (!folder.data.course?.concepts?.length) throw new Error("Approve the course topics first.");
   if (activeCourseJobs(folder.id).length) throw new Error("This course already has a job in progress.");
   if (read(keys.proposal,null) || read(keys.readingPlan,null) || (await pendingReviews(folder.id)).length)
     throw new Error("Review the pending course changes first.");
-  return startPipeline(folder,"process",{only:Object.keys(files),reusePending:true,outputs},{direct:files, week});
+  return startPipeline(folder,"process",{only:Object.keys(files),reusePending:true,outputs},{direct:files, week, addWeekTopics: options.addWeekTopics});
 }
 
-type PipelineOptions = { request?: CourseRequest; fromPhone?: boolean; automated?: boolean; parentJobId?: string; background?: boolean; chain?: number; processing?: Processing; workflow?: Workflow; approved?: ReadingPlan; direct?: Record<string,string>; week?: number };
+type PipelineOptions = { addWeekTopics?: boolean; request?: CourseRequest; fromPhone?: boolean; automated?: boolean; parentJobId?: string; background?: boolean; chain?: number; processing?: Processing; workflow?: Workflow; approved?: ReadingPlan; direct?: Record<string,string>; week?: number };
 
 /** Share the exact source filters, notes, study data and models with the Mac's read-only estimate. */
 async function preparePipeline(folder: FolderEntity, step: PipelineStep, extra: NonNullable<Parameters<typeof requestPipeline>[2]>, opts: PipelineOptions) {
@@ -553,6 +554,15 @@ async function preparePipeline(folder: FolderEntity, step: PipelineStep, extra: 
       const blocked = rows.find(r=>r.reason);
       if (blocked) throw new Error(blocked.name + " · " + blocked.reason);
     }
+    // Only the user's Process action authorizes new topics. Scheduled scans,
+    // delegated jobs and a separate request for a reading plan keep their scope.
+    if (opts.addWeekTopics && !planning && selection.topicWeeksNeeded.length) {
+      extra.newTopicWeeks = selection.topicWeeksNeeded;
+    } else if (selection.allNeedTopics) {
+      const weeks = selection.topicWeeksNeeded;
+      const label = weeks.length === 1 ? `Week ${weeks[0]}` : `Weeks ${weeks.join(", ")}`;
+      throw new Error(`Approve topics for ${label} before processing these files. Choose “Work out topics” in Sources.`);
+    }
     count = selection.files.length;
     if (opts.request && !count) throw new Error("No pending files match the course settings. Scan the folder or check Sources.");
     extra.quality = {...plan.quality};
@@ -623,6 +633,10 @@ export async function startPipeline(folder: FolderEntity, step: PipelineStep, ex
   const id = opts.request?.id ?? await requestPipeline(folder, step, extra, {}, processing.model, sources);
   if (step === "concepts") writeValue(courseKeys(folder.id).proposal, null);
   const job: CourseJob = { id, outputs: extra.outputs, courseId: folder.id, code: folder.data.course?.code ?? folder.data.name, kind: step, processing, workflow, review, weekScope:extra.weekScope, receipts:extra.receipts, at: Date.now(), ...(count !== undefined ? { count } : {}), ...(opts.chain ? { chain: opts.chain } : {}) };
+  if (extra.newTopicWeeks?.length) {
+    job.newTopicWeeks = extra.newTopicWeeks;
+    job.syllabus = syllabusKey(folder.data.course!);
+  }
   if (opts.fromPhone) job.fromPhone = true;
   if (opts.automated) job.automated = true;
   if (opts.parentJobId) job.parentJobId = opts.parentJobId;
@@ -782,6 +796,28 @@ async function finish(job: CourseJob, done: ServerJob) {
     return;
   }
   if (!result) throw new Error("The Mac's result couldn't be read. Check that your Mac has the latest padSync.");
+  // Publish new topic IDs before a plain-page follow-up snapshots the course.
+  // On replay, accept an identical addition, never a different use of its ID.
+  if (result.newTopics?.length) {
+    const added = result.newTopics;
+    if (job.kind !== "process" || result.step !== "process" || added.some(c =>
+      !c.week || !job.newTopicWeeks?.includes(c.week) || !CONCEPT_ID_RE.test(c.id) || !c.label?.trim()))
+      throw new Error("The Mac returned unexpected topics. Check the course before processing again.");
+    await patchCourse(job.courseId, data => {
+      const existing = new Map(data.concepts?.map(c => [c.id, c]));
+      if (added.every(c => {
+        const old = existing.get(c.id);
+        return old?.week === c.week && old?.label === c.label && old?.parent === c.parent;
+      })) return data;
+      if (job.syllabus !== syllabusKey(data) || added.some(c => existing.has(c.id) || data.retired?.[c.id]))
+        throw new Error("The course topics changed during processing. Check the new weeks and process again.");
+      for (const c of added) existing.set(c.id, c);
+      if (added.some(c => c.parent && !existing.has(c.parent))) throw new Error("A new topic is missing its parent.");
+      return { ...data, concepts: sortConcepts([...existing.values()]) };
+    });
+  } else if (job.newTopicWeeks?.length && result.skipped.some(s => s.reason.includes("No approved topics"))) {
+    throw new Error("Update the Mac bridge to create new week topics during processing, then try again.");
+  }
   // A plan waiting for approval keeps the file list it was made for; the run after it says the same.
   // Source-faithful reads a book like any other file, so there it still has to be processed.
   if (job.kind !== "plan" && result.books?.length && read(keys.sourcePlan, defaultPlan).teaching !== "faithful") await markTextbooks(job.courseId, result.books);

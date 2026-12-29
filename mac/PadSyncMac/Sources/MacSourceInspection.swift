@@ -17,6 +17,8 @@ struct SourceInspectionData: Decodable {
         let pdf, duplicate: Bool
         /// Matched to every week it covers: no week to choose.
         var textbook: Bool?
+        /// The reader has no approved topics it can use for this file.
+        var needsTopics: Bool?
         var key: String { id + fingerprint + (choice.pages ?? "") }
         var included: Bool { reason.isEmpty }
         func edit(week: Int? = nil, role: String? = nil, pages: String? = nil) -> [String: Any] {

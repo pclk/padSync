@@ -122,6 +122,8 @@ export interface PipelineRequest {
   weekScope?: number[];
   sourceWeeks?: Record<string, number>;
   pageRanges?: Record<string, string>;
+  /** Process may create initial topics for these new weeks from the selected files only. */
+  newTopicWeeks?: number[];
   /** concepts: work out this week's topics again from everything its files teach (bridge/topics.ts). */
   reorganise?: { week: number; sources: string[] };
   /** Topics that left the tree → the ones that took them over: what was read before still has a place. */
@@ -234,6 +236,8 @@ export interface PipelineResult {
   /** The pages are a lesson you asked to change: always reviewed before they are applied. */
   change?: "revise" | "rewrite";
   course: string;
+  /** Additions used by this process run. Existing topics are never replaced. */
+  newTopics?: Concept[];
   /** concepts: the proposed tree (approved ids kept as they were) and the ids it adds. */
   proposal?: { concepts: Concept[]; weeks: Week[]; added: string[]; reorganised?: Reorganised };
   processed: { id: string; fingerprint: string; parts?: string[]; units: number; dropped: number; events: number }[];
@@ -1340,10 +1344,18 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     return out;
   };
 
-  if (req.step === "concepts" && req.reorganise) {
-    const { week, sources: wanted } = req.reorganise;
+  const want = req.only ? new Set(req.only) : null;
+  const rangeOf = (s:PipelineSource) => {
+    if (!req.pageRanges || !Object.hasOwn(req.pageRanges,s.id)) return undefined;
+    if (!/\.pdf$/i.test(s.path)) throw new Error("Only PDFs support page selection.");
+    return pageRanges(req.pageRanges[s.id]);
+  };
+  // Apply before prefetch, file hashing, OCR, mathematical readings and retries.
+  const wanted = (s: PipelineSource) => (want ? want.has(s.id) : s.state === "new" || s.state === "changed" || s.state === "failed") && s.state !== "deleted";
+
+  const proposeWeek = async (week: number, files: PipelineSource[]) => {
+    const initial = req.step === "process";
     if (!Number.isSafeInteger(week) || week < 1 || week > 30) throw new Error("Choose a teaching week.");
-    const files = req.sources.filter((s) => Array.isArray(wanted) && wanted.includes(s.id) && s.class !== "admin" && s.state !== "deleted");
     if (!files.length) throw new Error(`Week ${week} has no files yet. Give its slides a week first.`);
     await prefetchOffice(files);
     const byId = new Map(req.concepts.map((c) => [c.id, c]));
@@ -1353,19 +1365,23 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     const decks: WeekDeck[] = [];
     for (const s of files) {
       try {
-        // A recording's words only if it was transcribed before: this never starts speech.
-        const text = s.class === "video" ? await cachedText(s) : await textOf(s, await fileOf(s));
+        // A standalone proposal never starts speech. Process can reuse the
+        // transcript for its reading, and sees only the requested PDF pages.
+        const text = !initial && s.class === "video" ? await cachedText(s) : await textOf(s, await fileOf(s), initial);
+        if (!text) continue;
+        const range = initial && rangeOf(s);
+        const pages = range ? [...pageNumbers(range, text.pages.length)].map(n => text.pages[n - 1]) : text.pages;
         const key = String.fromCharCode(65 + outline.length % 26).repeat(1 + Math.floor(outline.length / 26));
-        if (text && s.class !== "video") decks.push({ key, name: s.name, pages: text.pages.length });
-        if (text) outline.push(`## File ${key}: ${s.path}\n${s.class === "video" ? normalizeText(text.pages.join(" ")).slice(0, 6_000) : openings(text.pages, 420, Math.floor(120_000 / files.length))}`);
+        if (s.class !== "video") decks.push({ key, name: s.name, pages: pages.length });
+        outline.push(`## File ${key}: ${s.path}\n${s.class === "video" ? normalizeText(pages.join(" ")).slice(0, 6_000) : openings(pages, 420, Math.floor(120_000 / files.length))}`);
       } catch (e) {
         result.warnings.push(`${s.name}: ${(e as Error).message}`);
       }
-      for (const u of (await loadBreakdown(work, s.fingerprint))?.units ?? []) if (u.sourceWeek === week) for (const c of u.concepts) evidence.add(c);
+      if (!initial) for (const u of (await loadBreakdown(work, s.fingerprint))?.units ?? []) if (u.sourceWeek === week) for (const c of u.concepts) evidence.add(c);
       aborted();
     }
     if (!outline.length) throw new Error(`None of Week ${week}'s files could be read.`);
-    const scope = weekScope(req.concepts, week, weekOf, evidence);
+    const scope = initial ? [] : weekScope(req.concepts, week, weekOf, evidence);
     const inScope = new Set(scope.map((c) => c.id));
     const row = ({ id, label, parent }: Concept) => ({ id, label, ...(parent ? { parent } : {}) });
     const elsewhere = req.concepts.filter(c => !inScope.has(c.id) && c.id.includes("."))
@@ -1394,9 +1410,15 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     }
     const { concepts, added, reorganised } = applyWeekTopics(raw, req.concepts, scope, week, Object.keys(req.retired ?? {}), earlier);
     if (problems.missing.length) reorganised.missing = problems.missing;
-    result.proposal = { concepts: sortConcepts(concepts), weeks: req.weeks, added, reorganised };
     deps.outcome?.(label, [`**Proposed** ${reorganised.topics.length} topics for Week ${week}, in place of ${Object.keys(reorganised.replaced).length}:`, "",
       ...reorganised.topics.map((t) => `- \`${t.id}\` ${t.label}${t.covers ? ` · ${t.covers}` : ""}${t.from.length ? ` (from ${t.from.join(", ")})` : ""}`)].join("\n"));
+    return { concepts: sortConcepts(concepts), weeks: req.weeks, added, reorganised };
+  };
+
+  if (req.step === "concepts" && req.reorganise) {
+    const { week, sources } = req.reorganise;
+    result.proposal = await proposeWeek(week, req.sources.filter(s =>
+      Array.isArray(sources) && sources.includes(s.id) && s.class !== "admin" && s.state !== "deleted"));
     return result;
   }
 
@@ -1475,6 +1497,31 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
   const scope = req.weekScope;
   if (scope !== undefined && (!Array.isArray(scope) || !scope.length || scope.some(w=>!Number.isSafeInteger(w) || w < 1)))
     throw new Error("Choose at least one valid teaching week.");
+  const teaching = req.teaching === "learning" || req.teaching === "balanced" ? req.teaching : undefined;
+  const inScope = (week:number) => !scope || scope.includes(week);
+  /** A textbook goes on every week it covers rather than being read as one week's file, unless you chose its pages. */
+  const asBook = (s: PipelineSource) => !!teaching && !!books?.has(s.id) && !req.pageRanges?.[s.id];
+  // A user-run Process can teach a new week in the same job. Create only
+  // missing weeks before planning and reading, so the whole run uses the
+  // same IDs, budget, controls and model choices.
+  if (req.step === "process" && teaching && req.newTopicWeeks?.length) {
+    const existing = new Map(req.concepts.map(c => [c.id, c]));
+    const dated = new Set(req.concepts.map(c => conceptWeek(c.id, existing)));
+    for (const week of [...new Set(req.newTopicWeeks)].sort((a, b) => a - b)) {
+      if (!inScope(week) || dated.has(week) || dated.has(0)) continue;
+      const files = req.sources.filter(s => wanted(s) && !asBook(s) && s.class !== "admin" && req.sourceWeeks?.[s.id] === week);
+      if (!files.length) continue;
+      aborted();
+      const proposal = await proposeWeek(week, files);
+      const added = proposal.concepts.filter(c => !existing.has(c.id));
+      if (!added.length || added.some(c => c.week !== week || !CONCEPT_ID_RE.test(c.id)))
+        throw new Error(`Could not create topics for Week ${week}. Check its files and try again.`);
+      for (const c of added) existing.set(c.id, c);
+      req.concepts = sortConcepts([...existing.values()]);
+      (result.newTopics ??= []).push(...added);
+      for (const line of proposal.reorganised.missing ?? []) result.warnings.push(`Week ${week} topics did not cover ${line}`);
+    }
+  }
   const byId = new Map(req.concepts.map((c) => [c.id, c]));
   if (req.step === "assign") {
     if (scope) throw new Error("Assign weeks separately from a limited page update.");
@@ -1492,10 +1539,6 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     }, deps, req.segment, req.teaching==="balanced" || req.teaching==="learning");
     return result;
   }
-  const teaching = req.teaching === "learning" || req.teaching === "balanced" ? req.teaching : undefined;
-  const inScope = (week:number) => !scope || scope.includes(week);
-  /** A textbook goes on every week it covers rather than being read as one week's file, unless you chose its pages. */
-  const asBook = (s: PipelineSource) => !!teaching && !!books?.has(s.id) && !req.pageRanges?.[s.id];
   const topics = req.concepts.filter(c=>inScope(conceptWeek(c.id, byId)));
   const unplaced = teaching ? req.concepts.filter(c=>!conceptWeek(c.id, byId)) : [];
   const undatedIds = new Set(unplaced.map(c=>c.id));
@@ -1630,18 +1673,10 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
   }
 
   if (req.step === "process" || req.step === "plan") {
-    const want = req.only ? new Set(req.only) : null;
-    const rangeOf = (s:PipelineSource) => {
-      if (!req.pageRanges || !Object.hasOwn(req.pageRanges,s.id)) return undefined;
-      if (!/\.pdf$/i.test(s.path)) throw new Error("Only PDFs support page selection.");
-      return pageRanges(req.pageRanges[s.id]);
-    };
     const keyOf = (s:PipelineSource) => {
       const range = rangeOf(s);
       return range ? partKey(s.fingerprint,range) : s.fingerprint;
     };
-    // Apply before prefetch, file hashing, OCR, mathematical readings and retries.
-    const wanted = (s: PipelineSource) => (want ? want.has(s.id) : s.state === "new" || s.state === "changed" || s.state === "failed") && s.state !== "deleted";
     const newBooks = req.sources.filter((s) => asBook(s) && wanted(s));
     const todo = req.sources.filter((s) => !asBook(s) && (!scope || (req.sourceWeeks && scope.includes(req.sourceWeeks[s.id]))) && wanted(s));
     // A textbook needs no reading plan: a run of only books goes straight to the pages.
@@ -3030,6 +3065,7 @@ export function resultSummary(r: PipelineResult, names: Map<string, string>) {
     const n = r.assignments.filter(a => a.week).length;
     lines.push(`Assigned weeks to ${n} files. ${r.assignments.length - n} need review.`);
   }
+  if (r.newTopics?.length) lines.push("Created topics for " + [...new Set(r.newTopics.map(c => "Week " + c.week))].join(", ") + ".");
   if (r.proposal) lines.push(`Proposed ${r.proposal.concepts.length} concepts${r.proposal.added.length ? `, ${r.proposal.added.length} new` : ""}.`);
   if (r.processed.length) lines.push(`Processed ${r.processed.length}: ${r.processed.map((p) => `${name(p.id)} (${!p.units && r.books?.some((b) => b.id === p.id) ? "textbook" : `${p.units} piece${p.units === 1 ? "" : "s"}`})`).join(", ")}.`);
   if (r.failed.length) lines.push(`Failed ${r.failed.length}: ${r.failed.map((f) => `${name(f.id)}: ${f.error}`).join("; ")}.`);

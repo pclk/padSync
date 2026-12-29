@@ -66,7 +66,7 @@ export function PipelinePanel({ course, sources, onError, review, outputs, chang
   const start = async (step: PipelineStep, extra: Parameters<typeof startPipeline>[2] = {}) => {
     onError("");
     try {
-      await startPipeline(course, step, extra);
+      await startPipeline(course, step, extra, { addWeekTopics: step === "process" });
       return true;
     } catch (e) {
       onError((e as Error).message);
@@ -103,6 +103,9 @@ export function PipelinePanel({ course, sources, onError, review, outputs, chang
     <section className="mb-6 rounded-2xl border border-slate-200 bg-white" aria-label="Study pages">
       {!job && !!concepts.length && !pendingPlan && !proposal && !refresh && (
         <RunChecklist savedLesson={savedLesson} sources={sources} review={review} outputs={outputs} change={change} pick={pick}>
+          {!standalone && workflow.mode !== "assisted" && review.topicWeeksNeeded.length > 0 && (
+            <p className="text-xs text-slate-600">This run will also create topics for {review.topicWeeksNeeded.length === 1 ? "Week" : "Weeks"} {review.topicWeeksNeeded.join(", ")}.</p>
+          )}
           <button className="btn btn-primary w-full justify-between" disabled={busy || (standalone ? week == null : !todo.length || (!outputs.lesson && !outputs.overview))}
             onClick={async () => {
               setSubmitting(true);

@@ -5,7 +5,7 @@ import { approveWaitingWeek, proposedTopics, saveAssessment, startWeekTopics } f
 
 // One week's topics worked out again from what its files teach (src/lib/week-topics.ts).
 
-/** Proposes a week's topics again. Processing files never does: it files them under the topics you approved. */
+/** Proposes changes to existing topics for review. Process can only add a new week's first topics. */
 export function TopicsAgain({ course, weeks, disabled, onError }: { course: FolderEntity; weeks: number[]; disabled: boolean; onError(message: string): void }) {
   const [starting, setStarting] = useState(false);
   const start = async (week: number) => {

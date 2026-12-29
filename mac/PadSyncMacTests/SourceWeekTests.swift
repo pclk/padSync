@@ -97,6 +97,31 @@ final class SourceWeekTests: XCTestCase {
         XCTAssertEqual(selection, MacSourceSelection(excluded: ["held"], requested: ["later": "f-later"]))
     }
 
+    func testProcessIncludesTopicsForOnlyTheTickedWeeksThatNeedThem() throws {
+        let inspection = try JSONDecoder().decode(SourceInspectionData.self, from: Data("""
+        {"mode":"only","label":"Only Week 1","week":1,"count":1,"lectures":false,"available":[1,4,5],"rows":[
+         {"id":"old","path":"a","fingerprint":"a","reason":"","size":1,"week":1,"inferred":1,"choice":{},"warnings":[],"pdf":true,"duplicate":false},
+         {"id":"lab","path":"b","fingerprint":"b","reason":"Outside selected weeks","size":1,"week":4,"inferred":4,"choice":{},"warnings":[],"pdf":true,"duplicate":false,"needsTopics":true},
+         {"id":"deck","path":"c","fingerprint":"c","reason":"Outside selected weeks","size":1,"week":4,"inferred":4,"choice":{},"warnings":[],"pdf":true,"duplicate":false,"needsTopics":true},
+         {"id":"later","path":"d","fingerprint":"d","reason":"Outside selected weeks","size":1,"week":5,"inferred":5,"choice":{},"warnings":[],"pdf":true,"duplicate":false,"needsTopics":true}]}
+        """.utf8))
+        let files = inspection.rows.map { row in
+            let entity = Entity(id: row.id, kind: .source, notebookId: "course", parentId: "",
+                                data: .object(["fingerprint": .string(row.fingerprint)]), hlc: "", deleted: false, dirty: false)
+            return MacSourcesModel.SourceItem(id: row.id, courseId: "course", name: row.path, path: row.path,
+                                              state: "new", sourceClass: "readable", sizeBytes: 1, raw: entity)
+        }
+        var selection = MacSourceSelection(excluded: ["old"], requested: ["lab": "b", "deck": "c"])
+        let draft = MacRunDraft(files: files, inspection: inspection, selection: selection)
+        XCTAssertTrue(draft.ready)
+        XCTAssertEqual(draft.action(assisted: false), "Process 2 files")
+        XCTAssertEqual(draft.topicWeeksNeeded, [4])
+        selection.excluded.remove("old")
+        let mixed = MacRunDraft(files: files, inspection: inspection, selection: selection)
+        XCTAssertEqual(mixed.action(assisted: false), "Process 3 files")
+        XCTAssertEqual(mixed.topicWeeksNeeded, [4])
+    }
+
     func testWeekRanges() {
         XCTAssertEqual(MacRunDraft.weeks([0]), "")
         XCTAssertEqual(MacRunDraft.weeks([3, 3]), "Week 3")

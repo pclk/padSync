@@ -145,7 +145,7 @@ function CourseSources({ courseId, params }: { courseId: string; params: URLSear
     setError("");
     try {
       const requested = runOutputs(outputs);
-      await processFilesNow(folder, Object.fromEntries(files.map(s=>[s.id,s.data.fingerprint])), undefined, requested);
+      await processFilesNow(folder, Object.fromEntries(files.map(s=>[s.id,s.data.fingerprint])), undefined, requested, { addWeekTopics: true });
       setOutputs(undefined);
       setPicked(current => {
         const rest = [...(current ?? [])].filter(id => !files.some(s => s.id === id));

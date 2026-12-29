@@ -110,7 +110,7 @@ export async function macMaterials(request: Request) {
     }
     const saved = read<{ jobId: string; result: PipelineResult } | null>(keys.proposal, null);
     const proposal = saved?.result.proposal;
-    if (action === "processFiles") return await processFilesNow(folder, request.files ?? {}, request.week, request.outputs);
+    if (action === "processFiles") return await processFilesNow(folder, request.files ?? {}, request.week, request.outputs, { addWeekTopics: true });
     if (action === "scan") return await startScan(courseId, course.code);
     if (action === "approve" || action === "dismiss" || (action === "concepts" && request.note)) {
       if (!proposal || !saved || saved.jobId !== jobId) throw new Error("The proposal changed. Reload to review it.");
@@ -204,7 +204,7 @@ export async function macMaterials(request: Request) {
       preserveCourseModels(courseId);
       writeValue(keys.processing, { ...prefs, selected: preset });
       const useAll = !rereads.length && sources.length === pending.length && read(keys.workflow, defaultWorkflow).mode !== "manual";
-      return await startPipeline(folder, "process", { only: useAll ? undefined : sources.map(s => s.id), reusePending: true, outputs: request.outputs });
+      return await startPipeline(folder, "process", { only: useAll ? undefined : sources.map(s => s.id), reusePending: true, outputs: request.outputs }, { addWeekTopics: true });
     }
     if (action === "inspect") {
       const row = sourceSelection(all,plan,course,request.file ? [request.file] : undefined).rows.find(r=>r.id===request.file);

@@ -8,6 +8,7 @@ import {
   courseKeys,
   defaultPolicy,
   pendingReviews,
+  processFilesNow,
   queueReview,
   read,
   recordApplied,
@@ -156,7 +157,7 @@ export async function nativeSources(r: NativeRequest) {
         if (!r.use || !["lessons", "textbook", "supplementary"].includes(r.use)) throw new Error("Choose how to use this file.");
         return await setFileUse(file, r.use);
       }
-      if (r.op === "processFile") return await startPipeline(folder, "process", { only: [file.id] });
+      if (r.op === "processFile") return await processFilesNow(folder, { [file.id]: file.data.fingerprint }, undefined, undefined, { addWeekTopics: true });
       const trace = await sourceTrace(file);
       const signature = JSON.stringify([file.hlc, trace]);
       if (r.op === "trace") return { file: file.id, trace, signature, summary: traceSummary(trace), details: file.data };

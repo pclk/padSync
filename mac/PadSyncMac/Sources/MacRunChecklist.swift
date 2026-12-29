@@ -29,6 +29,7 @@ struct MacRunDraft {
     let rows: [SourceInspectionData.Row]
     let ready: Bool
     let rereading: Bool
+    let topicWeeksNeeded: [Int]
     /// New, changed and failed files that aren't ticked.
     let waiting: [File]
     /// Files a run would refuse, so there's nothing to tick.
@@ -41,6 +42,8 @@ struct MacRunDraft {
         let current = Dictionary(files.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         let taken = Set(batch.map(\.id)), pending = files.filter { $0.needsProcessing && !taken.contains($0.id) }
         rows = batch
+        let waitingForTopics = batch.filter { $0.needsTopics == true }
+        topicWeeksNeeded = Set(waitingForTopics.map(\.week)).sorted()
         ready = batch.allSatisfy {
             current[$0.id]?.fingerprint == $0.fingerprint && inspection.refused?[$0.id] == nil
         }
@@ -190,6 +193,10 @@ struct MacRunChecklist<Defaults: View>: View {
                     Text("Files changed. Clear the selection and choose again.").foregroundStyle(Pad.amber700)
                 } else if assisted {
                     Text("You’ll review the plan before processing.").foregroundStyle(Pad.textMuted)
+                }
+                if draft.ready && !assisted && !draft.topicWeeksNeeded.isEmpty {
+                    Text("This run will also create topics for \(MacRunDraft.weeks(draft.topicWeeksNeeded)).")
+                        .foregroundStyle(Pad.textMuted).fixedSize(horizontal: false, vertical: true)
                 }
                 Button(action: start) {
                     Text(draft.action(assisted: assisted)).frame(maxWidth: .infinity, minHeight: 40)

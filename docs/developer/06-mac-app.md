@@ -250,6 +250,8 @@ device's work. See `mac/PadSyncMacTests/NotebookEditingTests.swift`.
   **Scan folder** and **Select all files** are beside the course title.
   **Next run** says what is ticked and for which weeks. With nothing ticked it shows only the course
   defaults, or offers the files that wait. Ticking never starts a job.
+  When the reader needs topics for a new week, **Next run** says which weeks. Press **Process** once
+  to create the missing topics from the selected files and write the pages. Existing topics stay in place.
   **Overview** is separate. **Lesson** selects both **Notebooks** and **Activities**. You can also tick
   either one by itself. With only **Activities** selected, the run works from the saved Lesson of a ticked
   week without rereading files. **Update Activities…** in a week's **⋯** does the same with nothing ticked.
