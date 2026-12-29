@@ -78,6 +78,12 @@ The native apps bundle the fonts and reader at build time (`scripts/build-chat-r
 The reader only loads local resources. It reports its height as text arrives, fonts load or
 the panel changes width. The surrounding chat owns vertical scrolling and citation navigation.
 
+On the Mac, a hidden reader page measures every reply first, so the chat has its full height before you
+scroll it. Only replies within a screenful of the view hold a page of their own. The chat follows a reply
+as it's written until you scroll up by any amount, and again once you're back at the end. Otherwise the
+line you're reading stays where it is when text arrives, the activity folds up or the panel changes width
+(`mac/PadSyncMacTests/ChatScrollTests.swift`).
+
 ### Web controls
 
 In the web client, look for these controls.
