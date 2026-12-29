@@ -230,9 +230,10 @@ public struct PageOpening: Sendable {
         top = top.sorted { (nodes[$0].at, nodes[$0].n) < (nodes[$1].at, nodes[$1].n) }
         grown = Self.r2(total(top))
         show(top, 0)
-        dividers = cuts.map { cut in
+        let rules = Self.questionRules(closed, cuts)
+        dividers = zip(cuts, rules).map { cut, by in
             let row = byKey[cut.key], y = Self.r2(cut.at + shift(top, cut.at + 0.01, nil, 0))
-            return Divider(key: cut.key, at: cut.at, y: y, space: row?.space ?? 0, keep: row?.keep ?? [])
+            return Divider(key: cut.key, at: cut.at, y: y, space: row?.space ?? 0, keep: row?.keep ?? [], rule: by.map { Self.r2(y + $0) })
         }
     }
 

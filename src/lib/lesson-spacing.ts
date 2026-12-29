@@ -2,8 +2,30 @@ import type { ArtifactGeometry } from "./artifact-geometry";
 import type { InkBox } from "./page-opening";
 import type { FoldData } from "./types";
 
-/** A handle sits at the bottom of the added paper. 'at' is the cut on the original, closed page. */
-export interface Divider { key: string; blockKey?: string; at: number; y: number; space: number; keep: string[] }
+/** A handle sits at the bottom of the added paper. 'at' is the cut on the original, closed page.
+ *  'rule': where a dotted line crosses the page, when the block above or below is a question. */
+export interface Divider { key: string; blockKey?: string; at: number; y: number; space: number; keep: string[]; rule?: number }
+
+/** What a question's own drop-downs are called (bridge/pages.ts). A layout names no block, but a question
+ *  is the one with its answer folded under it, on pages already printed too. */
+const REPLY = /^(Hint|Answer|Solution|Worked solution|Check your guess|Selected printed answers|Printed answers for .*)$/;
+/** Half the padding of a question's box, which an older PDF's cuts don't know about (lessonCuts). */
+const HALF_PAD = 4.5;
+
+/** For each of a page's cuts, in order: how far from it the line goes, or undefined without a question on
+ *  either side. An older PDF's cut is halfway between words, so beside a question's box it's on the border. */
+export function questionRules(g: ArtifactGeometry, cuts: { at: number }[]): (number | undefined)[] {
+  const older = !g.actions.some(a => a.kind === "spacing");
+  const boxes = g.actions.filter(a => a.h > 0 && (a.kind === "problem" || a.kind === "source"));
+  /** By block: how much of its edge the cuts around it missed. */
+  const asks = new Map<number, number>();
+  for (const a of g.actions) {
+    if (a.h <= 0 || !(a.kind === "problem" || (a.kind === "fold" && REPLY.test(String(a.data?.text ?? ""))))) continue;
+    const y = a.y + a.h / 2, i = cuts.findIndex(c => y < c.at);
+    asks.set(i < 0 ? cuts.length : i, older && !boxes.some(b => y > b.y && y < b.y + b.h) ? HALF_PAD : 0);
+  }
+  return cuts.map((_, i) => asks.has(i) || asks.has(i + 1) ? (asks.get(i) ?? 0) - (asks.get(i + 1) ?? 0) : undefined);
+}
 
 export function lessonCuts(g: ArtifactGeometry): { key: string; at: number }[] {
   const cuts = g.actions.flatMap(a => a.kind === "spacing" && typeof a.data?.key === "string" ? [{ key: a.data.key, at: a.y }] : []);

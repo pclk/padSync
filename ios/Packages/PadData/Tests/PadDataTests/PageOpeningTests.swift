@@ -94,4 +94,21 @@ struct PageOpeningTests {
             }
         }
     }
+
+    /// The same page as tests/lesson-spacing.test.ts "rules off each question".
+    @Test func rulesOffEachQuestion() throws {
+        func at(_ kind: String, _ y: Double, _ h: Double = 16, _ text: String = "") -> JSONValue {
+            .object(["kind": .string(kind), "x": .double(64), "y": .double(y), "w": .double(600), "h": .double(h), "data": .object(["text": .string(text)])])
+        }
+        let cuts = (1...6).map { (key: "k\($0)", at: Double($0) * 100) }
+        let actions = [at("fold", 160, 16, "Hint"), at("fold", 180, 16, "Answer"), at("fold", 270, 16, "Answer"), at("fold", 380, 16, "Slide · p. 6"),
+                       at("problem", 410, 80), at("fold", 0, 0, "Answer")]
+        func rules(_ actions: [JSONValue]) throws -> [Double?] {
+            let geometry = try #require(ArtifactGeometry(json: .object(["v": .int(1), "producer": .string("t"), "width": .int(1376), "contentHeight": .int(700),
+                "snapshotHeight": .int(700), "blocks": .array([]), "actions": .array(actions), "text": .array([])])))
+            return PageOpening.questionRules(geometry, cuts)
+        }
+        #expect(try rules(actions + [at("spacing", 100, 0)]) == [0, 0, 0, 0, 0, nil])
+        #expect(try rules(actions) == [-4.5, 0, 4.5, 0, 0, nil])
+    }
 }

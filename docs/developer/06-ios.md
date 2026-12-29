@@ -181,6 +181,9 @@ snaps to rows of paper. Lift to move the following blocks and their handwriting.
 Double-tap the handle to fit the space to the working above it. Dragging up
 takes back unused space. The Pencil can write straight across a handle.
 
+A dotted line through the handle marks where a question starts or ends, across the
+printed column and the pad. `PageLinesLayer` draws it under the ink here and in the Mac app.
+
 **Settings → Writing → Add writing space automatically** starts on. Finish a pen
 stroke on the pad within one row of the next block and the iPad adds three rows
 after you lift the Pencil. A long stroke can add more. Highlighting, writing on the
