@@ -128,6 +128,10 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
     private var editor: TextBoxEditor?
     private let textTap = UITapGestureRecognizer()
     private let actionTap = UITapGestureRecognizer()
+    private let spacingPan = UIPanGestureRecognizer(), spacingFit = UITapGestureRecognizer()
+    private let spacingGuide = UIView()
+    private var draggingSpace: PageOpening.Divider?
+    private var pendingSpace: (PageOpening.Divider, Double)?
     let canvas: QuietCanvasView
     /// Other handwriting layers shown under the canvas (FT-037): as written, and faint for comparison.
     /// Drawn, never edited: they aren't on the canvas, so PencilKit can't erase or lasso them.
@@ -310,6 +314,19 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
         actionTap.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
         actionTap.delegate = self
         addGestureRecognizer(actionTap)
+        if !context.readOnly {
+            spacingPan.maximumNumberOfTouches = 1
+            spacingPan.addTarget(self, action: #selector(dragSpacing(_:)))
+            spacingFit.numberOfTapsRequired = 2
+            spacingFit.addTarget(self, action: #selector(fitSpacing(_:)))
+            for g in [spacingPan, spacingFit] as [UIGestureRecognizer] {
+                g.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
+                g.delegate = self
+                addGestureRecognizer(g)
+            }
+            spacingGuide.backgroundColor = .systemIndigo
+            spacingGuide.isUserInteractionEnabled = false
+        }
         applyTool()
 
         apply(section: section)
@@ -591,8 +608,9 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
     /// tap once the page has been stopped at, so a line opens at once.
     private func takeSheet() {
         sheetTask?.cancel()
-        guard let page, !showingOwn, FoldSheet.needed(page.geometry) else { sheet = nil; return }
-        if foldStamps == nil { readFolds() }
+        guard let page, !showingOwn else { sheet = nil; return }
+        if foldStamps == nil, FoldSheet.column(of: section.data) > 0 { readFolds() }
+        guard FoldSheet.needed(page.geometry) else { sheet = nil; return }
         let rev = FoldSheet.revision(of: page.revision)
         sheet = LayoutArtifacts.cached(rev)
         guard sheet == nil else { return }
@@ -627,7 +645,7 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
         guard let page else { return }
         let folds = !showingOwn && FoldSheet.needed(page.geometry)
         // A page rewritten without the lines that were opened still has what was written on them.
-        let from = folds ? sheet : showingOwn || foldRows.isEmpty ? nil : page
+        let from = folds ? sheet : showingOwn || (foldRows.isEmpty && FoldSheet.column(of: section.data) == 0) ? nil : page
         let next = from.map { PageOpening(closed: page.geometry, sheet: $0.geometry, rows: foldRows) }
         let plan = next.map { OpenedPage.planned(page, opening: $0) } ?? (page: page, drawn: true)
         // Open lines whose contents are on their way count as not drawn yet (settle).
@@ -636,7 +654,7 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
         guard !now || !plan.drawn else { return }
         guard isOnScreen || !plan.drawn else { return }
         if artifactView == nil { blocksSettled = false }
-        let sheet = sheet
+        let sheet = from
         // What's on screen comes ready drawn, so the words don't blur while the tiles catch up.
         let area = isOnScreen ? inView.map { CGRect(x: 0, y: max(0, $0.top), width: Self.pageWidth, height: min($0.bottom, plan.page.geometry.snapshotHeight) - max(0, $0.top)) } : nil
         let pixels = inView?.pixels ?? 2
@@ -716,6 +734,7 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
     private func mark() {
         let written = inkOn.union((keptBoxes + keptImages).map(\.parentId))
         hiding = opening.map { o in Set(lines.map(\.n).filter { o.hides($0, written: written) }) } ?? []
+        marks.showDividers(dividers, column: FoldSheet.column(of: section.data))
         marks.show(lines, hiding: hiding, column: FoldSheet.column(of: section.data), scale: marksScale)
     }
 
@@ -727,14 +746,87 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
         // Decided by the ink as it is on the page: what runs past the line stays by it.
         guard saveInk() else { return false }
         let written = PageOpening.boxes(Array(entities.values) + underStrokes + textboxes + images)
-        guard let row = opening.toggled(n, section: section.id, ink: written, column: FoldSheet.column(of: section.data)),
-              let saved = try? context.save([Entity(id: row.id, kind: .fold, notebookId: context.notebookId, parentId: section.id, data: row.data, hlc: "", deleted: false, dirty: true)]).first else { return false }
+        guard let row = opening.toggled(n, section: section.id, ink: written, column: FoldSheet.column(of: section.data)) else { return false }
+        return saveOpening(row, tap: (line.y + line.h, row.open))
+    }
+
+    private func saveOpening(_ row: FoldRow, tap: (CGFloat, Bool)? = nil) -> Bool {
+        guard let saved = try? context.save([Entity(id: row.id, kind: .fold, notebookId: context.notebookId, parentId: section.id, data: row.data, hlc: "", deleted: false, dirty: true)]).first else { return false }
         foldRows = foldRows.filter { $0.id != row.id } + [row]
         foldStamps = (foldStamps ?? [:]).merging([saved.id: saved.hlc]) { _, b in b }
         context.sync.requestEditSync(reason: "drop-down")
-        tapped = (line.y + line.h, row.open)
+        tapped = tap
         turn(now: false)
         return true
+    }
+
+    // MARK: Writing room between lesson blocks
+
+    var dividers: [PageOpening.Divider] {
+        guard !context.readOnly, FoldSheet.column(of: section.data) > 0 else { return [] }
+        return opening?.dividers ?? []
+    }
+
+    func divider(at p: CGPoint) -> PageOpening.Divider? {
+        let column = FoldSheet.column(of: section.data)
+        guard !context.pasting, context.selection == nil, abs(p.x - column - 18) <= 24 else { return nil }
+        return dividers.first { abs(p.y - $0.y) <= 23 }
+    }
+
+    /// Claim a one-finger drag only when it began on a grip. All other pans scroll.
+    func gestureRecognizer(_ g: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+        g === spacingPan && other === (other.view as? UIScrollView)?.panGestureRecognizer
+    }
+
+    @objc private func dragSpacing(_ g: UIPanGestureRecognizer) {
+        guard let d = draggingSpace else { return }
+        let line = paper.writingLineHeight
+        let delta = max(-d.space, (g.translation(in: self).y / line).rounded() * line)
+        switch g.state {
+        case .began, .changed:
+            spacingGuide.frame = CGRect(x: 0, y: d.y + delta - 1, width: Self.pageWidth, height: 2)
+            if spacingGuide.superview == nil { addSubview(spacingGuide) }
+        default:
+            spacingGuide.removeFromSuperview()
+            draggingSpace = nil
+            if g.state == .ended, delta != 0 { resizeSpace(d, delta: delta) }
+        }
+    }
+
+    @objc private func fitSpacing(_ g: UITapGestureRecognizer) {
+        if let d = divider(at: g.location(in: self)) { resizeSpace(d, delta: nil) }
+    }
+
+    @discardableResult
+    func resizeSpace(_ d: PageOpening.Divider, delta: Double?) -> Bool {
+        guard context.inking.isEmpty, dividers.contains(d), saveInk() else { return false }
+        let ink = PageOpening.boxes(Array(entities.values) + underStrokes + textboxes + images)
+        let row = d.resized(section: section.id, ink: ink, column: FoldSheet.column(of: section.data), line: paper.writingLineHeight, delta: delta)
+        if row.space == d.space && Set(row.keep) == Set(d.keep) { return true }
+        guard saveOpening(row) else {
+            context.onNote("Couldn’t save the writing space. Try again.")
+            return false
+        }
+        return true
+    }
+
+    /// Only new pen strokes on the pad can move the next block. A mark on printed text
+    /// or on an open answer never changes spacing. PencilKit can notify before or after lift.
+    private func offerSpace(for stroke: PKStroke) {
+        guard stroke.ink.inkType == .pen, !dividers.isEmpty,
+              stroke.renderBounds.minX >= FoldSheet.column(of: section.data),
+              UserDefaults.standard.object(forKey: "padsync.autoLessonSpace") as? Bool != false,
+              let first = stroke.path.first?.location.applying(stroke.transform) else { return }
+        let line = paper.writingLineHeight
+        guard let d = opening?.nearbyDivider(start: first.y, bottom: stroke.renderBounds.maxY, line: line) else { return }
+        pendingSpace = (d, max(3, ceil((stroke.renderBounds.maxY - d.y) / line) + 2) * line)
+        if context.inking.isEmpty { Task { [weak self] in self?.expandAfterLift() } }
+    }
+
+    private func expandAfterLift() {
+        guard context.inking.isEmpty, let (d, delta) = pendingSpace else { return }
+        pendingSpace = nil
+        resizeSpace(d, delta: delta)
     }
 
     /// Opens the lines that what's kept under a `fold` row is behind, outermost first (page history).
@@ -862,6 +954,20 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
             e.accessibilityLabel = InlineText.spoken(words.isEmpty ? "Picture from \(line.title)" : words)
             e.accessibilityTraits = .staticText
             elements.insert(e, at: elements.firstIndex { ($0 as? PageActionElement).map { $0.accessibilityFrameInContainerSpace.minY > line.top } ?? false } ?? elements.count)
+        }
+        for (i, d) in dividers.enumerated() {
+            let e = PageActionElement(accessibilityContainer: self)
+            e.accessibilityFrameInContainerSpace = CGRect(x: FoldSheet.column(of: section.data) - 4, y: d.y - 22, width: 44, height: 44)
+            e.accessibilityLabel = "Fit writing space after block \(i + 1)"
+            e.accessibilityTraits = .button
+            e.activate = { [weak self] in self?.resizeSpace(d, delta: nil) ?? false }
+            e.accessibilityCustomActions = [-1, 1].map { step in
+                UIAccessibilityCustomAction(name: step > 0 ? "Add a line" : "Remove a line") { [weak self] _ in
+                    guard let self else { return false }
+                    return self.resizeSpace(d, delta: CGFloat(step) * self.paper.writingLineHeight)
+                }
+            }
+            elements.append(e)
         }
         // The canvas and text boxes stay reachable after the page's own controls.
         accessibilityElements = elements.isEmpty ? nil : elements + subviews.filter { !$0.isHidden && $0.isAccessibilityElement }
@@ -1166,6 +1272,7 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
     /// Use the displayed stroke so a busy SQLite writer doesn't delay the extra paper.
     @discardableResult
     private func reserveWritingRoom(for stroke: PKStroke) -> Bool {
+        offerSpace(for: stroke)
         let line = paper.writingLineHeight, bottom = stroke.renderBounds.maxY
         guard bottom.isFinite, bottom >= height - 2 * line else { return false }
         let step = 6 * line
@@ -1605,6 +1712,7 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
 
     func canvasViewDidEndUsingTool(_ canvasView: PKCanvasView) {
         context.inking.remove(ObjectIdentifier(canvasView))
+        expandAfterLift()
         if layoutAfterLift {
             layoutAfterLift = false
             relayout()
@@ -2281,7 +2389,13 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
     }
 
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-        !(touch.view is TextBoxView || touch.view?.superview is TextBoxView || touch.view is TextBoxEditor)
+        if gestureRecognizer === spacingPan || gestureRecognizer === spacingFit {
+            guard let d = divider(at: touch.location(in: self)), context.inking.isEmpty else { return false }
+            if gestureRecognizer === spacingPan { draggingSpace = d }
+            return true
+        }
+        if touch.type == .direct && divider(at: touch.location(in: self)) != nil { return false }
+        return !(touch.view is TextBoxView || touch.view?.superview is TextBoxView || touch.view is TextBoxEditor)
     }
 
     private func makeTextView(_ box: Entity) -> TextBoxView {

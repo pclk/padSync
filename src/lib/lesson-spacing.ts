@@ -1,0 +1,71 @@
+import type { ArtifactGeometry } from "./artifact-geometry";
+import type { InkBox } from "./page-opening";
+import type { FoldData } from "./types";
+
+/** A handle sits at the bottom of the added paper. 'at' is the cut on the original, closed page. */
+export interface Divider { key: string; blockKey?: string; at: number; y: number; space: number; keep: string[] }
+
+export function lessonCuts(g: ArtifactGeometry): { key: string; at: number }[] {
+  const cuts = g.actions.flatMap(a => a.kind === "spacing" && typeof a.data?.key === "string" ? [{ key: a.data.key, at: a.y }] : []);
+  if (cuts.length || !g.producer || g.actions.some(a => a.kind === "spacing")) return cuts;
+  // Older immutable PDFs have no block boundaries. Use the whitespace between printed runs,
+  // treating each source (including a textbook image), problem and summary as a single box.
+  const boxes = [...g.text, ...g.actions.filter(a => ["source", "problem", "fold"].includes(a.kind))]
+    .filter(a => a.h > 0 && a.w > 0).sort((a, b) => a.y - b.y);
+  let bottom = 0, last = 0;
+  for (const b of boxes) {
+    const gap = b.y - bottom, at = Math.round((bottom + b.y) * 50) / 100;
+    if (bottom && gap >= 16 && gap < 55 && at >= last + 54) {
+      cuts.push({ key: "5ace0000-" + cuts.length, at });
+      last = at;
+    }
+    bottom = Math.max(bottom, b.y + b.h);
+  }
+  return cuts;
+}
+
+/** The browser can switch from live HTML to a previously printed PDF after the
+ *  first annotation. Pair old cuts with measured block edges only across that boundary. */
+export function matchCuts(g: ArtifactGeometry, rows: FoldData[]) {
+  const cuts = lessonCuts(g).map(c => ({ ...c, blockKey: c.key }));
+  const used = new Set(rows.map(r => r.key));
+  for (const r of rows) {
+    if (!r.space || r.at === undefined || cuts.some(c => c.key === r.key)) continue;
+    const legacy = r.key.startsWith("5ace0000-"), at = r.at;
+    const nearest = cuts.filter(c => !used.has(c.key) && c.key.startsWith("5ace0000-") !== legacy)
+      .sort((a, b) => Math.abs(a.at - at) - Math.abs(b.at - at))[0];
+    if (nearest && Math.abs(nearest.at - at) < 48) nearest.key = r.key;
+  }
+  return cuts;
+}
+
+/** Fit (no delta) follows the rest of a note crossing the cut. A drag moves later notes
+ *  with their questions. Neither can remove paper that's still being written on. */
+export function resizeSpace(d: Divider, ink: InkBox[], column: number, line: number, delta?: number): FoldData {
+  const keep = new Set(d.keep);
+  const top = d.y - d.space;
+  let bottom = -Infinity, floor = top;
+  for (const b of ink) {
+    if (b.start > d.y + 3 && !keep.has(b.id)) continue;
+    if (b.x0 >= column - 10) bottom = Math.max(bottom, b.y1);
+    if (b.y1 > top) floor = Math.max(floor, b.y1 + 4);
+  }
+  if (delta === undefined) {
+    for (const b of ink.filter(b => b.x0 >= column - 10 && b.start > d.y + 3).sort((a,b) => a.y0 - b.y0)) {
+      if (b.y0 > bottom + line || b.y0 > d.y + 900) break;
+      keep.add(b.id);
+      bottom = Math.max(bottom, b.y1);
+    }
+  }
+  const goal = delta === undefined ? bottom + line : d.y + delta;
+  const space = Math.max(0, Math.ceil((floor - top) / line), Math.round((goal - top) / line)) * line;
+  return { key: d.key, at: d.at, open: space > 0, space, ...(keep.size ? { keep: [...keep].sort() } : {}) };
+}
+
+export const AUTO_SPACE_KEY = "padsync.autoLessonSpace";
+
+export function growth(dividers: Divider[], owner: string, start: number, bottom: number, line: number) {
+  const d = dividers.find(d => start <= d.y);
+  if (!d || bottom < d.y - line || (owner && !owner.endsWith("-" + d.key))) return null;
+  return { d, delta: Math.max(3, Math.ceil((bottom - d.y) / line) + 2) * line };
+}

@@ -124,6 +124,38 @@ try {
   await h.ipad.action("syncNow");
   const back = await until(async () => { const l = (await h.ipad.action("printed", { sectionId })).lines?.[0]; return l && !l.open && l.hides ? l : null; }, 15_000);
   check(!!back, "and so does the iPad's");
+  // Spacing the next block from the browser, then growing that same gap on Pencil lift.
+  const grip = page.locator(`${at} [data-spacing]`).first();
+  await grip.scrollIntoViewIfNeeded();
+  const handle = await grip.boundingBox(), unit = handle.width / 44;
+  const x = handle.x + handle.width / 2, y = handle.y + handle.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x, y + 84 * unit, { steps: 6 });
+  await page.mouse.up();
+  const spaced = async (height) => (await until(async () => {
+    const p = await h.ipad.action("printed", { sectionId });
+    return p.spacing?.[0]?.space === height ? p : null;
+  }, 15_000))?.value;
+  const first = await spaced(84);
+  check(!!first && near(first.lines[0].y, folds[0].y + 84), "dragging the browser handle moves the next block on the iPad");
+  const edge = first.spacing[0].y, strokeY = edge - 12;
+  const working = await h.ipad.action("drawStroke", { sectionId, pencil: true, points: [[904, strokeY], [934, strokeY], [960, strokeY]] });
+  const taller = await spaced(168);
+  check(working.saved && taller?.ink.some(([, v]) => near(v, strokeY)), "Pencil lift adds three lines and keeps the new writing where it was");
+  await h.ipad.action("syncNow");
+  const moved = await until(async () => near(await chips.first().evaluate((el) => parseFloat(el.style.top)), folds[0].y + 168), 15_000);
+  check(!!moved, "the browser shows the same extra paper after sync");
+  await grip.dblclick();
+  const fit = await spaced(112);
+  check(!!fit && near(fit.spacing[0].y, edge + 28), "double-click fits to the bottom of the handwriting");
+  await h.ipad.action("closeNotebook");
+  await h.ipad.action("openNotebook", { id: notebook });
+  const reopened = await until(async () => {
+    const p = await h.ipad.action("printed", { sectionId });
+    return p.spacing?.[0]?.space === 112 && p.ink.some(([, v]) => near(v, strokeY));
+  }, 15_000);
+  check(!!reopened, "the gap and its handwriting survive reopening");
   if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, "lines-mac.png") });
 } catch (e) {
   check(false, "the scenario ran", e.stack ?? String(e));

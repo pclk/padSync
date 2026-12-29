@@ -275,6 +275,7 @@ final class TestControlServer {
                     "artifact": v.canonicalArtifact.map { ["revision": $0.revision, "producer": $0.geometry.producer, "contentHeight": $0.geometry.contentHeight,
                                                   "actions": $0.geometry.actions.count, "text": $0.geometry.text.count] as [String: Any] } ?? NSNull(),
                     "ownLayout": v.drawsOwnLayout, "skeleton": v.showsSkeleton, "pending": LayoutArtifacts.pendingRevisions(),
+                    "spacing": v.dividers.map { ["y": $0.y, "space": $0.space] },
                     // Its drop-downs as they show, and the ones with writing folded away behind them.
                     "lines": v.lines.map { ["n": $0.n, "title": $0.title, "open": $0.open, "x": $0.x, "y": $0.y, "w": $0.w, "h": $0.h, "top": $0.top, "height": $0.height,
                                             "hides": v.hiding.contains($0.n)] as [String: Any] },
@@ -519,7 +520,14 @@ final class TestControlServer {
         }
         let stroke = PKStroke(ink: PKInk(.pen, color: color), path: PKStrokePath(controlPoints: points, creationDate: .now))
         let before = Set(v.strokeIds(v.canvas.drawing).compactMap { $0 })
+        let pencil = body["pencil"] as? Bool == true
+        if pencil { v.canvasViewDidBeginUsingTool(v.canvas) }
         v.canvas.drawing = PKDrawing(strokes: v.canvas.drawing.strokes + [stroke])
+        if pencil {
+            v.canvasViewDrawingDidChange(v.canvas)
+            v.canvasViewDidEndUsingTool(v.canvas)
+            v.finishWriting()
+        }
         // The canvas's change already went through canvasViewDrawingDidChange → saveInk, as a
         // drawn stroke's does; save again only if that didn't run (it would retry a failure).
         var id = v.strokeIds(v.canvas.drawing).compactMap { $0 }.first { !before.contains($0) }

@@ -1,0 +1,77 @@
+// @vitest-environment jsdom
+import { describe, expect, it } from "vitest";
+import { foldRowId, PageOpening, type FoldRow } from "@/lib/page-opening";
+import { growth, lessonCuts, resizeSpace } from "@/lib/lesson-spacing";
+import { measureSpacing, spaceBlocks } from "@/lib/lesson-blocks";
+import { pages } from "./helpers/opening";
+
+const box = (id: string, y0: number, y1: number, x0 = 820) => ({ id, start: y0, x0, y0, x1: x0 + 20, y1 });
+const page = pages([{ title: "Hint", gap: 80, body: 125 }, { title: "Answer", gap: 100, body: 160 }]);
+const key = "aabbccdd-0", id = foldRowId("s", key);
+const gap: FoldRow = { id, data: { key, open: true, at: 150, space: 84 } };
+page.closed.actions.push({ kind: "spacing", y: 150, x: 0, w: 0, h: 0, data: { key } });
+const layout = (...rows: FoldRow[]) => new PageOpening(page.closed, page.sheet, rows);
+
+describe("lesson writing space", () => {
+  it("measures blocks together with their headings, hints and images, even at zoom", () => {
+    const el = document.createElement("div");
+    el.innerHTML = '<div data-html-page><style></style><div><section><h2>Intro</h2><div>Example</div><div class="recall">Practice<details><summary>Answer</summary></details></div><h3>Book</h3><aside><img></aside></section></div></div>';
+    const blocks = [...el.querySelectorAll<HTMLElement>("section > *")];
+    blocks.forEach((b, i) => { b.getBoundingClientRect = () => new DOMRect(0, 20 + i * 50, 300, 40); });
+    const cuts = measureSpacing(el, new DOMRect(0, 20, 600, 600), 0.5);
+    expect(cuts.map(c => c.y)).toEqual([190, 290]);
+    const ds = cuts.map(c => ({ key: String(c.data!.key), at: c.y, space: 56, keep: [], y: c.y }));
+    spaceBlocks(el, ds);
+    expect(blocks.map(b => b.style.translate || "")).toEqual(["", "", "0px 56px", "0px 112px", "0px 112px"]);
+    expect(el.querySelector<HTMLElement>("[data-html-page]")?.style.paddingBottom).toBe("112px");
+    spaceBlocks(el, []);
+    expect(blocks.every(b => !b.style.translate)).toBe(true);
+  });
+
+  it("keeps added paper independent of answers, including ink crossing from the question", () => {
+    const o = layout(gap);
+    expect(o.dividers[0].y).toBe(234);
+    expect(o.lines().map(l => l.y)).toEqual([80, 280]);
+    expect(o.slices().map(s => s.top)).toEqual([0, 234]);
+    expect(o.locate(214)).toEqual({ owner: id, y: 64 });
+    const hint = o.toggled(0, [box("note", 214, 225), box("later", 245, 275)], 757)!;
+    const open = layout(gap, { id: foldRowId("s", hint.key), data: hint });
+    expect(open.dividers[0].y).toBe(359);
+    expect(open.place(id, 64, "note")).toBe(214);
+    expect(open.locate(214, "note")).toEqual({ owner: id, y: 64 });
+    expect(open.place("", 161, "later")).toBe(370);
+    expect(open.lines()[1].y).toBe(405);
+    expect(open.geometry().actions.find(a => a.data?.text === "Answer")?.y).toBe(405);
+    for (let y = 1; y < open.closed.snapshotHeight + open.grown; y++) {
+      const stored = open.locate(y);
+      expect(open.place(stored.owner, stored.y)).toBe(y);
+    }
+  });
+
+  it("fits an overflowing note, moves later work, and only removes unused paper", () => {
+    const d = layout().dividers[0];
+    const fit = resizeSpace(d, [box("first", 122, 147), box("tail", 161, 190), box("later", 270, 290)], 757, 28);
+    expect(fit).toMatchObject({ space: 56, keep: ["tail"] });
+    const o = layout({ id, data: fit });
+    expect(o.place("", 161, "tail")).toBe(161);
+    expect(o.place("", 270, "later")).toBe(326);
+    expect(resizeSpace(o.dividers[0], [box("tail", 161, 190)], 757, 28, -112).space).toBe(56);
+    expect(resizeSpace(o.dividers[0], [], 757, 28, -112).space).toBe(0);
+  });
+
+  it("grows only the current block, skips revealed answers and handles long strokes", () => {
+    const ds = layout(gap).dividers;
+    expect(growth(ds, id, 220, 231, 28)?.delta).toBe(84);
+    expect(growth(ds, "", 130, 330, 28)?.delta).toBe(168);
+    expect(growth(ds, "", 60, 80, 28)).toBeNull();
+    expect(growth(ds, "fold-s-answer", 210, 230, 28)).toBeNull();
+    expect(growth(ds, "", 245, 285, 28)).toBeNull();
+  });
+
+  it("uses whitespace in older layouts and never divides a source image", () => {
+    const g = pages([]).closed;
+    g.text = [50, 96, 140, 270].map(y => ({ x: 55, y, t: "a", w: 80, h: 20 }));
+    g.actions = [{ kind: "source", x: 55, y: 96, w: 500, h: 150 }];
+    expect(lessonCuts(g).map(d => d.at)).toEqual([83, 258]);
+  });
+});

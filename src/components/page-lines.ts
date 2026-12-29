@@ -1,4 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { spaceBlocks } from "@/lib/lesson-blocks";
+import { AUTO_SPACE_KEY, growth, lessonCuts, resizeSpace, type Divider } from "@/lib/lesson-spacing";
+import { PAPER_PATTERNS } from "@/lib/paper";
+import { dataBox } from "@/ink/geometry";
+import type { StrokeData } from "@/lib/types";
 import type { InkController } from "@/ink/controller";
 import type { ArtifactGeometry } from "@/lib/artifact-geometry";
 import { loadArtifact, type Artifact } from "@/lib/artifacts";
@@ -20,6 +25,11 @@ export interface PageLines {
   opening: PageOpening | null;
   ink: PageInk;
   lines: FoldLine[];
+  dividers: Divider[];
+  lineHeight: number;
+  resize: (d: Divider, delta?: number) => void;
+  afterPen: (data: StrokeData) => void;
+  spacingError: number | null;
   /** What the open lines of a page drawn from its artifact are drawn from: its fold sheet, or this page's
    *  own HTML when no device has made one. */
   sheet: Artifact | LiveSheet | null;
@@ -62,6 +72,7 @@ export function usePageLines({ section, root, rows, foreign, questions, zoom, to
   useLayoutEffect(() => {
     const el = root.current;
     if (!el || !live) return;
+    spaceBlocks(el, []);
     const next: Laid = measure ? measureLines(el) : { closed: lineGeometry(el), sheet: null };
     // eslint-disable-next-line react-hooks/set-state-in-effect -- the page's layout, read once it's laid out
     setLaid((was) => (JSON.stringify(was) === JSON.stringify(next) ? was : next));
@@ -112,6 +123,7 @@ export function usePageLines({ section, root, rows, foreign, questions, zoom, to
     if (!el || !live) return;
     const now = new Set(opening?.lines().filter((l) => l.open).map((l) => l.key));
     setOpen(el, (key) => now.has(key), (key) => opening?.leadOf(key) ?? 0);
+    spaceBlocks(el, opening?.dividers ?? []);
     const height = el.offsetHeight, off = opening && laid ? Math.abs(height - laid.closed.contentHeight - opening.grown) : 0;
     settled.current.height = height;
     if (off < 2) settled.current.tries = 0;
@@ -137,7 +149,7 @@ export function usePageLines({ section, root, rows, foreign, questions, zoom, to
     before.current = opening;
     if (!was || !opening || !el) return;
     const keys = (o: PageOpening) => o.lines().filter((l) => l.open).map((l) => l.key).join();
-    if (keys(was) === keys(opening)) return;
+    if (keys(was) === keys(opening) && JSON.stringify(was.dividers) === JSON.stringify(opening.dividers)) return;
     pressed.current = null;
     if (controller.selection?.sectionId === section.id) controller.setSelection(null);
     const box = el.getBoundingClientRect(), unit = box.width / PAGE_WIDTH, top = (topInset - box.top) / unit;
@@ -162,6 +174,29 @@ export function usePageLines({ section, root, rows, foreign, questions, zoom, to
   useLayoutEffect(() => { pageHeight.current = page.current?.offsetHeight ?? 0; });
 
   const { id: sectionId, notebookId } = section, html = section.data.html;
+  const dividers = useMemo<Divider[]>(() => opening?.dividers ?? (closed && html ? lessonCuts(closed).map(c => ({...c, y: c.at, space: 0, keep: []})) : []), [opening, closed, html]);
+  const [spacingError, setSpacingError] = useState<number | null>(null);
+  const template = section.data.template;
+  const lineHeight = template === "graph" ? 20 : template === "music" || template === "handwriting" ? 36 : PAPER_PATTERNS[template]?.tile?.h ?? 36;
+  const resize = (d: Divider, delta?: number) => {
+    if (!html || controller.isDrawing() || !dividers.includes(d)) return;
+    const heights = new Map<string, number>();
+    for (const el of page.current?.querySelectorAll<HTMLElement>("[data-textbox-id]") ?? []) heights.set(el.dataset.textboxId!, el.offsetHeight);
+    const data = resizeSpace(d, inkBoxes(shownRows.current, heights), htmlPx(html), lineHeight, delta);
+    if (data.space === d.space && (data.keep?.length ?? 0) === d.keep.length) return;
+    setSpacingError(null);
+    const id = foldRowId(sectionId, data.key);
+    const old = rows.find(r => r.id === id);
+    void putEntities([old ? { ...old, data } : newEntity("fold", notebookId, sectionId, data, id)]).catch(() => setSpacingError(d.y));
+  };
+  const afterPen = (data: StrokeData) => {
+    if (!html || !dividers.length || data.tool !== "pen" || data.input !== "pen") return;
+    try { if (localStorage.getItem(AUTO_SPACE_KEY) === "false") return; } catch { /* no preference */ }
+    const box = dataBox(data), start = data.pts[1];
+    if (box.minX < htmlPx(html)) return;
+    const request = growth(dividers, opening?.locate(start).owner ?? "", start, box.maxY, lineHeight);
+    if (request) resize(request.d, request.delta);
+  };
   const write = useCallback(async (o: PageOpening, n: number) => {
     if (!html) return;
     const heights = new Map<string, number>();
@@ -199,5 +234,5 @@ export function usePageLines({ section, root, rows, foreign, questions, zoom, to
     setAsked(true);
   };
   const lineOf = (summary: Element) => (root.current ? pageFolds(root.current).indexOf(summary.parentElement as HTMLDetailsElement) : -1);
-  return { opening, ink, lines, sheet: foreign ? sheet : null, toggle, lineOf };
+  return { opening, ink, lines, dividers, lineHeight, resize, afterPen, spacingError, sheet: foreign ? sheet : null, toggle, lineOf };
 }

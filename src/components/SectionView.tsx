@@ -32,6 +32,7 @@ import { isTap, pageTapTarget, type PageTap } from "@/lib/page-taps";
 import { setPageInk, type PageInk, type PageRow } from "@/lib/page-ink";
 import { BookBar } from "./BookBar";
 import { FoldMarks } from "./FoldMarks";
+import { LessonDividers } from "./LessonDividers";
 import { usePageLines } from "./page-lines";
 import { FollowUpRecord, TransferCheck } from "./PageChecks";
 
@@ -149,7 +150,7 @@ export const SectionView = memo(function SectionView(p: Props) {
   }, []);
 
   // Ink on a page laid out elsewhere (an iPad): drawn from that layout's artifact, so it stays put.
-  const foreign = useForeignArtifact(section.data, p.index, keptStrokes.length + keptTexts.length + keptImages.length > 0);
+  const foreign = useForeignArtifact(section.data, p.index, keptStrokes.length + keptTexts.length + keptImages.length > 0 || foldRows.some(r => r.data.space !== undefined));
   const shownRows = useRef<PageRow[]>([]);
   const page = usePageLines({ section, root: contentRef, rows: foldRows, foreign, questions, zoom: p.zoom, topInset: p.topInset ?? 0, controller, shownRows });
   const { ink, opening } = page;
@@ -162,6 +163,8 @@ export const SectionView = memo(function SectionView(p: Props) {
   const strokesRef = useRef(strokes);
   const imagesRef = useRef(images);
   const inkRef = useRef(ink);
+  const afterPen = useRef(page.afterPen);
+  useLayoutEffect(() => { afterPen.current = page.afterPen; }, [page.afterPen]);
   useLayoutEffect(() => {
     strokesRef.current = strokes;
     imagesRef.current = images;
@@ -192,6 +195,7 @@ export const SectionView = memo(function SectionView(p: Props) {
       strokes: () => strokesRef.current,
       images: () => imagesRef.current,
       ink: () => inkRef.current,
+      afterPen: data => afterPen.current(data),
     }),
     [section.id],
   );
@@ -309,6 +313,10 @@ export const SectionView = memo(function SectionView(p: Props) {
         onLostPointerCapture={(e) => controller.lostCapture(e.nativeEvent, handle)}
         onPointerLeave={() => controller.leave()}
       />
+
+      {section.data.html && !sel && page.dividers.length > 0 && (
+        <LessonDividers page={page} column={htmlPx(section.data.html)} zoom={p.zoom} pen={e => controller.down(e, handle)} />
+      )}
 
       {page.lines.map((l) => l.open && l.wide && l.pages.length > 0 && (
         <BookBar key={l.key} line={l} zoom={p.zoom} topInset={p.topInset ?? 0} onClose={() => page.toggle(l.n)} />

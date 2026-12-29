@@ -1,4 +1,5 @@
 import type { ArtifactGeometry, GeometryAction, GeometryText } from "./artifact-geometry";
+import { matchCuts, type Divider } from "./lesson-spacing";
 import type { FoldData } from "./types";
 
 // A page with some of its drop-downs open, in the page itself. The page's own layout (its canonical
@@ -120,6 +121,7 @@ export class PageOpening {
   readonly grown: number;
   private readonly top: Node[] = [];
   private readonly nodes: Node[] = [];
+  readonly dividers: Divider[];
   private readonly byRow = new Map<string, Node>();
   private readonly strays = new Map<string, FoldRow>();
   private readonly closedFolds: GeometryAction[];
@@ -155,6 +157,18 @@ export class PageOpening {
       list.sort(byPlace);
     };
     measure(null, this.top);
+    // Blank openings have no line or sheet pixels. Add them after measuring real disclosures
+    // so they never change a fold's number or the coordinate system of the full sheet.
+    const cuts = matchCuts(closed, rows.map(r => r.data));
+    for (const { key, at } of cuts) {
+      const row = byKey.get(key), space = row?.data.space;
+      if (!row || !space || space <= 0 || !Number.isFinite(space)) continue;
+      const node: Node = { n: -1, fold: { key, y: 0, h: 0, up: null }, row, keep: new Set(row.data.keep), open: true, shown: true, at, own: space, lead: 0, total: 0, top: 0, children: [] };
+      this.top.push(node);
+      this.byRow.set(row.id, node);
+      this.strays.delete(row.id);
+    }
+    this.top.sort(byPlace);
     const total = (list: Node[]): number => list.reduce((s, c) => {
       c.total = r2(c.lead + c.own + total(c.children));
       return s + (c.open ? c.total : 0);
@@ -170,6 +184,10 @@ export class PageOpening {
       }
     };
     show(this.top, 0);
+    this.dividers = cuts.map(({ key, blockKey, at }) => {
+      const data = byKey.get(key)?.data;
+      return { key, blockKey, at, y: r2(at + this.shift(this.top, at + 0.01, undefined, 0)), space: data?.space ?? 0, keep: data?.keep ?? [] };
+    });
   }
 
   /** Whether any line is open. */
@@ -217,7 +235,12 @@ export class PageOpening {
   /** Where something stored at `y` under `owner` (a fold row, or "" for the page) shows; null when it's folded away. */
   place(owner: string, y: number, id?: string, cut = INK_CUT): number | null {
     const node = owner ? this.byRow.get(owner) : undefined;
-    if (node) return node.shown ? r2(node.top + y + this.shift(node.children, y, id, cut)) : null;
+    if (node) {
+      if (!node.shown) return null;
+      // A note beside a hint can continue onto added paper. Keep both halves together.
+      if (node.n < 0 && id) return r2(node.at + y + this.shift(this.top, node.at, id, 0));
+      return r2(node.top + y + this.shift(node.children, y, id, cut));
+    }
     const own = owner ? (this.strays.get(owner)?.data.at ?? 0) + y : y;
     return r2(own + this.shift(this.top, own, id, cut));
   }
@@ -234,6 +257,7 @@ export class PageOpening {
         if (y <= from) break;
         if (y > from + c.total) { shift += c.total; continue; }
         // The rest of a note that stays by its line can't be written on another opening half way.
+        if (c.n < 0 && kept) return { owner: c.row!.id, y: r2(y - base - c.at - shift) };
         if (kept) return { owner, y: r2(c.at + INK_CUT + 0.01) };
         into = c;
         break;
@@ -268,6 +292,7 @@ export class PageOpening {
         if (node) part(node, y, to, base + y + shift);
         else add(false, y, to, y + shift);
         if (!c) break;
+        if (c.n < 0) { y = to; shift += c.total; continue; }
         if (!node) {
           const a = this.sheetFolds[c.n], home = this.closedFolds[c.n];
           bands.push({ sheet: true, from: r2(a.y), to: r2(a.y + a.h), top: r2(home.y + this.shift(this.top, home.y + 0.01, undefined, 0)) });
@@ -285,7 +310,7 @@ export class PageOpening {
   private holder(y: number): Node | null {
     let at: Node | null = null, list = this.top;
     for (;;) {
-      const next = list.find((c) => y > c.fold.y && y < c.fold.y + c.fold.h);
+      const next = list.find((c) => c.n >= 0 && y > c.fold.y && y < c.fold.y + c.fold.h);
       if (!next) return at;
       at = next;
       list = next.children;
@@ -340,7 +365,7 @@ export class PageOpening {
       });
       if (node.open) for (const c of node.children) add(c, node);
     };
-    for (const node of this.top) add(node, null);
+    for (const node of this.top) if (node.n >= 0) add(node, null);
     return out;
   }
 
@@ -362,7 +387,13 @@ export class PageOpening {
     if (node.open) return { ...base, open: false };
     const beside = up ? up.children : this.top;
     const cut = r2((up ? up.top : 0) + node.at + beside.slice(0, beside.indexOf(node)).reduce((s, c) => s + (c.open ? c.total : 0), 0) + INK_CUT);
-    const { keep, bottom } = keptBeside(ink, cut, column);
+    const next = up ? undefined : this.dividers.find((d) => d.y > cut);
+    const nearby = next ? ink.filter((b) => b.start <= next.y + INK_CUT) : ink;
+    const { keep, bottom } = keptBeside(nearby, cut, column);
+    if (next?.space && !node.fold.wide) {
+      const pad = nearby.filter(b => b.x0 >= column - 10 && b.start > cut).map(b => b.id);
+      return { ...base, open: true, keep: [...new Set([...keep, ...pad])].sort() };
+    }
     return { ...base, open: true, ...(keep.length ? { keep } : {}), ...(node.fold.wide && bottom > cut ? { lead: r2(bottom - cut + 16) } : {}) };
   }
 }

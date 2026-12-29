@@ -14,6 +14,38 @@ public final class PageLinesLayer: CALayer {
         var all: [CAShapeLayer] { [dots, ink, pencil, triangle] }
     }
 
+    private var grips: [CAShapeLayer] = []
+    private var dividers: [PageOpening.Divider] = []
+    private var column = 0.0
+
+    /// Small grips in the gutter. The layer never takes touches away from the Pencil.
+    public func showDividers(_ values: [PageOpening.Divider], column: Double) {
+        guard values != dividers || column != self.column else { return }
+        dividers = values
+        self.column = column
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        grips.forEach { $0.removeFromSuperlayer() }
+        grips = values.map { d in
+            let grip = CAShapeLayer()
+            grip.frame = CGRect(x: column + 3, y: d.y - 9, width: 30, height: 18)
+            grip.cornerRadius = 6
+            grip.backgroundColor = Self.color(d.space > 0 ? "#e0e7ff" : "#f1f5f9")
+            grip.strokeColor = Self.color(d.space > 0 ? "#4338ca" : "#71839b")
+            grip.lineCap = .round
+            grip.lineWidth = 1.8
+            let path = CGMutablePath()
+            for y in [7.0, 11.0] {
+                path.move(to: CGPoint(x: 8, y: y))
+                path.addLine(to: CGPoint(x: 22, y: y))
+            }
+            grip.path = path
+            addSublayer(grip)
+            return grip
+        }
+    }
+
     private var marks: [Marks] = []
     private var shown: [PageOpening.Line] = []
     private var hiding: Set<Int> = []

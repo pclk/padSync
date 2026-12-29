@@ -239,8 +239,12 @@ device's work. See `mac/PadSyncMacTests/NotebookEditingTests.swift`.
   the last course, and a week's name there scrolls to that week. The amber number beside a course counts
   its new, changed and failed files
   (`MacSourcesModel.pendingFiles`). A spinner replaces it while a job runs.
-  When a published Lesson includes runnable exercises, **Code practice** on the course
-  overview lists them by week. Checked Lesson previews also open the player.
+  With **By week** selected, **Code practice** appears below each week's notebooks when
+  a published Lesson has runnable exercises. **Resume** opens the most recent unfinished
+  attempt. Otherwise the row offers the next set to **Start**, or **Review** when all are
+  complete. Click the set count to see all the week's exercises and their progress.
+  The course menu keeps any sets without a matching week and lists all sets in other
+  sort orders. Checked Lesson previews also open the player.
   **Sources** lists every file under its teaching week, the latest first, in the rows of the Overview's list
   (`MacSourceList.swift`). There is no week to choose first. Each week's heading opens its **Overview** and
   **Lesson**, and its tick takes all its files. Under **No week yet**, **Sort with AI** checks the
@@ -295,6 +299,9 @@ device's work. See `mac/PadSyncMacTests/NotebookEditingTests.swift`.
   and press ⌘Return to send.
 - **Review AI results** in the chat. Inspect proposed card and page changes before applying
   them. If another device edited an item, reload the review before trying again.
+- **Adjust writing space** by dragging a handle between a lesson and the pad.
+  Double-click to fit the working above the handle. The next block and its
+  writing move together here, on the iPad and in the browser.
 - **Open a drop-down** by clicking its line. What it holds opens in the page, here and on the iPad
   ([The iOS app](#md-the-ios-app), “Drop-downs open in the page”). While you're inside a book's
   pages, `NotebookBookBar.swift` shows under the top bar: their numbers to jump between, and Close.

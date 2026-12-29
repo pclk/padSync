@@ -6,6 +6,7 @@ import SwiftUI
 /// never changed on ink already written.
 struct WritingSettingsScreen: View {
     @State private var store = DeviceSettingsStore.shared
+    @AppStorage("padsync.autoLessonSpace") private var autoLessonSpace = true
     @AppStorage("padsync.pencilGestures") private var pencilGestures = true
     @AppStorage("padsync.toolCircleSwipeColors") private var swipeColors = false
 
@@ -35,6 +36,13 @@ struct WritingSettingsScreen: View {
                     Slider(value: Binding(get: { tool.hlSize }, set: { v in var t = tool; t.hlSize = v; store.setTool(t) }), in: 8...48, step: 1)
                         .frame(maxWidth: 320)
                 }
+            }
+            Section {
+                Toggle("Add writing space automatically", isOn: $autoLessonSpace)
+            } header: {
+                Text("Lessons")
+            } footer: {
+                Text("Writing near the next block adds three lines when you lift the Pencil. Drag a handle between the lesson and your notes to adjust the gap, or double-tap it to fit your writing.")
             }
             // Kept out of the tool circle's dial so it keeps to drawing (H-078).
             Section("Pencil") {

@@ -1268,6 +1268,7 @@ extension NotebookViewController {
         watcher.isOnPage = { [weak self] p in
             guard let self else { return false }
             let hit = self.scrollView.hitTest(p, with: nil)
+            if self.views.values.contains(where: { $0.divider(at: self.scrollView.convert(p, to: $0)) != nil }) { return false }
             let control = hit is SelectionBoxView || hit is HandleView || hit is CropView || hit is TextBoxView || hit?.superview is TextBoxView || hit is TextBoxEditor
             return !control && self.overlay.isOnPage(self.scrollView.convert(p, to: self.overlay))
         }

@@ -61,6 +61,32 @@ final class CourseWeeksTests: XCTestCase {
         XCTAssertEqual(LibraryGridMetrics.step(from: 2, .up, in: grid), 0)
     }
 
+    func testPracticeFollowsThePublishedWeekAndCurrentVersion() throws {
+        let db = try AppDatabase.inMemory()
+        var removed = practice("e", week: 5, title: "Orphaned")
+        removed.data["orphaned"] = .bool(true)
+        try db.save(course([("le5", "Renamed", "la/w05/reference"), ("le4", "Week 4", nil)]) + [
+            practice("a", week: 5, title: "Index a vector"), attempt("a", done: 3),
+            practice("b", week: 5, title: "Select entries"), attempt("b", done: 1),
+            practice("c", week: 5, title: "Scale a vector"), attempt("c", done: 0, updated: 20),
+            practice("d", week: 4, title: "Find a mean"), attempt("d", done: 3, version: "a"), removed,
+            practice("f", week: 6, title: "In another folder", notebook: "le5")
+        ])
+        let snapshot = try db.writer.read { try MacLibraryModel.read($0) }
+        let weeks = LibraryWeek.groups(snapshot.notebooks, weeks: snapshot.weeks, pages: snapshot.weekPages)
+        let result = try db.writer.read { try CoursePractice.read($0, course: "la") }
+        let layout = result.layout(weeks: weeks, expanded: [4, 5])
+        let five = try XCTUnwrap(layout.rows[5])
+        XCTAssertTrue(five.expanded)
+        XCTAssertEqual(five.sets.map(\.action), ["Review", "Resume", "Resume"])
+        XCTAssertEqual(five.sets[1].progress, "1 of 3 steps")
+        XCTAssertEqual(five.featured?.practice.concept, "c", "The latest draft resumes even with no correct answers")
+        XCTAssertEqual(layout.rows[4]?.featured?.action, "Start", "A new version ignores the old attempt")
+        XCTAssertEqual(layout.rows[4]?.expanded, false)
+        XCTAssertEqual(layout.menu.map(\.week), [6])
+        XCTAssertEqual(result.layout(weeks: [], expanded: []).menu.map(\.week), [4, 5, 5, 5, 6])
+    }
+
     // MARK: On screen
 
     func testEachViewSeparatesTheWeeks() async throws {
@@ -72,7 +98,13 @@ final class CourseWeeksTests: XCTestCase {
             ("ov3", "LinAlg · Week 3 Overview", "linalg/w03/overview"), ("le3", "LinAlg · Week 3 Lesson", "linalg/w03/reference"),
             ("own", "Tutorial scratch", nil),
         ]
-        let app = try await shell(course(titles) + titles.flatMap { [page(of: $0.0, $0.1), second(of: $0.0)] })
+        let exercises = [
+            practice("a", week: 3, title: "Index a vector"), attempt("a", done: 3),
+            practice("b", week: 3, title: "Select positive entries"), attempt("b", done: 2),
+            practice("c", week: 3, title: "Square each entry"),
+            practice("d", week: 2, title: "Find the mean of a vector")
+        ]
+        let app = try await shell(course(titles) + titles.flatMap { [page(of: $0.0, $0.1), second(of: $0.0)] } + exercises)
         app.showCourse("la", panel: "Overview")
         let expected = ["ov3", "le3", "ov2", "le2", "ov1", "le1", "own"]
         for view in ["grid", "list", "preview"] {
@@ -81,6 +113,23 @@ final class CourseWeeksTests: XCTestCase {
             try shoot("weeks-\(view)")
             guard view != "preview" else { continue }
             let doc = try XCTUnwrap(find(LibraryDocumentView.self, in: window!.contentView!))
+            XCTAssertEqual(Set(doc.practiceFrames.keys), [2, 3])
+            let row = try XCTUnwrap(doc.practiceFrames[3])
+            XCTAssertGreaterThan(row.minY, try XCTUnwrap(doc.rect(of: "le3", .card)).maxY)
+            let next = try XCTUnwrap(doc.rect(of: "ov2", .card))
+            XCTAssertLessThan(row.maxY, next.minY)
+            if view == "grid" {
+                let selection = app.librarySelection
+                let at = doc.convert(CGPoint(x: row.minX + 90, y: row.midY), to: nil)
+                try await click(at)
+                let expanded = try XCTUnwrap(doc.practiceFrames[3])
+                XCTAssertGreaterThan(expanded.height, row.height + 100)
+                XCTAssertEqual(try XCTUnwrap(doc.rect(of: "ov2", .card)).minY - next.minY, expanded.height - row.height)
+                XCTAssertEqual(app.librarySelection, selection)
+                try shoot("weeks-expanded")
+                try await click(at)
+                XCTAssertEqual(doc.practiceFrames[3], row)
+            }
             var last = CGPoint(x: -1, y: -1)
             for id in expected {
                 doc.reveal(id)
@@ -134,6 +183,39 @@ final class CourseWeeksTests: XCTestCase {
     }
 
     // MARK: Helpers
+
+    private func practice(_ concept: String, week: Int, title: String, notebook: String? = nil) -> Entity {
+        let data: JSONValue = .object([
+            "id": .string(String(repeating: concept, count: 32)), "concept": .string(concept),
+            "title": .string(title), "week": .int(Int64(week)), "language": .string("matlab"),
+            "sources": .array([]), "questions": .array(Array(repeating: .object([:]), count: 3))
+        ])
+        let tool = "<!--padsync-practice-v1:\(data.serialized().base64EncodedString())-->"
+        return Entity(id: "set-" + concept, kind: .section, notebookId: notebook ?? "le\(week)", parentId: "",
+                      data: .object(["order": .int(3), "html": .object(["concept": .string(concept), "tool": .string(tool)])]),
+                      hlc: "", deleted: false, dirty: false)
+    }
+
+    private func attempt(_ concept: String, done: Int, updated: Int64 = 10, version: String? = nil) -> Entity {
+        let state: JSONValue = .object([
+            "id": .string(String(repeating: version ?? concept, count: 32)),
+            "answers": .array((0..<3).map { .object(["done": .bool($0 < done)]) })
+        ])
+        return Entity(id: "study-la-" + concept, kind: .study, notebookId: "la", parentId: "",
+                      data: .object(["concept": .string(concept), "updatedAt": .int(updated),
+                                     "codePractice": .string(String(decoding: state.serialized(), as: UTF8.self))]),
+                      hlc: "", deleted: false, dirty: false)
+    }
+
+    private func click(_ point: NSPoint) async throws {
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            let event = try XCTUnwrap(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window!.windowNumber,
+                context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+            window?.sendEvent(event)
+            try await settle(100)
+        }
+    }
 
     private func course(_ notebooks: [(String, String, String?)]) -> [Entity] {
         [Entity(id: "la", kind: .folder, notebookId: "", parentId: "",

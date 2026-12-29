@@ -1,0 +1,82 @@
+import Foundation
+import PadModel
+
+// Shared with src/lib/lesson-spacing.ts. A handle at the bottom of added paper.
+// Its key names the following printed block. Its position includes open disclosures.
+extension PageOpening {
+    public struct Divider: Sendable, Equatable {
+        public let key: String
+        public let at: Double
+        public let y: Double
+        public let space: Double
+        public let keep: [String]
+
+        /// A drag moves later notes with their questions. Fit (no delta) follows the
+        /// remainder of the current note even if it has run past the divider.
+        public func resized(section: String, ink: [InkBox], column: Double, line: Double, delta: Double? = nil) -> FoldRow {
+            var pinned = Set(keep), bottom = -Double.infinity
+            let top = y - space
+            var floor = top
+            for b in ink where b.start <= y + PageOpening.inkCut || pinned.contains(b.id) {
+                if b.x0 >= column - 10 { bottom = max(bottom, b.y1) }
+                if b.y1 > top { floor = max(floor, b.y1 + 4) }
+            }
+            if delta == nil {
+                let below = ink.filter { $0.x0 >= column - 10 && $0.start > y + PageOpening.inkCut }.sorted { $0.y0 < $1.y0 }
+                for b in below {
+                    if b.y0 > bottom + line || b.y0 > y + 900 { break }
+                    pinned.insert(b.id)
+                    bottom = max(bottom, b.y1)
+                }
+            }
+            let goal = delta.map { y + $0 } ?? (bottom + line)
+            let height = max(0, ceil((floor - top) / line), ((goal - top) / line + 0.5).rounded(.down)) * line
+            return FoldRow(id: FoldRow.id(section: section, key: key), key: key, open: height > 0, keep: pinned.sorted(), at: at, space: height)
+        }
+    }
+
+    /// Grow only the block where this stroke started, never a revealed answer.
+    public func nearbyDivider(start: Double, bottom: Double, line: Double) -> Divider? {
+        guard let d = dividers.first(where: { start <= $0.y }),
+              bottom >= d.y - line else { return nil }
+        let owner = locate(start).owner
+        return owner.isEmpty || owner.hasSuffix("-" + d.key) ? d : nil
+    }
+
+    /// Spacing may have been added in live HTML, before adopting a legacy PDF (or vice versa).
+    static func matchCuts(_ g: ArtifactGeometry, _ rows: [FoldRow]) -> [(key: String, at: Double)] {
+        var cuts = lessonCuts(g)
+        let used = Set(rows.map(\.key))
+        for row in rows where (row.space ?? 0) > 0 && !cuts.contains(where: { $0.key == row.key }) {
+            let legacy = row.key.hasPrefix("5ace0000-")
+            let available = cuts.indices.filter { !used.contains(cuts[$0].key) && cuts[$0].key.hasPrefix("5ace0000-") != legacy }
+            if let nearest = available.min(by: { abs(cuts[$0].at - row.at) < abs(cuts[$1].at - row.at) }),
+               abs(cuts[nearest].at - row.at) < 48 { cuts[nearest].key = row.key }
+        }
+        return cuts
+    }
+
+    static func lessonCuts(_ g: ArtifactGeometry) -> [(key: String, at: Double)] {
+        var cuts: [(key: String, at: Double)] = g.actions.compactMap { a in
+            guard a.kind == "spacing", let key = a.data["key"]?.string else { return nil }
+            return (key, a.y)
+        }
+        guard cuts.isEmpty, !g.producer.isEmpty, !g.actions.contains(where: { $0.kind == "spacing" }) else { return cuts }
+        // Legacy PDFs predate the block markers. Keep source images, problems and
+        // summaries whole, using just the whitespace between printed runs.
+        var boxes = g.text.filter { $0.w > 0 && $0.h > 0 }.map { ($0.y, $0.h) }
+        for a in g.actions where ["source", "problem", "fold"].contains(a.kind) && a.w > 0 && a.h > 0 {
+            boxes.append((a.y, a.h))
+        }
+        var bottom = 0.0, last = 0.0
+        for (y, h) in boxes.sorted(by: { $0.0 < $1.0 }) {
+            let gap = y - bottom, at = r2((bottom + y) / 2)
+            if bottom > 0, gap >= 16, gap < 55, at >= last + 54 {
+                cuts.append(("5ace0000-\(cuts.count)", at))
+                last = at
+            }
+            bottom = max(bottom, y + h)
+        }
+        return cuts
+    }
+}

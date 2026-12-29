@@ -9,6 +9,7 @@ import { renderMarkdown } from "@/lib/markdown";
 import { openedFolds } from "@/lib/page-folds";
 import { sectionPaperStyle } from "@/lib/paper";
 import { buildPdf, sectionPage, type PdfPage } from "@/lib/pdf-export";
+import { spaceBlocks } from "@/lib/lesson-blocks";
 import { measureLines, setOpen } from "@/lib/fold-sheet";
 import { PageInk, setPageInk, type PageRow } from "@/lib/page-ink";
 import { foldRowId, PageOpening } from "@/lib/page-opening";
@@ -123,6 +124,7 @@ function openLines(content: HTMLElement, sectionId: string, folds: FoldEntity[],
   }
   const open = new Set(opening.lines().filter((l) => l.open).map((l) => l.key));
   setOpen(content, (key) => open.has(key), (key) => opening.leadOf(key));
+  spaceBlocks(content, opening.dividers);
   return new PageInk(sectionId, opening);
 }
 

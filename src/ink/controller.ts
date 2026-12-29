@@ -71,6 +71,7 @@ export interface SectionHandle {
   id: string;
   el: HTMLElement;
   strokes: () => StrokeEntity[];
+  afterPen?: (data: StrokeData) => void;
   /** Pictures on the page (src/lib/page-images.ts); none where the page has no images. */
   images?: () => ImageEntity[];
   /** Between a row as it's kept and as it shows, on a page with lines open in it (src/lib/page-ink.ts).
@@ -936,6 +937,7 @@ export class InkController implements LiveInkView {
       return;
     }
     this.saved(saved, path, g.sec);
+    g.sec.afterPen?.(g.data);
     // The store works again: strokes it refused earlier go now too.
     if (this.failed.size) void this.retryFailedWrites();
   }

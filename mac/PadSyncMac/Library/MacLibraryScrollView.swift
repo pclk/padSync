@@ -167,6 +167,7 @@ struct LibraryGridSnapshot: Equatable {
         let label: String
         let topic: String
         let count: Int
+        var practice: WeeklyPractice?
         var isWeek: Bool { key != "notebooks" }
     }
 
@@ -202,6 +203,8 @@ struct LibraryGridCallbacks {
     let onClearSelection: () -> Void
     let onSetSelection: (Set<String>, String?) -> Void
     let onOpenSources: (String) -> Void
+    let onTogglePractice: (Int) -> Void
+    let onOpenPractice: (CodePractice) -> Void
     let onMoveItems: ([String], String) -> Void
     let onCanMove: ([String], String) -> Bool
     let onImportFiles: ([URL], String) -> Void
@@ -373,6 +376,7 @@ final class MacLibraryScrollContainer: NSView {
     private let headerHost = LibraryHostView(rootView: AnyView(EmptyView()))
     private let emptyHost = LibraryHostView(rootView: AnyView(EmptyView()))
     private let shelfHost = LibraryHostView(rootView: AnyView(EmptyView()))
+    private var practiceHosts: [Int: (group: WeeklyPractice, compact: Bool, host: LibraryHostView)] = [:]
 
     private var showShelf = false
     private var showEmpty = false
@@ -430,6 +434,26 @@ final class MacLibraryScrollContainer: NSView {
             guard let self, self.showEmpty else { return 0 }
             return self.emptyHost.height(width: innerWidth)
         }
+        doc.practiceHeightProvider = { [weak self] group, width in
+            self?.practiceHeight(group, width: width) ?? 0
+        }
+    }
+
+    /// Keep the hosting view stable across selection changes and scrolls. Its measured height
+    /// reserves space in the document without adding a selectable notebook or changing columns.
+    private func practiceHeight(_ group: WeeklyPractice, width: CGFloat) -> CGFloat {
+        let compact = width < 540
+        let week = group.week
+        let existing = practiceHosts[week]
+        let host = existing?.host ?? LibraryHostView(rootView: AnyView(EmptyView()))
+        if existing == nil { addSubview(host) }
+        if existing?.group != group || existing?.compact != compact {
+            host.show(AnyView(WeeklyPracticeRow(group: group, compact: compact,
+                toggle: { [weak doc] in doc?.callbacks?.onTogglePractice(week) },
+                open: { [weak doc] item in doc?.callbacks?.onOpenPractice(item) })))
+            practiceHosts[week] = (group, compact, host)
+        }
+        return host.height(width: width)
     }
 
     @available(*, unavailable)
@@ -460,6 +484,18 @@ final class MacLibraryScrollContainer: NSView {
     func syncHostedViews(scrollY: CGFloat) {
         let w = bounds.width > 0 ? bounds.width : scrollView.contentView.bounds.width
         guard w > 0 else { return }
+
+        for (week, row) in practiceHosts {
+            guard let rect = doc.practiceFrames[week] else {
+                row.host.removeFromSuperview()
+                practiceHosts.removeValue(forKey: week)
+                continue
+            }
+            let frame = rect.offsetBy(dx: 0, dy: -scrollY.rounded())
+            let hidden = !bounds.intersects(frame)
+            if row.host.isHidden != hidden { row.host.isHidden = hidden }
+            if !hidden && row.host.frame != frame { row.host.frame = frame }
+        }
 
         // Position header sibling only while onscreen; hide completely once scrolled past!
         let headerOffscreen = lastHeaderH <= 0 || scrollY >= lastHeaderH + 4
@@ -509,6 +545,8 @@ final class LibraryDocumentView: NSView, NSDraggingSource {
     var headerHeightProvider: ((CGFloat) -> CGFloat)?
     var shelfHeightProvider: ((CGFloat) -> CGFloat)?
     var emptyHeightProvider: ((CGFloat) -> CGFloat)?
+    var practiceHeightProvider: ((WeeklyPractice, CGFloat) -> CGFloat)?
+    private(set) var practiceFrames: [Int: CGRect] = [:]
     private(set) var shelfNaturalY: CGFloat = 0
     private(set) var emptyRect: CGRect = .zero
 
@@ -782,6 +820,7 @@ final class LibraryDocumentView: NSView, NSDraggingSource {
         coursesLayout = nil
         foldersLayout = nil
         notebookLayouts = []
+        practiceFrames.removeAll(keepingCapacity: true)
         previews = nil
         showCountsRow = false
         listTotalRows = 0
@@ -877,7 +916,7 @@ final class LibraryDocumentView: NSView, NSDraggingSource {
                     )
                     notebookLayouts.append(layout)
                     first += group.count
-                    cursorY = layout.endY
+                    cursorY = afterPractice(group, below: layout.endY)
                     // Not after a week: a new notebook has none yet.
                     if !group.isWeek && !snap.folderID.isEmpty && layout.count % cols != 0 {
                         var frame = layout.rect(for: layout.count)
@@ -914,6 +953,14 @@ final class LibraryDocumentView: NSView, NSDraggingSource {
         syncVisibleViews(visibleRect: enclosingScrollView?.contentView.bounds ?? visibleRect, forceReconfigure: true)
     }
 
+    /// Document coordinates in both layouts, including the list's heading and counts row.
+    private func afterPractice(_ group: LibraryGridSnapshot.Group, below y: CGFloat) -> CGFloat {
+        guard let row = group.practice, let height = practiceHeightProvider?(row, contentW) else { return y }
+        let frame = CGRect(x: contentX, y: y + 14, width: contentW, height: height)
+        practiceFrames[row.week] = frame
+        return frame.maxY
+    }
+
     /// Places the List's rows and its week headings. Returns the height of them all.
     private func layoutListRows(_ snap: LibraryGridSnapshot, width: CGFloat) -> CGFloat {
         var y: CGFloat = 0
@@ -930,6 +977,7 @@ final class LibraryDocumentView: NSView, NSDraggingSource {
                 y += 36
             }
             for _ in 0..<group.count { listRowTops.append(y); y += listRowHeight }
+            y = afterPractice(group, below: listOriginY + y) - listOriginY
         }
         return y
     }

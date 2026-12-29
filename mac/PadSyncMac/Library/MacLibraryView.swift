@@ -14,6 +14,9 @@ struct MacLibraryView: View {
     @AppStorage("padsync.library.sort") private var sortRaw = LibrarySort.recent.rawValue
     /// A course's own order: by week, until you choose one of the Library's.
     @AppStorage("padsync.library.courseSort") private var courseSort = LibraryWeek.sort
+    @State private var practice: CoursePractice?
+    @State private var expandedPractice: Set<Int> = []
+    @State private var selectedPractice: CodePractice?
     @AppStorage("padsync.library.view") private var defaultView = "grid"
     @State private var recentOnly = false
     @State private var previewExpanded = false
@@ -88,6 +91,8 @@ struct MacLibraryView: View {
         .onChange(of: place) { old, new in
             previewExpanded = false
             if new.folder != old.folder {
+                expandedPractice = []
+                selectedPractice = nil
                 if new.folder != createdIn { createdID = nil }
                 recentOnly = false
             }
@@ -130,6 +135,7 @@ struct MacLibraryView: View {
         let listed = notebooks.filter { $0.id != created?.id }
         let weeks = course != nil && courseSort == LibraryWeek.sort
             ? LibraryWeek.groups(listed, weeks: model.snapshot.weeks, pages: model.snapshot.weekPages) : []
+        let coding = practice?.course == current ? practice?.layout(weeks: weeks, expanded: expandedPractice) : nil
         let shown = weeks.isEmpty ? listed : weeks.flatMap(\.notebooks)
         let order = courses.map(\.id) + plain.map(\.id) + shown.map(\.id)
         let nothingAtAll = model.snapshot.loaded && model.snapshot.nonShelfCount == 0 && model.snapshot.folders.isEmpty
@@ -186,7 +192,10 @@ struct MacLibraryView: View {
             notebooks: notebookItems,
             groups: weeks.isEmpty
                 ? [.init(key: "notebooks", label: created != nil ? "Other notebooks" : "Notebooks", topic: "", count: shown.count)]
-                : weeks.map { .init(key: $0.id, label: $0.label, topic: $0.topic, count: $0.notebooks.count) },
+                : weeks.map { week in
+                    .init(key: week.id, label: week.label, topic: week.topic, count: week.notebooks.count,
+                          practice: week.number.flatMap { coding?.rows[$0] })
+                },
             order: order,
             isListView: view == "list",
             showEmptyState: showEmpty,
@@ -221,6 +230,8 @@ struct MacLibraryView: View {
                 if let nextAnchor { anchor = nextAnchor; lead = nextAnchor }
             },
             onOpenSources: { courseId in app.openSources(courseId: courseId) },
+            onTogglePractice: togglePractice,
+            onOpenPractice: { selectedPractice = $0 },
             onMoveItems: { ids, to in moveTo(ids, to) },
             onCanMove: { ids, to in !model.movable(model.items(ids), to: to).isEmpty },
             onImportFiles: { urls, to in importFiles(urls, into: to.isEmpty ? current : to) },
@@ -275,8 +286,15 @@ struct MacLibraryView: View {
             navigationBar
             if let course {
                 CourseHeader(app: app, course: course) { sortMenu }.padding(.horizontal, inset)
-                CoursePracticeMenu(course: course.id, database: app.store.database, sync: app.store.sync)
-                    .padding(.horizontal, inset)
+                if let items = coding?.menu, !items.isEmpty {
+                    Menu {
+                        ForEach(items) { item in Button(item.label) { selectedPractice = item } }
+                    } label: {
+                        Label("Code practice (\(items.count))", systemImage: "chevron.left.forwardslash.chevron.right")
+                    }
+                    .fixedSize().padding(.bottom, 10).padding(.horizontal, inset)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
             if let error {
                 PadInlineError(message: error, fixTitle: "Dismiss") { self.error = nil }.padding(.horizontal, inset)
@@ -295,7 +313,7 @@ struct MacLibraryView: View {
             importRow.padding(.horizontal, inset)
             Group {
                 if inPreview && !showEmpty {
-                    browser(notebooks: shown, weeks: weeks, folders: courses + plain, order: order)
+                    browser(notebooks: shown, weeks: weeks, practice: coding?.rows ?? [:], folders: courses + plain, order: order)
                 } else {
                     MacLibraryScrollView(
                         snapshot: gridSnap, thumbs: app.thumbs, callbacks: callbacks, reveal: reveal, headerView: headerView,
@@ -318,6 +336,24 @@ struct MacLibraryView: View {
             .onCommand(#selector(NSText.paste(_:)), perform: cut == nil ? nil : { paste() })
             if showsSelection && !selInOrder.isEmpty || cut != nil || receipt != nil { footer(selInOrder) }
         }
+        .task(id: course?.id) {
+            guard let id = course?.id else { practice = nil; return }
+            do {
+                try await CoursePractice.observe(course: id, database: app.store.database) { practice = $0 }
+            } catch {
+                if !Task.isCancelled { self.error = "Couldn’t load code practice." }
+            }
+        }
+        .padSheet(item: $selectedPractice) { item in
+            VStack {
+                HStack {
+                    Text("Code practice").font(.headline)
+                    Spacer()
+                    Button("Done") { selectedPractice = nil }.keyboardShortcut(.cancelAction)
+                }
+                CodePracticeView(practice: item, courseId: current, database: app.store.database, sync: app.store.sync)
+            }.padding().frame(minWidth: 780, idealWidth: 1000, minHeight: 550, idealHeight: 700)
+        }
         .task(id: selInOrder.isEmpty) {
             if !selInOrder.isEmpty { try? await Task.sleep(for: .seconds(NSEvent.doubleClickInterval)) }
             if !Task.isCancelled { showsSelection = !selInOrder.isEmpty }
@@ -331,6 +367,10 @@ struct MacLibraryView: View {
                     .allowsHitTesting(false)
             }
         }
+    }
+
+    private func togglePractice(_ week: Int) {
+        if !expandedPractice.insert(week).inserted { expandedPractice.remove(week) }
     }
 
     // MARK: Header
@@ -959,7 +999,8 @@ private extension MacLibraryView {
 // MARK: - Preview
 
 private extension MacLibraryView {
-    func browser(notebooks: [LibraryNotebook], weeks: [LibraryWeek], folders: [LibraryFolder], order: [String]) -> some View {
+    func browser(notebooks: [LibraryNotebook], weeks: [LibraryWeek], practice: [Int: WeeklyPractice],
+                 folders: [LibraryFolder], order: [String]) -> some View {
         let ids = order.filter(selected.contains)
         let focus = LibraryPersonalization.previewID(order: notebooks.map(\.id), selection: selected, anchor: anchor)
         let folder = ids.count == 1 ? model.snapshot.folderMap[ids[0]] : nil
@@ -992,6 +1033,12 @@ private extension MacLibraryView {
                                     ForEach(weeks) { week in
                                         browserLabel([week.label, week.topic].filter { !$0.isEmpty }.joined(separator: " · ")).lineLimit(1)
                                         notebookRows(week.notebooks, focus: folder == nil ? focus : nil, order: order, inWeek: true)
+                                        if let number = week.number, let group = practice[number] {
+                                            WeeklyPracticeRow(group: group, compact: true,
+                                                              toggle: { togglePractice(number) },
+                                                              open: { selectedPractice = $0 })
+                                                .padding(.top, 6)
+                                        }
                                     }
                                 } else {
                                     if !notebooks.isEmpty { browserLabel("Notebooks") }

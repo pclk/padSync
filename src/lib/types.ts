@@ -397,6 +397,8 @@ export type TextBoxEntity = Entity<"textbox", TextBoxData>;
 export type ImageEntity = Entity<"image", ImageData>;
 /** A `fold` row's data (docs/developer/02-data-model.md). */
 export interface FoldData {
+  /** Extra writing paper before a lesson block, in page units. Never folded away. */
+  space?: number;
   /** Which of the page's drop-downs: its title's hash and which one of that title (foldKeys). */
   key: string;
   open: boolean;
