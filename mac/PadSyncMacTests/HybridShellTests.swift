@@ -1,5 +1,6 @@
 import AppKit
 import GRDB
+import os
 import PadData
 import PDFKit
 import PadModel
@@ -648,6 +649,43 @@ final class HybridShellTests: XCTestCase {
         XCTAssertEqual(model.chat.selectedThread?.title, "Check my working")
         XCTAssertTrue(model.showChatPanel)
         XCTAssertEqual(model.chat.draft, "Half a question")
+    }
+
+    /// What the AI got shows under the question, and stays once the room has let it go.
+    func testAQuestionShowsThePicturesItWasSentWith() async throws {
+        let context = try XCTUnwrap(CGContext(data: nil, width: 2752, height: 11386, bitsPerComponent: 8, bytesPerRow: 0,
+                                              space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        context.setFillColor(.white)
+        context.fill(CGRect(x: 0, y: 0, width: 2752, height: 11386))
+        let page = try XCTUnwrap(NSBitmapImageRep(cgImage: XCTUnwrap(context.makeImage())).representation(using: .png, properties: [:]))
+        let kept = OSAllocatedUnfairLock(initialState: true)
+        let model = MacChatModel(scopeId: "book", client: MacChatClient(transport: { request in
+            let asked = request.url.map { "\($0.path)?\($0.query(percentEncoded: false) ?? "")" }
+            guard kept.withLock({ $0 }), asked == "/api/chat/turns/job/file?path=renders/03-vectors.png" else {
+                return (Data(#"{"error":"This picture is no longer kept."}"#.utf8), 404)
+            }
+            return (page, 200)
+        }))
+        let turn = try JSONValue.parse(Data(#"""
+        {"jobId":"job","attachments":[{"path":"notebook.md","mime":"text/markdown"},{"path":"renders/03-vectors.png","mime":"image/png"},
+          {"path":"assets/s-1.png","mime":"image/png"},{"path":"pages.pdf","mime":"application/pdf"}]}
+        """#.utf8))
+        XCTAssertEqual(MacChatModel.sentPictures(turn), ["renders/03-vectors.png", "pages.pdf"])
+        let missing = await model.sentPicture("pages.pdf", jobId: "job")
+        XCTAssertNil(missing)
+        let first = await model.sentPicture("renders/03-vectors.png", jobId: "job")
+        XCTAssertEqual(first, page)
+        kept.withLock { $0 = false }
+        let again = await model.sentPicture("renders/03-vectors.png", jobId: "job")
+        XCTAssertEqual(again, page)
+
+        // A long page at the sheet's width, never enlarged, and one placed on a page.
+        let shown = try XCTUnwrap(ShownPicture.image(page, width: 1720))
+        XCTAssertEqual(shown.width, 1720, accuracy: 2)
+        XCTAssertEqual(shown.height, 7116, accuracy: 2)
+        XCTAssertEqual(ShownPicture.image(page, width: 9000)?.width, 2752)
+        XCTAssertEqual(ShownPicture(id: "i", title: "Picture", src: "data:image/png;base64," + page.base64EncodedString())?.data, page)
+        XCTAssertNil(ShownPicture(id: "i", title: "Picture", src: "https://example.com/a.png"))
     }
 
     func testAPromptFromTheIPadWaitsForAQuestionBeingSentHere() async throws {

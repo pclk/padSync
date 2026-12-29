@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { error, json, type Area, type RoomContext } from "./types";
+import { error, fromBase64, json, type Area, type RoomContext } from "./types";
 
 // Canonical layout artifacts (native app plan §6.2, step 4.3): for one layout revision of a
 // section's printed content (src/lib/layout-revision.ts), the vector PDF its first producer drew and
@@ -50,12 +50,6 @@ async function keys(owner: string, rev: string) {
   return { pdf: `${dir}/${rev}.pdf`, geometry: `${dir}/${rev}.json` };
 }
 
-const fromBase64 = (s: string) => {
-  const bin = atob(s);
-  const out = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-  return out;
-};
 const isPdf = (b: Uint8Array) => b.length >= 5 && [37, 80, 68, 70, 45].every((v, i) => b[i] === v);
 
 export const artifacts: Area = {

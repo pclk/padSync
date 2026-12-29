@@ -111,6 +111,31 @@ describe("reselecting the open chat (PS-110)", () => {
   });
 });
 
+describe("the pictures a question was sent with", () => {
+  const attachments = [
+    { path: "notebook.md", mime: "text/markdown", size: 5 },
+    { path: "renders/03-vectors.png", mime: "image/png", size: 9 },
+    { path: "assets/s-1.png", mime: "image/png", size: 9 },
+  ];
+  const props = { notebookId: "nb", sections: [], action: () => {}, edit: async () => {}, fork: async () => {}, queued: false, modelLabel: "", accounts: [], cost: null };
+  const pictures = () => [...host.querySelectorAll<HTMLButtonElement>("[data-sent-pictures] button[title]")];
+
+  it("shows the page as the AI got it, larger on a click, and nothing once it's let go", async () => {
+    const { Message } = await import("@/components/chat/Message");
+    await render(createElement(Message, { ...props, last: true, turn: turn({ attachments }) }));
+    expect(pictures().map((b) => b.querySelector("img")!.getAttribute("src"))).toEqual(["/api/chat/turns/j1/file?path=renders%2F03-vectors.png"]);
+    await act(async () => pictures()[0].click());
+    expect(host.querySelector("[role=dialog] img")!.getAttribute("src")).toBe("/api/chat/turns/j1/file?path=renders%2F03-vectors.png");
+    await act(async () => host.querySelector<HTMLButtonElement>("[role=dialog] [data-autofocus]")!.click());
+    expect(host.querySelector("[role=dialog]")).toBeNull();
+    await act(async () => { pictures()[0].querySelector("img")!.dispatchEvent(new Event("error")); });
+    expect(pictures()).toHaveLength(0);
+    // The room keeps them for the latest question only.
+    await render(createElement(Message, { ...props, last: false, turn: turn({ attachments }) }));
+    expect(pictures()).toHaveLength(0);
+  });
+});
+
 describe("sending from New chat", () => {
   const thread = { id: "t1", agent: "claude", options: {}, updatedAt: "x" };
   const question = "How can I split (1, 2) into two vectors?";

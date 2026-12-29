@@ -1697,7 +1697,7 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
             let strokes = underStrokes.filter { InkLayers.role(InkLayers.layer(of: $0.data), in: context.layers) == role }
                 .compactMap { StrokeCodec.stroke(id: $0.id, data: $0.data) }
             view.isHidden = strokes.isEmpty
-            view.image = strokes.isEmpty ? nil : PKDrawing(strokes: strokes).image(from: CGRect(origin: .zero, size: size), scale: scale)
+            view.image = strokes.isEmpty ? nil : PKDrawing(strokes: strokes).picture(from: CGRect(origin: .zero, size: size), scale: scale)
             view.frame = CGRect(origin: .zero, size: size)
         }
         faintInk.alpha = context.layers.overlayOpacity
@@ -2280,13 +2280,12 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
             skeleton?.isHidden = false
             selectionView.isHidden = hidden
         }
-        let ink = canvas.drawing.image(from: shown, scale: scale)
         return UIGraphicsImageRenderer(size: shown.size, format: format).image { ctx in
             ctx.cgContext.translateBy(x: -shown.minX, y: -shown.minY)
             UIColor.white.setFill()
             ctx.fill(shown)
             layer.render(in: ctx.cgContext)
-            ink.draw(in: shown)
+            canvas.drawing.draw(shown, scale: scale)
         }
     }
 

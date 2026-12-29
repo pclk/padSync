@@ -2237,7 +2237,7 @@ extension NotebookViewController {
         let picked = PKDrawing(strokes: start.strokes.filter { sel.keys.contains(StrokeCodec.key($0)) })
         var ink: UIImage?
         let scale = min(4, traitCollection.displayScale * scrollView.zoomScale)
-        UITraitCollection(userInterfaceStyle: .light).performAsCurrent { ink = picked.image(from: rect, scale: scale) }
+        UITraitCollection(userInterfaceStyle: .light).performAsCurrent { ink = picked.picture(from: rect, scale: scale) }
         // The selected pictures float with the ink, under it.
         let pictures = v.images.filter { sel.images.contains($0.id) }
         let format = UIGraphicsImageRendererFormat()
