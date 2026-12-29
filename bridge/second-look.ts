@@ -53,6 +53,33 @@ export function duplicateRecall(made: Composed) {
   });
 }
 
+/** Compare the actual case, even when a new question changes its wording or
+ * switches between a display matrix and inline code. Ignore short coincidences. */
+export function reusedCase(question: string, seen: string[]) {
+  const numbers = (s: string) => s.replaceAll("−", "-").match(/-?\d+(?:\.\d+)?/g) ?? [];
+  const values = numbers(question);
+  return seen.some(previous => {
+    if (normalized(previous) === normalized(question)) return true;
+    const other = numbers(previous);
+    if (Math.min(values.length, other.length) < 4) return false;
+    const [short, long] = values.length <= other.length ? [values, other] : [other, values];
+    // A new prompt may add instructions after the same numerical problem.
+    return new Set(short).size >= 3 && long.some((_, i) => short.every((n,j) => long[i+j] === n));
+  });
+}
+
+/** Only insist on a full classification where the material actually
+ * distinguishes all three outcomes for linear systems. */
+export function outcomeGap(lesson: string, summary: string) {
+  const branches = [/\b(?:inconsistent|no solutions?|there (?:is|are) none|contradict(?:ion|ory)|impossible row)\b|0\s*=\s*1/i,
+    /\b(?:infinit(?:ely|e)|inf\.?\s+many|infinity)\b|∞/i, /\b(?:unique|exactly one|one solution)\b/i];
+  if (!/\b(?:row reduc\w*|rref|pivots?|free variables?)\b/i.test(lesson) || !branches.every(r => r.test(lesson))) return false;
+  const inverseSolve = /\binv\(/i.test(lesson) && /\binvertible square|square (?:and )?invertible/i.test(lesson);
+  return (inverseSolve && (!/\bsquare\b/i.test(summary) || !/\b(?:invertible|nonsingular|non-singular)\b/i.test(summary))) ||
+    !branches.every(r => r.test(summary)) ||
+    !/\b(?:pivot\w*|free (?:variables?|columns?|parameters?)|rank|homogeneous|null ?space|kernel|nonzero solution)\b/i.test(summary);
+}
+
 /** Only report evidence and presentation faults, regardless of how the writer taught the topic. */
 export function sectionFaults(entry: unknown, made: Composed, o: { dropped: string[]; pictures: boolean }): string[] {
   const out: string[] = [];
@@ -60,7 +87,16 @@ export function sectionFaults(entry: unknown, made: Composed, o: { dropped: stri
   for (const d of [...new Set(o.dropped)].slice(0, 12)) out.push(`Left out by the citation check: ${d.replace(/^[^:]+: /, "")}. Give the block again with a correct cite, in its place.`);
   for (const i of duplicateRecall(made))
     out.push("Replace recall " + i + " with a new application using different givens. Return the entire updated recall list with replaceRecall:true.");
+  const dimensions = (s: string) => /\binner dimensions\b/i.test(s) && !/\bscalar\w*\b/i.test(s);
+  if (say.some(b => /\bMATLAB\b/i.test(b.text)) && made.preview && dimensions(made.preview.text))
+    out.push("Clarify the preview's dimension rule for MATLAB matrix multiplication. State its scope for nonscalar operands and distinguish scalar scaling.");
+  const explanation = say.map(b => b.text).join("\n");
+  if (made.preview && outcomeGap(explanation, made.preview.text))
+    out.push("Complete the preview using the decision table in the reading. State the observable criterion and number of solutions for every case, preserving the scope and the inverse condition if taught.");
   for (const [i,b] of made.body.entries()) {
+    if ("text" in b && /\b(?:faster and more accurate|always (?:faster|more accurate)|guarantees? (?:better|greater) accuracy)\b/i.test(proseOnly(b.text)) &&
+        !/\b(?:not always|can be|usually|often|may be|no guarantee|not guaranteed|depends on)\b/i.test(b.text))
+      out.push("Qualify the performance claim in body block " + i + ". Explain the actual operation avoided and why accuracy can vary. Replace that block in place.");
     if ("text" in b && fenceParts(b.text).some(p => p.code && /^\s*(?:>>|>>>)\s+\S/m.test(p.code)))
       out.push("Replace body block " + i + " with a self-contained script. Keep the explanation, define all inputs, name the result, and separate console output from commands. Use a %% heading for MATLAB.");
   }

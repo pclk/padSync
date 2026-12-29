@@ -1,11 +1,12 @@
 import { createHash } from "node:crypto";
 import { join } from "node:path";
-import { codeActivity, practiceBrief, practiceChoice, type ActivityBrief } from "./code-practice.ts";
+import { codeActivity, practiceBrief, practiceChoice, predictionSlots, type ActivityBrief } from "./code-practice.ts";
 import { readCache, writeCache } from "./kept.ts";
 import { esc } from "./page-tree.ts";
 import type { PageUnit } from "./pages.ts";
 import type { PageOut, PipelineDeps } from "./pipeline.ts";
 import { studioPage } from "./studio.ts";
+import type { Inspect } from "./source-library.ts";
 
 type Target = { id: string; hlc: string; concept: string };
 type Excerpt = { concept: string; text: string; hasActivity: boolean };
@@ -23,15 +24,16 @@ export type ActivityTarget = { preview: string } & ({ sections: Target[] } | { i
  * explicit Activities refresh supplies no cache. Studio drafts never replace the Lesson. */
 export async function interactiveActivity(
   doc: string, week: number, concept: string, brief: ActivityBrief, evidence: Map<string, PageUnit>,
-  deps: PipelineDeps, cacheDir?: string, cacheOnly = false,
+  deps: PipelineDeps, cacheDir?: string, cacheOnly = false, inspect?: Inspect,
 ) {
   const units = brief.cite.map(id => {
     const unit = evidence.get(id);
     if (!unit || unit.visual === "answer") throw new Error("Missing activity evidence.");
     return unit;
   });
-  const key = createHash("sha256").update(JSON.stringify([doc, concept, brief, deps.reviewer,
-    units.map(u => [u.sourceName, u.concepts, u.quote.slice(0, 2000)])])).digest("hex");
+  const key = createHash("sha256").update(JSON.stringify(["visual-v1", doc, concept, brief, deps.reviewer,
+    units.map(u => [u.sourceId, u.sourceName, u.page, u.concepts, u.quote.slice(0, 2000),
+      u.image && createHash("sha256").update(u.image).digest("hex")])])).digest("hex");
   const file = cacheDir && join(cacheDir, "activities", key + ".json");
   const cached = file && await readCache<{ tool: string }>(file);
   if (cached) return cached.tool;
@@ -39,7 +41,7 @@ export async function interactiveActivity(
   const { page, warnings } = await studioPage({
     kind: "custom-activity",
     instruction: "Create exactly one section with an offline interactive tool and feedback. " + brief.reason,
-  }, week, doc, units, { ...deps, snapshot: undefined }, `Week ${week}: activity · ${concept}`);
+  }, week, doc, units, { ...deps, snapshot: undefined }, `Week ${week}: activity · ${concept}`, inspect);
   if (warnings.length) throw new Error(warnings.join(" "));
   const tools = Object.values(page.tools ?? {});
   if (tools.length !== 1) throw new Error("No checked activity was returned.");
@@ -82,6 +84,7 @@ export async function createActivities(doc: string, week: number, sections: Exce
   }
   const chosen = new Set<string>();
   const checked: Activity[] = [];
+  const nextSlot = predictionSlots(week);
   const failures: string[] = [];
   for (const choice of plan.activities) {
     deps.signal?.throwIfAborted();
@@ -99,7 +102,7 @@ export async function createActivities(doc: string, week: number, sections: Exce
       if (!summary) throw new Error("Missing activity brief.");
       chosen.add(concept);
       const tool = brief
-        ? await codeActivity(week, concept, brief, evidence, null, false, deps, async () => undefined)
+        ? await codeActivity(week, concept, brief, evidence, null, false, deps, async () => undefined, nextSlot)
         : await interactiveActivity(doc, week, concept, { reason: summary, cite: [units[target].id] }, evidence, deps);
       if (!tool) throw new Error("No checked activity was returned.");
       checked.push({ target, concept, tool, summary });

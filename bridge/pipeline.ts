@@ -96,7 +96,7 @@ export type PipelineStep = "concepts" | "assign" | "plan" | "process" | "pages";
 import { studioPage, type StudioRequest } from "./studio.ts";
 import { createActivities, interactiveActivity, lessonActivities, type ActivityLesson, type ActivityTarget } from "./lesson-activities.ts";
 import { activitiesOnly, activityExcerptLength, runOutputs, type RunOutputs } from "./course-workflow.ts";
-import { codeActivity, practiceExample } from "./code-practice.ts";
+import { codeActivity, practiceExample, predictionSlots } from "./code-practice.ts";
 import { keptWriting } from "./kept.ts";
 import type { Revision } from "./revise.ts";
 export interface PipelineRequest {
@@ -2645,7 +2645,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
   const design = async (spec:StudioRequest, week:number) => {
     const pool = [...unitById.values()].filter(u => u.concepts.some(c => conceptWeek(c,byId)===week));
     const focused = spec.section ? pool.filter(u=>u.concepts.includes(spec.section!)) : [];
-    const {page,warnings} = await studioPage(spec,week,docId(req.course,week,spec.kind),focused.length?focused:pool,deps);
+    const {page,warnings} = await studioPage(spec,week,docId(req.course,week,spec.kind),focused.length?focused:pool,deps,undefined,inspect);
     if (pictures) page.html = await pictures.page(page.html);
     const cost = pageCost([page]);
     if(size + cost > PAGE_BUDGET) throw new Error("Page is too large. Try a shorter activity.");
@@ -2759,7 +2759,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
           u.visual === "page" && admitted(u) && weekOf(u.concepts[0]) === week &&
           (!u.sourceWeek || u.sourceWeek === week) && (!req.sourceWeeks?.[u.sourceId] || req.sourceWeeks[u.sourceId] === week)
         ), titleOf) : [];
-        writing = await writeWeek({ lectures, teaching, inspect, readPage, pageTitle: titleOf, ink: deps.ink, concepts, tree: byId, nearby, units: (id) => writable(id), agent: deps.agent, cacheDir: work, reviewer: deps.reviewer ?? JSON.stringify(req.roles?.reviewer), progress: deps.progress, warnings: result.warnings, label, outcome: deps.outcome, cacheOnly, reviewOnly, preview, notes, assessment, kept, revise: req.revise, rewrite: !!req.rewrite, ...(writers ? { writers } : {}) });
+        writing = await writeWeek({ weekNumber: week, lectures, teaching, inspect, readPage, pageTitle: titleOf, ink: deps.ink, concepts, tree: byId, nearby, units: (id) => writable(id), agent: deps.agent, cacheDir: work, reviewer: deps.reviewer ?? JSON.stringify(req.roles?.reviewer), progress: deps.progress, warnings: result.warnings, label, outcome: deps.outcome, cacheOnly, reviewOnly, preview, notes, assessment, kept, revise: req.revise, rewrite: !!req.rewrite, ...(writers ? { writers } : {}) });
         missing.push(...(writing.missing ?? []));
         if (change && !writing.changed) throw new Error(result.warnings.slice(warningsFrom).at(-1) ?? "nothing new was written");
       } catch (e) {
@@ -2892,7 +2892,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
       try {
         const reports = new Map(weekReport.concepts.map((r) => [r.concept, r]));
         book = await books.week({
-          week, label, agent: deps.agent, cacheOnly: !writeNow || cacheOnly, progress: deps.progress, outcome: deps.outcome,
+          week, label, fullBooks: req.fullBooks, agent: deps.agent, cacheOnly: !writeNow || cacheOnly, progress: deps.progress, outcome: deps.outcome,
           kept, estimate, writers: writers ?? WRITERS, ...(change ? { parts: req.rewrite?.textbook ? "again" as const : "keep" as const } : {}),
           texts: await weekTexts(week), add: (data, mime) => pictures.add(data, mime),
           concepts: concepts.map((c) => ({ id: c.id, label: c.label, missing: [...(reports.get(c.id)?.missing ?? []), ...(reports.get(c.id)?.lacks ?? [])], taught: taught(writing?.composed.get(c.id), primary(c.id)) })),
@@ -2908,6 +2908,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     const addActivities = async (warnings: string[]) => {
       if (estimate) return;
       if (!outputs.lesson || !outputs.practice || !writing) return;
+      const nextSlot = predictionSlots(week);
       for (const [id, section] of writing.composed) {
         if (section.report?.outlineOnly || !section.body.length) continue;
         // Several headings can share the same notebook section and its activity slot.
@@ -2917,8 +2918,8 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
         try {
           aborted();
           const tool = code
-            ? await codeActivity(week, id, code, unitById, work, cacheOnly, deps, inspect)
-            : await interactiveActivity(docId(req.course, week, "reference"), week, id, activity!, unitById, deps, work, cacheOnly);
+            ? await codeActivity(week, id, code, unitById, work, cacheOnly, deps, inspect, nextSlot)
+            : await interactiveActivity(docId(req.course, week, "reference"), week, id, activity!, unitById, deps, work, cacheOnly, inspect);
           if (tool) tools[id] = tool;
         } catch (e) {
           aborted();
@@ -2933,7 +2934,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
           if (section.codePractice || section.readings?.some(r => r.codePractice)) return;
           try {
             aborted();
-            const tool = await codeActivity(week, id, brief, unitById, work, cacheOnly, deps, inspect);
+            const tool = await codeActivity(week, id, brief, unitById, work, cacheOnly, deps, inspect, nextSlot);
             if (tool) tools[id] = tool;
           } catch (e) {
             aborted();
