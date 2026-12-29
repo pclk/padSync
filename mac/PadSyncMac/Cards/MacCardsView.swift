@@ -137,6 +137,9 @@ struct MacCardsView: View {
         }
     }
 
+    /// The deck itself is empty, not only what's due today.
+    private var noCards: Bool { model.snapshot.loaded && model.deckReviewCards.isEmpty }
+
     private var remoteStep: RemoteOffer? {
         guard active, !chatOnly, editing == nil, requesting == nil, !showSettings, tab != .browse else { return nil }
         let card = displayedCard
@@ -144,7 +147,7 @@ struct MacCardsView: View {
         let step = "\(card?.id ?? "")-\(stamp)-\(offerRetry)"
         var labels: [RemoteAction: String] = [:]
         if tab == .approve ? model.decision != nil : model.lastUndo != nil { labels[.undo] = "Undo" }
-        guard let card else { return RemoteOffer(token: step, stage: "done", title: "All caught up", labels: labels) }
+        guard let card else { return RemoteOffer(token: step, stage: "done", title: noCards ? "No cards yet" : "All caught up", labels: labels) }
         let n = tab == .review ? model.queueResult.queue.first?.n : nil
         let snippet = Remote.promptSnippet(type: card.type, front: card.front, n: n)
         if tab == .approve {
@@ -309,6 +312,11 @@ struct MacCardsView: View {
                     }
                     .id(item.card.id)
                 }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if noCards {
+            PadEmpty(icon: "rectangle.on.rectangle.angled", title: "No cards yet", message: "Ask the chat to make cards from a notebook.") {
+                Button("New card") { editing = Editing(card: nil) }.buttonStyle(.padPrimary)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {

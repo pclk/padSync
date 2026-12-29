@@ -93,6 +93,11 @@ describe("checkUnits", () => {
     ] }, soln, ids);
     expect(units[0].solution).toBe("Solution: S is the level surface f(x, y, z) = 4.\nThen \\nabla f = (1, 2, 3), so the plane is\nx + 2y + 3z = 8.");
     expect(units[1].solution).toBe("Solution: The line is r(t) = (0, 1, 2) + t(1, 2, 3).");
+    // The mark that opens the next one goes with it. One that ends this one's words stays.
+    for (const [own, next] of [["so x = 2.", "\n\n**Solution:**"], ["so x = 2.", "\n### **Solution.**"], ["so x = 2.", " **Solution:**"], ["so **x = 2**", " Solution:"]]) {
+      const page = `Q1. Find x.\nSolution: Factor it, ${own}${next} Differentiate.`;
+      expect(checkUnits({ units: [{ kind: "problem", concepts: ["C5.1"], quote: "Q1. Find x.", solution: "Solution: Factor it," }] }, [page], ids).units[0].solution).toBe(`Solution: Factor it, ${own}`);
+    }
   });
 
   it("keeps a second copy of a passage and its solution with the program code in fences", () => {
@@ -350,6 +355,101 @@ describe("runPipeline", () => {
     });
     expect(tries).toEqual([false,true]);
     expect(r.processed[0].units).toBeGreaterThan(0);
+  });
+
+  it("only expands a long sample to page boundaries once, for a possible multi-week split", async () => {
+    const files = await Promise.all(["mixed.pdf", "old exam.pdf"].map(async path => {
+      await writeFile(join(root, "CS1231S", path), path);
+      return {...sources()[0], id: path, path, fingerprint: sha(path)};
+    }));
+    const model = vi.fn<AgentTask>(async task => {
+      const batch = JSON.parse(String(task.files["samples.json"]));
+      if (batch.length === 2) {
+        for (const item of batch) {
+          expect(item.canSplit).toBe(true);
+          expect(item.excerpts).toHaveLength(4);
+        }
+        return {matches: [{slot: 0, confidence: "split"}, {slot: 1, confidence: "uncertain"}]};
+      }
+      expect(batch).toMatchObject([{slot: 0, split: true}]);
+      expect(batch[0].excerpts).toHaveLength(60);
+      return {matches: [{slot: 0, confidence: "high", segments: [
+        {from: 1, to: 30, topic: "C5", page: 1, quote: "equivalence relation"},
+        {from: 31, to: 60, topic: "C6", page: 32, quote: "A function assigns"},
+      ]}]};
+    });
+    const read = vi.fn(async () => Array.from({length: 60}, (_, i) => i < 30 ? EPP : "A function assigns one value to each element"));
+    const result = await runPipeline(request({step: "assign", segment: true, sources: files}), {
+      root, progress: () => {}, agent: model, extract: read,
+    });
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(model).toHaveBeenCalledTimes(2);
+    expect(result.assignments).toMatchObject([{week: 5, segments: [{week: 5}, {week: 6}]}, {week: 0}]);
+  });
+
+  it("matches tutorial pairs and lecture titles to the uploaded timetable, sampling only unresolved files", async () => {
+    const schedule = [
+      "Lecture Plan:", "Week", "Date", "Lecture Topics", "CA",
+      "3", "24/8 - 28/8", "Lecture 4: Methods of Proofs", "Tutorial #1",
+      "4", "31/8 - 4/9", "Lecture 6: Relations", "Tutorial #2",
+      "5", "7/9 - 11/9", "Lecture 6: Partial Orders", "Tutorial #3",
+      "6", "14/9 - 18/9", "Lecture 7: Functions", "Assignment #1 (on Tut1-3) due: 14 Sep",
+      "11", "26/10 - 30/10", "Graphs", "13", "9/11 - 13/11", "Revision", "Tutorial #11",
+      "Lecture Schedule:", "unrelated venue information ".repeat(5000),
+    ].join("\n");
+    const paths = ["Admin/Schedule.md", "Tutorials/tut01qns.pdf", "Tutorials/tut01ans_post.pdf", "tut11qns.pdf",
+      "assign1_26s1_ans_post.pdf", "Lecture12_Graphs_full.pdf", "Lecture06_Relations_full.pdf", "handout.pdf", "tut03.pdf"];
+    const files = await Promise.all(paths.map(async (path, i) => {
+      const content = i === 0 ? schedule : i === 7 ? "Tutorial #2: practice on proof techniques" : "Body of the lecture or handout " + path;
+      await writeFile(join(root, "CS1231S", path), content);
+      return { ...sources()[0], id: String(i), path, name: path.split("/").pop()!, fingerprint: sha(content),
+        class: i === 0 ? "admin" as const : "readable" as const, state: i === 0 || i === 4 ? "processed" as const : "new" as const };
+    }));
+    const checked = vi.fn(extract);
+    const model = vi.fn<AgentTask>(async task => {
+      expect(task.phase).toBe("assign");
+      if (task.files["names.json"]) {
+        expect(JSON.stringify(task.files)).not.toContain("Body of");
+        expect(JSON.stringify(task.files)).not.toContain("unrelated venue");
+        const rows = JSON.parse(String(task.files["schedule.json"])) as [number, number, string][];
+        const names = JSON.parse(String(task.files["names.json"])) as [number, string, number[]][];
+        // Lecture 6 crosses two weeks. A selected page can't rely on a whole-file title.
+        expect(names.map(n => n[1])).toEqual(paths.slice(1, 6));
+        expect(names.map(n => rows[n[2][0]][1])).toEqual([3, 3, 13, 6, 11]);
+        return { matches: names.map(([slot, , refs]) => [slot, refs[0]]) };
+      }
+      const samples = JSON.parse(String(task.files["samples.json"]));
+      expect(samples.map((s: {name:string}) => s.name)).toEqual(paths.slice(6));
+      expect(samples[1].schedule).toMatchObject([{week: 4}]);
+      return {matches: [
+        {slot: 0, confidence: "uncertain"},
+        {slot: 1, confidence: "high", session: true, page: 1, quote: "Tutorial #2"},
+        {slot: 2, confidence: "high", session: true, page: 1, quote: "Tutorial #3"},
+      ]};
+    });
+    const result = await runPipeline(request({step: "assign", sources: files, only: files.slice(1).map(s => s.id),
+      weeks: [3, 4, 5, 6, 11, 13].map(n => ({n})), segment: true, pageRanges: {"8": "1"}}),
+      {root, progress: () => {}, agent: model, extract: checked});
+    expect(model).toHaveBeenCalledTimes(2);
+    expect(checked.mock.calls.map(([f]) => f.slice(join(root, "CS1231S").length + 1))).toEqual([paths[0], ...paths.slice(6)]);
+    expect(result.assignments?.map(m => m.week)).toEqual([3, 3, 13, 6, 11, 0, 4, 0]);
+    expect(result.assignments?.[0].basis).toContain("Schedule.md");
+    expect(result).toMatchObject({processed: [], pages: [], touched: []});
+  });
+
+  it("rejects duplicate, unrelated and invented schedule references and honours the actual week dates", async () => {
+    const text = "Quiz 1 | 2026-10-02\nQuiz 2 | 2026-10-09\nQuiz 3 | 2026-10-10";
+    await writeFile(join(root, "CS1231S", "Admin/schedule.txt"), text);
+    const files = [1, 2, 3, 4].map(n => ({...sources()[0], id: String(n), path: "Quiz" + n + ".pdf"}));
+    const r = await runPipeline(request({step: "assign", sources: [{...sources()[3], fingerprint: sha(text)}, ...files],
+      weeks: [{n: 7, from: "2026-09-28"}, {n: 8, from: "2026-10-05"}]}), {
+      root, progress: () => {}, extract, agent: async ({files}) => {
+        const names = JSON.parse(String(files["names.json"]));
+        const ref = names[0][2][0];
+        return {matches: [[0, ref], [1, ref], [2, 999], [3, ref], [3, ref]]};
+      },
+    });
+    expect(r.assignments?.map(m => m.week)).toEqual([7, 0, 0, 0]);
   });
 
   it("matches sampled chapters to inherited syllabus weeks without maths, speech or page writes", async () => {
@@ -1532,6 +1632,28 @@ describe("runPipeline", () => {
     expect(r.pages[1].html).toContain("<img");
   });
 
+  it("keeps what reading a slide said its figure shows, when the slide has no caption for it", async () => {
+    const name = "slopes.pdf";
+    const source = { ...sources()[0], name, path: name, fingerprint: sha(name) };
+    await writeFile(join(root, "CS1231S", name), name);
+    const layers = ["A slope is the limit of a ratio, as ∫ is the limit of a sum.", "A partition cuts ∫ into pieces.\nFigure 2: four pieces."];
+    const r = await runPipeline(request({ commentary: false, sources: [source] }), {
+      root, progress: () => {}, extract: async () => ({ pages: layers, figures: [1, 1] }),
+      pdfPages: async () => ({ "page-1.jpg": new Uint8Array([1]), "page-2.jpg": new Uint8Array([2]) }),
+      agent: async (task) => task.phase === "maths"
+        ? { "page-1.jpg": `${layers[0]}\n[Figure: a line touches a curve at P]`, "page-2.jpg": `${layers[1]}\n[Figure: a square cut in four]` }
+        : { units: [
+          { kind: "figure", concepts: ["C5.1"], page: 1, title: "Slope" }, { kind: "figure", concepts: ["C5.2"], page: 2, quote: "Figure 2: four pieces." },
+          { kind: "passage", concepts: ["C5.1"], quote: "A slope is the limit of a ratio" },
+        ] },
+    });
+    expect(r.failed).toEqual([]);
+    const { units } = JSON.parse(await readFile(join(root, "CS1231S", ".padsync", "units", `${sha(name)}.json`), "utf8")) as { units: { title?: string; kind: string; quote: string; shows?: string }[] };
+    expect(units.map((u) => [u.kind, u.quote, u.shows])).toEqual([
+      ["figure", "", "a line touches a curve at P"], ["figure", "Figure 2: four pieces.", undefined], ["passage", "A slope is the limit of a ratio", undefined],
+    ]);
+  });
+
   it("opens the whole page under a lecture's unanswered exercise, for the student and not a model", async () => {
     const files = ([["Week 5/L05.pdf", "readable"], ["Tutorials/T05.pdf", "problem"], ["Textbooks/Epp.pdf", "readable"]] as const).map(([path, kind], i) =>
       ({ id: `src-${i}`, path, name: path.split("/")[1], fingerprint: sha(path), class: kind, state: "new" as const, modifiedAt: 1 }));
@@ -1588,6 +1710,63 @@ describe("runPipeline", () => {
       expect(html).toContain("Is L05 a relation?");
       expect(html).not.toContain(label);
     }
+  });
+
+  it("shows the page a solution is on when its words can't be used, and not the question's own", async () => {
+    const files = (["Week 5/L05.pdf", "Tutorials/T05.pdf"] as const).map((path, i) =>
+      ({ id: `src-${i}`, path, name: path.split("/")[1], fingerprint: sha(path), class: i ? "problem" as const : "readable" as const, state: "new" as const, modifiedAt: 1 }));
+    for (const { path } of files) {
+      await mkdir(join(root, "CS1231S", path, ".."), { recursive: true });
+      await writeFile(join(root, "CS1231S", path), path);
+    }
+    const from = (s: unknown) => /L05|T05/.exec(String(s))![0];
+    const idea = (name: string) => `${name} says what it means to cover a shape.`;
+    const pages = (name: string) => [
+      `${idea(name)}\n${"A shape is covered when no part of it is left out. ".repeat(32)}\nQ1. What area does ${name} cover?`, `Solution. The area for ${name} is ∫ x dx = 8.`,
+      `Q2. What length does ${name} cover?`, `Solution. The length for ${name} is 5.`,
+      `Q3. What volume does ${name} cover?`, `Solution. The volume for ${name} is 7.`,
+    ];
+    let reads = 0;
+    const reader: AgentTask = async (task) => {
+      // The maths on page 2 never reads the same way twice, so its words aren't used.
+      if (task.phase === "maths") return { "page-2.jpg": pages(from(task.label))[1].replace("8", String(++reads)) };
+      const text = String(task.files["source.txt"]), name = from(text);
+      const problem = (concept: string, what: string, solution: unknown) =>
+        ({ kind: "problem", concepts: [concept], title: `${name} ${what}`, quote: /Q\d\. What /.exec(text.slice(0, text.indexOf(`What ${what} does`) + 5).slice(-9))![0] + `${what} does ${name} cover?`, solution });
+      // The words the reader gave for the length's solution aren't there, only its place is.
+      const [, block] = new RegExp(`\\[(\\d+)\\] Solution\\. The length for ${name}`).exec(text)!;
+      return { units: [
+        { kind: "passage", concepts: ["C5.1"], quote: idea(name) },
+        problem("C5.1", "area", `Solution. The area for ${name} is`),
+        problem("C5.1", "length", [Number(block), Number(block), "Answer. A length", "is six."]),
+        problem("C5.2", "volume", `Solution. The volume for ${name} is`),
+      ] };
+    };
+    const slides = vi.fn(async (_file: string, numbers: number[]) => Object.fromEntries(numbers.map((n) => [`page-${n}.jpg`, Buffer.from(`page ${n}`)])));
+    const run = (over: Partial<PipelineRequest> = {}) => runPipeline(request({ sources: files, commentary: false, ...over }), { root, agent: reader, extract: async (file) => pages(from(file)), slides,
+      pdfPages: async (_file, numbers) => Object.fromEntries(numbers.map((n) => [`page-${n}.jpg`, Buffer.from(`page ${n}`)])), progress: () => {} });
+
+    const first = await run();
+    expect(first.failed).toEqual([]);
+    // Page 2's picture is there from reading it.
+    expect(slides.mock.calls.map(([file, numbers]) => [from(file), numbers]).sort()).toEqual([["L05", [4]], ["T05", [4]]]);
+    const lesson = first.pages.find((p) => p.kind === "reference")!.html;
+    const section = (id: string) => lesson.slice(lesson.indexOf(`data-concept="${id}"`)).split("</section>")[0];
+    for (const [i, name] of ["L05", "T05"].entries()) {
+      // Where its words would be, and cited by its own page.
+      const solution = (page: number, shown: string) => `<details class="solution" data-source="src-${i}" data-source-page="${page}"><summary>Solution</summary>${shown}<p class="cite">${name}.pdf, p. ${page}</p></details>`;
+      for (const page of [2, 4])
+        expect(section("C5.1")).toContain(solution(page, `<img src="data:image/jpeg;base64,${Buffer.from(`page ${page}`).toString("base64")}" alt="The whole of ${name}.pdf, p. ${page}">`));
+      expect(section("C5.2")).toContain(solution(6, `<blockquote><p>Solution. The volume for ${name} is 7.</p></blockquote>`));
+    }
+    expect(lesson).not.toContain("∫");
+    expect(lesson).not.toContain("with any handwritten answer");
+    // The files do have a worked example for it.
+    expect(section("C5.1")).not.toMatch(/have no [^.]*worked example/);
+    // Shown again from what this Mac kept.
+    const again = await run({ step: "pages", weeksToRender: [5], sources: files.map((s) => ({ ...s, state: "processed", processed: s.fingerprint })) });
+    expect(again.pages.map((p) => p.html)).toEqual(first.pages.map((p) => p.html));
+    expect(slides).toHaveBeenCalledTimes(2);
   });
 
   it("won't process a file that changed since the scan, and reports it", async () => {

@@ -4,7 +4,7 @@
 // gets result.json back. Four steps:
 //
 //   concepts  the syllabus and schedule → a proposed concept tree (you approve it in padSync)
-//   assign    short text samples → approved syllabus weeks, without processing the files
+//   assign    schedule, filenames and ambiguous files' samples → teaching weeks
 //   process   each new or changed source → its text → {concept: passage | problem | exercise} units,
 //             every quote checked word for word against the file; then the weeks those units
 //             touch are rendered again (bridge/pages.ts) and course events go to the calendar
@@ -17,7 +17,7 @@
 // read twice, and a moved one keeps its units. Erasable TypeScript only (see lib.ts).
 
 import { callPool, readSources } from "./source-queue.ts";
-import { addressedParts, resolveSpan, spanPrompt, type Span } from "./source-spans.ts";
+import { addressedParts, resolveSpan, spanPrompt, spanStart, type Span } from "./source-spans.ts";
 import { codeFencer, flatLength } from "./code-fences.ts";
 import { changedPassages, type ChangedPassage } from "./evidence.ts";
 import { slideResults, slideTitle } from "./parts.ts";
@@ -32,9 +32,10 @@ import { pageNumbers, pageRanges } from "./page-ranges.ts";
 import { checkProposal, evidenceSummary, fillGaps, proposeSources } from "./source-orchestrator.ts";
 import type { Planning, RoleSettings, Coverage, SourceProposal } from "./course-workflow.ts";
 import { assignWeeks, type WeekAssignment } from "./week-assignment.ts";
+import { matchNames } from "./week-schedule.ts";
 import { selectBookPages } from "./book-outline.ts";
 import { applyWeekTopics, topicProblems, topicsAgain, topicsPrompt, weekScope, type Reorganised, type WeekDeck } from "./topics.ts";
-import { needsPageImage, transcribeBatch } from "./math-pages.ts";
+import { figureNotes, needsPageImage, readAsPicture, transcribeBatch } from "./math-pages.ts";
 import { readableClips } from "./clips.ts";
 import { tmpdir } from "node:os";
 import { createHash } from "node:crypto";
@@ -298,6 +299,8 @@ export interface Unit {
   marks?: number;
   /** A problem's solution, when the source has one: checked word for word too. */
   solution?: string;
+  /** 1-based page its solution starts on, when that isn't the problem's own or its words can't be used: the page is shown then. */
+  solutionPage?: number;
   pastYear?: boolean;
   /** A recording's clip: where the quote starts and ends, in seconds. */
   t?: number;
@@ -308,6 +311,8 @@ export interface Unit {
   visual?: "question" | "answer" | "page";
   /** Its page's maths couldn't be read reliably: the page's picture is shown instead of the quote. */
   originalPage?: boolean;
+  /** What a figure without a caption shows, in the words of the model that read its page: for the writer, never quoted as the source's. */
+  shows?: string;
   /** What the passage does (definition, intuition, theorem, proof, example, …), the breakdown's call. */
   role?: UnitRole;
   /** first-look, core or deeper. */
@@ -444,29 +449,51 @@ export function checkUnits(raw: unknown, pages: string[], conceptIds: Set<string
     const clip = times?.length ? { t: times[page - 1]?.[0] ?? 0, tEnd: times[pageAt(starts, at + normalizeText(quote).length - 1) - 1]?.[1] ?? 0 } : {};
     seen.add(id);
     const kind: UnitKind = r.kind === "problem" || r.kind === "exercise" ? r.kind : "passage";
-    const answer = kind !== "passage" ? resolveSpan(r.solution, spans, MAX_QUOTE) : undefined;
-    const solution = kind !== "passage" ? answer?.quote ?? str(r.solution, MAX_QUOTE) : undefined;
-    if (kind !== "passage" && Array.isArray(r.solution) && !solution) dropped.push(`${label}: invalid solution range (problem kept without it)`);
-    // A solution is looked for from its problem on: an answer printed before the question isn't its answer.
-    const found = solution ? text.indexOf(normalizeText(solution), answer ? starts[answer.page] : at) : -1;
-    const solAt = found < at || (answer && pageAt(starts, found) !== answer.page + 1) ? -1 : found;
-    if (solution && solAt < 0) dropped.push(`${label}: solution not found ${text.includes(normalizeText(solution)) ? "after the problem" : "in the file"} (problem kept without it)`);
+    const solved = kind !== "passage" ? findSolution(r.solution, spans, text, starts, at, !times?.length) : undefined;
+    if (solved?.fault) dropped.push(`${label}: ${solved.fault}`);
     const marks = typeof r.marks === "number" && r.marks > 0 && r.marks <= 1000 ? r.marks : undefined;
     const unit: Unit = {
       id, kind, concepts: [...new Set(concepts)], ...(times?.length ? clip : { page }), quote,
       ...(str(r.title, 120) ? { title: str(r.title, 120) } : {}),
       ...(marks ? { marks } : {}),
-      ...(solAt >= 0 ? { solution } : {}),
+      ...(solved?.solution ? { solution: solved.solution } : {}),
+      ...(solved?.page && (solved.page !== page || solved.words || !solved.solution) ? { solutionPage: solved.page } : {}),
       ...(r.pastYear === true ? { pastYear: true } : {}),
       ...(kind === "passage" && UNIT_ROLES.includes(r.role as UnitRole) ? { role: r.role as UnitRole } : {}),
       ...(kind === "passage" && UNIT_LEVELS.includes(r.level as UnitLevel) ? { level: r.level as UnitLevel } : {}),
     };
     units.push(unit);
-    if (kind !== "passage") problems.push({ unit, label, at, solAt });
+    if (kind !== "passage") problems.push({ unit, label, at, solAt: solved?.at ?? -1, words: solved?.words });
   }
   pairSolutions(problems, dropped);
   extendSolutions(problems, pages);
   return { units, dropped };
+}
+
+/**
+ * A problem's solution as the AI pointed at it, looked for from the problem on (`after`): an answer printed
+ * before the question isn't its answer. An end the AI got wrong costs nothing, since a solution runs on to the
+ * next question anyway (extendSolutions): the words it opens with are enough, if they are there just once
+ * (`words`, to find the place again). When those can't be used either, what is left is the page it is on.
+ */
+function findSolution(ref: unknown, spans: Span[], text: string, starts: number[], after: number, paged: boolean): { at?: number; page?: number; solution?: string; words?: string; fault?: string } | undefined {
+  const whole = resolveSpan(ref, spans, MAX_QUOTE);
+  const given = whole?.quote ?? str(ref, MAX_QUOTE);
+  if (given) {
+    const at = text.indexOf(normalizeText(given), whole ? starts[whole.page] : after);
+    if (at >= after && (!whole || pageAt(starts, at) === whole.page + 1)) return { at, solution: given, ...(paged ? { page: pageAt(starts, at) } : {}) };
+    return { fault: `solution not found ${text.includes(normalizeText(given)) ? "after the problem" : "in the file"} (problem kept without it)` };
+  }
+  if (!Array.isArray(ref)) return undefined;
+  const start = paged ? spanStart(ref, spans) : undefined;
+  const block = normalizeText(start?.block ?? "");
+  const from = start ? text.indexOf(block, starts[start.page]) : -1;
+  if (!start || from < 0 || from + block.length <= after) return { fault: "invalid solution range (problem kept without it)" };
+  const page = start.page + 1;
+  const words = normalizeText(start.words ?? "");
+  const at = words ? text.indexOf(words, after) : -1;
+  if (at >= 0 && pageAt(starts, at) === page && text.indexOf(words, at + 1) < 0) return { at, page, solution: str(start.sure, MAX_QUOTE), words };
+  return { at: Math.max(from, after), page, fault: `solution's words not matched (kept as page ${page})` };
 }
 
 /** The longest a solution grows to (a worked solution can run over pages). */
@@ -474,9 +501,10 @@ const MAX_SOLUTION = 8000;
 /**
  * Where the next question starts: its label at the start of a line ("Q10.2", "Question 3", "Problem 4",
  * or an answer key's "A2", "Answer 3"),
- * or the next "Solution:". Not "(a)" or "1.": a worked solution is full of numbered steps and parts.
+ * or the next "Solution:", with the heading or bold mark that opens it (not one that ends the words before it).
+ * Not "(a)" or "1.": a worked solution is full of numbered steps and parts.
  */
-const NEXT_QUESTION = /(?:^|\n)[ \t#*]*(?:(?:Q(?:uestion)?|A(?:ns(?:wer)?)?)\s?\d+(?:\.\d+)*[a-z]?\b|Problem\s+\d+|Exercise\s+\d+)|\bSolutions?\s*[:.]/g;
+const NEXT_QUESTION = /(?:^|\n)[ \t#*]*(?:(?:Q(?:uestion)?|A(?:ns(?:wer)?)?)\s?\d+(?:\.\d+)*[a-z]?\b|Problem\s+\d+|Exercise\s+\d+)|(?:(?:^|\n)[ \t#*]*|\*\*)?\bSolutions?\s*[:.]/g;
 
 /** `raw`'s normalized text (as normalizeText makes it), with each of its characters' position in `raw`. */
 export function normalizeWithMap(raw: string): { text: string; at: number[] } {
@@ -521,8 +549,12 @@ function extendSolutions(problems: PlacedProblem[], pages: string[]) {
   for (const p of kept) {
     const sol = normalizeText(p.unit.solution!);
     const q = full.text.indexOf(normalizeText(p.unit.quote));
-    const from = full.text.indexOf(sol, Math.max(0, q));
-    if (from < 0) continue;
+    const from = full.text.indexOf(p.words ?? sol, Math.max(0, q));
+    if (from < 0) {
+      // Opening words alone aren't a solution: its page is shown (solutionPage).
+      if (p.words) delete p.unit.solution;
+      continue;
+    }
     const after = from + sol.length;
     let end = Math.min(full.text.length, from + MAX_SOLUTION);
     for (const s of starts) if (s >= after && s < end) end = s;
@@ -533,7 +565,7 @@ function extendSolutions(problems: PlacedProblem[], pages: string[]) {
     const m = NEXT_QUESTION.exec(raw);
     const stop = m && m.index < rawEnd ? m.index : rawEnd;
     const text = raw.slice(full.at[from], stop).trim();
-    if (text.length > p.unit.solution!.length) p.unit.solution = text;
+    if (p.words || text.length > p.unit.solution!.length) p.unit.solution = text;
   }
 }
 
@@ -572,7 +604,8 @@ export function layOutCode(units: Unit[], pages: string[], code: [number, number
   }
 }
 
-interface PlacedProblem { unit: Unit; label: string; at: number; solAt: number }
+/** `words`: only where its solution starts was usable (findSolution). */
+interface PlacedProblem { unit: Unit; label: string; at: number; solAt: number; words?: string }
 
 /**
  * Checks each solution belongs to its own problem, not just that it's somewhere in the file (a swapped
@@ -593,12 +626,15 @@ function pairSolutions(problems: PlacedProblem[], dropped: string[]) {
     const own = order.indexOf(p);
     if (k > own && k < order.length - 1) bad.set(p, `solution is printed under ${order[k].label}`);
   }
+  const pageOf = ({ unit }: PlacedProblem) => unit.solutionPage ?? unit.page ?? 0;
   for (const [i, p] of solved.entries()) {
     for (const q of solved.slice(i + 1)) {
-      if (p.solAt === q.solAt) {
+      // Two solutions kept as a page can share it, and where each is on it isn't known.
+      const words = !!p.unit.solution && !!q.unit.solution;
+      if (words && p.solAt === q.solAt) {
         bad.set(p, `same solution as ${q.label}`);
         bad.set(q, `same solution as ${p.label}`);
-      } else if (q.solAt < p.solAt && q.at > p.at) {
+      } else if ((words ? q.solAt < p.solAt : pageOf(q) < pageOf(p)) && q.at > p.at) {
         bad.set(p, `solutions of ${p.label} and ${q.label} are in the wrong order`);
         bad.set(q, `solutions of ${p.label} and ${q.label} are in the wrong order`);
       }
@@ -606,6 +642,7 @@ function pairSolutions(problems: PlacedProblem[], dropped: string[]) {
   }
   for (const [p, why] of bad) {
     delete p.unit.solution;
+    delete p.unit.solutionPage;
     dropped.push(`${p.label}: ${why} (problem kept without it)`);
   }
 }
@@ -1526,17 +1563,25 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
   if (req.step === "assign") {
     if (scope) throw new Error("Assign weeks separately from a limited page update.");
     const picked = req.only && new Set(req.only);
-    const sources = req.sources.filter(s => (!picked || picked.has(s.id)) && !books?.has(s.id) &&
-      s.class !== "admin" && s.state !== "processed" && s.state !== "deleted");
+    const sources = req.sources.filter(s => (picked ? picked.has(s.id) : s.state !== "processed") &&
+      !books?.has(s.id) && s.class !== "admin" && s.state !== "deleted");
     const topics = req.concepts.map(({id, label}) => ({id, label, week: conceptWeek(id, byId)}))
       .filter(t => Number.isSafeInteger(t.week) && t.week > 0);
-    deps.progress(`Sampling text from ${sources.length} files`);
-    await prefetchOffice(sources);
-    result.assignments = await assignWeeks(sources, topics, req.weeks, req.pageRanges ?? {}, !!req.holdScans, async s => {
+    const admin = req.sources.filter(s => s.class === "admin" && s.state !== "deleted");
+    // A filename describes the whole document. For a selected chapter always
+    // check the pages themselves. Batch Office extraction only for unresolved files.
+    const { matches: named, rows } = await matchNames(sources.filter(s => !req.pageRanges?.[s.id]), admin, req.weeks, topics,
+      async s => pagesOf(s, await fileOf(s)), deps, result.warnings);
+    const remaining = sources.filter(s => !named.has(s.id));
+    if (remaining.length) deps.progress(`Sampling text from ${remaining.length} files`);
+    await prefetchOffice(remaining);
+    const sampled = await assignWeeks(remaining, topics, req.weeks, req.pageRanges ?? {}, !!req.holdScans, async s => {
       // Never start speech, maths transcription or page generation just to decide a week.
       if (s.class === "video") return cachedText(s);
       return textOf(s, await fileOf(s));
-    }, deps, req.segment, req.teaching==="balanced" || req.teaching==="learning");
+    }, deps, req.segment, req.teaching==="balanced" || req.teaching==="learning", rows);
+    for (const match of sampled) named.set(match.id, match);
+    result.assignments = sources.map(s => named.get(s.id)!);
     return result;
   }
   const topics = req.concepts.filter(c=>inScope(conceptWeek(c.id, byId)));
@@ -1895,8 +1940,8 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
           if (teaching && (pdf || still) && s.class !== "admin") {
             const pair = pairKey(s.path);
             const matches = bookMap ?? mapPassages(pages, topics)!;
-            const visual = eligible.filter(n => still || pair || !pages[n-1].trim() || scanned.has(n) || figures?.[n-1] ||
-              needsPageImage(pages[n-1]) || s.class==="problem" || protectedSource(s.path));
+            const visual = eligible.filter(n => still || pair || readAsPicture(pages[n-1], scanned.has(n), !!figures?.[n-1]) ||
+              s.class==="problem" || protectedSource(s.path));
             if (visual.length && !pdfPages) return hold("Choose an image-capable writer to read the original pages.");
             const routed = await visualTopics(topics.map(c=>({...c,week:c.week ?? conceptWeek(c.id,byId)})),
               pages,visual,matches,s.name,read,{
@@ -2138,13 +2183,18 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
           for (const unit of units) {
             const week = req.sourceWeeks?.[s.id];
             if (week && Number.isSafeInteger(week) && week>0 && unit.concepts.some(id=>undatedIds.has(id))) unit.sourceWeek=week;
-            if (unit.page && transcribed.has(unit.page)) unit.md = true;
+            if (unit.page && transcribed.has(unit.page)) {
+              unit.md = true;
+              const shows = unit.kind === "figure" && !unit.visual && !unit.quote ? str(figureNotes(pages[unit.page - 1]).join("; "), 400) : undefined;
+              if (shows) unit.shows = shows;
+            }
             const original = originals.get(unit.page ?? 0);
             if (original && unit.kind !== "figure") {
               unit.originalPage = true;
               unit.image = original;
+              if (unit.solution) unit.solutionPage ??= unit.page;
               delete unit.solution;
-            }
+            } else if (unit.solution && originals.has(unit.solutionPage ?? 0)) delete unit.solution;
           }
           layOutCode(units, pages, pages.map((page, i) => (page === text.pages[i] && text.code?.[i]) || []));
           if (questions) {
@@ -2546,7 +2596,8 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     return out;
   };
   /**
-   * The whole slide behind each of a lecture's unanswered exercises. Lecturers work them out by hand on the
+   * The whole page behind an exercise whose solution isn't in words: the page it starts on, when that is
+   * known, and for the rest of a lecture's exercises their own. Lecturers work them out by hand on the
    * slide, and a quote has only its printed words. It's a picture for the student: no model reads it.
    */
   const slideless = new Set<string>();
@@ -2554,20 +2605,22 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     const wanted = new Map<PipelineSource, PageUnit[]>();
     for (const u of exercises) {
       const s = sourcesById.get(u.sourceId);
-      if (!s || !u.page || u.slide || u.image || u.solution || slideless.has(s.id) || !fromLecture(u) || !/\.pdf$/i.test(s.path)) continue;
+      if (!s || !u.page || u.slide || u.solution || slideless.has(s.id) || !(u.solutionPage || fromLecture(u)) || !/\.pdf$/i.test(s.path)) continue;
+      // Its own page is in sight already.
+      if (u.image && (u.solutionPage ?? u.page) === u.page) continue;
       wanted.set(s, [...(wanted.get(s) ?? []), u]);
     }
     for (const [s, units] of deps.slides ? wanted : []) {
       const saved = (page: number) => join(work, "figures", `${s.fingerprint.slice(0, 16)}-m${page}.jpg`);
       try {
         const missing: number[] = [];
-        for (const page of new Set(units.map((u) => u.page!))) if (!(await stat(saved(page)).catch(() => null))) missing.push(page);
+        for (const page of new Set(units.map((u) => u.solutionPage ?? u.page!))) if (!(await stat(saved(page)).catch(() => null))) missing.push(page);
         if (missing.length) {
           const images = await deps.slides!(await fileOf(s), missing);
           await mkdir(join(work, "figures"), { recursive: true });
           for (const page of missing) await writeFile(saved(page), images[`page-${page}.jpg`]);
         }
-        for (const u of units) u.slide = `data:image/jpeg;base64,${(await readFile(saved(u.page!))).toString("base64")}`;
+        for (const u of units) u.slide = `data:image/jpeg;base64,${(await readFile(saved(u.solutionPage ?? u.page!))).toString("base64")}`;
       } catch (e) {
         aborted();
         slideless.add(s.id);

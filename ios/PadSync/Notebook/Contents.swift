@@ -172,10 +172,10 @@ enum NotebookContents {
         return entries.last { (index[$0.sectionId] ?? .max) <= at }?.id
     }
 
-    /// A section's title, or "Page N" (an imported PDF page's title is only its file and page).
+    /// A section's title, or "Page N" (an imported PDF page's title is only its number, or its file and page).
     static func title(_ s: Entity, index: Int) -> String {
         let t = s.data["title"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        if t.isEmpty || (s.data["pdf"]?["name"]?.string).map({ t.hasPrefix($0) }) == true { return "Page \(index + 1)" }
+        if t.isEmpty || pdfPage(s) != nil && t.allSatisfy(\.isNumber) || (s.data["pdf"]?["name"]?.string).map({ t.hasPrefix($0) }) == true { return "Page \(index + 1)" }
         return t
     }
 

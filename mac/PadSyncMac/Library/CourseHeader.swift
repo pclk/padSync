@@ -53,24 +53,28 @@ struct CourseHeader<Actions: View>: View {
     let app: MacAppModel
     let course: LibraryFolder
     var selection = "Overview"
+    /// Off where there's no height to spare: the breadcrumb above names the course too.
+    var titled = true
     var onSelect: ((String) -> Void)?
     @ViewBuilder let actions: Actions
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             CourseNavigation(app: app, course: course.id, selection: selection, onSelect: onSelect)
-            HStack(spacing: 12) {
-                Text(course.name).font(.system(size: 26, weight: .semibold)).tracking(-0.65)
-                    .foregroundStyle(Pad.text).layoutPriority(1)
-                if let code = course.courseCode, code != course.name {
-                    Label(code, systemImage: "graduationcap").font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(LibraryStyle.tint(code)).padding(.horizontal, 9).padding(.vertical, 4)
-                        .background(Pad.slate100, in: Capsule()).fixedSize()
+            if titled {
+                HStack(spacing: 12) {
+                    Text(course.name).font(.system(size: 26, weight: .semibold)).tracking(-0.65)
+                        .foregroundStyle(Pad.text).layoutPriority(1)
+                    if let code = course.courseCode, code != course.name {
+                        Label(code, systemImage: "graduationcap").font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(LibraryStyle.tint(code)).padding(.horizontal, 9).padding(.vertical, 4)
+                            .background(Pad.slate100, in: Capsule()).fixedSize()
+                    }
+                    Spacer(minLength: 0)
+                    actions
                 }
-                Spacer(minLength: 0)
-                actions
+                .lineLimit(1).frame(height: 32)
             }
-            .lineLimit(1).frame(height: 32)
         }
         .frame(maxWidth: LibraryGridMetrics.maxWidth, alignment: .leading)
         .frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, 14)

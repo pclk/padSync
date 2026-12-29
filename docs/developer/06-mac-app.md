@@ -243,8 +243,10 @@ device's work. See `mac/PadSyncMacTests/NotebookEditingTests.swift`.
   overview lists them by week. Checked Lesson previews also open the player.
   **Sources** lists every file under its teaching week, the latest first, in the rows of the Overview's list
   (`MacSourceList.swift`). There is no week to choose first. Each week's heading opens its **Overview** and
-  **Lesson**, and its tick takes all its files. Files without a week come next, then textbooks and the
-  syllabus under **Whole course**. A course with more than four weeks has a row of week numbers to jump by.
+  **Lesson**, and its tick takes all its files. Under **No week yet**, **Sort with AI** checks the
+  visible files against the course schedule. Use search to narrow the list. Open a file’s **⋯ → Set week**
+  to see the match or change it. Textbooks and the syllabus follow under **Whole course**.
+  A course with more than four weeks has a row of week numbers to jump by.
   The list opens at the latest week the next run would read. Only files that are new, revised, failed or
   missing carry a label, and filters for those appear above the list. Drop files on the list to import them.
   **Scan folder** and **Select all files** are beside the course title.

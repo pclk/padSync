@@ -3,7 +3,7 @@ import { nanoid } from "nanoid";
 import { useLiveQuery } from "dexie-react-hooks";
 import { courseWarnings } from "./course-warnings";
 import { useEffect, useMemo, useSyncExternalStore } from "react";
-import { defaultPlan, handwritingSettings, isTextbook, learningSettings, inLectureGroup, selectedTopics, skippedBooks, sourceSelection, syllabusKey } from "./source-plan";
+import { assignmentAdmin, defaultPlan, handwritingSettings, isTextbook, learningSettings, inLectureGroup, selectedTopics, skippedBooks, sourceSelection, syllabusKey } from "./source-plan";
 import { activitiesOnly, runOutputs, type RunOutputs } from "../../bridge/course-workflow";
 import { DEFAULT_PROCESSING, processingFor, type Processing } from "./course-processing";
 import { describeEstimate, estimateRun, lessonUsage, topicInputs, type LessonUsage } from "./pipeline-estimate";
@@ -80,6 +80,8 @@ export interface CourseJob {
   automated?: boolean;
   parentJobId?: string;
   syllabus?: string;
+  /** A name, move or timetable change can invalidate a match even with identical file contents. */
+  assignment?: { paths: Record<string, string>; admin: string };
   newTopicWeeks?: number[];
   workflow?: Workflow;
   review?: Omit<ReadingPlan, "jobId" | "proposal">;
@@ -418,15 +420,17 @@ async function queueAssignments(folder: FolderEntity, picked?: string[], afterSc
   const pending = candidates.filter(row => !afterScan || !row.attempted);
   if (!pending.length) return;
   const ids = new Set(pending.map(row => row.id));
+  const admin = assignmentAdmin(sources, plan);
   const pageRanges = Object.fromEntries(pending.flatMap(row => row.pages ? [[row.id, row.pages]] : []));
   const { maxCalls, maxTokens, mechanicalModel } = read(keys.policy, defaultPolicy);
   const workflow = read(keys.workflow, defaultWorkflow);
   const id = await requestPipeline(folder, "assign", {
     ...learningSettings(plan), ...roleOptions(workflow, processing), segment: workflow.mode !== "manual" || undefined,
-    pageRanges, holdScans: processing.holdScans, fallbacks: processing.fallbacks,
+    only: [...ids], pageRanges, holdScans: processing.holdScans, fallbacks: processing.fallbacks,
     policy: { ...defaultPolicy, maxCalls, maxTokens, mechanicalModel },
-  }, {}, processing.model, sources.filter(s => ids.has(s.id)));
+  }, {}, processing.model, [...sources.filter(s => ids.has(s.id)), ...admin.files]);
   add({ id, courseId: folder.id, code: course.code, kind: "assign", at: Date.now(), count: pending.length,
+    assignment: { paths: Object.fromEntries(pending.map(row => [row.id, row.path])), admin: admin.key },
     processing, syllabus: syllabusKey(course), scheduled: afterScan?.scheduled, automated: afterScan?.automated, parentJobId: afterScan?.id, fromPhone: afterScan?.fromPhone });
   return id;
 }
@@ -816,7 +820,7 @@ async function finish(job: CourseJob, done: ServerJob) {
       return { ...data, concepts: sortConcepts([...existing.values()]) };
     });
   } else if (job.newTopicWeeks?.length && result.skipped.some(s => s.reason.includes("No approved topics"))) {
-    throw new Error("Update the Mac bridge to create new week topics during processing, then try again.");
+    throw new Error("Update AI on your Mac to create new week topics during processing, then try again.");
   }
   // A plan waiting for approval keeps the file list it was made for; the run after it says the same.
   // Source-faithful reads a book like any other file, so there it still has to be processed.
@@ -855,18 +859,23 @@ async function finish(job: CourseJob, done: ServerJob) {
     if (!job.syllabus || job.syllabus !== syllabusKey(data)) throw new Error("The syllabus changed. Assign weeks again.");
     const sources = await courseSources(job.courseId);
     const plan = read(keys.sourcePlan, defaultPlan);
-    const { candidates } = sourceSelection(sources, plan, data, undefined, courseProcessing(job.courseId).excludeBookPdfs);
+    const admin = assignmentAdmin(sources, plan).key;
+    if (job.assignment && job.assignment.admin !== admin) throw new Error("The course instructions changed. Assign weeks again.");
+    const picked = job.assignment && Object.keys(job.assignment.paths);
+    const { candidates } = sourceSelection(sources, plan, data, picked, courseProcessing(job.courseId).excludeBookPdfs);
     const eligible = new Map(candidates.map(row => [row.id, row]));
-    const files = plan.matches?.syllabus === job.syllabus ? { ...plan.matches.files } : {};
+    const files = plan.matches?.syllabus === job.syllabus && (plan.matches.admin === undefined || plan.matches.admin === admin)
+      ? { ...plan.matches.files } : {};
     let assigned = 0, uncertain = 0;
     for (const match of result.assignments) {
       const row = eligible.get(match.id);
       if (!row || row.fingerprint !== match.fingerprint || row.pages !== match.pages) continue;
-      files[row.id] = match;
+      if (job.assignment && job.assignment.paths[row.id] !== row.path) continue;
+      files[row.id] = { ...match, path: row.path };
       if (match.week) assigned++;
       else uncertain++;
     }
-    writeValue(keys.sourcePlan, { ...plan, matches: { syllabus: job.syllabus, files } });
+    writeValue(keys.sourcePlan, { ...plan, matches: { syllabus: job.syllabus, admin, files } });
     const line = `Assigned weeks to ${assigned} files · ${uncertain} need review`;
     writeValue(keys.pipelineLast, line);
     showNotice({ tone: "done", message: `${job.code}: ${line}`, href: sourcesHref(job.courseId, "pages"), action: "Open" });

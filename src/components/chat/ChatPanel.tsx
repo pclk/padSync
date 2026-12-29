@@ -262,7 +262,7 @@ export function ChatPanel(
         </div>}
         {bridgeAway && (
           <p className="mx-auto mb-1 flex max-w-[48rem] items-center gap-2 rounded-full bg-amber-50 px-3 py-1 text-xs text-amber-800">
-            <Icon name="clock" /> Waiting for the bridge on your Mac
+            <Icon name="clock" /> Waiting for your Mac…
           </p>
         )}
         {c.pending && (

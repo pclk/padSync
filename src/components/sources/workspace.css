@@ -26,8 +26,8 @@
   .pw-detail > label:has(> input[type=checkbox]) { display: flex; align-items: center; gap: 6px; }
 }
 .pipeline-workspace button:disabled { opacity: .5; }
-.pipeline-workspace button:not(:disabled):hover { border-color: #619b97; }
-.pipeline-workspace button[aria-pressed=true] { background: #def3ed; color: #095750; border-color: #aed7cf; }
+.pipeline-workspace button:not(:disabled, [aria-pressed=true]):hover { border-color: #619b97; }
+.pipeline-workspace button[aria-pressed=true] { background: #edf0ff; color: #2b367e; border-color: #bccfff; }
 .pipeline-workspace :is(nav,.pw-detail,.pw-stream) > h3, .pipeline-workspace nav h3 {
   font-size: 11px; text-transform: uppercase; letter-spacing: .08em; font-weight: 650; color: #586b80; margin: 12px 0 5px;
 }
@@ -41,6 +41,8 @@
 .pw-center, .pw-body > aside, .pw-source, .pw-stream { display: flex; flex-direction: column; background: white; }
 .pw-stream { resize: vertical; height: 28%; min-height: 70px; max-height: 75%; background: #192e3d; color: #e2f2f5; padding: 0 16px 12px; }
 .pipeline-workspace .pw-stream > h3 { color: #96dacf; }
+/* Nothing running and nothing to read: one line until a run starts. */
+.pw-stream.pw-idle { flex-direction: row; align-items: baseline; gap: 12px; height: auto !important; min-height: 0; resize: none; padding-bottom: 5px; }
 .pw-stream pre,.pw-detail > pre { font: 12px/1.6 ui-monospace,monospace; white-space: pre-wrap; overflow-wrap: anywhere; overflow: auto; }
 .pw-source { width: 44%; max-width: 80%; min-width: 125px; border-right: 1px solid var(--edge); }
 .pw-preview,.pw-detail { overflow: auto; padding: 12px; }

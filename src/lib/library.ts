@@ -45,6 +45,17 @@ export function folderPath(id: string, folders: Map<string, FolderEntity>) {
   return path;
 }
 
+/** The course, or else the folder, of each notebook in `shown` that shares its title with another there. */
+export function twinPlaces(shown: NotebookEntity[], folders: Map<string, FolderEntity>) {
+  const places = new Map<string, string>();
+  for (const nb of shown) {
+    if (!shown.some((other) => other.id !== nb.id && other.data.title === nb.data.title)) continue;
+    const path = folderPath(folderOf(nb, folders), folders);
+    places.set(nb.id, path.findLast((f) => f.data.course?.code)?.data.course?.code ?? path.at(-1)?.data.name ?? "Library");
+  }
+  return places;
+}
+
 /** Whether `id` is `ancestor` or sits somewhere inside it; a folder can't move into these. */
 export function isWithin(id: string, ancestor: string, folders: Map<string, FolderEntity>) {
   return id === ancestor || folderPath(id, folders).some((f) => f.id === ancestor);

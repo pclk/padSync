@@ -222,7 +222,7 @@ export default function PencilLab() {
 
   return (
     <main className="px-4 pb-16 pt-4 text-sm">
-      <div className="mb-3 flex flex-wrap items-center gap-2">
+      <div className="touch-tools mb-3 flex flex-wrap items-center gap-2">
         <Link to="/settings" className="btn btn-ghost -ml-2 px-2"><Icon name="back" className="text-lg" />Settings</Link>
         <h1 className="mr-auto text-xl font-semibold text-slate-900">Pencil lab</h1>
         <div className="segmented" role="group" aria-label="Tool">
@@ -248,17 +248,17 @@ export default function PencilLab() {
         <button type="button" className="btn btn-ghost" onClick={() => { stopReplay(); setStrokes([]); }} disabled={recordingNow}>Clear</button>
       </div>
 
-      <div className="mb-3 flex flex-wrap gap-2">
-        <input className="input min-w-48 flex-1 rounded border border-slate-300 px-2 py-1" placeholder="Label (what you wrote, e.g. “alphabet, light pressure”)" value={label} onChange={(e) => setLabel(e.target.value)} disabled={recordingNow} />
-        <input className="input min-w-48 flex-[2] rounded border border-slate-300 px-2 py-1" placeholder="Notes (device, Pencil model, what looked wrong)" value={notes} onChange={(e) => setNotes(e.target.value)} disabled={recordingNow} />
+      <div className="touch-tools mb-3 flex flex-wrap gap-2">
+        <input className="field w-auto min-w-48 flex-1 px-2 py-1 placeholder:text-slate-500" placeholder="Label (what you wrote, e.g. “alphabet, light pressure”)" value={label} onChange={(e) => setLabel(e.target.value)} disabled={recordingNow} />
+        <input className="field w-auto min-w-48 flex-[2] px-2 py-1 placeholder:text-slate-500" placeholder="Notes (device, Pencil model, what looked wrong)" value={notes} onChange={(e) => setNotes(e.target.value)} disabled={recordingNow} />
       </div>
-      <div className="mb-3 flex flex-wrap items-center gap-2" aria-label="Fixture">
+      <div className="touch-tools mb-3 flex flex-wrap items-center gap-2" aria-label="Fixture">
         <select className="btn btn-secondary" value={gesture} onChange={(e) => setGesture(e.target.value as GestureKind | "")} disabled={recordingNow} aria-label="Gesture">
           <option value="">Not a fixture</option>
           {GESTURE_KINDS.filter((k) => k !== "squeeze").map((k) => <option key={k} value={k}>{k}</option>)}
         </select>
-        <input className="input min-w-48 flex-1 rounded border border-slate-300 px-2 py-1" placeholder="Capture device (iPad model + Pencil)" value={device} onChange={(e) => setDevice(e.target.value)} disabled={recordingNow || !gesture} />
-        <input className="input min-w-40 rounded border border-slate-300 px-2 py-1" placeholder="Sign-off: name, date" value={signedOff} onChange={(e) => setSignedOff(e.target.value)} disabled={recordingNow || !gesture} />
+        <input className="field w-auto min-w-48 flex-1 px-2 py-1 placeholder:text-slate-500" placeholder="Capture device (iPad model + Pencil)" value={device} onChange={(e) => setDevice(e.target.value)} disabled={recordingNow || !gesture} />
+        <input className="field w-auto min-w-40 px-2 py-1 placeholder:text-slate-500" placeholder="Sign-off: name, date" value={signedOff} onChange={(e) => setSignedOff(e.target.value)} disabled={recordingNow || !gesture} />
         {seededGesture(gesture) && (
           <div className="segmented" role="group" aria-label="Tool for this gesture">
             {(["pen", "eraser"] as const).map((k) => (

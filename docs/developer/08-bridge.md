@@ -65,7 +65,7 @@ other chat turns and questions stay queued. This preserves the one-chat limit.
 
 ![With Keep Codex ready enabled, plain text without context or extra tools can reuse a per-login server. Attachments and verification use regular jobs.](figures/typed-routing.svg)
 
-**Settings → AI models → Mac bridge** on the web shows the last reported catalog,
+**Settings → AI models → AI on your Mac** on the web shows the last reported catalog,
 integrations, available quotas and average time to first text for models sampled
 since restart. Logins can expire between reports. These options default off,
 sync with **Other models consulted** and apply when the Mac claims the next typed chat,

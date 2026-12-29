@@ -313,6 +313,8 @@ function ToolRail({ tool, colors, color, sizes, size, showColors, showSizes, pen
   }
   const flow = row ? "flex-row" : "flex-col";
   const divider = row ? "border-l border-slate-100 pl-2" : "border-t border-slate-100 pt-2";
+  // On touch, 44 px for each colour and size: on a side dock only where the longer rail still fits.
+  const slot = row ? "pointer-coarse:h-11" : "pointer-coarse:[@media(min-height:960px)]:h-11";
 
   const renderGroup = (group: RailItem[]) => {
     const item = group[0];
@@ -324,9 +326,9 @@ function ToolRail({ tool, colors, color, sizes, size, showColors, showSizes, pen
         <div className={`flex ${flow} items-center ${showColors ? "" : "invisible"}`} aria-hidden={!showColors}>
           {Array.from({ length: COLOR_SLOTS }, (_, i) => {
             const c = colors[i];
-            if (!c) return <span key={`empty${i}`} className="flex h-9 w-11"><span className="h-7 w-7" /></span>;
+            if (!c) return <span key={`empty${i}`} className={`flex h-9 w-11 ${slot}`}><span className="h-7 w-7" /></span>;
             return (
-              <button key={c} onClick={() => setColor(c)} tabIndex={showColors ? 0 : -1} className="flex h-9 w-11 items-center justify-center" aria-label={`Color ${c}`}>
+              <button key={c} onClick={() => setColor(c)} tabIndex={showColors ? 0 : -1} className={`flex h-9 w-11 items-center justify-center ${slot}`} aria-label={`Color ${c}`}>
                 <span className={`h-7 w-7 rounded-full ring-offset-2 transition-shadow ${color === c ? "ring-2 ring-slate-400" : "ring-1 ring-black/10"}`} style={{ background: c }} />
               </button>
             );
@@ -342,7 +344,7 @@ function ToolRail({ tool, colors, color, sizes, size, showColors, showSizes, pen
               key={i}
               onClick={() => setSize(s)}
               tabIndex={showSizes ? 0 : -1}
-              className={`flex h-10 w-11 items-center justify-center rounded-lg ${size === s ? "bg-slate-100 ring-1 ring-slate-300" : "hover:bg-slate-50"}`}
+              className={`flex h-10 w-11 items-center justify-center rounded-lg ${slot} ${size === s ? "bg-slate-100 ring-1 ring-slate-300" : "hover:bg-slate-50"}`}
               aria-pressed={size === s}
               aria-label={`Size ${i + 1}`}
             >

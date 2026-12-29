@@ -22,7 +22,7 @@ import {
 import { applyCourseRefresh, planCourseRefresh, planSignature } from "./course-refresh";
 import { firstCitation, readingPreview } from "./pipeline-preview";
 import { countsInWords, pipelineProgress, progressLines, type PipelineProgress } from "./pipeline-progress";
-import { liveModels, processingCatalog } from "./mac-processing";
+import { liveModels, processingCatalog, runModelName } from "./mac-processing";
 import { fetchRunSteps, mergeSteps, type RunStep } from "./run-steps";
 import {
   changeControls,
@@ -382,7 +382,7 @@ export async function nativeSources(r: NativeRequest) {
       warning,
       output: output && countsInWords(activity ? progressLines(output) : output),
       status,
-      activity,
+      activity: activity && { ...activity, model: runModelName(models, activity.model) },
       early: early && { doc: early.doc, week: early.week },
       reading: !r.book && !r.doc && !draft ? readingPreview(activity, run.steps) : undefined,
       control: run.control,

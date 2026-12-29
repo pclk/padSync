@@ -1,4 +1,4 @@
-import { cpSync, copyFileSync, existsSync, mkdirSync, readdirSync } from "node:fs";
+import { cpSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { randomInt } from "node:crypto";
 import { join } from "node:path";
 import { compareMetrics } from "../../../../bridge/report.ts";
@@ -7,20 +7,43 @@ import { cases, sample, hash } from "./samples.mjs";
 import { command, read } from "../../quality-report/scripts/collect.mjs";
 import { save, home } from "../../quality-report/scripts/history.mjs";
 
-const trials = [
-  [
-    "worked-example",
-    "--writerHint",
-    "Work one short example using actual classes, values or cases from the cited source. Derive the result from the givens, never assume the conclusion. Show a contrasting failing case when supported. Omit the example if unsupported. Retain all source links.",
-  ],
-  [
-    "practice",
-    "--writerHint",
-    "Use a source-grounded retrieval question before revealing each solution. Preserve the required output schema.",
-  ],
-  ["breakdown-effort", "--lightBreakdown"],
-  ["context", "--smallParts"],
+/** The mode the app writes in unless a course says otherwise (learningSettings, src/lib/source-plan.ts). */
+export const teaching = "balanced";
+/**
+ * `writes` marks a trial that changes only the writer's prompt: both versions start from one reading.
+ * `sign` is what its instruction leaves in the Lesson of the version that has it (`has`). When that isn't
+ * there, the pair can't say whether the instruction helps, and `none` says why.
+ */
+export const trials = [
+  {
+    // This rule is the app's own (bridge/compose.ts WORK_EXAMPLES), so the candidate goes without it.
+    // A better candidate is a reason to take the rule out.
+    name: "without-worked-example",
+    flags: ["--without", "worked-example"],
+    writes: true,
+    has: "baseline",
+    sign: /<h4>(?:<\w+>)*worked example\b/i,
+    none: "the version told to work examples has none",
+  },
+  {
+    name: "practice",
+    flags: [
+      "--writerHint",
+      "Use a source-grounded retrieval question before revealing each solution. Preserve the required output schema.",
+    ],
+    writes: true,
+    has: "candidate",
+    sign: /<span class="tag">(?:AI practice|Practice from sources)</,
+    none: "the version told to ask before answering asks nothing",
+  },
+  { name: "breakdown-effort", flags: ["--lightBreakdown"] },
+  { name: "context", flags: ["--smallParts"] },
 ];
+/** Why a finished pair says nothing about its trial, if it doesn't. `lessons` are the HTML, `used` the candidate's calls. */
+export function untested(trial, lessons, used) {
+  if (trial.sign) return trial.sign.test(lessons[trial.has]) ? undefined : trial.none;
+  return used.steps.process?.phases?.breakdown?.calls ? undefined : "no passages were picked for the setting to change";
+}
 /** Per arm. A call may start below both. Cached input counts in full, as in the app's own run limit. */
 export const limits = { calls: 12, tokens: 120000 };
 const weights = { accuracy: 30, coverage: 20, teaching: 20, practice: 10, readability: 10 };
@@ -100,6 +123,10 @@ export function grade(run, grades) {
     result.verdict = "structural regressions · review required";
     result.summary += " · " + result.verdict;
   }
+  if (data.untested) {
+    result.verdict = "not tested";
+    result.summary += " · not tested, " + data.untested;
+  }
   save(join(run.dir, "scores.json"), { ...result, calibration: c });
   return result;
 }
@@ -128,6 +155,8 @@ export async function runArm({ dir, key, root, course, flags = /** @type {string
       "scripts/pipeline-eval.ts",
       course,
       step,
+      "--teaching",
+      teaching,
       "--root",
       root,
       "--out",
@@ -199,11 +228,13 @@ export async function runArm({ dir, key, root, course, flags = /** @type {string
 export async function collect(run, history) {
   const epoch = Math.floor(Date.parse(run.day + "T00:00:00Z") / 86400000);
   const s = sample(cases[epoch % cases.length]);
-  const [requested] = trials[Math.floor(epoch / cases.length) % trials.length];
-  const plan = await planTrial(s, requested, history, trials);
+  const { name: requested } = trials[Math.floor(epoch / cases.length) % trials.length];
+  const writers = trials.filter((t) => t.writes).map((t) => t.name);
+  const plan = { teaching, ...(await planTrial(s, requested, history, writers)) };
   save(join(run.dir, "trial.json"), plan);
-  const [trial, ...flags] = trials.find(([name]) => name === plan.trial);
-  const shareSelection = flags[0] === "--writerHint";
+  const chosen = trials.find((t) => t.name === plan.trial);
+  const { name: trial, flags } = chosen;
+  const shareSelection = !!chosen.writes;
   const dir = run.dir,
     root = join(dir, "input"),
     folder = join(root, s.course);
@@ -255,16 +286,20 @@ export async function collect(run, history) {
   const sharedTokens = shareSelection ? used.A.steps.process.input + used.A.steps.process.output : 0;
   const scoringUsage = { A: usage.A, B: usage.B + sharedTokens };
   const cached = used.A.cached === null || used.B.cached === null ? null : used.A.cached + used.B.cached;
-  save(join(dir, "experiment.json"), { baseline, candidate, trial, usage, scoringUsage, sharedTokens, used, worse, lines, digest: s.digest });
+  const lesson = (key) => readFileSync(join(blind, key + "-reference.html"), "utf8");
+  const none = untested(chosen, { baseline: lesson(baseline), candidate: lesson(candidate) }, used[candidate]);
+  save(join(dir, "experiment.json"), { baseline, candidate, teaching, trial, ...(none ? { untested: none } : {}), usage, scoringUsage, sharedTokens, used, worse, lines, digest: s.digest });
   return {
     plan,
     course: s.course,
     digest: s.digest,
+    teaching,
     trial,
+    ...(none ? { untested: none } : {}),
     usage,
     sharedTokens,
     used,
     previous: last?.day,
-    summary: `${s.course} · ${trial} · ${worse.length} structural regressions · ${n(usage.A + usage.B)} measured writer pipeline tokens${cachedPart(cached)}`,
+    summary: `${s.course} · ${trial} · ${worse.length} structural regressions · ${n(usage.A + usage.B)} measured writer pipeline tokens${cachedPart(cached)}${none ? " · not tested, " + none : ""}`,
   };
 }

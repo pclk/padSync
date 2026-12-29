@@ -61,7 +61,7 @@ export function CoursePractice({ course }: { course: FolderEntity }) {
     <section aria-label="Practice" className="space-y-2 rounded-xl border border-slate-200 bg-white p-2.5 text-sm" data-course-practice>
       <div className="flex flex-wrap gap-2">
         <button type="button" className="btn btn-secondary btn-sm" onClick={() => void practise()} disabled={!!job} data-practice-weak-spots>
-          {job ? "Writing practice on the Mac…" : "Practice weak spots"}
+          {job ? "Writing practice on the Mac…" : "Practise weak spots"}
         </button>
         <button type="button" className="btn btn-secondary btn-sm" onClick={() => void openWorksheet()} data-build-worksheet>Build review worksheet</button>
       </div>

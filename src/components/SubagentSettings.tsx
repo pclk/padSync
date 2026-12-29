@@ -73,7 +73,7 @@ export function SubagentSettings({ accounts, real, disabled }: { accounts: Catal
     <>
     <div className="mb-4 overflow-hidden rounded-xl border border-slate-200">
       <div className="space-y-2 bg-slate-50 px-3 py-3">
-        <h3 className="text-sm font-semibold text-slate-800">Mac bridge</h3>
+        <h3 className="text-sm font-semibold text-slate-800">AI on your Mac</h3>
         {!bridge ? <p className="text-xs text-slate-500">Waiting for a capability report from the Mac.</p> : <>
           <div className="flex flex-wrap gap-1.5">
             {(["speech", "lectern", "canvas", "panopto", "calendar"] as const).map(key =>
@@ -103,7 +103,7 @@ export function SubagentSettings({ accounts, real, disabled }: { accounts: Catal
         const blocked = !available || (needsAgents && (!enabled || !allowedCount));
         return <label key={key} className="flex items-center gap-3 border-t border-slate-100 px-3 py-2">
           <span className="min-w-0 flex-1"><span className="block text-sm font-medium text-slate-800">{label}</span>
-            <span className="block text-xs text-slate-500">{hint} {blocked && (available ? "Needs at least one other model allowed below." : "Unavailable on this bridge.")}</span>
+            <span className="block text-xs text-slate-500">{hint} {blocked && (available ? "Needs at least one other model allowed below." : "Not available on your Mac.")}</span>
           </span>
           <input type="checkbox" aria-label={label} className="switch shrink-0" disabled={blocked && !pref?.[key]} checked={!!pref?.[key]} onChange={e => save({ ...pref, [key]: e.target.checked })} />
         </label>;
@@ -141,7 +141,7 @@ export function SubagentSettings({ accounts, real, disabled }: { accounts: Catal
             )}
           </div>
           {!real ? (
-            <p className="px-3 py-2 text-xs text-slate-500">Start the Mac bridge to choose which of your logins&rsquo; models can be consulted.</p>
+            <p className="px-3 py-2 text-xs text-slate-500">Start AI on your Mac to choose which of your logins&rsquo; models can be consulted.</p>
           ) : (
             <div className="divide-y divide-slate-100">
               {accounts.map((a) =>

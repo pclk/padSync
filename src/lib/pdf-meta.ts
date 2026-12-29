@@ -14,4 +14,6 @@ export function pdfSections(documentId: string, name: string, pages: { width: nu
     return { title: String(i + 1), blocks: [], template: 'plain', minHeight: height, pdf: { documentId, name, page: i + 1, height, ...(margin ? { width } : {}), text: p.text }, ...(margin ? { margin: { side: 'right' as const, width: margin } } : {}) };
   });
 }
+/** A page's title. An imported PDF's pages are titled with only a number, so they go by their place: "Page 3" (H-014). */
+export const pageName = (d: Pick<SectionData, 'title' | 'pdf'>, index: number) => d.pdf && /^\d+$/.test(d.title ?? '') ? `Page ${index + 1}` : d.title;
 export const pdfSignature = (bytes: Uint8Array) => bytes.length >= 5 && [37,80,68,70,45].every((b,i) => bytes[i] === b);

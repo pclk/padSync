@@ -106,7 +106,7 @@ export async function startConceptCards(notebookId: string, concept: string, mod
     const image = await handwriting(s);
     if (image) files.push({path:`ink-${i+1}-${s.data.html?.concept ?? "section"}.jpg`,mime:"image/jpeg",base64:image});
   }
-  if (files.length > 64 || files.reduce((sum,f) => sum + fileBytes(f),0) > MAX_BUNDLE_BYTES) throw Error("This week's context exceeds the bridge's inline job limit.");
+  if (files.length > 64 || files.reduce((sum,f) => sum + fileBytes(f),0) > MAX_BUNDLE_BYTES) throw Error("This week's context is too large to send to your Mac in one job.");
   const model = await pipelineJobModel();
   const response = await fetch("/api/jobs", {method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({
     kind:"ask",notebookId:reference.id,sectionId:target?.id ?? null,agent:model.agent,options:{...model.options,allowEdits:true},files,

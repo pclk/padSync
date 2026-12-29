@@ -226,7 +226,8 @@ struct PhoneReview: View {
         let item = queue.first
         let done = session.ratings.count
         VStack(spacing: 0) {
-            ProgressRow(done: done, left: queue.count).accessibilityHidden(true)
+            // Nothing to count without cards (P-04).
+            if !cards.deckCards.isEmpty { ProgressRow(done: done, left: queue.count).accessibilityHidden(true) }
             if !cards.snapshot.loaded {
                 Spacer()
             } else if cards.deckCards.isEmpty {
@@ -255,7 +256,7 @@ struct PhoneReview: View {
         }
         // The progress bar, read once when VoiceOver enters the review (it's too thin to find).
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Review: \(done) done, \(queue.count) left")
+        .accessibilityLabel(cards.deckCards.isEmpty ? "Review" : "Review: \(done) done, \(queue.count) left")
         .padding(.horizontal, 12)
         .padding(.bottom, 8)
         .animation(.snappy(duration: 0.25), value: item?.stateId)

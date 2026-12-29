@@ -274,6 +274,16 @@ describe("nightly quality", () => {
     expect(result[1].status).toBe("rejected");
     expect(calls).toEqual(["original\nnew instruction"]);
     expect(input.prompt()).toBe("original");
+    // A trial can also take something out, and only the writer's prompt changes.
+    const reversed = limitEvaluation(
+      async (job) => job.prompt("out"),
+      pipelineMeter().result,
+      5,
+      100,
+      (prompt) => prompt.replace("original", "less"),
+    );
+    expect(await reversed({ ...input, phase: "write" })).toBe("less");
+    expect(await reversed({ ...input, phase: "check" })).toBe("original");
     // Nothing left still allows work that needs no model, and every call it stops is reported.
     const refused: string[] = [];
     const spent = limitEvaluation(

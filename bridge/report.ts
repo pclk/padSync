@@ -76,6 +76,9 @@ const WPM = 200;
 
 const words = (s: string) => (s.match(/\S+/g) ?? []).length;
 
+/** A solution the page shows: its words, or a picture of the page it is on, its question's included. */
+export const solved = (u: PageUnit) => !!u.solution || (!!u.solutionPage && !!(u.slide || (u.solutionPage === u.page && u.image)));
+
 /** A concept's coverage, from its own units (primary concept) and its writing. */
 export function coverageOf(units: PageUnit[], writing?: Composed): Record<CoverageRole, boolean> {
   const own = units;
@@ -84,7 +87,7 @@ export function coverageOf(units: PageUnit[], writing?: Composed): Record<Covera
   return {
     definition: roles.has("definition") || roles.has("theorem"),
     intuition: roles.has("intuition") || roles.has("motivation") || own.some((u) => u.kind === "figure" && !u.visual) || own.some((u) => u.t !== undefined && u.kind === "passage"),
-    example: practice || roles.has("worked-example") || !!writing?.body.some((b) => b.t === "example") || own.some((u) => (u.kind === "problem" || u.kind === "exercise") && !!u.solution),
+    example: practice || roles.has("worked-example") || !!writing?.body.some((b) => b.t === "example") || own.some((u) => (u.kind === "problem" || u.kind === "exercise") && solved(u)),
     practice: practice || own.some((u) => u.kind === "problem" || u.kind === "exercise"),
   };
 }

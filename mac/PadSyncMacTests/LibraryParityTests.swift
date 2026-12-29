@@ -181,6 +181,22 @@ final class LibraryParityTests: XCTestCase {
         MacAppModel.places.removeObject(forKey: MacLibraryModel.openedKey)
     }
 
+    /// Two notebooks called "Logic" in Continue looked the same: each says its course, or else its folder.
+    func testNotebooksThatShareANameSayWhereTheyAre() async throws {
+        let (_, lib) = try make()
+        let course = try lib.createCourse(name: "Discrete Structures", code: "CS1231S", under: "")
+        let week = try lib.createFolder(name: "Week 1", parentId: course)
+        let admin = try lib.createFolder(name: "Admin")
+        for (title, folder) in [("Logic", week), ("Logic", admin), ("Logic", nil), ("Graphs", course)] {
+            _ = try lib.createNotebook(title: title, folderId: folder)
+        }
+        try await settle(lib) { $0.notebooks.count == 4 && $0.folders.count == 3 }
+        let shown = lib.snapshot.notebooks
+        XCTAssertEqual(Set(shown.map { "\(lib.twinPlace(of: $0, among: shown) ?? "-") \($0.title)" }),
+                       ["CS1231S Logic", "Admin Logic", "Library Logic", "- Graphs"])
+        XCTAssertNil(lib.twinPlace(of: shown[0], among: [shown[0]]), "alone, it needs nothing added")
+    }
+
     func testPaperPatternsAndPreviewDrawing() throws {
         XCTAssertEqual(MacPaper.patternLabels.count, MacPaper.templates.count)
         for id in MacPaper.templates where id != "plain" {

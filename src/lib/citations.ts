@@ -113,9 +113,9 @@ export function resolveAnchor(a: CitationAnchor, env: ResolveEnv): Resolution {
   if (a.kind === "excerpt") return { status: "ready", via: "excerpt" };
   if (a.kind === "section") return env.sectionExists(a.notebookId, a.sectionId) ? { status: "ready", via: "section" } : { status: "unavailable", reason: "That page isn't in this notebook any more." };
   if (a.sourceId && env.sourceState(a.sourceId) === "deleted") return { status: "unavailable", reason: "The source was removed from the course." };
-  if (a.kind === "recording") return env.bridge ? { status: "ready", via: "recording" } : { status: "unavailable", reason: "The recording is on your Mac: start padSync's bridge there to play it." };
+  if (a.kind === "recording") return env.bridge ? { status: "ready", via: "recording" } : { status: "unavailable", reason: "The recording is on your Mac: start AI there to play it." };
   if (a.documentId && env.pdfCached(a.documentId)) return { status: "ready", via: "cached-pdf" };
-  if (a.course && a.path) return env.bridge ? { status: "ready", via: "bridge-file" } : { status: "unavailable", reason: "The file is on your Mac: start padSync's bridge there, or download the course for offline study." };
+  if (a.course && a.path) return env.bridge ? { status: "ready", via: "bridge-file" } : { status: "unavailable", reason: "The file is on your Mac: start AI there, or download the course for offline study." };
   if (a.documentId) return { status: "unavailable", reason: "The PDF isn't on this device yet: open its notebook once online, or download the course for offline study." };
   return { status: "unavailable", reason: "This citation doesn't say where its source is." };
 }

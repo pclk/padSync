@@ -115,6 +115,17 @@ export function liveModels(catalog: Catalog) {
   })));
 }
 
+/** A run's "model id · login id" in the model picker's words, with the login only when that AI has several (P-06).
+ *  Only for the screen: the run's details, and the devices that match it to an account, keep the ids. */
+export function runModelName(models: { id: string; name: string; account: string }[], run?: string) {
+  const [model, login] = run?.split(" · ") ?? [];
+  const found = models.find(m => m.id.endsWith(":" + login + ":" + model));
+  if (!found) return run;
+  const agent = found.id.split(":")[0] + ":";
+  const logins = new Set(models.filter(m => m.id.startsWith(agent)).map(m => m.account));
+  return logins.size > 1 ? found.name + " · " + found.account.split("·").at(-1)!.trim() : found.name;
+}
+
 export function processingReview(catalog: Catalog, prefs: ProcessingPreferences, sources: SourceEntity[], concepts: CourseConcept[], runs: RunRecord[], faithful: boolean, route: CourseModels) {
   const accounts = catalog.enabled.map(a => ({
     id: a.id, label: a.label, detail: a.detail, quota: quota(a, catalog.readings),

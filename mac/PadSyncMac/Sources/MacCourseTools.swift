@@ -214,7 +214,7 @@ struct MacCourseTools: View {
         PadFormSection("Course exam") {
             PadStepper("\(duration) minutes", value: $duration, in: 5...600, step: 5)
             PadStepper("\(count) questions", value: $count, in: 1...30)
-            TextField("Permitted formula sheet", text: $formulaSheet, axis: .vertical).padInput().lineLimit(2...8)
+            TextField("Permitted formula sheet", text: $formulaSheet, prompt: .padHint("Permitted formula sheet"), axis: .vertical).padInput().lineLimit(2...8)
             PadActions {
                 Button("Save format") { run("format", ["minutes": duration, "count": count, "note": formulaSheet]) }
                 Button("Practice exam") { run("exam", ["mode": "practice"]) }
@@ -254,7 +254,7 @@ struct MacCourseTools: View {
                     Button("Remove") { run("sheetRemove", ["section": i.rowID]) }
                 }
             }
-            TextField("Markdown note or LaTeX formula", text: $entry, axis: .vertical).padInput().lineLimit(2...6)
+            TextField("Markdown note or LaTeX formula", text: $entry, prompt: .padHint("Markdown note or LaTeX formula"), axis: .vertical).padInput().lineLimit(2...6)
             PadActions {
                 Button("Add note") { run("sheetText", ["note": entry]) }.disabled(entry.isEmpty)
                 Button("Add formula") { run("sheetFormula", ["note": entry]) }.disabled(entry.isEmpty)

@@ -102,10 +102,11 @@ struct MacSidebar: View {
             .accessibilityValue("\(counts.due) due, \(counts.fresh) new, \(app.store.pendingCardsCount) to approve")
             row("Chats", icon: "bubble.left.and.bubble.right", here: app.route == .chats) { app.route = .chats }
             row("Books", icon: "book", here: app.route == .books) { app.route = .books }
-            if let id = model.ipadNotebookId, let nb = model.snapshot.notebookMap[id] {
+            if let nb = ipadNotebook {
                 // With a session left on it, this row resumes it (its page), so the home
                 // strip needn't show the notebook again (H-095).
-                row(nb.title, icon: "ipad.landscape", here: isNotebook(nb.id), hint: "On your iPad") {
+                let place = model.twinPlace(of: nb, among: continued)
+                row(nb.title, icon: "ipad.landscape", here: isNotebook(nb.id), hint: "On your iPad" + (place.map { " · " + $0 } ?? "")) {
                     guard app.handoff.notebookId == nb.id else { return app.openNotebook(nb.id) }
                     app.resumeSession()
                 }
@@ -118,12 +119,13 @@ struct MacSidebar: View {
     private var shortcuts: some View {
         VStack(alignment: .leading, spacing: 22) {
             collections
-            let recent = model.continueNotebooks().filter { $0.id != model.ipadNotebookId }
+            let recent = continued, shown = recent + [ipadNotebook].compactMap { $0 }
             if !onHome && !recent.isEmpty && (!model.opened.isEmpty || !model.snapshot.folders.isEmpty || model.snapshot.nonShelfCount > 3) {
                 VStack(alignment: .leading, spacing: 2) {
                     groupTitle("Continue").padding(.horizontal, 10).padding(.bottom, 6)
                     ForEach(recent) { nb in
-                        row(nb.title, icon: "clock", here: false) { app.openNotebook(nb.id) }
+                        // Two with one name: each also says which course it's in.
+                        row(nb.title, icon: "clock", here: false, hint: model.twinPlace(of: nb, among: shown)) { app.openNotebook(nb.id) }
                     }
                 }
             }
@@ -273,6 +275,8 @@ struct MacSidebar: View {
     // MARK: State
 
     private var topFolders: [LibraryFolder] { model.folders(in: "") }
+    private var ipadNotebook: LibraryNotebook? { model.ipadNotebookId.flatMap { model.snapshot.notebookMap[$0] } }
+    private var continued: [LibraryNotebook] { model.continueNotebooks().filter { $0.id != model.ipadNotebookId } }
 
     private var runningJob: MacSourcesModel.ActiveJob? {
         guard let job = app.sources.activeJob, job.running else { return nil }
@@ -315,7 +319,7 @@ private struct SidebarRow: View {
                         .frame(width: 16)
                 }
                 VStack(alignment: .leading, spacing: 0) {
-                    if let hint { Text(hint).font(Pad.font(Pad.caption)).foregroundStyle(Pad.textFaint) }
+                    if let hint { Text(hint).font(Pad.font(Pad.caption)).foregroundStyle(Pad.slate500).lineLimit(1) }
                     Text(title).lineLimit(1).truncationMode(.tail)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)

@@ -329,7 +329,9 @@ final class MacNotebookModel {
         let kept = keptStrokes + keptTexts + keptImages, written = Set(kept.map(\.parentId)).subtracting([sec.id]), seen = Set((strokeRows + textRows + imageRows).map(\.id))
         let geometry = opening?.isOpen == true ? opening?.geometry() : page?.geometry
         let key = rev.map { rev in opening.map { OpenedPage.key(rev, $0) } ?? rev }
-        let title = d["title"]?.string ?? "Page \(index + 1)"
+        var title = d["title"]?.string ?? "Page \(index + 1)"
+        // An imported PDF's pages are titled with only a number (`pageName`, src/lib/pdf-meta.ts).
+        if d["pdf"]?.object != nil, title.allSatisfy(\.isNumber) { title = "Page \(index + 1)" }
         let template = d["template"]?.string ?? "dots"
         var pdfRef: QuartzRenderer.PdfPageRef?
         if let pdf = d["pdf"]?.object,

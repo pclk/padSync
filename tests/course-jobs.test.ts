@@ -483,9 +483,10 @@ describe("course jobs", () => {
     expect(request).toMatchObject({ version: 3, step: "assign", segment:true });
     expect(request.weekScope).toBeUndefined();
     const sent = request.sources as { id: string; path: string; fingerprint: string }[];
-    expect(sent.map(s => s.path).sort()).toEqual(["mixed.pdf", "notes.pdf"]);
+    expect(sent.map(s => s.path).sort()).toEqual(["mixed.pdf", "notes.pdf", "syllabus.pdf"]);
     const notes = sent.find(s => s.path === "notes.pdf")!;
     const mixed = sent.find(s => s.path === "mixed.pdf")!;
+    expect((request.only as string[]).sort()).toEqual([notes.id, mixed.id].sort());
     finish(inFlight()[0].id, { ...proposal([]), step: "assign", proposal: undefined, course: course.code,
       assignments: [{ ...notes, topic: "C1", page: 3, week: 1 }, { ...mixed, week: 0, reason: "Mixed material" }] });
     await pollCourseJobs();
@@ -498,18 +499,58 @@ describe("course jobs", () => {
     files[0].sha256 = "a".repeat(64);
     files[0].mtime++;
     await scan();
-    expect(posted.at(-1)?.pipeline).toMatchObject({ step: "assign", sources: [{ id: notes.id, fingerprint: files[0].sha256 }] });
+    expect(posted.at(-1)?.pipeline).toMatchObject({ step: "assign", only: [notes.id], sources: [{ id: notes.id, fingerprint: files[0].sha256 }, {class: "admin"}] });
     finish(inFlight()[0].id, { ...proposal([]), step: "assign", assignments: [{ ...notes, topic: "C1", week: 1 }] });
     await pollCourseJobs();
     expect(await macMaterials({ courseId, action: "review" })).toMatchObject({ inspection: { count: 0 } });
     await macMaterials({ courseId, action: "assign", picked: [mixed.id] });
-    expect(posted.at(-1)?.pipeline).toMatchObject({ step: "assign", sources: [{ id: mixed.id }] });
+    expect(posted.at(-1)?.pipeline).toMatchObject({ step: "assign", only: [mixed.id], sources: [{ id: mixed.id }, {class: "admin"}] });
     await putEntities([{ ...folder, data: { ...folder.data, course: { ...course, concepts: course.concepts.slice(0, 1) } } }]);
     finish(inFlight()[0].id, { ...proposal([]), step: "assign", assignments: [{ ...mixed, topic: "C1", week: 1 }] });
     await pollCourseJobs();
     expect(stored(keys.notes)).toContain("syllabus changed");
     expect(inFlight()).toHaveLength(0);
     writeValue(keys.schedule, "");
+  });
+
+  it("sorts visible files independently of processing ticks and rejects stale timetable and name matches", async () => {
+    const folder = await makeCourse("CS1231S");
+    const courseId = folder.id;
+    const course = {code: "CS1231S", concepts: [{id: "C1", label: "Logic", week: 1}], weeks: [{n: 13, label: "Revision"}]};
+    const [file, other, admin, held] = ["tut11ans_post.pdf", "tut02qns.pdf", "Admin/Schedule.md", "Admin/Private.md"].map((path, i) =>
+      newEntity<"source", SourceData>("source", courseId, "", {
+        name: path, path, class: i >= 2 ? "admin" : "problem", origin: "folder", fingerprint: String(i + 1).repeat(64),
+        size: 12000, state: i === 1 ? "new" : "processed", modifiedAt: 1, addedAt: 1, seenAt: 1,
+      }));
+    await putEntities([{ ...folder, data: { ...folder.data, course } }, file, other, admin, held]);
+    const review = () => macMaterials({courseId, action: "review", picked: []});
+    const sort = () => macMaterials({courseId, action: "assign", picked: [file.id]});
+    const done = async () => {
+      finish(inFlight()[0].id, {...proposal([]), step: "assign", course: course.code, assignments: [file, other].map(s => ({
+        id: s.id, fingerprint: s.data.fingerprint, week: 13, basis: "Schedule.md · Tutorial #11",
+      }))});
+      await pollCourseJobs();
+    };
+    await macMaterials({courseId, action: "sourcePlan", edit: {id: held.id, fingerprint: held.data.fingerprint, choice: {role: "hold"}}});
+    expect(await review()).toMatchObject({inspection: {candidates: 0, runFiles: expect.arrayContaining([expect.objectContaining({id: file.id, canAssign: true})])}});
+    await sort();
+    expect(posted.at(-1)?.pipeline).toMatchObject({only: [file.id], sources: [{id: file.id}, {id: admin.id}]});
+    await done();
+    expect(await review()).toMatchObject({inspection: {runFiles: expect.arrayContaining([
+      expect.objectContaining({id: file.id, week: 13, canAssign: false, assignment: "AI · Week 13 · Schedule.md · Tutorial #11"}),
+      expect.objectContaining({id: other.id, week: 0}),
+    ])}});
+    expect((await db.entities.get(file.id))?.data).toMatchObject({state: "processed"});
+    const unplaced = async () => expect(await review()).toMatchObject({inspection: {runFiles:
+      expect.arrayContaining([expect.objectContaining({id: file.id, week: 0, canAssign: true})])}});
+    await putEntities([{...file, data: {...file.data, path: "tut03ans_post.pdf"}}]);
+    await unplaced();
+    await putEntities([file, {...admin, data: {...admin.data, fingerprint: "b".repeat(64)}}]);
+    await unplaced();
+    await sort();
+    await putEntities([admin]);
+    await done();
+    expect(stored(courseKeys(courseId).notes)).toContain("instructions changed");
   });
 
   it("uses automatic planning and the saved Mac lecture group on all-week runs and page rebuilds", async () => {

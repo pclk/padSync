@@ -49,12 +49,30 @@ export function needsPageImage(text: string) {
   return false;
 }
 
+/** Whether Balanced and Learning-first give the writer this page of a PDF as a picture: it is a scan, has a drawing, or its text can't carry it. */
+export const readAsPicture = (text: string, scanned?: boolean, drawn?: boolean) => !!scanned || !!drawn || !text.trim() || needsPageImage(text);
+
+/** LaTeX commands by name. A name ends at anything but a letter, as in \lim_{x} and \log_2 n (to \b, `_` and digits go on with it). */
+const command = (names: string) => new RegExp(String.raw`\\(?:${names})(?![a-zA-Z])`, "g");
+
 const LATEX_SYMBOLS: [RegExp, string][] = [
-  [/\\(?:leq|le)\b/g, "≤"], [/\\(?:geq|ge)\b/g, "≥"], [/\\(?:neq|ne)\b/g, "≠"], [/\\times\b/g, "×"], [/\\cdot\b/g, "·"],
-  [/\\pm\b/g, "±"], [/\\infty\b/g, "∞"], [/\\to\b|\\rightarrow\b/g, "→"], [/\\in\b/g, "∈"], [/\\subseteq\b/g, "⊆"],
+  [command("leq|le"), "≤"], [command("geq|ge"), "≥"], [command("neq|ne"), "≠"], [command("times"), "×"], [command("cdot"), "·"],
+  [command("pm"), "±"], [command("infty"), "∞"], [command("to|rightarrow"), "→"], [command("in"), "∈"], [command("subseteq"), "⊆"],
   // Named functions are words on the page ("cos v"): their letters stay.
-  [/\\(a?r?c?(?:sin|cos|tan|cot|sec|csc)h?|log|ln|exp|lim|max|min|sup|inf|det|gcd|deg|dim|ker|arg)\b/g, " $1 "],
+  [command("(a?r?c?(?:sin|cos|tan|cot|sec|csc)h?|log|ln|exp|lim|max|min|sup|inf|det|gcd|deg|dim|ker|arg)"), " $1 "],
 ];
+
+/** The same command under its other names. */
+const SAME: [RegExp, string][] = [
+  [command("[dt]frac"), "\\frac"], [command("bar|overline"), "\\bar"], [command("neg|lnot"), "¬"], [command("wedge|land"), "∧"], [command("vee|lor"), "∨"],
+];
+const LAYOUT = command("left|right|quad|qquad|displaystyle");
+const STRUCTURE = new RegExp(`${command("frac|sqrt|bar|cup|cap|sum|prod|int|notin|subset|supset|supseteq|forall|exists|div").source}|[\\d^_∑∏∫√∪∩±≠×÷∈∉⊂⊆⊃⊇∧∨¬∀∃⁰-₟¹²³]`, "gu");
+const symbols = (s: string) => [...SAME, ...LATEX_SYMBOLS].reduce((t, [re, symbol]) => t.replace(re, symbol), s);
+
+/** What a picture shows, in the reader's own words (mathsPrompt): two good readings of a page needn't share them. On one line it can hold an interval, [a, b]. */
+const FIGURE = /\[Figure:(?:[^[\]]*|(?:[^[\]\n]|\[[^[\]\n]*\])*)\]/gi;
+export const figureNotes = (page: string) => (page.match(FIGURE) ?? []).map((m) => m.slice("[Figure:".length, -1).replace(/\s+/g, " ").trim()).filter(Boolean);
 
 /**
  * A page's content as one string of what can be compared: letters, digits and the signs that change
@@ -63,7 +81,7 @@ const LATEX_SYMBOLS: [RegExp, string][] = [
 export function skeleton(s: string, latex = false) {
   let t = s.normalize("NFKC");
   if (latex) {
-    t = t.replace(/\[Figure:[^\]]*\]/gi, " ");
+    t = t.replace(FIGURE, " ");
     for (const [re, sym] of LATEX_SYMBOLS) t = t.replace(re, sym);
     // \frac, \mathbb, \text, \left … : the command name goes, its arguments stay.
     t = t.replace(/\\[a-zA-Z]+/g, "").replace(/[#*_`|]/g, " ");
@@ -156,13 +174,7 @@ export const mathsOf = (s: string) => skeleton(s, true).replace(/[a-z]/g, "");
 
 // Keep positions of bounds, powers and fractions among the digits. A flat
 // digit comparison alone would accept x² as x₂ and 1 over 2 as 12.
-function mathStructure(s: string) {
-  let text = s.replace(/\[Figure:[^\]]*\]/gi, "").replace(/\\[dt]frac\b/g, "\\frac")
-    .replace(/\\(?:bar|overline)\b/g, "\\bar").replace(/\\(?:neg|lnot)\b/g, "¬")
-    .replace(/\\(?:wedge|land)\b/g, "∧").replace(/\\(?:vee|lor)\b/g, "∨");
-  for (const [re, symbol] of LATEX_SYMBOLS) text = text.replace(re, symbol);
-  return text.match(/\\(?:frac|sqrt|bar|cup|cap|sum|prod|int|notin|subset|supset|supseteq|forall|exists|div)\b|[\d^_∑∏∫√∪∩±≠×÷∈∉⊂⊆⊃⊇∧∨¬∀∃⁰-₟¹²³]/gu)?.join("") ?? "";
-}
+const mathStructure = (s: string) => symbols(s).match(STRUCTURE)?.join("") ?? "";
 
 // Prose can tolerate a spelling difference. A single changed variable, function or
 // operator matters even on a page with hundreds of otherwise identical words.
@@ -173,12 +185,8 @@ function scripts(value: string) {
 }
 
 export function formulaTokens(input: string) {
-  input = scripts(input);
-  let value = input.normalize("NFC").replace(/\\(?:left|right|quad|qquad|displaystyle)\b|\\[,;! ]/g, "")
-    .replace(/\\[dt]frac\b/g, "\\frac").replace(/\\(?:bar|overline)\b/g, "\\bar")
-    .replace(/\\(?:neg|lnot)\b/g, "¬").replace(/\\(?:wedge|land)\b/g, "∧").replace(/\\(?:vee|lor)\b/g, "∨")
+  const value = symbols(scripts(input).normalize("NFC").replace(LAYOUT, "").replace(/\\[,;! ]/g, ""))
     .replace(/−/g, "-").replace(/[’′]/g, "'").replace(/\*\*/g, "");
-  for (const [re, symbol] of LATEX_SYMBOLS) value = value.replace(re, symbol);
   const parts = value.split(/(\\\([\s\S]*?\\\)|\\\[[\s\S]*?\\\]|\$[^$]+\$)/g);
   return parts.map((part,i) => i % 2
     ? part.replace(/\\[()[\]]|\$|\s/g, "")
@@ -186,8 +194,10 @@ export function formulaTokens(input: string) {
 }
 
 /** Compare every digit, sign and structural operator, then the prose. */
-export const agree = (a: string, b: string) =>
-  mathsOf(a) === mathsOf(b) && formulaTokens(a) === formulaTokens(b) && mathStructure(a) === mathStructure(b) && likeness(scripts(a), scripts(b)) >= 0.97;
+export function agree(first: string, second: string) {
+  const [a, b] = [first, second].map((s) => s.replace(FIGURE, " "));
+  return mathsOf(a) === mathsOf(b) && formulaTokens(a) === formulaTokens(b) && mathStructure(a) === mathStructure(b) && likeness(scripts(a), scripts(b)) >= 0.97;
+}
 
 export const mathsPrompt = (names: string[]) =>
   [

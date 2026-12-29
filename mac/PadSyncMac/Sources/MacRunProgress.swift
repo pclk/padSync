@@ -40,7 +40,7 @@ struct MacRunProgress: View {
         let failures = activity.num("failed")
         let calls = activity.num("active")
         let message = activity.str("message")
-        let accent = blocked ? Color.orange : Color.accentColor
+        let accent = blocked ? Color.orange : Pad.brand700
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
                 Text(total > 0 ? activity.str("position") : caption)

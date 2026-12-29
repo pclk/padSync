@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { text } from "../bridge/compose";
 import { sendPictures } from "../bridge/lib";
-import { missingLine, type PageContext } from "../bridge/pages";
+import { missingLine, type PageContext, type PageUnit } from "../bridge/pages";
 import { inlinePictures, PICTURE_REF, RunPictures, type SentPicture } from "../bridge/pictures";
 import { needsPicture, selfContained, sendsElsewhere } from "../bridge/self-contained";
 
@@ -55,9 +55,9 @@ const png = (s: string) => Buffer.from(s.repeat(400)).toString("base64");
 const img = (s: string, folded = false) => `<img src="data:image/png;base64,${png(s)}" alt="${s}"${folded ? " data-folded" : ""}>`;
 
 describe("what a concept's files lack", () => {
-  const line = (body: object[], recall: object[] = []) => missingLine(
+  const line = (body: object[], recall: object[] = [], over: Partial<PageContext> = {}) => missingLine(
     { concept: "C1", label: "Characters", missing: ["definition", "intuition", "example", "practice"], leads: [] } as never,
-    { writing: { composed: new Map([["C1", { concept: "C1", body, recall }]]) } } as unknown as Partial<PageContext>);
+    { writing: { composed: new Map([["C1", { concept: "C1", body, recall }]]) }, ...over } as unknown as Partial<PageContext>);
   const say = (origin?: string) => ({ t: "say", text: "A character is in single quotes.", cite: ["u1"], origin });
 
   it("is only what the section really doesn't have", () => {
@@ -65,6 +65,22 @@ describe("what a concept's files lack", () => {
     // The readers' labels missed it, but the section says what a character is and asks about it.
     expect(line([say()], [{ q: "What is a character?", text: "One in single quotes.", cite: ["u1"] }])).toContain("Your course's files have no worked example for this.");
     expect(line([say(), say("generated")], [{ q: "What is a character?", text: "One in single quotes.", cite: ["u1"] }])).toBe("");
+  });
+
+  it("is no worked example only when the page has none, whoever worked it", () => {
+    const words = (text: string) => ({ ...say(), text });
+    const none = /no [^.]*worked example/;
+    expect(line([words("### Worked example: one letter\nTake `'a'`.")])).not.toMatch(none);
+    expect(line([words("## **Worked example** with digits\nTake `'1'`.")])).not.toMatch(none);
+    expect(line([words("A worked example would help.")])).toMatch(none);
+    expect(line([words("Code:\n\n```\n# Worked example\n```")])).toMatch(none);
+    // A solved problem from another topic that needs this one too, in words or as its page.
+    const problem = { id: "p", kind: "problem", concepts: ["C2", "C1"], quote: "Print it.", page: 1 } as PageUnit;
+    const across = (unit: Partial<PageUnit>, via = "concept") => line([say()], [], { extras: { practice: { C1: [{ unit: { ...problem, ...unit }, via }] } } } as unknown as Partial<PageContext>);
+    expect(across({ solution: "Use print." })).not.toMatch(none);
+    expect(across({ solutionPage: 4, slide: "data:image/jpeg;base64,AAAA" })).not.toMatch(none);
+    expect(across({})).toMatch(none);
+    expect(across({ solution: "Use print." }, "related")).toMatch(none);
   });
 });
 

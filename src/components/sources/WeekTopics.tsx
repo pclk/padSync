@@ -35,7 +35,7 @@ export function Assessment({ course }: { course: FolderEntity }) {
     <label className="mt-2 block text-xs text-slate-500">
       How you&apos;re assessed
       <textarea className="field mt-1 min-h-14 w-full text-sm" maxLength={600} value={text} onChange={(e) => setText(e.target.value)} onBlur={save}
-        placeholder="Midterm and final on paper, with MATLAB as a calculator" />
+        placeholder="For example, midterm and final on paper, with MATLAB as a calculator" />
       <span className="mt-0.5 block">The writer gets these details the next time it writes a page.</span>
     </label>
   );

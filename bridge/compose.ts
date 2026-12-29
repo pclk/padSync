@@ -157,6 +157,8 @@ interface Evidence {
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)} …(cut)` : s);
 /** A passage's or a solution's words for the model. A program's indents don't count towards the limit. */
 const excerpt = (s: string, layout: string | undefined, n: number) => clip(s, layout ? n + s.length - flatLength(s) : n);
+/** What a figure without a caption shows, for the writer and its checker alike: an AI's words, and marked so. */
+const described = (u: PageUnit) => (!u.quote && u.shows ? `. An AI reading of the page says it shows: ${u.shows}` : "");
 const citeOf = (u: PageUnit) => (u.t !== undefined ? `${u.sourceName} at ${Math.floor(u.t / 60)}:${String(Math.floor(u.t % 60)).padStart(2, "0")}` : `${u.sourceName}${u.page ? `, p. ${u.page}` : ""}`);
 
 /** One concept's sources, as the model sees them: course material first, every source taking turns. */
@@ -187,7 +189,7 @@ export function evidenceFor(c: Concept, units: PageUnit[], tree: Map<string, Con
       ...(u.title ? { title: u.title } : {}), ...(u.role ? { role: u.role } : {}), ...(u.level ? { level: u.level } : {}),
       ...(u.concepts[0] !== c.id ? { mainly_about: u.concepts[0] } : {}),
       ...(u.visual ? { image: imageName(u), material: u.visual } : {}),
-      text: u.kind === "figure" ? `[a figure${u.quote ? `, captioned: ${u.quote}` : ""}]` : excerpt(u.quote, u.layout, QUOTE_CHARS),
+      text: u.kind === "figure" ? `[a figure${u.quote ? `, captioned: ${u.quote}` : ""}${described(u)}]` : excerpt(u.quote, u.layout, QUOTE_CHARS),
       ...(u.alsoIn?.length ? { also_in: u.alsoIn.map((a) => a.sourceName) } : {}),
     };
   });
@@ -212,6 +214,9 @@ export function evidenceFor(c: Concept, units: PageUnit[], tree: Map<string, Con
 // ── The prompts ─────────────────────────────────────────────────────────────────────────────
 
 const PAGE_FORMAT = "Text fields support Markdown headings, lists, tables and inline code. For code blocks put the opening fence (three or more backticks or tildes, optional language) and closing fence on their own lines. Preserve newlines and indentation in JSON strings. Maths uses \\( … \\) or \\[ … \\].";
+
+/** What makes an example teach, for every mode. A rule about the ones it works, never how many (bridge/pages.ts WORKED_EXAMPLE finds them by their heading). The nightly trial compares Lessons with and without it (scripts/pipeline-eval.ts --without). */
+export const WORK_EXAMPLES = 'When a cited source has actual classes, values or cases, work an example with them, not with letters alone. Derive the result from the givens and never assume the conclusion. Show a contrasting case that fails when the source supports one. Head it "### Worked example: …".';
 
 export function composePrompt(file: string, mode?: TeachingMode, summary=false, followup=false, originals=false, second?: string, assessment=false, lecture?: Lecture["layout"]) {
   const flexible = mode === "balanced" || mode === "learning";
@@ -240,6 +245,7 @@ export function composePrompt(file: string, mode?: TeachingMode, summary=false, 
         lecture ? "pages.json lists the citation ID and 1-based pageIndex for each attached slide." :
           "pages.json lists the attached originals in image order. pageIndex is 1-based. Use the citation ID for the current concept even on a shared page. A mainly_about label can refer to a related topic.",
         `To display a referenced visual use {"t":"show","id":"s1","crop":[left,top,right,bottom]} with fractional coordinates around the drawing and labels. Limit ${MAX_DRAWINGS} per section. Text is available through citations. Never display answer sheets.`,
+        "When a page teaches with a drawing, show it beside the explanation that rests on it and say there what to look at. Leave out logos, decoration and pictures of plain text.",
         'For "part":"2 of 3" and similar, the app joins parts in lecture order. Cover just the supplied pages. The headings in before and after belong to other parts. Avoid duplicate coverage, references to part numbers and missing reports about other parts.',
         ...(lecture ? [] : [
         'Include every distinct exercise on a page whose material is "question" once per batch, with its number if present, exact givens, all parts and derived solution. Cite the question page first. This coverage requirement applies only to course question sheets.',
@@ -253,11 +259,13 @@ export function composePrompt(file: string, mode?: TeachingMode, summary=false, 
       'A "pitfall" needs an explicit mistake in the evidence. A "compare" needs ids from 2 or 3 distinct sources. Both require text and cite.',
     ]),
     "",
+    WORK_EXAMPLES,
+    "",
     "Page format",
     PAGE_FORMAT,
     practiceChoice,
     'For non-coding skills where interaction materially helps, add "activity":{"reason":"specific offline exercise and useful feedback","cite":["s1"]} to each relevant section. Combine related steps in the same exercise. Omit activities when reading or recall is enough. Never request both formats for one section.',
-    "Optional fields include recall and the order of supplied problems. The Overview shows preview, prequestion.q and watch before class. Keep the hidden answer out of the visible fields and heading. Overview and recall require direct source support.",
+    "Optional fields include recall and the order of supplied problems. The Overview shows preview, prequestion.q and watch before class. Keep the hidden answer out of the visible fields and heading. Overview and recall require direct source support. The Lesson's self-check opens with prequestion and its answer, then asks recall, so recall never asks prequestion's question again, in these or other words.",
     ...(lecture ? [] : ["For update return only new blocks and recall. The app retains existing paragraphs."]),
     ...(summary ? ['Include a top-level "week" object with summary, why and oneIdea, each {"text":"…","cite":["C1"]}. Cite concept IDs with previews only. Summarize only what those previews say.'] : []),
     second ?? (lecture === "flexible"
@@ -482,7 +490,7 @@ export function claimsOf(composed: Composed[], week: WeekComposed, units: Map<st
   const out: Claim[] = [];
   const src = (id: string) => {
     const u = units.get(id);
-    return u ? { ...(u.visual ? {image:imageName(u)}:{}), source: `${u.sourceName}${u.page ? `, p. ${u.page}` : ""}`, text: u.kind === "figure" ? `[figure${u.quote ? `: ${u.quote}` : ""}${u.title ? `, ${u.title}` : ""}]` : u.quote + (u.solution ? `\n\nSolution: ${u.solution}` : "") } : null;
+    return u ? { ...(u.visual ? {image:imageName(u)}:{}), source: `${u.sourceName}${u.page ? `, p. ${u.page}` : ""}`, text: u.kind === "figure" ? `[figure${u.quote ? `: ${u.quote}` : ""}${u.title ? `, ${u.title}` : ""}${described(u)}]` : u.quote + (u.solution ? `\n\nSolution: ${u.solution}` : "") } : null;
   };
   const add = (key: string, said: string, ids: string[], origin?: Origin, uncertain?: boolean, question?: string, hint?: string) => out.push({
     key, text: said,
@@ -732,7 +740,7 @@ function sectionKeys(ev: Evidence, reviewer?: string) {
   const json = ev.json as { sources: {id: string}[]; problems: unknown[]; scope: string };
   const context = { ...json, sources: undefined, problems: undefined, scope: undefined };
   const stamps = Object.fromEntries([...ev.ids.values(), ...ev.rest].map(u =>
-    [u.id, hash([u.sourceId, u.sourceName, u.page, u.t, u.kind, u.role, u.title, u.quote, u.solution, u.solutionFrom])]));
+    [u.id, hash([u.sourceId, u.sourceName, u.page, u.t, u.kind, u.role, u.title, u.quote, u.solution, u.solutionFrom, ...(u.shows ? [u.shows] : [])])]));
   return { slot: hash([COMPOSE_VERSION, reviewer, context]), key: hash([COMPOSE_VERSION, reviewer, json, stamps]), stamps };
 }
 function updateSection(ev: Evidence, prior: SavedSection, stamps: Record<string,string>) {

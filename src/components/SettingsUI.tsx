@@ -65,7 +65,7 @@ export function SettingsSection({
 export function SettingRow({ title, hint, label, children }: { title: React.ReactNode; hint?: React.ReactNode; label?: boolean; children: React.ReactNode }) {
   const Tag = label ? "label" : "div";
   return (
-    <Tag className={`flex min-h-11 flex-wrap items-center justify-between gap-x-4 gap-y-3 ${label ? "cursor-pointer" : ""}`}>
+    <Tag className={`touch-tools flex min-h-11 flex-wrap items-center justify-between gap-x-4 gap-y-3 ${label ? "cursor-pointer" : ""}`}>
       <span className="min-w-[12rem] flex-1">
         <span className="block font-medium text-slate-800">{title}</span>
         {hint && <span className="mt-0.5 block text-xs leading-relaxed text-slate-500">{hint}</span>}

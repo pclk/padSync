@@ -6,6 +6,13 @@ struct SourceInspectionData: Decodable {
     struct Choice: Decodable {
         let week: Int?
         let role, pages: String?
+        func edit(id: String, fingerprint: String, week: Int?, role: String? = nil, pages: String? = nil) -> [String: Any] {
+            var setting = [String: Any]()
+            if let n = week ?? self.week, n >= 0 { setting["week"] = n }
+            if let value = role ?? self.role, !value.isEmpty { setting["role"] = value }
+            if let value = pages ?? self.pages, !value.isEmpty { setting["pages"] = value }
+            return ["id": id, "fingerprint": fingerprint, "choice": setting]
+        }
     }
     struct Row: Decodable, Identifiable {
         let id, path, fingerprint, reason: String
@@ -22,11 +29,7 @@ struct SourceInspectionData: Decodable {
         var key: String { id + fingerprint + (choice.pages ?? "") }
         var included: Bool { reason.isEmpty }
         func edit(week: Int? = nil, role: String? = nil, pages: String? = nil) -> [String: Any] {
-            var setting = [String: Any]()
-            if let n = week ?? choice.week, n >= 0 { setting["week"] = n }
-            if let value = role ?? choice.role, !value.isEmpty { setting["role"] = value }
-            if let value = pages ?? choice.pages, !value.isEmpty { setting["pages"] = value }
-            return ["id": id, "fingerprint": fingerprint, "choice": setting]
+            choice.edit(id: id, fingerprint: fingerprint, week: week, role: role, pages: pages)
         }
     }
     let mode, label: String
@@ -53,6 +56,9 @@ struct SourceInspectionData: Decodable {
         let id, reason: String
         let week: Int
         let pages: String?
+        var canAssign: Bool?
+        var assignment: String?
+        var choice: Choice?
     }
     var runFiles: [RunFile]?
     /// Files a direct run refuses, by id, with why (`refusedFiles` in src/lib/source-plan.ts).
@@ -230,12 +236,12 @@ struct MacSourceInspection: View {
                         get: { data.autoAssign == true }, set: { change(["autoAssign": $0]) }))
                     if data.ready == false { Text("Approve topics with teaching weeks first.").foregroundStyle(.secondary) }
                 }.disabled(busy)
-                Text("AI compares short samples from unassigned files with the full syllabus, even during a week limit. Manual choices and week labels win. Limited updates skip uncertain matches. Ticks narrow one run. Automatic scans use the saved choices on this Mac.")
+                Text("AI checks course schedules and filenames first, then samples files it still needs to place. Manual choices and week labels win. Ticks narrow this run. Automatic scans use the saved choices on this Mac.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             if let error { PadInlineError(message: error) }
             HStack {
-                TextField("Find a file or folder", text: $search).padInput()
+                TextField("Find a file or folder", text: $search, prompt: .padHint("Find a file or folder")).padInput()
                 PadSelect(selection: $filter,
                     options: ["All", "Included", "Waiting", "Unassigned", "AI assigned", "Warnings"].map { ($0, $0) }, expands: true).frame(width: 138).accessibilityLabel("Show")
                 if checkTask != nil {
@@ -264,7 +270,7 @@ struct MacSourceInspection: View {
             VStack(alignment: .leading, spacing: 12) {
                 Text("Choose PDF pages").font(.headline)
                 Text(row.path).lineLimit(2)
-                TextField("4-12, 17", text: $pages).padInput()
+                TextField("PDF pages", text: $pages, prompt: .padHint("For example, 4-12, 17")).padInput()
                 Text("Use original PDF page numbers. A range includes just this chapter even when books are excluded. You can assign more pages later. Clear the field for automatic selection or enter all to revisit a partial file.")
                     .fixedSize(horizontal: false, vertical: true).foregroundStyle(.secondary)
                 HStack {

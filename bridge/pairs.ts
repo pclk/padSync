@@ -98,8 +98,8 @@ function statement(u: PageUnit) {
   const body = text.slice(prefix.length).replace(/^(?:[.:](?!\d)|\*{2}|\s)+|[.\s]+$/g, "")
     .replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹]+/g, power => "^" + power.normalize("NFKC"))
     .normalize("NFC").replace(/[−–]/g, "-").replace(/′/g, "'")
-    .replace(/\\(?:left|right|displaystyle)\b|\\[,;! ]|\$|\\[()[\]]/g, "")
-    .replace(/\\(sin|cos|tan|sec|csc|cot|lim|ln|log|exp)\b/g, "$1")
+    .replace(/\\(?:left|right|displaystyle)(?![a-zA-Z])|\\[,;! ]|\$|\\[()[\]]/g, "")
+    .replace(/\\(sin|cos|tan|sec|csc|cot|lim|ln|log|exp)(?![a-zA-Z])/g, "$1")
     .replace(/\^\{(\d+)\}/g, "^$1")
     .replace(/\bmodulo\b/gi, "mod").replace(/\bintegers (?:Z|ℤ|\\mathbb\{Z\})$/, "integers");
   const tokens = body.match(/[\p{L}]+|\d+|[^\s]/gu) ?? [];
@@ -155,7 +155,7 @@ export function joinAnswers(units: PageUnit[], pairs: Map<string, string>, warn?
       if (!q.solution) {
         q.solution = a.solution;
         q.solutionLayout = a.solutionLayout;
-        q.solutionFrom = { sourceId: a.sourceId, sourceName: a.sourceName, page: a.page };
+        q.solutionFrom = { sourceId: a.sourceId, sourceName: a.sourceName, page: a.solutionPage ?? a.page };
       }
     }
   }

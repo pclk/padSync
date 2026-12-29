@@ -28,7 +28,7 @@ export function neighbours(keys: Map<number, string>, n: number) {
 export function pageEntry(keys: Map<number, string>, n: number, units: Unit[], text: string, transcript: boolean) {
   const key = keys.get(n);
   const local = units.filter(u => u.page === n);
-  if (!key || !local.length || !text.trim() || local.some(u => u.originalPage || u.kind === "figure" ||
+  if (!key || !local.length || !text.trim() || local.some(u => u.originalPage || u.solutionPage || u.kind === "figure" ||
       !flat(text).includes(flat(u.quote)) || u.solution && !flat(text).includes(flat(u.solution)))) return;
   // A sheet of complete, unanswered prompts can stand alone. Keep context
   // for working, continuations, and any unaccounted text after a question.

@@ -57,6 +57,42 @@ it("trims partial blocks using unique boundaries, preserving all original spacin
   expect(resolveSpan([1, 1, "Repeat", "Again."], [{ page: 0, text: "Repeat Repeat Again." }], 100)).toBeUndefined();
 });
 
+it("keeps both halves of the bold mark around the words a range opens with", () => {
+  const spans = [{ page: 0, text: "**Q1** Find \\(x\\). **Solution:** \\(x = 2\\), so **it** holds. **Both parts are bold.**" }];
+  const from = (first: string, last: string) => resolveSpan([1, 1, first, last], spans, 200)?.quote;
+  expect(from("Solution:", "holds.")).toBe("**Solution:** \\(x = 2\\), so **it** holds.");
+  // Words whose own marks are complete get no stray one.
+  expect(from("Find \\(x", "holds.")).toBe("Find \\(x\\). **Solution:** \\(x = 2\\), so **it** holds.");
+  expect(from("Both parts", "are bold.")).toBe("Both parts are bold.");
+});
+
+it("keeps a solution whose range ends wrongly by its opening words, and one it can't place by its page", () => {
+  const pages = ["Q1. Find the limit of f at 2.\n\nQ2. Find the slope of g at 1.",
+    "**Solution:** Factor the top and cancel.\n\nSo the limit is 4.", "**Solution:** Differentiate first. So the slope is 2."];
+  const { spans } = addressedParts(pages, [0, 1, 2], false, 1000)[0];
+  const solve = (first: unknown, second?: unknown, times?: [number, number][]) => {
+    const { units, dropped } = checkUnits({ units: [
+      { kind: "problem", concepts, title: "Q1", quote: "Q1. Find the limit of f at 2.", solution: first },
+      { kind: "problem", concepts, title: "Q2", quote: "Q2. Find the slope of g at 1.", solution: second },
+    ] }, pages, ids, times, undefined, spans);
+    return { kept: units.map((u) => [u.solution, u.solutionPage]), dropped };
+  };
+  // Whole either way, to where the next one's mark starts. The page is kept with it: it isn't the question's.
+  const limit = [pages[1], 2], slope = [pages[2], 3];
+  expect(solve([2, 2], [3, 3])).toEqual({ kept: [limit, slope], dropped: [] });
+  expect(solve([2, 2, "Solution:", "the limit is five."], [3, 3])).toEqual({ kept: [limit, slope], dropped: [] });
+  const lost = (question: string, page: number) => `${question}: solution's words not matched (kept as page ${page})`;
+  expect(solve([2, 2, "Answer:", "the limit is 4."], [3, 3])).toEqual({ kept: [[undefined, 2], slope], dropped: [lost("Q1", 2)] });
+  // Two known only by their page can share it, but not stand in the wrong order.
+  expect(solve([2, 2, "Answer:", "nothing here"], [2, 2, "nor here", "nothing here"]).kept).toEqual([[undefined, 2], [undefined, 2]]);
+  const swapped = solve([3, 3, "Answer:", "nothing here"], [2, 2, "nor here", "nothing here"]);
+  expect(swapped.kept).toEqual([[undefined, undefined], [undefined, undefined]]);
+  expect(swapped.dropped).toContain("Q1: solutions of Q1 and Q2 are in the wrong order (problem kept without it)");
+  // A block that isn't in the file has no page, and a recording has none to show.
+  expect(solve([9, 9]).kept[0]).toEqual([undefined, undefined]);
+  expect(solve([2, 2, "Answer:", "the limit is 4."], undefined, [[0, 1], [2, 3], [4, 5]]).kept[0]).toEqual([undefined, undefined]);
+});
+
 it("bounds every part without cutting surrogate pairs or losing whitespace", () => {
   const source = "β ".repeat(300) + "𝛼".repeat(900) + "\n\nLast line.";
   const parts = addressedParts([source], [0], false, 231);

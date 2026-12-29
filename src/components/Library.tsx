@@ -5,7 +5,7 @@ import { forgetPdf, sweepStoredPdfs } from "@/lib/pdf";
 
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import {
-  archivedFolders, folderOf, folderPath, formatEdited, isHidden, isWithin, itemName, movable, parentFolder, rangeIds, selectNotebooks, sortFolders,
+  archivedFolders, folderOf, folderPath, formatEdited, isHidden, isWithin, itemName, movable, parentFolder, rangeIds, selectNotebooks, sortFolders, twinPlaces,
   type LibraryItem, type LibrarySort,
 } from "@/lib/library";
 import { useLiveQuery } from "dexie-react-hooks";
@@ -910,6 +910,8 @@ export default function Library() {
   const recent = !loading && live.length > 0 && (folders.length > 0 || live.length > 3 || opened.size > 0)
     ? continueNotebooks(live.filter((n) => !archived.has(folderOf(n, byId))), edited, opened, 4)
     : [];
+  // Two notebooks with one name in the narrow Continue strip: each also says which course it's in.
+  const twins = twinPlaces(recent, byId);
   const follow = ipadNb || undefined;
   // Resume on the notebook the sidebar already shows goes on its row, not again in the strip (H-095).
   const session = useResumeSession();
@@ -960,7 +962,7 @@ export default function Library() {
        <div className="mx-auto max-w-6xl">
         {/* Narrow: the sidebar is a drawer, opened from here. */}
         <div className="mb-6 flex items-center gap-2.5 md:hidden">
-          <button type="button" onClick={() => setNavOpen(true)} aria-label="Courses and folders" aria-expanded={navOpen} aria-controls="library-nav" className="icon-btn h-10 w-10 text-lg"><Icon name="sidebar" /></button>
+          <button type="button" onClick={() => setNavOpen(true)} aria-label="Courses and folders" aria-expanded={navOpen} aria-controls="library-nav" className="icon-btn h-10 w-10 text-lg pointer-coarse:h-11 pointer-coarse:w-11"><Icon name="sidebar" /></button>
           <Logo />
           <span className="text-lg font-semibold tracking-tight text-slate-900">padSync</span>
           {!wide && <SyncBadge align="start" />}
@@ -995,16 +997,16 @@ export default function Library() {
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {here && !course && (
-              <Link to={sourcesHref(here.id)} className="btn btn-ghost" title="Link this folder to a course folder on the Mac"><Icon name="school" />Make it a course</Link>
+              <Link to={sourcesHref(here.id)} className="btn btn-ghost pointer-coarse:min-h-11" title="Link this folder to a course folder on the Mac"><Icon name="school" />Make it a course</Link>
             )}
             {!nothingAtAll && !loading && (
-              <button type="button" onClick={() => pdf.current?.open()} className="btn btn-secondary">
+              <button type="button" onClick={() => pdf.current?.open()} className="btn btn-secondary pointer-coarse:min-h-11">
                 <Icon name="import" />Import
               </button>
             )}
             {/* On a phone: a whiteboard photo or voice note to a notebook page (FT-033). */}
             {!nothingAtAll && !loading && (
-              <button type="button" onClick={() => setCapturing(true)} className="btn btn-secondary sm:hidden" data-open-capture>
+              <button type="button" onClick={() => setCapturing(true)} className="btn btn-secondary pointer-coarse:min-h-11 sm:hidden" data-open-capture>
                 <Icon name="image" />Capture
               </button>
             )}
@@ -1019,7 +1021,7 @@ export default function Library() {
                 const r = e.currentTarget.getBoundingClientRect();
                 setNewMenu({ x: r.right - 208, y: r.bottom + 6, from: e.currentTarget });
               }}
-              className="btn btn-primary"
+              className="btn btn-primary pointer-coarse:min-h-11"
             >
               <Icon name="plus" />{busy ? "Saving…" : "New"}<Icon name="chevronDown" className="-mr-0.5 text-sm opacity-80" />
             </button>
@@ -1072,6 +1074,7 @@ export default function Library() {
                 <li key={nb.id} className="shrink-0">
                   <Link to={`/notebook?id=${nb.id}`} onClick={() => markOpened(nb.id)} className="btn btn-secondary min-h-11">
                     <Icon name="clock" /><span className="max-w-44 truncate">{nb.data.title}</span>
+                    {twins.has(nb.id) && <span className="max-w-32 truncate font-normal text-slate-500">{twins.get(nb.id)}</span>}
                   </Link>
                 </li>
               ))}
@@ -1081,7 +1084,7 @@ export default function Library() {
 
         {/* Search, sort and view stay in reach while the grid scrolls. */}
         {!nothingAtAll && !loading && (
-          <div className="library-tools sticky top-0 z-20 -mx-4 mb-2 flex flex-wrap items-center gap-2 border-b border-slate-200/80 px-4 py-3 sm:-mx-8 sm:px-8">
+          <div className="library-tools touch-tools sticky top-0 z-20 -mx-4 mb-2 flex flex-wrap items-center gap-2 border-b border-slate-200/80 px-4 py-3 sm:-mx-8 sm:px-8">
             <label className="relative min-w-0 flex-1 basis-48 sm:max-w-sm">
               <span className="sr-only">Search notebooks</span>
               <Icon name="search" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />

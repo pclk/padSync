@@ -304,6 +304,17 @@ final class MacLibraryModel {
         Library.folderPath(folderId, folders: snapshot.folderMap)
     }
 
+    /// The course a notebook is in, or else its folder.
+    func place(of nb: LibraryNotebook) -> String {
+        let path = breadcrumb(for: nb.folderId ?? "")
+        return path.last(where: { $0.courseCode != nil })?.courseCode ?? path.last?.name ?? "Library"
+    }
+
+    /// The same, for a notebook that shares its title with another of `shown` (`twinPlaces`, src/lib/library.ts).
+    func twinPlace(of nb: LibraryNotebook, among shown: [LibraryNotebook]) -> String? {
+        shown.contains { $0.id != nb.id && $0.title == nb.title } ? place(of: nb) : nil
+    }
+
     func editedLabel(for notebook: LibraryNotebook) -> String {
         let ts = snapshot.edited[notebook.id] ?? notebook.createdAt
         let now = Int64(Date.now.timeIntervalSince1970 * 1000)

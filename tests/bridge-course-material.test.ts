@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { checkComposed, clusterUnits, evidenceFor, sameFormula } from "../bridge/compose";
-import { agree, likeness, mathsOf, matchesTextLayer, needsPageImage, skeleton, transcribeBatch, repeatedLines } from "../bridge/math-pages";
+import { agree, figureNotes, likeness, mathsOf, matchesTextLayer, needsPageImage, readAsPicture, skeleton, transcribeBatch, repeatedLines } from "../bridge/math-pages";
 import { joinAnswers, overlap, pairKey, pairSources, questionLabel } from "../bridge/pairs";
 import { byPriority, conceptMap, inline, markdown, renderOverview, renderReference, type PageUnit } from "../bridge/pages";
 import { runPipeline, type AgentTask, type Concept, type PipelineRequest } from "../bridge/pipeline";
@@ -62,6 +62,38 @@ describe("reading maths from the page image", () => {
     expect(agree("A \\cap B", "A \\cup B")).toBe(false);
     expect(mathsOf(String.raw`\(x^2 \leq 10\)`)).toBe("2≤10");
     expect(likeness("the quotient is", "the quotent is")).toBeGreaterThan(0.9);
+  });
+
+  it("keeps a slide whose words are mostly the names of functions with a bound under them", () => {
+    const layer = "Slopes\nQ2. Find the slope of g(x) = 3x2.\nSolution:\nlim g(x + h) − g(x) h h→0\n= lim 3(x + h)2 − 3x2 h h→0\n= lim 6xh + 3h2 h h→0\n= lim (6x + 3h) h→0\n= 6x.\n7";
+    const slide = String.raw`**Q2.** Find the slope of \(g(x) = 3x^2\).
+
+**Solution:**
+\[\lim_{h\to 0}\frac{g(x+h)-g(x)}{h}=\lim_{h\to 0}\frac{3(x+h)^2-3x^2}{h}=\lim_{h\to 0}\frac{6xh+3h^2}{h}=\lim_{h\to 0}(6x+3h)=6x.\]`;
+    expect(skeleton(String.raw`\lim_{h\to 0} \log_2 n`, true)).toBe("limh0log2n");
+    expect(matchesTextLayer(layer, slide)).toBe(true);
+    // Another slide's words still don't pass for this one's.
+    expect(matchesTextLayer(layer, slide.replace("Find the slope of", "Sketch every turning point and asymptote of"))).toBe(false);
+  });
+
+  it("reads the same formula written another way as the same, and a figure's description as nobody's maths", () => {
+    const same = (a: string, b: string) => agree(GOOD + a, GOOD + b);
+    for (const [a, b] of [
+      [String.raw`\(\lim_{x\to 0} x\)`, String.raw`\(\lim _{x\to 0} x\)`], [String.raw`\(\sum_{i=1}^n i\)`, String.raw`\(\sum _{i=1}^n i\)`],
+      [String.raw`\(\frac12\)`, String.raw`\(\dfrac12\)`], [String.raw`\(\log_2 n\)`, String.raw`\(\log _2 n\)`],
+      ["\n\n[Figure: a curve with 2 tangents]", "\n\n[Figure: two lines touch a curve on [0, 3]]"],
+    ]) expect(same(a, b)).toBe(true);
+    for (const [a, b] of [
+      [String.raw`\(\lim_{x\to 0} x\)`, String.raw`\(\lim_{x\to 1} x\)`], [String.raw`\(\sum_{i=1}^n i\)`, String.raw`\(\prod_{i=1}^n i\)`],
+      [String.raw`\(\log_2 n\)`, String.raw`\(\log_3 n\)`], [String.raw`\(\log_2 n\)`, String.raw`\(\ln 2n\)`],
+      ["\n\n[Figure: a curve] So 2 < 3.", "\n\n[Figure: a curve] So 3 < 2."],
+    ]) expect(same(a, b)).toBe(false);
+    expect(figureNotes("Text\n[Figure: a curve on [0, 3] with a tangent]\nmore [Figure:  ] [figure: an\n  arrow]")).toEqual(["a curve on [0, 3] with a tangent", "an arrow"]);
+  });
+
+  it("gives Balanced's writer a page as a picture when its text can't carry it", () => {
+    expect(readAsPicture("Plain words on a page.")).toBe(false);
+    expect([readAsPicture("Plain words on a page.", true), readAsPicture("Plain words on a page.", false, true), readAsPicture(" \n"), readAsPicture(LAYER)]).toEqual([true, true, true, true]);
   });
 
   it("reads each page twice, settles a disagreement with a third reading, and drops what never agrees", async () => {

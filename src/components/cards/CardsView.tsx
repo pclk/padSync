@@ -142,7 +142,7 @@ function CardsScreen({ params }: { params: URLSearchParams }) {
   const scopeSelect = (
     <select
       aria-label="Cards from"
-      className="h-9 min-w-0 max-w-[min(16rem,40vw)] truncate rounded-lg border border-slate-200 bg-white px-2 text-sm text-slate-700"
+      className="h-9 min-w-0 max-w-[min(16rem,40vw)] truncate rounded-lg border border-slate-200 bg-white px-2 text-sm text-slate-700 pointer-coarse:h-11"
       value={notebookId}
       onChange={(event) => {
         const next = new URLSearchParams({ tab });
@@ -319,7 +319,7 @@ function Review(p: { initialCard: string | null; large: boolean; cards: CardEnti
     return (
       <Empty title="No cards yet">
         <p>Ask the chat to make cards from a notebook.</p>
-        <button className="btn btn-primary mt-5" onClick={p.onNew}><Icon name="plus" />New card</button>
+        <button className="btn btn-primary mt-5 pointer-coarse:min-h-11" onClick={p.onNew}><Icon name="plus" />New card</button>
       </Empty>
     );
   if (!item)
@@ -516,15 +516,15 @@ function Browse(p: { initialCard: string | null; write: boolean; cards: CardEnti
     <div className="flex h-full min-h-0 max-[640px]:flex-col">
       <div className="flex w-72 shrink-0 flex-col border-r border-slate-200 bg-white max-[640px]:max-h-64 max-[640px]:w-full max-[640px]:border-b max-[640px]:border-r-0">
         <div className="flex items-center gap-1 p-2">
-          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search cards" aria-label="Search cards" className="h-9 min-w-0 flex-1 rounded-lg border border-slate-200 px-2 text-sm" />
-          <button className="btn btn-primary btn-sm" onClick={() => void add()} title="New card (N)">
+          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search cards" aria-label="Search cards" className="h-9 min-w-0 flex-1 rounded-lg border border-slate-200 px-2 text-sm pointer-coarse:h-11" />
+          <button className="btn btn-primary btn-sm pointer-coarse:min-h-11" onClick={() => void add()} title="New card (N)">
             <Icon name="plus" /> New
           </button>
         </div>
         <div role="radiogroup" aria-label="Show cards" className="flex gap-1 px-2 pb-2 text-xs" data-due-filter>
           {([["all", `All ${p.cards.length}`], ["due", `Due ${counts.due}`], ["later", `Coming up ${counts.later}`], ["new", `New ${counts.new}`]] as const).map(([f, label]) => (
             <button key={f} type="button" role="radio" aria-checked={filter === f} onClick={() => setFilter(f)}
-              className={`rounded-full px-2 py-1 pointer-coarse:min-h-9 ${filter === f ? "bg-brand-600 text-on-accent" : "bg-slate-100 text-slate-600"}`}>{label}</button>
+              className={`rounded-full px-2 py-1 pointer-coarse:min-h-11 pointer-coarse:min-w-11 ${filter === f ? "bg-brand-600 text-on-accent" : "bg-slate-100 text-slate-600"}`}>{label}</button>
           ))}
         </div>
         <CardList shown={shown} selectedId={selected?.id ?? null} onSelect={setSelectedId} states={p.states} now={now}
