@@ -297,6 +297,8 @@ device's work. See `mac/PadSyncMacTests/NotebookEditingTests.swift`.
   of the draft. If the iPad is in this notebook, the Mac resumes following it. Text fields
   and keyboard shortcuts keep their usual behaviour. Check the [model choice](#md-chat-sub-agents-and-voice)
   and press ⌘Return to send.
+- **Prompt from the iPad** and read the reply here. The notebook switches to the chat the prompt
+  went to and shows the chat if it was hidden. What you were typing stays in the box.
 - **Review AI results** in the chat. Inspect proposed card and page changes before applying
   them. If another device edited an item, reload the review before trying again.
 - **Adjust writing space** by dragging a handle between a lesson and the pad.

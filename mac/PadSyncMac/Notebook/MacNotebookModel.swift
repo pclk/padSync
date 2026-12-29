@@ -137,10 +137,10 @@ final class MacNotebookModel {
     /// Openings that couldn't be drawn, by `artifactKey`.
     @ObservationIgnored private var undrawn = Set<String>()
 
-    init(notebookId: String, store: MacStore, artifactMaker: ArtifactMaker) {
+    init(notebookId: String, store: MacStore, artifactMaker: ArtifactMaker, chatClient: MacChatClient = MacChatClient()) {
         self.notebookId = notebookId
         self.editor = MacNotebookEditor(book: notebookId, store: store)
-        self.chat = MacChatModel(scopeId: notebookId)
+        self.chat = MacChatModel(scopeId: notebookId, client: chatClient)
         self.chat.contextScope = .screen
         self.store = store
         self.artifactMaker = artifactMaker
@@ -156,6 +156,9 @@ final class MacNotebookModel {
 
     var contextOptions = NotebookContextOptions()
     var lecture: JSONValue?
+    /// When the newest prompt shown here was sent. One from before this notebook opened is history,
+    /// give or take the devices' clocks (as in useChat.ts).
+    @ObservationIgnored private var lastPing = Date.now.timeIntervalSince1970 * 1000 - 60_000
 
     func restorePassage(_ passage: JSONValue?) {
         if contextOptions.restoredIDs != nil {
@@ -799,6 +802,27 @@ extension MacNotebookModel {
         let device = store.database.device
         publish("chatfocus-\(device)", ["deviceKind": .string("chat"), "device": .string(device),
                                        "chatThreadId": .string(chat.selectedThreadId ?? "")], deleted: closed)
+    }
+
+    /// Opens the chat the iPad just sent a prompt to (its `chatping-` row, src/lib/chat-handoff.ts).
+    /// The iPad shows nothing about a sent prompt, so this chat is the only place its reply appears.
+    func observePrompts() async {
+        let book = notebookId, mine = "chatping-\(store.database.device)"
+        let pings = ValueObservation.tracking { db in
+            try Entity.fetchOne(db, sql: """
+                SELECT * FROM entity WHERE kind = 'presence' AND deleted = 0 AND notebookId = ?
+                AND id LIKE 'chatping-%' AND id <> ?
+                ORDER BY json_extract(data, '$.at') DESC LIMIT 1
+                """, arguments: [book, mine])
+        }.removeDuplicates().values(in: store.database.writer, bufferingPolicy: .bufferingNewest(1))
+        do {
+            for try await row in pings {
+                guard !Task.isCancelled, let row, let at = row.data["at"]?.double, at > lastPing,
+                      let thread = row.data["chatThreadId"]?.string, !thread.isEmpty else { continue }
+                showChatPanel = true
+                if await chat.showAsked(in: thread) { lastPing = at }
+            }
+        } catch { if !Task.isCancelled { chat.error = error.localizedDescription } }
     }
 
     func publishStatus(closed: Bool = false) {

@@ -460,6 +460,19 @@ final class MacChatModel {
         }
     }
 
+    /// Shows the chat another device just asked in, so its reply streams here. A question being
+    /// sent from this Mac goes first: changing chats under it would put it back in the box unsent.
+    /// The draft stays. False if the wait was cancelled before anything changed.
+    func showAsked(in id: String) async -> Bool {
+        while outgoing != nil {
+            do { try await Task.sleep(for: .milliseconds(100)) } catch { return false }
+        }
+        if id == selectedThreadId { await refreshSelectedThread() } else { await selectThread(id) }
+        // A chat the iPad made isn't in the list yet, and the header takes its name from there.
+        if selectedThread == nil { await refreshThreads() }
+        return true
+    }
+
     /// New chat before the panel has loaded: it then shows the new one, not the newest.
     @ObservationIgnored private var wantsNewThread = false
 
