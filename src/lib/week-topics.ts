@@ -137,7 +137,7 @@ export async function approveWeekTopics(courseId: string, proposal: { concepts: 
       const to = (id: string | undefined) => (id && replaced[id]?.[0]) || id;
       const files = Object.fromEntries(Object.entries(plan.matches.files).map(([id, m]) => [id, { ...m, ...(m.topic ? { topic: to(m.topic) } : {}),
         ...(m.segments ? { segments: m.segments.map((p) => ({ ...p, topic: to(p.topic)! })) } : {}) }]));
-      writeValue(key, { ...plan, matches: { syllabus: syllabusKey(now.data.course!), files } });
+      writeValue(key, { ...plan, matches: { ...plan.matches, syllabus: syllabusKey(now.data.course!), files } });
     }
   }
   await logEvent(courseId, null, "concepts_reorganise", { week, topics: topics.length, replaced: Object.keys(replaced).length });

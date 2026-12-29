@@ -22,7 +22,7 @@ and interactive activities are separate outputs.
 | --- | --- |
 | Scan | A `sources` [[job]] runs `bridge/sources.ts`. The client reconciles paths and fingerprints with `source` entities. |
 | Propose topics | A `pipeline` job with step `concepts` returns a proposal. Approving it updates the course folder. |
-| Assign weeks | `assign` checks samples against approved topics in `bridge/week-assignment.ts`. It can split a PDF across weeks. |
+| Assign weeks | `assign` checks filenames against the schedule in `bridge/week-schedule.ts`. For unclear files, `bridge/week-assignment.ts` checks excerpts and can split PDFs across weeks. |
 | Plan | `plan` returns a selection for approval. Autonomous processing can plan within `process`. See `bridge/source-orchestrator.ts`. |
 | Process | `process` reads eligible material, reuses checked work and writes affected weeks in `bridge/pipeline.ts` and `bridge/compose.ts`. |
 | Render | `pages` uses existing evidence for selected weeks. Use reprocessing when the original needs a new reading. |
@@ -426,29 +426,40 @@ unassigned files waiting. Weeks detected from file names can be planned before t
 approval. A direct **Process** action can read a shared file using the approved topics
 without changing the scheduled weeks. File holds, group filters and page selections still apply.
 
-After topic approval, **Assign weeks with AI** matches pending unassigned files.
-Tick files to narrow the pass. **Auto-assign after scans** defaults off. When
+After topic approval, choose **Sort with AI** beside **No week yet** on the Mac.
+The count covers eligible files shown under that heading, including files already read.
+Search and filters narrow the list. Sorting leaves the originals, processing status and
+ticks alone. Use **⋯ → Set week** on a file to see the evidence or change the week.
+
+On the Mac or in a browser, **Assign weeks with AI** in **Inspect sources** matches
+pending unassigned files. Tick files to narrow the pass or include one already read.
+**Auto-assign after scans** defaults off. When
 enabled, complete scans (including scheduled ones) match new material, plus
 prior unmatched files on the first scan. Scheduled updates await matching and
 recheck selected weeks. Manual scans never launch updates.
 
-Matching covers the full approved syllabus. The Mac uses local extraction,
-OCR and saved transcripts, skipping new maths and speech transcription.
-It skips admin and held files. A textbook needs no week and no page range
-(see *The textbook*, below). Chapter samples stay within selected pages.
+Matching covers the full approved syllabus. The bridge takes up to 6,000 characters
+of schedule information from administrative documents, giving priority to timetables
+and syllabuses. It sends up to 120 filenames together. AI picks a supporting row
+from the schedule or week titles. The bridge checks the session number or title
+against the filename and takes the week from that row. In CS1231S, for example,
+Tutorial 1 and its answers go in Week 3. Week 13 can receive Tutorial 11 even
+before that week has topics. Administrative documents provide context only.
 
-`bridge/week-assignment.ts` groups identical fingerprints and page ranges.
-Ordinary matching batches up to 12 files with 1,440 characters per file.
-Split-page matching uses the smaller batches described below. A high-confidence
-model assignment needs an approved topic and a matching 8–120 character quote
-on the cited page. The topic determines the week.
+Files that still need a decision, including lectures continued in a later week,
+go to the content check. The Mac uses local extraction, OCR and saved transcripts,
+skipping new maths and speech transcription. It respects holds and selected PDF pages.
+`bridge/week-assignment.ts` groups identical fingerprints and page ranges. Batches
+hold up to 12 files, with up to 1,440 characters per file for ordinary matching.
+The model must quote 8–120 characters on the cited page and identify an approved
+topic or a session with a unique schedule match. Split PDFs have extra checks below.
 
 ![A Week 5 update reads eligible Week 5 pages. Matching can still see other weeks and unassigned files remain outside the limited update.](figures/week-scope.svg)
 
-**AI assigned** shows the topic and PDF page. Uncertain matches default to
+**AI assigned** shows the schedule evidence or topic and any cited PDF page. Uncertain matches default to
 review under **Unassigned**. Override via the week menu, block matching with
 **Leave unassigned**, or retry with **Assign weeks with AI**. This device
-reuses even uncertain decisions until content, page selection or syllabus
+reuses even uncertain decisions until the path, content, page selection, course instructions or syllabus
 changes. **All weeks** can include unassigned files. Limited updates skip them.
 
 **Reference only** and **Hold** retain originals without rereading them.
@@ -621,9 +632,10 @@ validation or break a tie between maths readings.
 For Balanced and Learning-first, the bridge assigns a short file locally when every
 selected page starts with the same distinctive syllabus heading and there is no
 competing week in the samples. It leaves scans and ambiguous matches to the model.
-**Assign weeks with AI** in either planning mode samples up to 100 characters from
-each selected PDF page, up to 120 pages per file, in batches of three files. For
-longer documents choose a chapter. The bridge only accepts a split if disjoint
+In Assisted or Autonomous mode, PDFs over 14 selected pages start with a short sample.
+If the schedule already shows a continued session or the sample suggests a split,
+the model gets up to 100 characters from each selected page. Shorter PDFs use
+these page openings directly. Choose a chapter for PDFs over 120 pages. The bridge only accepts a split if disjoint
 ranges cover exactly the submitted pages, each with a verified quote and topic.
 In **Only Week 1**, for example, matching may consider the whole syllabus. Subsequent
 maths transcription and reading receive only the eligible Week 1 pages, excluding

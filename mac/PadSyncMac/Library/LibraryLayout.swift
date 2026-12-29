@@ -75,42 +75,6 @@ enum LibraryGridMetrics {
     }
 }
 
-/// A course's notebooks under one heading: a teaching week's, or the ones that belong to none.
-struct LibraryWeek: Equatable, Identifiable {
-    /// The week's number. Nil for the other notebooks.
-    let number: Int?
-    /// What the week is about, from the titles the pipeline gave its pages.
-    var topic = ""
-    var notebooks: [LibraryNotebook] = []
-
-    var id: String { number.map { "week-\($0)" } ?? "notebooks" }
-    var label: String { number.map { "Week \($0)" } ?? "Other notebooks" }
-
-    /// How a course lists its notebooks (its Sort by menu), beside the Library's own orders.
-    static let sort = "week"
-
-    /// The latest week first. In a week, its Overview, its Lesson, then your own notebooks in the order given.
-    /// Empty when no notebook has a week: there is nothing to separate.
-    static func groups(_ notebooks: [LibraryNotebook], weeks: [String: Int], pages: [String: MacWeekPage]) -> [Self] {
-        var byWeek: [Int: Self] = [:]
-        var others = Self(number: nil)
-        for nb in notebooks {
-            guard let n = weeks[nb.id] else { others.notebooks.append(nb); continue }
-            byWeek[n, default: Self(number: n)].notebooks.append(nb)
-        }
-        guard !byWeek.isEmpty else { return [] }
-        func rank(_ nb: LibraryNotebook) -> Int { pages[nb.id].flatMap { MacWeekPage.Kind.allCases.firstIndex(of: $0.kind) } ?? .max }
-        let weeks = byWeek.values.sorted { ($0.number ?? 0) > ($1.number ?? 0) }.map { week in
-            var week = week
-            // By place as well, which keeps the order given between equals.
-            week.notebooks = week.notebooks.enumerated().sorted { (rank($0.element), $0.offset) < (rank($1.element), $1.offset) }.map(\.element)
-            week.topic = week.notebooks.lazy.compactMap { pages[$0.id]?.topic(in: $0.title) }.first { !$0.isEmpty } ?? ""
-            return week
-        }
-        return weeks + (others.notebooks.isEmpty ? [] : [others])
-    }
-}
-
 /// Mac-only presentation choices. Notebook data and paper templates remain portable.
 struct LibraryPersonalization: Codable, Equatable {
     var pins: [String] = []

@@ -352,6 +352,101 @@ describe("runPipeline", () => {
     expect(r.processed[0].units).toBeGreaterThan(0);
   });
 
+  it("only expands a long sample to page boundaries once, for a possible multi-week split", async () => {
+    const files = await Promise.all(["mixed.pdf", "old exam.pdf"].map(async path => {
+      await writeFile(join(root, "CS1231S", path), path);
+      return {...sources()[0], id: path, path, fingerprint: sha(path)};
+    }));
+    const model = vi.fn<AgentTask>(async task => {
+      const batch = JSON.parse(String(task.files["samples.json"]));
+      if (batch.length === 2) {
+        for (const item of batch) {
+          expect(item.canSplit).toBe(true);
+          expect(item.excerpts).toHaveLength(4);
+        }
+        return {matches: [{slot: 0, confidence: "split"}, {slot: 1, confidence: "uncertain"}]};
+      }
+      expect(batch).toMatchObject([{slot: 0, split: true}]);
+      expect(batch[0].excerpts).toHaveLength(60);
+      return {matches: [{slot: 0, confidence: "high", segments: [
+        {from: 1, to: 30, topic: "C5", page: 1, quote: "equivalence relation"},
+        {from: 31, to: 60, topic: "C6", page: 32, quote: "A function assigns"},
+      ]}]};
+    });
+    const read = vi.fn(async () => Array.from({length: 60}, (_, i) => i < 30 ? EPP : "A function assigns one value to each element"));
+    const result = await runPipeline(request({step: "assign", segment: true, sources: files}), {
+      root, progress: () => {}, agent: model, extract: read,
+    });
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(model).toHaveBeenCalledTimes(2);
+    expect(result.assignments).toMatchObject([{week: 5, segments: [{week: 5}, {week: 6}]}, {week: 0}]);
+  });
+
+  it("matches tutorial pairs and lecture titles to the uploaded timetable, sampling only unresolved files", async () => {
+    const schedule = [
+      "Lecture Plan:", "Week", "Date", "Lecture Topics", "CA",
+      "3", "24/8 - 28/8", "Lecture 4: Methods of Proofs", "Tutorial #1",
+      "4", "31/8 - 4/9", "Lecture 6: Relations", "Tutorial #2",
+      "5", "7/9 - 11/9", "Lecture 6: Partial Orders", "Tutorial #3",
+      "6", "14/9 - 18/9", "Lecture 7: Functions", "Assignment #1 (on Tut1-3) due: 14 Sep",
+      "11", "26/10 - 30/10", "Graphs", "13", "9/11 - 13/11", "Revision", "Tutorial #11",
+      "Lecture Schedule:", "unrelated venue information ".repeat(5000),
+    ].join("\n");
+    const paths = ["Admin/Schedule.md", "Tutorials/tut01qns.pdf", "Tutorials/tut01ans_post.pdf", "tut11qns.pdf",
+      "assign1_26s1_ans_post.pdf", "Lecture12_Graphs_full.pdf", "Lecture06_Relations_full.pdf", "handout.pdf", "tut03.pdf"];
+    const files = await Promise.all(paths.map(async (path, i) => {
+      const content = i === 0 ? schedule : i === 7 ? "Tutorial #2: practice on proof techniques" : "Body of the lecture or handout " + path;
+      await writeFile(join(root, "CS1231S", path), content);
+      return { ...sources()[0], id: String(i), path, name: path.split("/").pop()!, fingerprint: sha(content),
+        class: i === 0 ? "admin" as const : "readable" as const, state: i === 0 || i === 4 ? "processed" as const : "new" as const };
+    }));
+    const checked = vi.fn(extract);
+    const model = vi.fn<AgentTask>(async task => {
+      expect(task.phase).toBe("assign");
+      if (task.files["names.json"]) {
+        expect(JSON.stringify(task.files)).not.toContain("Body of");
+        expect(JSON.stringify(task.files)).not.toContain("unrelated venue");
+        const rows = JSON.parse(String(task.files["schedule.json"])) as [number, number, string][];
+        const names = JSON.parse(String(task.files["names.json"])) as [number, string, number[]][];
+        // Lecture 6 crosses two weeks. A selected page can't rely on a whole-file title.
+        expect(names.map(n => n[1])).toEqual(paths.slice(1, 6));
+        expect(names.map(n => rows[n[2][0]][1])).toEqual([3, 3, 13, 6, 11]);
+        return { matches: names.map(([slot, , refs]) => [slot, refs[0]]) };
+      }
+      const samples = JSON.parse(String(task.files["samples.json"]));
+      expect(samples.map((s: {name:string}) => s.name)).toEqual(paths.slice(6));
+      expect(samples[1].schedule).toMatchObject([{week: 4}]);
+      return {matches: [
+        {slot: 0, confidence: "uncertain"},
+        {slot: 1, confidence: "high", session: true, page: 1, quote: "Tutorial #2"},
+        {slot: 2, confidence: "high", session: true, page: 1, quote: "Tutorial #3"},
+      ]};
+    });
+    const result = await runPipeline(request({step: "assign", sources: files, only: files.slice(1).map(s => s.id),
+      weeks: [3, 4, 5, 6, 11, 13].map(n => ({n})), segment: true, pageRanges: {"8": "1"}}),
+      {root, progress: () => {}, agent: model, extract: checked});
+    expect(model).toHaveBeenCalledTimes(2);
+    expect(checked.mock.calls.map(([f]) => f.slice(join(root, "CS1231S").length + 1))).toEqual([paths[0], ...paths.slice(6)]);
+    expect(result.assignments?.map(m => m.week)).toEqual([3, 3, 13, 6, 11, 0, 4, 0]);
+    expect(result.assignments?.[0].basis).toContain("Schedule.md");
+    expect(result).toMatchObject({processed: [], pages: [], touched: []});
+  });
+
+  it("rejects duplicate, unrelated and invented schedule references and honours the actual week dates", async () => {
+    const text = "Quiz 1 | 2026-10-02\nQuiz 2 | 2026-10-09\nQuiz 3 | 2026-10-10";
+    await writeFile(join(root, "CS1231S", "Admin/schedule.txt"), text);
+    const files = [1, 2, 3, 4].map(n => ({...sources()[0], id: String(n), path: "Quiz" + n + ".pdf"}));
+    const r = await runPipeline(request({step: "assign", sources: [{...sources()[3], fingerprint: sha(text)}, ...files],
+      weeks: [{n: 7, from: "2026-09-28"}, {n: 8, from: "2026-10-05"}]}), {
+      root, progress: () => {}, extract, agent: async ({files}) => {
+        const names = JSON.parse(String(files["names.json"]));
+        const ref = names[0][2][0];
+        return {matches: [[0, ref], [1, ref], [2, 999], [3, ref], [3, ref]]};
+      },
+    });
+    expect(r.assignments?.map(m => m.week)).toEqual([7, 0, 0, 0]);
+  });
+
   it("matches sampled chapters to inherited syllabus weeks without maths, speech or page writes", async () => {
     const docs = await Promise.all(["chapter", "ambiguous", "scan", "wrong", "duplicate", "unknown"].map(async id => {
       const path = "Textbooks/" + id + ".pdf";

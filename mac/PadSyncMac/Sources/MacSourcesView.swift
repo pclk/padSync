@@ -34,6 +34,7 @@ struct MacSourcesView: View {
     @State private var outputs = MacRunOutputs()
     @State private var importing = false
     @State private var scanning = false
+    @State private var sorting = false
     @State private var startingFile: String?
     @State private var message: String?
     @State private var needsScan = Set<String>()
@@ -248,6 +249,13 @@ struct MacSourcesView: View {
 
     private func sourceList(_ tools: MacWeekTools) -> some View {
         let groups = groups, filters = filters
+        let inspection = materials?.inspection
+        let scanFirst = needsScan.contains(model.selectedCourseId)
+        let sortable = scanFirst ? [] : groups.first { $0.id == .unsorted }?.sortable(inspection) ?? []
+        let sortHelp = scanFirst ? "Scan the new files first." : inspection?.ready == false ? "Approve topics with teaching weeks first." :
+            sortable.isEmpty ? "No eligible files. Check manual week choices, holds and lecture groups." :
+            "Sort the files shown here using course schedules, filenames and short excerpts when needed. This leaves your processing selection alone."
+        let runFiles = Dictionary((inspection?.runFiles ?? []).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         return VStack(alignment: .leading, spacing: 10) {
             if filters.count > 1 {
                 HStack(spacing: 6) {
@@ -268,10 +276,11 @@ struct MacSourcesView: View {
                 }.padding(.top, 58)
                 Spacer(minLength: 0)
             } else {
-                MacSourceList(groups: groups, selection: $selection, rows: rows, refused: refused, locked: running, starting: startingFile,
+                MacSourceList(groups: groups, selection: $selection, rows: rows, refused: refused, locked: running || sorting, starting: startingFile,
                               target: $target, url: { model.localURL(for: $0) },
                               open: { selectFile($0.id, inspect: false); panel = .preview },
-                              links: tools.links, weekMenu: tools.menu) { fileMenu($0, row: rows[$0.id]) }
+                              sortable: sortable, sortHelp: sortHelp, sort: { sortWeeks(sortable) },
+                              links: tools.links, weekMenu: tools.menu) { fileMenu($0, row: rows[$0.id], runFile: runFiles[$0.id]) }
                     // Other files start at the top: scrolled past the end of a shorter list, it draws nothing.
                     .id(model.stateFilter + "\n" + model.searchQuery)
             }
@@ -309,7 +318,7 @@ struct MacSourcesView: View {
     }
 
     @ViewBuilder
-    private func fileMenu(_ item: MacSourcesModel.SourceItem, row: SourceInspectionData.Row?) -> some View {
+    private func fileMenu(_ item: MacSourcesModel.SourceItem, row: SourceInspectionData.Row?, runFile: SourceInspectionData.RunFile?) -> some View {
         let planOnly = materials?.orchestration?.config.mode == "assisted"
         if item.state != "deleted" {
             // A textbook has nothing to process, unless you chose pages of it to read like any other file.
@@ -318,6 +327,16 @@ struct MacSourcesView: View {
                     processFile(item)
                 }.disabled(startingFile != nil || model.runningJob(courseId: item.courseId) != nil ||
                     materials == nil || needsScan.contains(item.courseId) || materials?.topics == 0)
+            }
+            if item.sourceClass != "admin", item.status != "supplementary", let choice = runFile?.choice {
+                DisclosureGroup("Set week") {
+                    if let why = runFile?.assignment { Text(why).font(Pad.xs).fixedSize(horizontal: false, vertical: true) }
+                    Button("Automatic") { setWeek(-1, for: item, choice: choice) }
+                    Button("Leave unassigned") { setWeek(0, for: item, choice: choice) }
+                    ForEach(weeks) { week in
+                        Button("Week \(week.id)") { setWeek(week.id, for: item, choice: choice) }
+                    }
+                }.disabled(running || sorting)
             }
             if item.textbook {
                 Button("Not a textbook") { use(item, as: "lessons") }.help("Process this file like the week's other files")
@@ -341,6 +360,29 @@ struct MacSourcesView: View {
         if let url = model.localURL(for: item) {
             Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
             Button("Open with Default App") { NSWorkspace.shared.open(url) }
+        }
+    }
+
+    private func sortWeeks(_ ids: [String]) {
+        guard !sorting, !running, !ids.isEmpty else { return }
+        let course = model.selectedCourseId
+        sorting = true
+        Task {
+            defer { sorting = false }
+            do {
+                _ = try await web.materials(["action": "assign", "courseId": course, "picked": ids])
+                model.materialsRevision += 1
+            } catch { message = error.localizedDescription }
+        }
+    }
+
+    private func setWeek(_ week: Int, for item: MacSourcesModel.SourceItem, choice: SourceInspectionData.Choice) {
+        let edit = choice.edit(id: item.id, fingerprint: item.fingerprint, week: week)
+        Task {
+            do {
+                _ = try await web.materials(["action": "sourcePlan", "courseId": item.courseId, "edit": edit])
+                model.materialsRevision += 1
+            } catch { message = error.localizedDescription }
         }
     }
 
