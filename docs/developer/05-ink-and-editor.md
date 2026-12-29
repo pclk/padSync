@@ -46,6 +46,12 @@ shift the blocks by the extra height. A page drawn from a PDF uses the same
 cuts in `PageOpening` as the iPad. Ink written on the extra paper belongs to
 that gap. Adjusting an earlier gap moves the following text and work together.
 
+A dotted line crosses the page, pad included, wherever a question starts or ends.
+It runs through the handle, so it moves with the space above it. `questionRules` in
+`src/lib/lesson-spacing.ts` finds the questions by the hint or answer folded under
+them, which works for stored PDFs too. Prose blocks keep their handles without a line.
+The line isn't printed.
+
 ### Zoom and panning
 
 `src/lib/notebook-viewport.ts` is a set of pure functions, shared by the editor and its tests:

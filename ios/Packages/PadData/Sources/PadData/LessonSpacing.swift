@@ -10,6 +10,8 @@ extension PageOpening {
         public let y: Double
         public let space: Double
         public let keep: [String]
+        /// Where a dotted line crosses the page, when the block above or below is a question.
+        public let rule: Double?
 
         /// A drag moves later notes with their questions. Fit (no delta) follows the
         /// remainder of the current note even if it has run past the divider.
@@ -41,6 +43,23 @@ extension PageOpening {
               bottom >= d.y - line else { return nil }
         let owner = locate(start).owner
         return owner.isEmpty || owner.hasSuffix("-" + d.key) ? d : nil
+    }
+
+    /// For each of a page's cuts, in order: how far from it the line goes, or nil without a question on either
+    /// side. A layout names no block, but a question is the one with its answer folded under it. An older
+    /// PDF's cut is halfway between words, so beside a question's box it's on the border: half its padding off.
+    static func questionRules(_ g: ArtifactGeometry, _ cuts: [(key: String, at: Double)]) -> [Double?] {
+        let reply: Set = ["Hint", "Answer", "Solution", "Worked solution", "Check your guess", "Selected printed answers"]
+        let older = !g.actions.contains { $0.kind == "spacing" }
+        let boxes = g.actions.filter { $0.h > 0 && ($0.kind == "problem" || $0.kind == "source") }
+        // By block: how much of its edge the cuts around it missed.
+        var asks: [Int: Double] = [:]
+        for a in g.actions where a.h > 0 {
+            let title = a.kind == "fold" ? a.data["text"]?.string ?? "" : "", y = a.y + a.h / 2
+            guard a.kind == "problem" || reply.contains(title) || title.hasPrefix("Printed answers for ") else { continue }
+            asks[cuts.firstIndex { y < $0.at } ?? cuts.count] = older && !boxes.contains { y > $0.y && y < $0.y + $0.h } ? 4.5 : 0
+        }
+        return cuts.indices.map { i in asks[i] == nil && asks[i + 1] == nil ? nil : (asks[i] ?? 0) - (asks[i + 1] ?? 0) }
     }
 
     /// Spacing may have been added in live HTML, before adopting a legacy PDF (or vice versa).

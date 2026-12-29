@@ -1266,7 +1266,7 @@ final class SectionCanvasView: NSView {
             isFastScrolling: isFastScrolling,
             isLiveMagnifying: isLiveMagnifying
         )
-        lines.showDividers(section.dividers, column: FoldSheet.column(of: section.entity.data))
+        lines.showDividers(section.dividers, column: FoldSheet.column(of: section.entity.data), width: section.width)
         lines.show(section.lines, hiding: section.hiding, column: FoldSheet.column(of: section.entity.data), scale: max(2, targetScale))
         settledInkView.configure(
             sectionId: section.id,

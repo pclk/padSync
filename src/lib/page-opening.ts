@@ -1,5 +1,5 @@
 import type { ArtifactGeometry, GeometryAction, GeometryText } from "./artifact-geometry";
-import { matchCuts, type Divider } from "./lesson-spacing";
+import { matchCuts, questionRules, type Divider } from "./lesson-spacing";
 import type { FoldData } from "./types";
 
 // A page with some of its drop-downs open, in the page itself. The page's own layout (its canonical
@@ -184,9 +184,10 @@ export class PageOpening {
       }
     };
     show(this.top, 0);
-    this.dividers = cuts.map(({ key, blockKey, at }) => {
-      const data = byKey.get(key)?.data;
-      return { key, blockKey, at, y: r2(at + this.shift(this.top, at + 0.01, undefined, 0)), space: data?.space ?? 0, keep: data?.keep ?? [] };
+    const rules = questionRules(closed, cuts);
+    this.dividers = cuts.map(({ key, blockKey, at }, i) => {
+      const data = byKey.get(key)?.data, y = r2(at + this.shift(this.top, at + 0.01, undefined, 0)), by = rules[i];
+      return { key, blockKey, at, y, space: data?.space ?? 0, keep: data?.keep ?? [], ...(by === undefined ? {} : { rule: r2(y + by) }) };
     });
   }
 
