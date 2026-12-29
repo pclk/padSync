@@ -12,7 +12,8 @@ struct CodePractice: Identifiable, Sendable, Equatable {
     let payload: String
     let concept: String
     let title: String
-    let python: Bool
+    let language: String
+    let stepCount: Int
     let week: Int
 
     init?(_ tool: String, concept: String) {
@@ -24,16 +25,21 @@ struct CodePractice: Identifiable, Sendable, Equatable {
               json["concept"]?.string == concept, let id = json["id"]?.string, id.count == 32, id.allSatisfy(\.isHexDigit),
               let title = json["title"]?.string, let week = json["week"]?.int,
               let language = json["language"]?.string, ["python", "matlab", "shell"].contains(language),
-              json["questions"]?.array?.isEmpty == false, json["sources"]?.array != nil else { return nil }
+              let questions = json["questions"]?.array, !questions.isEmpty, json["sources"]?.array != nil else { return nil }
         self.id = id
         self.payload = payload
         self.concept = concept
         self.title = title
         self.week = Int(week)
-        python = language == "python"
+        self.language = language
+        stepCount = questions.count
     }
 
     var label: String { "Week \(week) · \(title)" }
+
+    func studyID(course: String) -> String {
+        String(("study-" + course + "-" + concept).prefix(100))
+    }
 
     func page(state: String) throws -> String {
         func resource(_ path: String, _ ext: String, _ directory: String? = nil) throws -> Data {
@@ -43,6 +49,7 @@ struct CodePractice: Identifiable, Sendable, Equatable {
         }
         let template = try resource("player", "html", "code-practice")
         let runner = try resource("runner", "js", "code-practice")
+        let python = language == "python"
         let loader = python ? try resource("micropython", "mjs").base64EncodedString() : ""
         let binary = python ? try resource("micropython", "wasm").base64EncodedString() : ""
         return String(decoding: template, as: UTF8.self)
@@ -75,7 +82,7 @@ struct CodePracticeView: PracticeRepresentable {
 
         init(_ owner: CodePracticeView) {
             self.owner = owner
-            key = String(("study-" + owner.courseId + "-" + owner.practice.concept).prefix(100))
+            key = owner.practice.studyID(course: owner.courseId)
         }
 
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
@@ -151,53 +158,3 @@ struct CodePracticeView: PracticeRepresentable {
     static func dismantleUIView(_ view: WKWebView, coordinator: Coordinator) { coordinator.flush() }
     #endif
 }
-
-#if os(macOS)
-struct CoursePracticeMenu: View {
-    let course: String
-    let database: AppDatabase
-    let sync: SyncEngine
-    @State private var items: [CodePractice] = []
-    @State private var selected: CodePractice?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if !items.isEmpty {
-                Menu {
-                    ForEach(items) { item in Button(item.label) { selected = item } }
-                } label: {
-                    Label("Code practice (\(items.count))", systemImage: "chevron.left.forwardslash.chevron.right")
-                }.fixedSize().padding(.bottom, 10)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .task(id: course) {
-            let course = course
-            let changes = ValueObservation.tracking { db -> [CodePractice] in
-                try Row.fetchAll(db, sql: """
-                    WITH RECURSIVE tree(id) AS (
-                        SELECT ? UNION SELECT e.id FROM entity e JOIN tree ON json_extract(e.data,'$.folderId') = tree.id
-                        WHERE e.kind IN ('folder','notebook') AND e.deleted = 0
-                    )
-                    SELECT json_extract(data,'$.html.concept') AS concept, json_extract(data,'$.html.tool') AS tool
-                    FROM entity WHERE kind = 'section' AND deleted = 0 AND notebookId IN tree
-                    AND json_extract(data,'$.orphaned') IS NULL AND json_extract(data,'$.html.tool') LIKE '<!--padsync-practice-v1:%'
-                    """, arguments: [course]).compactMap { row in
-                        CodePractice(row["tool"], concept: (row["concept"] as String?) ?? "")
-                    }.sorted { $0.week < $1.week }
-            }.removeDuplicates().values(in: database.writer, bufferingPolicy: .bufferingNewest(1))
-            do { for try await value in changes { items = value } } catch { items = [] }
-        }
-        .sheet(item: $selected) { item in
-            VStack {
-                HStack {
-                    Text("Code practice").font(.headline)
-                    Spacer()
-                    Button("Done") { selected = nil }.keyboardShortcut(.cancelAction)
-                }
-                CodePracticeView(practice: item, courseId: course, database: database, sync: sync)
-            }.padding().frame(minWidth: 780, idealWidth: 1000, minHeight: 550, idealHeight: 700)
-        }
-    }
-}
-#endif

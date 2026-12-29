@@ -239,8 +239,12 @@ device's work. See `mac/PadSyncMacTests/NotebookEditingTests.swift`.
   the last course, and a week's name there scrolls to that week. The amber number beside a course counts
   its new, changed and failed files
   (`MacSourcesModel.pendingFiles`). A spinner replaces it while a job runs.
-  When a published Lesson includes runnable exercises, **Code practice** on the course
-  overview lists them by week. Checked Lesson previews also open the player.
+  With **By week** selected, **Code practice** appears below each week's notebooks when
+  a published Lesson has runnable exercises. **Resume** opens the most recent unfinished
+  attempt. Otherwise the row offers the next set to **Start**, or **Review** when all are
+  complete. Click the set count to see all the week's exercises and their progress.
+  The course menu keeps any sets without a matching week and lists all sets in other
+  sort orders. Checked Lesson previews also open the player.
   **Sources** lists every file under its teaching week, the latest first, in the rows of the Overview's list
   (`MacSourceList.swift`). There is no week to choose first. Each week's heading opens its **Overview** and
   **Lesson**, and its tick takes all its files. Under **No week yet**, **Sort with AI** checks the
