@@ -87,18 +87,7 @@ final class MacSettingsModel {
             serverLogin = st["login"]?.string
             canvasConfigured = st["canvas"]?["configured"]?.bool ?? false
         }
-        if let rawTokens = await tokensTask {
-            tokens = rawTokens.compactMap { t in
-                guard let id = t["id"]?.string else { return nil }
-                return DeviceTokenRow(
-                    id: id,
-                    name: t["name"]?.string ?? "Bridge token",
-                    createdAt: t["createdAt"]?.string ?? "",
-                    lastUsedAt: t["lastUsedAt"]?.string,
-                    courseAccess: t["courseAccess"]?.string ?? "off"
-                )
-            }
-        }
+        if let rawTokens = await tokensTask { tokens = Self.active(rawTokens) }
         let response = await prefsTask
         prefsLoaded = response?["prefs"]?.object != nil
         prefs = response?["prefs"]?.object ?? [:]
@@ -182,24 +171,27 @@ final class MacSettingsModel {
         } catch { canvasResult = error.localizedDescription }
     }
 
+    /// The server lists revoked tokens too, for the record. They can't be used or revoked again.
+    private static func active(_ rawTokens: [JSONValue]) -> [DeviceTokenRow] {
+        rawTokens.compactMap { t in
+            guard let id = t["id"]?.string, t["revokedAt"]?.string == nil else { return nil }
+            return DeviceTokenRow(
+                id: id,
+                name: t["name"]?.string ?? "Bridge token",
+                createdAt: t["createdAt"]?.string ?? "",
+                lastUsedAt: t["lastUsedAt"]?.string,
+                courseAccess: t["courseAccess"]?.string ?? "off"
+            )
+        }
+    }
+
     func createBridgeToken(name: String) async {
         let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty else { return }
         do {
             let res = try await client.createToken(name: clean)
             newlyCreatedToken = res["token"]?.string
-            if let rawTokens = try? await client.listTokens() {
-                tokens = rawTokens.compactMap { t in
-                    guard let id = t["id"]?.string else { return nil }
-                    return DeviceTokenRow(
-                        id: id,
-                        name: t["name"]?.string ?? "Bridge token",
-                        createdAt: t["createdAt"]?.string ?? "",
-                        lastUsedAt: t["lastUsedAt"]?.string,
-                        courseAccess: t["courseAccess"]?.string ?? "off"
-                    )
-                }
-            }
+            if let rawTokens = try? await client.listTokens() { tokens = Self.active(rawTokens) }
             flash("Created bridge token")
         } catch {
             self.error = error.localizedDescription
@@ -218,13 +210,16 @@ final class MacSettingsModel {
     }
 
     func revokeToken(_ id: String) async {
+        error = nil
         do {
             try await client.revokeToken(id: id)
             tokens.removeAll { $0.id == id }
-            flash("Revoked token")
         } catch {
-            self.error = error.localizedDescription
+            // Another device may have revoked it already, which the server answers with an error.
+            if let rawTokens = try? await client.listTokens() { tokens = Self.active(rawTokens) }
+            guard !tokens.contains(where: { $0.id == id }) else { return self.error = error.localizedDescription }
         }
+        flash("Revoked token")
     }
 
     func recoverSync() {
