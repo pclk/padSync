@@ -14,6 +14,13 @@ struct MacSourceGroup: Identifiable {
     var dates = ""
     let files: [File]
 
+    /// Search and filters limit the group action. Ticks are for the next processing run.
+    func sortable(_ inspection: SourceInspectionData?) -> [String] {
+        guard id == .unsorted else { return [] }
+        let eligible = Set((inspection?.runFiles ?? []).filter { $0.canAssign == true }.map(\.id))
+        return files.filter { eligible.contains($0.id) }.map(\.id)
+    }
+
     /// The latest week first, as on the Overview. `pages` are the weeks with a published page: they keep their
     /// heading without any files.
     static func all(_ files: [File], weeks: [MacTeachingWeek], assigned: [String: Int], pages: Set<Int> = []) -> [MacSourceGroup] {
@@ -51,6 +58,9 @@ struct MacSourceList<Links: View, WeekMenu: View, FileMenu: View>: View {
     @Binding var target: Int?
     let url: (File) -> URL?
     let open: (File) -> Void
+    let sortable: [String]
+    let sortHelp: String
+    let sort: () -> Void
     @ViewBuilder let links: (Int) -> Links
     @ViewBuilder let weekMenu: (Int) -> WeekMenu
     @ViewBuilder let fileMenu: (File) -> FileMenu
@@ -141,6 +151,10 @@ struct MacSourceList<Links: View, WeekMenu: View, FileMenu: View>: View {
             if case .week(let n) = group.id {
                 HStack(spacing: 16) { links(n) }.buttonStyle(PadRowStyle(link: true)).fixedSize().padding(.trailing, 10)
                 MoreMenu { weekMenu(n) }.padding(.trailing, 8)
+            } else if group.id == .unsorted {
+                Button(sortable.isEmpty ? "Sort with AI" : "Sort with AI · \(sortable.count)", action: sort)
+                    .buttonStyle(PadRowStyle(link: true)).disabled(locked || sortable.isEmpty)
+                    .help(sortHelp).padding(.trailing, 12)
             }
         }.lineLimit(1).frame(height: 44).background(Pad.chrome)
     }

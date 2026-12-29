@@ -24,7 +24,7 @@ export interface SourcePlan extends Omit<InkOptions, "inkDetail">, LearningOptio
   quality?: QualitySettings;
   handwriting?: import("../../bridge/handwriting").VerificationMode;
   autoAssign?: boolean;
-  matches?: { syllabus: string; files: Record<string, WeekAssignment> };
+  matches?: { syllabus: string; admin?: string; files: Record<string, WeekAssignment> };
   files: Record<string, FileChoice>;
 }
 export const qualityOptions: { key: keyof QualitySettings; label: string; initial: boolean }[] = [
@@ -151,6 +151,20 @@ export function syllabusKey(course: CourseData) {
   ]);
 }
 
+/** The schedule is course-wide, even when matching a single tutorial. Never read
+ * a held document or expand a page choice to the whole administrative file. */
+export function assignmentAdmin(sources: SourceEntity[], plan: SourcePlan) {
+  const files = sources.filter(s => {
+    const d = s.data;
+    if (s.deleted || d.state === "deleted" || d.class !== "admin" || d.supplementary || isTextbook(d) ||
+        !inLectureGroup(plan, d.path)) return false;
+    const choice = fileChoice(plan, s);
+    return !choice.role && (!choice.pages || choice.pages === "all");
+  });
+  const key = JSON.stringify(files.map(({data}) => [data.path, data.fingerprint]).sort());
+  return { files, key };
+}
+
 export function sourceSelection(
   sources: SourceEntity[],
   plan: SourcePlan,
@@ -161,7 +175,8 @@ export function sourceSelection(
 ) {
   const weeks = courseWeeks(course);
   const scope = scopeWeeks(plan, weeks);
-  const matches = plan.matches && plan.matches.syllabus === syllabusKey(course) ? plan.matches.files : undefined;
+  const matches = plan.matches && plan.matches.syllabus === syllabusKey(course) &&
+    (plan.matches.admin === undefined || plan.matches.admin === assignmentAdmin(sources, plan).key) ? plan.matches.files : undefined;
   const topics = new Map(course.concepts?.map((c) => [c.id, c]));
   // Match sourceTopics in the reader. Balanced and Learning-first can use an
   // undated topic in any week. A child inherits its parent's week.
@@ -170,13 +185,16 @@ export function sourceSelection(
   const matchFor = (s: SourceEntity) => {
     const match = matches?.[s.id];
     if (!match || match.fingerprint !== s.data.fingerprint || inferWeek(s.data.path, plan.lectures)) return;
+    if (match.path !== undefined && match.path !== s.data.path) return;
     const pages = fileChoice(plan, s).pages;
     try {
       if (match.pages !== (pages && pages !== "all" ? pageRanges(pages) : undefined)) return;
     } catch {
       return;
     }
-    if (match.week && (!match.topic || teachingWeek(topics.get(match.topic), topics) !== match.week)) return;
+    if (match.week && (match.basis
+      ? !weeks.includes(match.week) && !course.weeks?.some(w => w.n === match.week)
+      : !match.topic || teachingWeek(topics.get(match.topic), topics) !== match.week)) return;
     if (match.segments?.some((p) => teachingWeek(topics.get(p.topic), topics) !== p.week)) return;
     return match;
   };
@@ -267,16 +285,16 @@ export function sourceSelection(
         !week &&
         (!want || want.has(s.id)) &&
         d.class !== "admin" &&
-        d.state !== "processed" &&
+        (d.state !== "processed" || !!want) &&
         d.size > 0 &&
-        (!bookPdf(d.path) || !!pages || (!excludeBooks && choice.pages === "all"));
+        (!bookPdf(d.path) || !!pages || (!excludeBooks && (choice.pages === "all" || !!want)));
       const assignment = textbook
         ? "Textbook · matched to every week it covers"
         : choice.week == null && match
           ? segments
             ? "AI · " + segments.map((p) => "Week " + p.week + " pp. " + p.from + "–" + p.to).join(" · ")
             : match.week
-              ? `AI · Week ${match.week} · ${topics.get(match.topic!)?.label}` +
+              ? `AI · Week ${match.week} · ${match.basis ?? topics.get(match.topic!)?.label}` +
                 (pdf && match.page ? ` · p. ${match.page}` : "")
               : match.reason
           : undefined;
@@ -378,7 +396,7 @@ export function checklistFiles(sources: SourceEntity[], plan: SourcePlan, course
   const all = [...sources].sort((a, b) => Number(b.data.state === "processed") - Number(a.data.state === "processed"));
   return sourceSelection(all, plan, course, all.map(s => s.id), excludeBooks).rows
     .filter(r => !r.textbook)
-    .map(({ id, week, reason, pages }) => ({ id, week, reason, pages }));
+    .map(({ id, week, reason, pages, canAssign, assignment, choice }) => ({ id, week, reason, pages, canAssign, assignment, choice }));
 }
 
 export type PlanEdit = Partial<Omit<SourcePlan, "files" | "matches">> & {

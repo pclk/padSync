@@ -6,6 +6,7 @@ import XCTest
 
 final class SourceWeekTests: XCTestCase {
     @MainActor func testTopicRunsCheckForAnUpdatedCourseServiceBeforeSubmitting() {
+        XCTAssertTrue(WebController.startsRun(["action": "assign"]))
         XCTAssertTrue(WebController.startsRun(["action": "weekTopics"]))
         XCTAssertTrue(WebController.startsRun(["action": "activities"]))
         XCTAssertTrue(WebController.startsRun(["action": "approve", "rewrite": true]))
@@ -131,7 +132,7 @@ final class SourceWeekTests: XCTestCase {
 
     /// Files sit under their week, the latest first. A textbook belongs to the course whatever its name says, and a week
     /// with a page keeps its heading once its files are gone.
-    func testFilesAreGroupedByWeek() {
+    func testFilesAreGroupedByWeek() throws {
         func file(_ id: String, _ data: [String: JSONValue] = [:], kind: String = "readable") -> MacSourcesModel.SourceItem {
             let row = Entity(id: id, kind: .source, notebookId: "course", parentId: "", data: .object(data), hlc: "", deleted: false, dirty: false)
             return .init(id: id, courseId: "course", name: id, path: id, state: "processed", sourceClass: kind, sizeBytes: 1, raw: row)
@@ -143,6 +144,19 @@ final class SourceWeekTests: XCTestCase {
         XCTAssertEqual(groups.map(\.title), ["Week 10", "Week 2", "Week 1", "No week yet", "Whole course"])
         XCTAssertEqual(groups.map(\.detail), ["", "", "Vectors", "", ""])
         XCTAssertEqual(groups.map { $0.files.map(\.id) }, [["slides"], [], ["lab", "extra"], ["loose"], ["book", "syllabus"]])
+        let inspection = try JSONDecoder().decode(SourceInspectionData.self, from: Data("""
+        {"mode":"all","label":"All weeks","week":1,"count":0,"lectures":false,"available":[1,10],"rows":[],
+         "runFiles":[{"id":"loose","week":0,"reason":"","canAssign":true,"choice":{"pages":"2-5"}},
+                     {"id":"filtered","week":0,"reason":"","canAssign":true},
+                     {"id":"manual","week":0,"reason":"","canAssign":false,"choice":{"week":0}}]}
+        """.utf8))
+        XCTAssertEqual(groups.flatMap { $0.sortable(inspection) }, ["loose"])
+        let visible = MacSourceGroup.all([file("loose"), file("manual")], weeks: weeks, assigned: [:])
+        XCTAssertEqual(visible.first?.sortable(inspection), ["loose"])
+        let choice = try XCTUnwrap(inspection.runFiles?.first?.choice)
+        let edit = choice.edit(id: "loose", fingerprint: "f", week: 10)
+        XCTAssertEqual((edit["choice"] as? [String: Any])?["pages"] as? String, "2-5")
+        XCTAssertEqual((edit["choice"] as? [String: Any])?["week"] as? Int, 10)
         XCTAssertTrue(MacSourceGroup.all([], weeks: weeks, assigned: [:]).isEmpty)
     }
 

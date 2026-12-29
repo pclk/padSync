@@ -206,7 +206,7 @@ export function SourceInspection({ review: r }: { review: Review }) {
             </div>
             <p className="text-xs text-slate-600">
               {!r.ready && <strong>Approve syllabus topics with teaching weeks first. </strong>}
-              AI compares short samples from unassigned files with the full syllabus, even during a week limit. Manual
+              AI checks course schedules and filenames first, then samples files it still needs to place. Manual
               choices and week labels win. Limited updates skip uncertain matches. File ticks narrow one run. Automatic scans
               use the saved choices on this device.
             </p>

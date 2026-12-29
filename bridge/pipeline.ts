@@ -4,7 +4,7 @@
 // gets result.json back. Four steps:
 //
 //   concepts  the syllabus and schedule → a proposed concept tree (you approve it in padSync)
-//   assign    short text samples → approved syllabus weeks, without processing the files
+//   assign    schedule, filenames and ambiguous files' samples → teaching weeks
 //   process   each new or changed source → its text → {concept: passage | problem | exercise} units,
 //             every quote checked word for word against the file; then the weeks those units
 //             touch are rendered again (bridge/pages.ts) and course events go to the calendar
@@ -32,6 +32,7 @@ import { pageNumbers, pageRanges } from "./page-ranges.ts";
 import { checkProposal, evidenceSummary, fillGaps, proposeSources } from "./source-orchestrator.ts";
 import type { Planning, RoleSettings, Coverage, SourceProposal } from "./course-workflow.ts";
 import { assignWeeks, type WeekAssignment } from "./week-assignment.ts";
+import { matchNames } from "./week-schedule.ts";
 import { selectBookPages } from "./book-outline.ts";
 import { applyWeekTopics, topicProblems, topicsAgain, topicsPrompt, weekScope, type Reorganised, type WeekDeck } from "./topics.ts";
 import { needsPageImage, transcribeBatch } from "./math-pages.ts";
@@ -1526,17 +1527,25 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
   if (req.step === "assign") {
     if (scope) throw new Error("Assign weeks separately from a limited page update.");
     const picked = req.only && new Set(req.only);
-    const sources = req.sources.filter(s => (!picked || picked.has(s.id)) && !books?.has(s.id) &&
-      s.class !== "admin" && s.state !== "processed" && s.state !== "deleted");
+    const sources = req.sources.filter(s => (picked ? picked.has(s.id) : s.state !== "processed") &&
+      !books?.has(s.id) && s.class !== "admin" && s.state !== "deleted");
     const topics = req.concepts.map(({id, label}) => ({id, label, week: conceptWeek(id, byId)}))
       .filter(t => Number.isSafeInteger(t.week) && t.week > 0);
-    deps.progress(`Sampling text from ${sources.length} files`);
-    await prefetchOffice(sources);
-    result.assignments = await assignWeeks(sources, topics, req.weeks, req.pageRanges ?? {}, !!req.holdScans, async s => {
+    const admin = req.sources.filter(s => s.class === "admin" && s.state !== "deleted");
+    // A filename describes the whole document. For a selected chapter always
+    // check the pages themselves. Batch Office extraction only for unresolved files.
+    const { matches: named, rows } = await matchNames(sources.filter(s => !req.pageRanges?.[s.id]), admin, req.weeks, topics,
+      async s => pagesOf(s, await fileOf(s)), deps, result.warnings);
+    const remaining = sources.filter(s => !named.has(s.id));
+    if (remaining.length) deps.progress(`Sampling text from ${remaining.length} files`);
+    await prefetchOffice(remaining);
+    const sampled = await assignWeeks(remaining, topics, req.weeks, req.pageRanges ?? {}, !!req.holdScans, async s => {
       // Never start speech, maths transcription or page generation just to decide a week.
       if (s.class === "video") return cachedText(s);
       return textOf(s, await fileOf(s));
-    }, deps, req.segment, req.teaching==="balanced" || req.teaching==="learning");
+    }, deps, req.segment, req.teaching==="balanced" || req.teaching==="learning", rows);
+    for (const match of sampled) named.set(match.id, match);
+    result.assignments = sources.map(s => named.get(s.id)!);
     return result;
   }
   const topics = req.concepts.filter(c=>inScope(conceptWeek(c.id, byId)));
