@@ -60,7 +60,6 @@ final class ControlsOverlay: UIView {
     /// Dialogue mode's state (src/lib/dialogue.ts), which the circle wears as a ring: on, and the phase.
     private var dialogue: (on: Bool, phase: String) = (false, "off")
     private let toolIcon = UIImageView()
-    weak var locator: ReaderBar? { didSet { note.locator = locator } }
     private let inkSample = CAShapeLayer()
     private var fanViews: [ObjectIdentifier: RadialFanView] = [:]
     let holdRing = HoldRingView()
@@ -144,7 +143,6 @@ final class ControlsOverlay: UIView {
         // A dial laid out for another window size is in the wrong place: it closes.
         if let d = dialPress.dial, d.viewport != bounds.size { dialPress.close() }
         placeCircle()
-        locator?.place(in: bounds.inset(by: safeAreaInsets), avoiding: toolCircle.frame)
     }
 
     /// Docked at an edge, by default the middle of the left one, or where it was put (its centre as
@@ -244,10 +242,10 @@ final class ControlsOverlay: UIView {
     /// More's ring, from the far end to the one nearest More: leaving the notebook is the furthest,
     /// what's wanted while writing the nearest, and each keeps its place.
     private func moreItems() -> [DialItem] {
-        var places = [DialItem(action: .library, label: "Library", symbol: "books.vertical", named: true)]
-        // Contents is on the page locator. An exam's clock takes the locator's place, so it's here then.
-        if locator?.isHidden == true { places.append(DialItem(action: .contents, label: "Contents", symbol: "list.bullet", named: true)) }
-        return DialItem.grouped([places, [
+        DialItem.grouped([[
+            DialItem(action: .library, label: "Library", symbol: "books.vertical", named: true),
+            DialItem(action: .contents, label: "Contents", symbol: "list.bullet", named: true),
+        ], [
             DialItem(action: .page, label: "Page", symbol: "rectangle.stack", named: true),
             DialItem(action: .newPage, label: "New page", symbol: "plus.rectangle.portrait", named: true),
         ], [
@@ -491,27 +489,6 @@ final class ControlsOverlay: UIView {
         stickyOwners.removeAll()
         for v in fanViews.values { v.removeFromSuperview() }
         fanViews.removeAll()
-    }
-
-    /// Dims the circle to half while the Pencil is down; back at once on lift (L-419). Only its
-    /// opacity changes: its position, size and gestures stay exactly as they are.
-    private var showLocator: Task<Void, Never>?
-
-    func setWriting(_ writing: Bool) {
-        showLocator?.cancel()
-        if writing {
-            locator?.alpha = 0
-        } else {
-            showLocator = Task { [weak self] in
-                do { try await Task.sleep(for: .milliseconds(600)) } catch { return }
-                guard let self else { return }
-                UIView.animate(withDuration: UIAccessibility.isReduceMotionEnabled ? 0 : 0.15) { self.locator?.alpha = 1 }
-            }
-        }
-        let alpha: CGFloat = writing ? 0.5 : 1
-        UIView.animate(withDuration: writing ? 0.16 : 0.08, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
-            self.toolCircle.alpha = alpha
-        }
     }
 
     // MARK: Dialogue (src/lib/dialogue.ts, DialogueControl.tsx)

@@ -101,8 +101,8 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
     var onCards: () -> Void = {}
     /// Another notebook, from Contents' recent notebooks.
     var onOpenNotebook: (String) -> Void = { _ in }
-    var notebookTitle: () -> String = { "" } { didSet { updateLocator() } }
-    private var locator: ReaderBar?
+    var notebookTitle: () -> String = { "" } { didSet { updateReaderBar() } }
+    private var readerBar: ReaderBar?
     private var previousPlace: (id: String, offsetY: CGFloat, x: CGFloat, zoom: CGFloat)?
 
     /// The notebook's `reading` (src/lib/reading.ts): a book whose AI may be in reading mode.
@@ -110,7 +110,12 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
     /// The notebook's `paper` (src/lib/paper.ts): what new pages are printed on.
     var notebookPaper: () -> JSONValue? = { nil }
     /// The notebook's `exam` (src/lib/exams.ts): while a timed paper runs, AI help stays away (plan 7.4).
-    var notebookExam: () -> JSONValue? = { nil } { didSet { updateLocator() } }
+    var notebookExam: () -> JSONValue? = { nil } {
+        didSet {
+            if (oldValue()?.object == nil) != (notebookExam()?.object == nil) { viewIfLoaded?.setNeedsLayout() }
+            overlay?.refreshDial()
+        }
+    }
     /// The prompt menu: none while a timed paper is being sat, the reading prompts for a book in
     /// reading mode, else the iPad's own.
     private var prompts: [ChatPrompt] {
@@ -244,19 +249,11 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
         context.onSelectionDrag = { [weak self] v, d, state in self?.dragSelection(v, by: d, state: state) }
         context.onSelectionResize = { [weak self] v, h, d, state in self?.resizeSelection(v, h, by: d, state: state) }
         setUpControls()
-        let bar = ReaderBar(reader: context.readOnly, close: { [weak self] in self?.onClose() },
-                            contents: { [weak self] in self?.showContents() },
-                            returnToPlace: { [weak self] in self?.returnToPlace() },
-                            cards: { [weak self] in self?.onCards() })
-        locator = bar
         if context.readOnly {
-            setUpReader(bar)
+            setUpReader()
         } else {
-            overlay.insertSubview(bar, belowSubview: overlay.toolCircle)
-            overlay.locator = bar
             view.addInteraction(pencil)
         }
-        updateLocator()
         observeSections()
         guard !context.readOnly else { return }
         subtitles.frame = view.bounds
@@ -268,7 +265,7 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
 
     /// The iPhone's reader: the controls and every editing gesture are off, so fingers only scroll
     /// and zoom; a close button and the notebook's cards take the controls' place.
-    private func setUpReader(_ bar: ReaderBar) {
+    private func setUpReader() {
         overlay.isHidden = true
         for g in [watcher, pencilLasso, pencilPaint, pasteTap, hover] as [UIGestureRecognizer] { g.isEnabled = false }
         // Fingers draw nothing here, so the scroll view takes every touch, the Pencil's too.
@@ -276,6 +273,12 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
         let doubleTap = UITapGestureRecognizer(target: self, action: #selector(zoomReader(_:)))
         doubleTap.numberOfTapsRequired = 2
         scrollView.addGestureRecognizer(doubleTap)
+        let bar = ReaderBar(close: { [weak self] in self?.onClose() },
+                            contents: { [weak self] in self?.showContents() },
+                            returnToPlace: { [weak self] in self?.returnToPlace() },
+                            cards: { [weak self] in self?.onCards() })
+        readerBar = bar
+        updateReaderBar()
         bar.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(bar)
         // The buttons get a strip of their own and the pages start under it, so nothing is covered.
@@ -483,15 +486,17 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
         mountVisible()
     }
 
-    // Leave scroll room above page one, including in narrow Stage Manager windows.
-    private var locatorClearance: CGFloat {
+    /// Only an exam needs room for controls above the iPad page. The iPhone bar has its own row.
+    private var pageTopClearance: CGFloat {
         if context.readOnly { return 0 }
-        return view.safeAreaInsets.top + ReaderBar.topPadding(width: view.safeAreaLayoutGuide.layoutFrame.width) + 58
+        let top = view.safeAreaInsets.top
+        guard notebookExam()?.object != nil else { return top }
+        return top + (view.safeAreaLayoutGuide.layoutFrame.width < 460 ? 114 : 66)
     }
 
     private func centerColumn() {
         let inset = max(0, (scrollView.bounds.width - scrollView.contentSize.width) / 2)
-        scrollView.contentInset = UIEdgeInsets(top: max(0, locatorClearance - Self.gap * scrollView.zoomScale), left: inset, bottom: scrollView.bounds.height * 0.4, right: 0)
+        scrollView.contentInset = UIEdgeInsets(top: max(0, pageTopClearance - Self.gap * scrollView.zoomScale), left: inset, bottom: scrollView.bounds.height * 0.4, right: 0)
     }
 
     /// A page opens or closes one of its lines: what's at the top of the screen stays there, and what's
@@ -515,8 +520,8 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
         change()
         if let place {
             let y = v.place(of: place), closed = v.opening?.place(place.owner, place.y) == nil && !place.owner.isEmpty
-            // Closed from inside: its line comes back into view under the bar.
-            let shift = closed ? y - max(Self.gap, locatorClearance / zoom) - top : y - top
+            // When closed from inside, bring its line back into view.
+            let shift = closed ? y - max(Self.gap, pageTopClearance / zoom) - top : y - top
             if abs(shift) > 0.01 {
                 let end = max(-scrollView.contentInset.top, scrollView.contentSize.height + scrollView.contentInset.bottom - scrollView.bounds.height)
                 scrollView.contentOffset.y = min(max(-scrollView.contentInset.top, scrollView.contentOffset.y + shift * zoom), end)
@@ -556,8 +561,7 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
         bookBar.frame = CGRect(x: (view.bounds.width - width) / 2, y: bookTop, width: width, height: BookBar.height)
     }
 
-    /// Under the notebook's own bar.
-    private var bookTop: CGFloat { context.readOnly ? 10 : locatorClearance }
+    private var bookTop: CGFloat { max(10, pageTopClearance) }
 
     /// Sections within a screen of the viewport get views; the rest are dropped. New views are made
     /// nearest the screen first, within a time budget per frame (`mountBudget`), except when none is
@@ -1041,15 +1045,13 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
         let index = currentSection().flatMap { here in sections.firstIndex { $0.id == here.id } }
         position = (index ?? 0, sections.count)
         if let place = previousPlace, !sections.contains(where: { $0.id == place.id }) { previousPlace = nil }
-        updateLocator()
-    }
-
-    private func updateLocator() {
-        // The exam timer owns the top edge. Contents moves to the dial meanwhile.
-        locator?.isHidden = !context.readOnly && (notebookExam()?.object != nil || context.pasting || crop != nil)
-        locator?.update(title: notebookTitle(), index: position.index, count: position.count, canReturn: previousPlace != nil)
+        updateReaderBar()
         // The dial's Page ring says which page it's for, and which ways that can move.
         overlay?.refreshDial()
+    }
+
+    private func updateReaderBar() {
+        readerBar?.update(title: notebookTitle(), index: position.index, count: position.count, canReturn: previousPlace != nil)
     }
 
     private func returnToPlace() {
@@ -1220,9 +1222,8 @@ extension NotebookViewController {
         overlay.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         view.addSubview(overlay)
         self.overlay = overlay
+        overlay.note.bookBar = bookBar
         shareRefusal()
-        // The circle dims while the Pencil writes and comes back the moment it lifts (L-419).
-        context.onWriting = { [weak overlay] writing in overlay?.setWriting(writing) }
         // The receiving side of a capture (P-46, H-024): the iPhone named where it went; this says it arrived.
         context.onCaptureLanded = { [weak self] sectionId, photo in
             guard let self else { return }
@@ -1833,7 +1834,6 @@ extension NotebookViewController {
         overlay.insertSubview(bar, belowSubview: overlay.note)
         frame.onChange = show
         crop = (frame, v.section.id, c.row.id, bar)
-        updateLocator()
         updateBook()
         placeLassoCircle()
     }
@@ -1842,7 +1842,6 @@ extension NotebookViewController {
     private func finishCrop(apply: Bool) {
         guard let c = crop else { return }
         crop = nil
-        updateLocator()
         context.cropping = nil
         c.view.removeFromSuperview()
         c.bar.removeFromSuperview()
@@ -1920,7 +1919,6 @@ extension NotebookViewController {
     private func setPasting(_ on: Bool) {
         guard on != context.pasting, !on || Self.clipboard != nil else { return }
         context.pasting = on
-        updateLocator()
         pasteTap.isEnabled = on
         pencilLasso.isEnabled = !on && context.tool.kind == .lasso
         pencilPaint.isEnabled = !on && context.tool.kind == .painter
@@ -2778,7 +2776,7 @@ extension NotebookViewController {
         guard let i = sections.firstIndex(where: { $0.id == target.sectionId }), tops.indices.contains(i) else { return }
         pendingTarget = nil
         restored = true
-        let gap = max(Self.gap, locatorClearance / scrollView.zoomScale)
+        let gap = max(Self.gap, pageTopClearance / scrollView.zoomScale)
         let y = (tops[i] + CGFloat(target.offsetY) - (target.offsetY == 0 ? gap : 0)) * scrollView.zoomScale
         let bottom = max(0, scrollView.contentSize.height + scrollView.contentInset.bottom - scrollView.bounds.height)
         scrollView.setContentOffset(CGPoint(x: scrollView.contentOffset.x, y: min(max(-scrollView.contentInset.top, y), bottom)), animated: false)
@@ -2795,7 +2793,7 @@ extension NotebookViewController {
     func jump(toSection id: String) {
         guard sections.contains(where: { $0.id == id }) else { return }
         rememberPlace()
-        jump(toSection: id, offset: -max(Self.gap, locatorClearance / scrollView.zoomScale))
+        jump(toSection: id, offset: -max(Self.gap, pageTopClearance / scrollView.zoomScale))
         reportPosition()
     }
 

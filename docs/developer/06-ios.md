@@ -214,11 +214,10 @@ synced device settings (`padsync.rail`, `prompts`, `gestures`, `lasso`, `tool`):
 - **The tool circle**: one circle, at the middle of the left edge unless Settings → Writing docks it
   elsewhere, that grows into a dial (`Dial.swift`). The first ring picks *what*: a tool, Ask AI,
   Dialogue or More. The second ring picks *which*: that tool's colours and sizes, a prompt, or one of
-  More's actions (Library, Page, New page, Redo, Undo).
-  - More holds only what you want while writing, each in a fixed place, with the everyday ones nearest.
-    Contents is on the page locator at the top, and joins More only while an exam's clock takes the
-    locator's place. More also says when edits aren't reaching the server (Offline, Signed out, Sync
-    error), and nothing while they are.
+  More's actions (Library, Contents, Page, New page, Redo, Undo).
+  - The notebook title and page counter stay off the writing area. The circle stays at the same
+    opacity as you write. Open **More → Contents** to jump to a page or return to your last position.
+    More also says when edits aren't reaching the server (Offline, Signed out, Sync error).
   - **Page** opens in More's place, so the dial never grows past two rings: Delete, Paper, Layers,
     History and the moves, plus Material on a PDF's page and Paste when something was copied. What can't
     apply isn't there. The name under the circle says which page it's for. Moving the page leaves the

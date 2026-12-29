@@ -1,7 +1,7 @@
 import PencilKit
 import SwiftUI
 
-/// The full-screen editor has a floating tool circle and a collapsible page locator.
+/// The full-screen editor keeps tools and navigation in one floating circle.
 /// On the iPhone it is a reader instead (`readOnly`). Waits for the notebook if it hasn't synced
 /// to this device yet.
 struct NotebookScreen: View {
