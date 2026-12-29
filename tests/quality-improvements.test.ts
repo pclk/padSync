@@ -35,13 +35,26 @@ const day = 86400000;
 const script = ".claude/skills/quality-report/scripts/quality.mjs";
 
 describe("quality improvements", () => {
-  it("substitutes a less recent writer trial only when splitting has no effect", () => {
-    const alternatives = ["practice", "worked-example"];
-    const plan = (text: string) =>
-      chooseTrial("context", [text], [{ evidence: { course: "CS", trial: "practice" } }], "CS", alternatives);
-    expect(plan("x".repeat(2204))).toMatchObject({ trial: "worked-example", requested: "context" });
-    expect(plan("word ".repeat(8000)).trial).toBe("context");
-    expect(() => plan("")).toThrow("No text");
+  it("substitutes a less recent writer trial only when a reading trial has nothing to change", () => {
+    const writers = ["practice", "without-worked-example"];
+    const night = (trial: string, course = "CS") => ({ evidence: { course, trial } });
+    const plan = (pages: string[], requested = "context", history = [night("practice")]) =>
+      chooseTrial(requested, pages, history, "CS", writers);
+    expect(plan(["x".repeat(2204)])).toMatchObject({ trial: "without-worked-example", requested: "context" });
+    expect(plan(["word ".repeat(8000)]).trial).toBe("context");
+    expect(plan(["Some words."], "breakdown-effort")).toMatchObject({ trial: "breakdown-effort", pages: 1, pictures: 0 });
+    // Balanced gives the writer pages it can't read as text: with nothing else, no passages are picked.
+    for (const requested of ["breakdown-effort", "context"])
+      expect(plan(["", ""], requested)).toMatchObject({
+        trial: "without-worked-example", requested, pages: 2, pictures: 2, chars: 0, reason: expect.stringContaining("as a picture"),
+      });
+    expect(plan(["", ""], "practice")).toMatchObject({ trial: "practice", pictures: 2 });
+    expect(plan(["", ""], "practice")).not.toHaveProperty("reason");
+    // Past nights come latest first. Another course's don't count.
+    const nights = [night("without-worked-example"), night("practice"), night("without-worked-example")];
+    expect(plan([""], "context", nights).trial).toBe("practice");
+    expect(plan([""], "context", [night("practice", "MA"), night("practice"), night("without-worked-example")]).trial).toBe("without-worked-example");
+    expect(() => plan([])).toThrow("No pages");
   });
   it("requires each planned device/screen pair, including on night one", () => {
     const shots = Object.fromEntries(expectedShots.map((k) => [k, k]));

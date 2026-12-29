@@ -15,7 +15,7 @@
 import type { PracticeItem } from "./practice.ts";
 import type { Block, Composed, ForYou, Said, WeekComposed } from "./compose.ts";
 import type { SourceClass } from "./sources.ts";
-import { ROLE_LABELS, type ConceptReport, type CoverageRole, type WeekReport } from "./report.ts";
+import { ROLE_LABELS, solved, type ConceptReport, type CoverageRole, type WeekReport } from "./report.ts";
 import type { BookPartKind } from "./textbook.ts";
 import { needsPicture, POINTS_AT_PICTURE, selfContained } from "./self-contained.ts";
 import { fenceParts, proseOnly } from "./code-fences.ts";
@@ -34,6 +34,8 @@ export interface PageUnit {
   solution?: string;
   /** The solution came from the paired answer file (bridge/pairs.ts). */
   solutionFrom?: { sourceId: string; sourceName: string; page?: number };
+  /** The page its solution starts on, when that isn't the problem's own or its words can't be used (bridge/pipeline.ts). */
+  solutionPage?: number;
   pastYear?: boolean;
   /** What the passage does: definition, intuition, theorem, proof, example, … (the breakdown's call). */
   role?: string;
@@ -52,13 +54,15 @@ export interface PageUnit {
   image?: string;
   /** Whole page offered to the study writer. Never an extracted answer. */
   visual?: "question" | "answer" | "page";
+  /** What a figure without a caption shows, as the model that read its page put it: for the writer, never shown as the source's words. */
+  shows?: string;
   /** Numbered headings read directly from the original slide. */
   resultLabels?: string[];
   /** The printed wording of each, to find the explanation that states it (resultPlaces). */
   resultText?: Record<string, string>;
   /** The page couldn't be read reliably: its picture is shown instead of the text. */
   originalPage?: boolean;
-  /** The whole page of a lecture's exercise, as a data:image URL: its lecturer may have worked it out there by hand. */
+  /** The whole page its solution is on, or a lecture's exercise's own, as a data:image URL: its lecturer may have worked it out there by hand. */
   slide?: string;
   /** Where the clip plays in Lectern: /watch/<module>/<id>?t=…, as data-watch (pages can't link out;
    *  padSync's Lecture tab reads it and plays the clip from the Mac). */
@@ -211,6 +215,25 @@ function withCode(text: string, prose: (s: string) => string) {
 
 const quotedHeading = (html: string) => `<p class="mdh"><strong>${html}</strong></p>`;
 
+/**
+ * A table row's cells. A bar inside a formula or a code span, as in |k| or a || b, isn't the edge of one.
+ * The table's own |---| row says how many there are: a row that splits into that many as it stands is left
+ * so, which keeps two prices ("Cost ($) | Price ($)") from reading as one formula. In prose \| is a bar
+ * too, but in a formula it's the sign of a norm and stays.
+ */
+function cells(row: string, columns?: number) {
+  const inside = row.trim().slice(1, -1);
+  const plain = inside.split("|");
+  if (!columns || plain.length === columns) return plain.map((c) => c.trim());
+  const held: string[] = [];
+  const hold = (s: string) => `${HELD}${held.push(s) - 1}${HELD_END}`;
+  return inside
+    .replace(PROTECTED, (m: string, code?: string) => hold(code === undefined ? m : m.replace(/\\\|/g, "|")))
+    .replace(/\\\|/g, () => hold("|"))
+    .split("|")
+    .map((c) => c.replace(/\uE000(\d+)\uE001/g, (_, i: string) => held[Number(i)] ?? "").trim());
+}
+
 /** Markdown as HTML: headings, lists, tables, code blocks, display maths and paragraphs. */
 export function markdown(text: string, heading = quotedHeading) {
   return withCode(text, (prose) => blocks(prose, heading));
@@ -233,11 +256,13 @@ function blocks(text: string, heading: (html: string) => string) {
       continue;
     }
     if (/^\s*\|.*\|\s*$/.test(line)) {
-      const rows: string[][] = [];
+      const written: string[] = [];
+      let columns: number | undefined;
       for (; i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i]); i++) {
-        if (/^\s*\|[\s:|-]+\|\s*$/.test(lines[i])) continue;
-        rows.push(lines[i].trim().slice(1, -1).split("|").map((c) => c.trim()));
+        if (/^\s*\|[\s:|-]+\|\s*$/.test(lines[i])) columns ??= cells(lines[i]).length;
+        else written.push(lines[i]);
       }
+      const rows = written.map((row) => cells(row, columns));
       out.push(`<table>${rows.map((r, k) => `<tr>${r.map((c) => (k ? `<td>${inline(c)}</td>` : `<th>${inline(c)}</th>`)).join("")}</tr>`).join("")}</table>`);
       continue;
     }
@@ -407,18 +432,20 @@ const alsoIn = (u: PageUnit) => (u.alsoIn?.length ? ` · also in ${alsoInList(u)
 
 /** A problem, with its solution folded under it when the files have one. */
 function problem(u: PageUnit, pictures = true, open = false, practice?: { via: string; kind: string; week?: number }, folded = false, hint?: string) {
-  const fromPlain = u.solutionFrom ? `${u.solutionFrom.sourceName}${pageRef(u.solutionFrom.sourceName, u.solutionFrom.sourceName, u.solutionFrom.page)}` : plainCite(u);
+  const fromPlain = u.solutionFrom ? `${u.solutionFrom.sourceName}${pageRef(u.solutionFrom.sourceName, u.solutionFrom.sourceName, u.solutionFrom.page)}` : plainCite({ ...u, page: u.solutionPage ?? u.page });
   const worked = u.solution && !u.originalPage ? u.solutionLayout ?? u.solution : "";
-  const sol = worked
+  // Without words that can be used, the page itself: the solution's when it's known, else its own.
+  const page = pictures && !worked ? image(u.slide, `The whole of ${fromPlain}`, folded || !open || !u.solutionPage) : "";
+  const at: Attrs = u.solutionFrom || !u.solutionPage ? { "data-source": u.solutionFrom?.sourceId } : { "data-source": u.sourceId, "data-source-page": u.solutionPage };
+  const sol = worked || (page && u.solutionPage)
     ? mark(
-      h("details", { class: "solution", open: open || undefined, "data-source": u.solutionFrom?.sourceId },
+      h("details", { class: "solution", open: open || undefined, ...at },
         h("summary", null, open ? "Worked solution" : "Solution"),
-        h("blockquote", null, (u.md ? markdown : paragraphs)(worked)),
+        worked ? h("blockquote", null, (u.md ? markdown : paragraphs)(worked)) : page,
         h("p", { class: "cite" }, esc(fromPlain))),
-      { k: "solution", cite: fromPlain, text: u.md ? worked.trim() : asShown(worked), open, ...(u.solutionFrom ? { source: u.solutionFrom.sourceId } : {}) })
+      { k: "solution", cite: fromPlain, text: !worked ? `(Shown as a picture of ${fromPlain}.)` : u.md ? worked.trim() : asShown(worked), open, ...(u.solutionFrom ? { source: u.solutionFrom.sourceId } : {}) })
     : "";
-  const page = pictures && !sol ? image(u.slide, `The whole of ${plainCite(u)}`, true) : "";
-  const slide = page && fold("src", "Original page, with any handwritten answer", "source", [page], { "data-source": u.sourceId, "data-source-page": u.page });
+  const slide = page && !sol && fold("src", "Original page, with any handwritten answer", "source", [page], { "data-source": u.sourceId, "data-source-page": u.page });
   const attrs: Attrs = { class: "problem", "data-source": u.sourceId, "data-unit": u.id, "data-source-page": u.page };
   if (practice) Object.assign(attrs, { "data-practice": practice.via, "data-kind": practice.kind, "data-week": practice.week });
   return mark(
@@ -594,9 +621,10 @@ function written(claimed: Said, units: Map<string, PageUnit> | undefined, cls: s
   // A heading by itself leaves its sources to the sentence under it.
   const { before, after, named } = HEADING_ONLY.test(s.text) ? { before: [], after: [], named: [] } : evidence(cited, proseOnly(s.text), st);
   const by = s.origin === "derived" ? "AI derivation" : s.origin === "generated" ? "AI example" : "";
-  // Sources already on the page end the last paragraph, or stand on their own after a list, a table or code.
+  // With one already on the page, all its sources end the last paragraph, or stand on their own after a list,
+  // a table or code: the earlier page by itself would read as the only one.
   const body = markdown(s.text, (html) => `<h4>${html}</h4>`);
-  const where = named.length ? `<span class="refs">${citeList(named).map(esc).join("; ")}</span>` : "";
+  const where = named.length ? `<span class="refs">${citeList(cited).map(esc).join("; ")}</span>` : "";
   const html = !where ? body : body.endsWith("</p>") ? `${body.slice(0, -4)} ${where}</p>` : `${body}<p>${where}</p>`;
   const claim = mark(
     h("div", { class: cls }, label, labels.length ? h("p", {class:"cite"}, esc(labels.join(" · "))) : "", by ? h("p", { class: "label by" }, by) : "", html),
@@ -898,6 +926,9 @@ export function renderReference(ctx: PageContext & { review?: boolean }) {
   return { html, solutions };
 }
 
+/** How the writer heads an example it works through in its own words (bridge/compose.ts WORK_EXAMPLES). */
+export const WORKED_EXAMPLE = /^#{1,6}[ \t]+[*_]*worked example\b/im;
+
 /** What a part of the book, or the AI's own example, makes up for. */
 const FILLS: Partial<Record<BookPartKind, CoverageRole[]>> = { definition: ["definition"], explanation: ["intuition"], example: ["example"], practice: ["practice"] };
 
@@ -911,7 +942,9 @@ function gapNode(r: ConceptReport | undefined, ctx: PageContext, onPage: Set<str
   if (!r?.missing.length) return { node: "", units };
   const filled = new Set<CoverageRole>((ctx.pictures === false ? [] : ctx.book?.parts.get(r.concept) ?? []).flatMap((p) => FILLS[p.kind] ?? []));
   const w = ctx.writing?.composed.get(r.concept);
-  if (w?.body.some((b) => b.t === "say" && b.origin === "generated")) filled.add("example");
+  if (w?.body.some((b) => b.t === "say" && (b.origin === "generated" || WORKED_EXAMPLE.test(proseOnly(b.text))))) filled.add("example");
+  // Or a solved problem that also needs this concept, under "Practice from across the course".
+  if (ctx.extras?.practice?.[r.concept]?.some((p) => p.via === "concept" && solved(p.unit))) filled.add("example");
   const left = r.missing.filter((m) => !filled.has(m));
   // The reader's labels miss some: a section that explains the idea says what it is, and one with
   // questions to answer has something to practise. A better piece from elsewhere still goes in below.

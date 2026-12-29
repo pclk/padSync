@@ -935,6 +935,9 @@ A short, clearly headed document can bypass planning and extraction calls.
      a third. Without agreement the page appears as its original picture. The bridge
      caches checked text and remembers three-way disagreements for automatic retries.
      Explicit reprocessing retries those disputed pages.
+     Each reading also describes the page's pictures in its own words. The comparison leaves those
+     words out. A figure without a caption passes them to the writer and the checker, marked as an
+     AI's reading. The page never shows them as the source's words.
    - Without a whole-book override, explicit range or complete local match, **textbooks** of 80 pages or more are mapped to the concept tree
      (`bridge/book-outline.ts`): each section is *teaches*, *prerequisite*, *deeper* or *unrelated*,
      and only unrelated sections are skipped. The Mac saves each complete map of up to
@@ -959,7 +962,10 @@ A short, clearly headed document can bypass planning and extraction calls.
    - **Solutions** must follow their own problem, belong to one question and
      respect question order in keys. Reject both swapped answers. Keep the
      question and log why a solution failed. Extend verified opening lines
-     up to the next question.
+     up to the next question. The reader points at a solution by its first and last words (in a very
+     short file it copies the solution out). A wrong ending does no harm if the opening words are there
+     exactly once. If they aren't, keep the page the solution starts on. For a PDF, the Lesson then
+     shows a picture of that page. It does the same when that page's maths couldn't be read reliably.
    - **Separate keys.** `bridge/pairs.ts` pairs same-folder files such as
      `tut05qns` and `tut05ans_post` or `… qns` and `… solns`. Process each
      independently. Transfer solutions at writing only for unique two-way
@@ -1118,8 +1124,12 @@ batch outside the lecture path can include the summary in the same call.
 
    The writer decides how to explain the material. There is no required sequence, example count
    or practice quota. The page format supports cited explanations, source excerpts, comparisons,
-   pitfalls, worked examples and recall questions. The Overview can include a preview, a question
-   with a hidden answer and a line about what to watch for. In Balanced and Learning-first each
+   pitfalls, worked examples and recall questions. One rule covers the examples it does work
+   (`WORK_EXAMPLES` in `bridge/compose.ts`): use the source's own classes, values or cases instead of
+   letters alone, derive the result, and show a case that fails when the source has one. It heads each
+   *Worked example: …*, which is how the code finds them. The Overview can include a preview, a question
+   with a hidden answer and a line about what to watch for. *Check yourself* in the Lesson opens with that
+   question, so the writer is told not to ask it again there. In Balanced and Learning-first each
    exercise on a course question sheet still gets its own solution. A hint, when supplied,
    opens separately from the answer. The reviewer rejects a hint only if it is false.
    *Practice from sources* and *AI practice* both keep the question visible and
@@ -1137,7 +1147,8 @@ batch outside the lecture path can include the summary in the same call.
    weren't in the lecture's order (`outOfOrder`). Its earlier writing stays on the page until the new
    one is written and checked, for example when a usage limit stops the run.
 
-   Explanations, questions, hints and answers support Markdown. Code between matching lines of
+   Explanations, questions, hints and answers support Markdown. In a table with a `|---|` row, a bar
+   inside a formula or code, as in `|k|` or `a || b`, doesn't end the cell. Code between matching lines of
    three or more backticks or tildes keeps its line breaks and indentation, including in an
    Overview question. Use a longer outer fence to show code containing shorter fences.
    `bridge/code-fences.ts` keeps comments and strings out of the checks for missing pictures or
@@ -1149,8 +1160,10 @@ batch outside the lecture path can include the summary in the same call.
    can't be read is asked for once more, and its text is kept with the step.
 
    In Balanced and Learning-first, the writer can also place up to five **drawings**. Each is a
-   tight crop of a supplied page, set beside the sentence that explains it. Answer pages are never
-   cropped. `cutDrawings` in `bridge/pipeline.ts` cuts them from the PDF and keeps them in the
+   tight crop of a supplied page, set beside the sentence that explains it. When a page teaches with
+   a drawing, the writer is asked to show it and say what to look at, and to leave out logos,
+   decoration and pictures of plain text. Answer pages are never cropped.
+   `cutDrawings` in `bridge/pipeline.ts` cuts them from the PDF and keeps them in the
    course's `.padsync/figures` folder. Each box gets a little room so that no label is cut in half, and
    `without_scraps` in `bridge/ink_math.py` then removes any edge of a neighbouring drawing that it caught.
 2. **The week**: a summary, why it matters, and the week's one idea.
@@ -1279,7 +1292,8 @@ On the Lesson, each concept's section ends with:
   concept's other files, then the nearest concept that has it (one its sources also need, a linked
   concept, its parent, then what the week builds on), and puts that piece here in a drop-down. The
   textbook's block counts too. In Balanced and Learning-first the writer can add an original
-  example. Only what the section really lacks gets a line: *Your course's
+  example. An example the writer worked from the sources also counts, and so does a solved problem under
+  *Practice from across the course*. Only what the section really lacks gets a line: *Your course's
   files have no worked example for this.* A slide shown whole may well have it, and nothing read it
   for that, so a concept with one gets no such line.
 - **How this section was made** (folded): how many sources the writing was given and how many more
@@ -1296,11 +1310,13 @@ You never have to leave a study page to find what it talks about. The page has i
 drop-down right where it's needed:
 
 - **Sources.** Under each AI sentence, a drop-down holds the slides, passages or questions it rests
-  on, one drop-down per file. Each source appears once in a section, where it's first needed. A
+  on, one drop-down per file. Each source appears once in a section, where it's first needed. When one
+  is on the page already, all the sentence's sources are listed after it, with their pages. A
   sentence that points at a picture ("the diagram") has the drawing beside it, or the whole page
   above it when it rests on one or two. A cut-out drawing never replaces its page, which still opens
   under the sentence.
 - **Slides and solution sheets** are shown as pictures of the page, never as "see the original".
+  A question whose solution is known only by its page has that page's picture under *Solution*.
 - **Questions** keep their answers beside them: *Check your guess* is on the Overview itself, and
   *Refresh first* has each earlier concept's question with its answer.
 - **Wording.** Every writer is told the page must stand alone. `bridge/self-contained.ts` then
@@ -1782,6 +1798,12 @@ and file tools only after a reply that can't be read. `--maxCalls` with `--maxTo
 calls once either is reached. Cached input counts toward the limit. `refused` in the result lists
 the calls that were stopped. A Lesson with any of those is unfinished, so don't compare it.
 `--noActivities` leaves out interactive exercises, which need two more calls each.
+
+It writes in Source-faithful unless you pass `--teaching balanced` or `--teaching learning`. To try a
+change to the writer's prompt, `--writerHint "…"` adds a line to it, and `--without worked-example`
+takes out the app's rule on examples. The nightly learning audit (`.claude/skills/learning-eval`)
+changes one such thing at a time and compares the two versions of a Lesson, both written in Balanced,
+the app's default, from the same five pages.
 
 Render the same weeks before and after a change and compare them side by side. Each run also
 writes `metrics.json` (`bridge/report.ts`): the share of concepts with each part of their coverage,

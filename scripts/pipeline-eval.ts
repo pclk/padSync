@@ -26,7 +26,8 @@
 // speech model here). Generated caches stay under --out. --maxCalls with --maxTokens stops starting
 // model calls once either is reached. Cached input counts, 0 allows none, and the result's
 // "refused" lists what was stopped. --noActivities skips the interactive exercises the writer asks
-// for: each costs two more calls with file tools.
+// for: each costs two more calls with file tools. For a trial, --writerHint "…" adds a line to the
+// writer's prompt and --without worked-example takes that rule of the app's out of it.
 
 import { mkdir, mkdtemp, readdir, rename, rm, readFile, stat, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
@@ -34,6 +35,8 @@ import { basename, dirname, join } from "node:path";
 import { createHash } from "node:crypto";
 import { parseArgs } from "node:util";
 import { allOutputs } from "../bridge/course-workflow.ts";
+import { WORK_EXAMPLES } from "../bridge/compose.ts";
+import { inkTools } from "../bridge/handwriting.ts";
 import { agentCommand, agentEnv, cleanOptions, runAgent, type Agent } from "../bridge/lib.ts";
 import { extractPages, renderPdfPages, renderFigure, runExtract, runPipeline, type AgentTask, type Concept, type PipelineSource, type Week } from "../bridge/pipeline.ts";
 import { COURSE_RE, defaultSourcesRoot, scanCourse } from "../bridge/sources.ts";
@@ -53,6 +56,7 @@ const { values, positionals } = parseArgs({
     maxCalls: { type: "string" },
     maxTokens: { type: "string" },
     writerHint: { type: "string" },
+    without: { type: "string" },
     lightBreakdown: { type: "boolean" },
     smallParts: { type: "boolean" },
     noActivities: { type: "boolean" },
@@ -312,9 +316,12 @@ const sources: PipelineSource[] = scan.files.map((f) => ({
 }));
 
 const agent = chooseAgent("claude");
+if (values.without !== undefined && values.without !== "worked-example") throw new Error("Choose --without worked-example.");
+if (values.without && values.writerHint) throw new Error("Change one thing at a time: --writerHint or --without.");
+const change = values.without ? (prompt: string) => prompt.replace(WORK_EXAMPLES + "\n\n", "") : values.writerHint;
 const refused: { label: string; phase?: string; reason: string }[] = [];
-const task = values.maxCalls || values.maxTokens || values.writerHint
-  ? limitEvaluation(makeTask(agent), meter.result, Number(values.maxCalls), Number(values.maxTokens), values.writerHint,
+const task = values.maxCalls || values.maxTokens || change
+  ? limitEvaluation(makeTask(agent), meter.result, Number(values.maxCalls), Number(values.maxTokens), change,
     ({ label, phase }, reason) => refused.push({ label, phase, reason }))
   : makeTask(agent);
 // The app's one retry. It goes through the same limits and meter as a first call.
@@ -327,6 +334,9 @@ const deps = (cacheDir: string) => ({
   root,
   cacheDir,
   agent: ask,
+  // As the app does: cuts out the drawings a Lesson shows and answers the writer's requests. Source-faithful
+  // would also start reading handwriting with these, in calls of its own.
+  ink: teaching === "faithful" ? undefined : inkTools("uv"),
   layouts: async (file: string, numbers: number[]) => JSON.parse(await runExtract(["layouts", file, ...numbers.map(String)], "uv")),
   pdfPages: (file: string, numbers: number[], side?: number, crops?: Map<number, number>) => renderPdfPages(file, numbers, undefined, undefined, side, crops),
   slides: (file: string, numbers: number[]) => renderPdfPages(file, numbers, undefined, undefined, 1100),

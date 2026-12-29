@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { appendBlocks, checkComposed, composePrompt, evidenceFor, forYouPrompt, text, wholeText, writeWeek, type Composed } from "../bridge/compose";
+import { appendBlocks, checkComposed, claimsOf, composePrompt, evidenceFor, forYouPrompt, text, wholeText, WORK_EXAMPLES, writeWeek, type Composed } from "../bridge/compose";
 import { cutParts, headings, slideResults, slideTitle } from "../bridge/parts";
 import { cutKey, inline, markdown, overviewPage, paragraphs, referencePage, type PageContext, type PageUnit } from "../bridge/pages";
 import { conceptReport } from "../bridge/report";
@@ -237,6 +237,31 @@ describe("the writing's Markdown", () => {
     expect(markdown("So\n\\[\\begin{aligned}x\n- y\n&=1\\end{aligned}\\]\nholds.")).toBe("<p>So \\[\\begin{aligned}x - y &amp;=1\\end{aligned}\\] holds.</p>");
   });
 
+  it("keeps a table's cells whole when a formula or code in one has a bar", () => {
+    const table = (...body: string[]) => markdown(["| Case | Result |", "|---|---|", ...body].join("\n"));
+    const rows = (...body: string[]) => [...table(...body).matchAll(/<tr>(.*?)<\/tr>/g)].slice(1).map((m) => [...m[1].matchAll(/<td>(.*?)<\/td>/g)].map((c) => c[1]));
+    expect(rows(
+      String.raw`| \(k < 0\) | Length \(|k|\,\|v\|\), turned round |`,
+      String.raw`| \(P(A|B)\) and \(\{x | x > 0\}\) | a \| b |`,
+      "| `a || b` | `x \\| y` |",
+      "| plain | **bold** |",
+    )).toEqual([
+      [String.raw`\(k &lt; 0\)`, String.raw`Length \(|k|\,\|v\|\), turned round`],
+      [String.raw`\(P(A|B)\) and \(\{x | x &gt; 0\}\)`, "a | b"],
+      ["<code>a || b</code>", "<code>x | y</code>"],
+      ["plain", "<strong>bold</strong>"],
+    ]);
+    // Two prices side by side aren't a formula around the edge between them.
+    expect(rows("| Cost ($) | Price ($) |")).toEqual([["Cost ($)", "Price ($)"]]);
+  });
+
+  it("names every page a claim rests on, also when only some of them are on the page already", () => {
+    const { html } = referencePage(context(written([{ t: "say", ...said("Start here.", "u3") }, { t: "say", ...said("Then join both.", "u3", "u4") }]), [slide(3), slide(4)]));
+    expect(html).toContain('<p>Then join both. <span class="refs">Chapter 1.pdf, p. 3, 4</span></p>');
+    // The new one still opens right there.
+    expect(html.slice(html.indexOf("Then join both."))).toMatch(/<summary>Slide · Chapter 1\.pdf, p\. 4<\/summary>/);
+  });
+
   it("opens a file once with all the pages a claim cites, and names them once they are on the page", () => {
     const units = [slide(20), slide(17), slide(18), slide(3, { id: "other", sourceName: "Notes.pdf", sourcePath: "Notes.pdf", sourceId: "notes" })];
     const claim = { t: "say" as const, ...said("Neither needs orthogonality.", "u20", "u17", "other", "u18") };
@@ -400,7 +425,13 @@ it("gives the writer the student's preferences and the app contract without a te
     expect(prompt).toContain("reader_feedback");
     expect(prompt).toContain("assessment field");
     expect(prompt).toContain("opening fence");
+    expect(prompt).toContain(WORK_EXAMPLES);
+    expect(prompt).toContain("recall never asks prequestion's question again");
   }
+  // A drawing can only be cut out of a page the writer sees.
+  const drawings = "When a page teaches with a drawing, show it beside the explanation";
+  expect(prompts.map((prompt) => prompt.includes(drawings))).toEqual([true, true, false]);
+  expect(composePrompt("concepts.json", "balanced")).not.toContain(drawings);
   for (const prompt of [...prompts, forYouPrompt("for-you.json")]) {
     expect(prompt).not.toMatch(/intuition|with numbers|1,000 words|easiest first|by hand first|first-year prose|ask[s]? why|one or two questions|easy to think/i);
   }
@@ -408,6 +439,24 @@ it("gives the writer the student's preferences and the app contract without a te
   expect(prompts[1]).not.toContain("more original examples");
   expect(prompts[1]).toContain('every distinct exercise on a page whose material is "question"');
   expect(prompts[2]).toContain("direct support");
+});
+
+it("tells the writer and its checker what a figure without a caption shows, and that an AI read it", () => {
+  const figure = (over: Partial<PageUnit> = {}) => slide(2, { visual: undefined, title: "Slope", ...over });
+  const given = (u: PageUnit) => ({
+    writer: (evidenceFor(topic, [u], tree).json as { sources: { text: string }[] }).sources[0].text,
+    checker: claimsOf([written([{ t: "say", ...said("The line touches the curve.", u.id) }])], {}, new Map([[u.id, u]]), new Map())[0].cites[0].text,
+  });
+  const shows = "a line that touches a curve at P";
+  expect(given(figure({ shows }))).toEqual({
+    writer: `[a figure. An AI reading of the page says it shows: ${shows}]`, checker: `[figure, Slope. An AI reading of the page says it shows: ${shows}]`,
+  });
+  // Its own caption is the source's words. Without either, the text is as it was, so nothing is written again.
+  expect(given(figure({ shows, quote: "Figure 1: a tangent" }))).toEqual({ writer: "[a figure, captioned: Figure 1: a tangent]", checker: "[figure: Figure 1: a tangent, Slope]" });
+  expect(given(figure())).toEqual({ writer: "[a figure]", checker: "[figure, Slope]" });
+  // The student sees the figure, never those words as if the slide said them.
+  const u = figure({ shows });
+  expect(referencePage(context(written([{ t: "show", id: u.id }]), [u])).html).not.toContain(shows);
 });
 
 it("doesn't ask for the same answer twice", () => {
@@ -567,6 +616,9 @@ describe("partial rejection of unsupported prose", () => {
     const valid = "Search accepts a point as input.";
     const bad = "The loop visits every element.";
     expect(withoutSentence([valid,bad,code].join("\n\n"),bad)).toBe([valid,code].join("\n\n"));
+    // As it was lost on a real night: after the program, with another sentence behind it.
+    const next = "The parameter is declared as `Object`.";
+    expect(withoutSentence(["## Search any array", code, bad + " " + next].join("\n\n"), bad)).toBe(["## Search any array", code, next].join("\n\n"));
     for (const value of [bad+" This is always fast.",bad+" "+bad,"1. "+bad,"## "+bad,"> "+bad,"| "+bad+" |","Maybe "+bad,"\x60\x60\x60\n"+bad+"\n\x60\x60\x60"]) {
       expect(withoutSentence(value+"\n\n"+valid,bad)).toBeUndefined();
     }

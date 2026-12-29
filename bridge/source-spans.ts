@@ -83,10 +83,21 @@ function boundary(text: string, value: unknown) {
   return { start: start + before, end: end + before + inside };
 }
 
-export function resolveSpan(ref: unknown, spans: Span[], max: number) {
+/** `words`, taken from `start` on, with the bold mark right before them when its other half is among them: "**Solution:** …". */
+const withBold = (text: string, start: number, words: string) =>
+  text.endsWith("**", start) && words.split("**").length % 2 === 0 ? `**${words}` : words;
+
+/** The first and last block a reference names, when both are there. */
+function blocksOf(ref: unknown, spans: Span[]) {
   if (!Array.isArray(ref) || (ref.length !== 2 && ref.length !== 4)) return;
   const [a, b] = ref;
-  if (!Number.isSafeInteger(a) || !Number.isSafeInteger(b) || a < 1 || b < a || b > spans.length) return;
+  if (Number.isSafeInteger(a) && Number.isSafeInteger(b) && a >= 1 && b >= a && b <= spans.length) return { ref, a: a as number, b: b as number };
+}
+
+export function resolveSpan(range: unknown, spans: Span[], max: number) {
+  const named = blocksOf(range, spans);
+  if (!named) return;
+  const { ref, a, b } = named;
   let start = 0, end = spans[b - 1].text.length;
   if (ref.length === 4) {
     const opening = boundary(spans[a - 1].text, ref[2]);
@@ -105,8 +116,24 @@ export function resolveSpan(ref: unknown, spans: Span[], max: number) {
     text += s.text.slice(i === a - 1 ? start : 0, i === b - 1 ? end : undefined);
     if (flatLength(text) > max + 128) return;
   }
-  const quote = text.trim();
+  const quote = withBold(spans[a - 1].text, start, text.trim());
   if (quote && flatLength(quote) <= max) return { quote, page: spans[a - 1].page };
+}
+
+/**
+ * Where a range starts when the rest of it can't be used: its closing words aren't there, it is too long, or
+ * it skips a page. `words` run from its opening words to the end of its first block (none when those can't be
+ * found either), and `sure` are the ones that are certainly in the range.
+ */
+export function spanStart(range: unknown, spans: Span[]) {
+  const named = blocksOf(range, spans);
+  if (!named) return;
+  const { ref, a, b } = named;
+  const { page, text } = spans[a - 1];
+  const opening = ref.length === 2 ? { start: 0, end: text.length } : boundary(text, ref[2]);
+  if (!opening) return { page, block: text };
+  const words = withBold(text, opening.start, text.slice(opening.start));
+  return { page, block: text, words, sure: b > a ? words : text.slice(opening.start, opening.end) };
 }
 
 // The checked output and cache contract are unchanged. Small inputs can keep

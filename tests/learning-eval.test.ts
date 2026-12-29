@@ -2,7 +2,9 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
-import { limits, runArm } from "../.claude/skills/learning-eval/scripts/collect.mjs";
+import { grade, limits, runArm, teaching, trials, untested } from "../.claude/skills/learning-eval/scripts/collect.mjs";
+import { composePrompt, WORK_EXAMPLES } from "../bridge/compose";
+import { defaultPlan, learningSettings } from "../src/lib/source-plan";
 
 // The nightly comparison's budget, through its real runner and scripts/pipeline-eval.ts. Only the
 // model is simulated: a `codex` on the PATH gives fixed answers and reports the use it is told to.
@@ -15,8 +17,9 @@ const direct = args.includes("--ephemeral");
 const has = (name) => (direct ? prompt.includes("### File: " + name) : existsSync(name));
 const lines = readFileSync(process.env.STUB_NOTES, "utf8").trim().split("\\n");
 const cite = ["s1"];
+// Balanced checks only what is unsure or argued.
 const section = (text) => ({
-  body: [{ t: "say", text, cite }, { t: "show", id: "s1" }],
+  body: [{ t: "say", text, cite, uncertain: true }, { t: "show", id: "s1" }],
   recall: [{ q: "What does the source say?", a: text, cite }],
   preview: { text, cite },
   activity: { reason: "Sort statements by whether they are predicates.", cite },
@@ -34,7 +37,7 @@ const [what, file, answer] = answers[Object.keys(answers).find(has)] ?? ["activi
 const text = direct && process.env.STUB_UNREADABLE === what ? "Here is the section you asked for." : JSON.stringify(answer);
 if (direct) writeFileSync("final.md", text);
 else writeFileSync("out/" + file, text);
-appendFileSync(process.env.STUB_CALLS, JSON.stringify({ what, direct, sandbox: args[args.indexOf("--sandbox") + 1] }) + "\\n");
+appendFileSync(process.env.STUB_CALLS, JSON.stringify({ what, direct, sandbox: args[args.indexOf("--sandbox") + 1], example: prompt.includes("### Worked example") }) + "\\n");
 const input = Number(process.env.STUB_INPUT);
 console.log(JSON.stringify({ type: "item.completed", item: { type: "agent_message", text } }));
 console.log(JSON.stringify({ type: "turn.completed",
@@ -65,7 +68,7 @@ beforeEach(() => {
   });
 });
 afterEach(() => {
-  for (const key of ["PATH", "STUB_CALLS", "STUB_NOTES", "STUB_INPUT", "STUB_UNREADABLE"])
+  for (const key of ["PATH", "STUB_CALLS", "STUB_NOTES", "STUB_INPUT", "STUB_UNREADABLE", "PADSYNC_QUALITY_HOME"])
     if (env[key] === undefined) delete process.env[key];
     else process.env[key] = env[key];
   rmSync(dir, { recursive: true, force: true });
@@ -79,7 +82,7 @@ function arm(input: number, unreadable = "") {
   const used: Record<string, Used> = {};
   return { used, done: runArm({ dir, key: "A", root: join(dir, "input"), course: "Example", used }) };
 }
-const calls = (): { what: string; direct: boolean; sandbox: string }[] =>
+const calls = (): { what: string; direct: boolean; sandbox: string; example: boolean }[] =>
   existsSync(join(dir, "calls"))
     ? readFileSync(join(dir, "calls"), "utf8")
         .trim()
@@ -97,6 +100,9 @@ it("sends one request per call and still renders a Lesson whose last call passed
   expect(used.A.tokens).toBeGreaterThan(limits.tokens);
   expect(used.A.steps.pages.calls).toBe(0);
   expect(metrics.metrics.written).toBe(2);
+  // What is graded is written as the app writes when a course doesn't choose.
+  expect(metrics.teaching).toBe(learningSettings(defaultPlan).teaching);
+  expect(teaching).toBe(metrics.teaching);
   expect(JSON.parse(readFileSync(join(dir, "usage.json"), "utf8"))).toEqual({ limits, arms: used });
 }, 30_000);
 
@@ -141,10 +147,49 @@ it("shares the passage selection but makes both writers and reviewers work indep
   const used: Record<string, Used> = {};
   const options = { dir, root: join(dir, "input"), course: "Example", used, shareSelection: true };
   const a = await runArm({ ...options, key: "A" });
-  const b = await runArm({ ...options, key: "B", flags: ["--writerHint","Use concrete values."] });
+  const b = await runArm({ ...options, key: "B", flags: trials[0].flags });
   expect(a.metrics.written).toBe(2);
   expect(b.metrics.written).toBe(2);
   expect(calls().map((c) => c.what)).toEqual(["breakdown", "write", "summary", "check", "write", "summary", "check"]);
+  // The one difference: the candidate's writer isn't given the app's rule on examples.
+  expect(calls().filter((c) => c.what === "write").map((c) => c.example)).toEqual([true, false]);
   expect(used.A.tokens + used.B.tokens).toBe(7 * 5100);
   expect(used.B.steps.process).toBeUndefined();
 }, 30_000);
+
+it("says when a pair can't show whether the trial's change helps", () => {
+  const [example, practice, effort] = trials;
+  const used = (breakdown: number) => ({ steps: { process: { phases: { breakdown: { calls: breakdown } } } } });
+  const worked = "<h4>Worked example: two arrows</h4><p>Take (1, 2).</p>";
+  // The app's own version has the rule here, so it is the one that has to have an example.
+  expect(untested(example, { baseline: worked, candidate: "<p>Words.</p>" }, used(0))).toBeUndefined();
+  expect(untested(example, { baseline: "<p>A worked example would help.</p>", candidate: worked }, used(0))).toBe("the version told to work examples has none");
+  expect(untested(practice, { baseline: "", candidate: '<p class="q"><span class="tag">AI practice</span> Why?</p>' }, used(0))).toBeUndefined();
+  expect(untested(practice, { baseline: '<span class="tag">AI practice</span>', candidate: "" }, used(0))).toMatch(/asks nothing/);
+  // A reading setting changes nothing when no passages are picked.
+  expect(untested(effort, { baseline: "", candidate: "" }, used(1))).toBeUndefined();
+  expect(untested(effort, { baseline: "", candidate: "" }, { steps: { process: {} } })).toMatch(/no passages/);
+});
+
+it("grades an untested pair and records that it proves nothing about the trial", () => {
+  process.env.PADSYNC_QUALITY_HOME = dir;
+  const arm = { accuracy: 2, coverage: 2, teaching: 1, practice: 1, readability: 2, factualError: false, correct: { C1: true, C2: true }, reason: "Slides 1 to 3" };
+  const graded = (over: object) => {
+    writeFileSync(join(dir, "experiment.json"), JSON.stringify({ baseline: "A", candidate: "B", usage: { A: 1000, B: 1000 }, worse: [], ...over }));
+    return grade({ dir }, { family: "claude", model: "opus", A: arm, B: arm });
+  };
+  const scored = "Baseline 85/100 · candidate 85/100 · advisory only · uncalibrated";
+  expect(graded({})).toMatchObject({ verdict: "advisory only · uncalibrated", summary: scored });
+  const none = "the version told to work examples has none";
+  expect(graded({ untested: none, worse: ["C1 lost its example"] })).toMatchObject({
+    verdict: "not tested", rows: { A: { points: 85 } }, summary: `${scored} · structural regressions · review required · not tested, ${none}`,
+  });
+});
+
+it("takes the whole rule out of the writer's prompt, in every mode", () => {
+  for (const mode of ["balanced", "learning", "faithful"] as const) for (const lecture of [undefined, "flexible", "fixed"] as const) {
+    const prompt = composePrompt("concepts.json", mode, false, false, true, undefined, false, lecture);
+    expect(prompt.split(WORK_EXAMPLES + "\n\n")).toHaveLength(2);
+    expect(prompt.replace(WORK_EXAMPLES, "")).not.toContain("### Worked example");
+  }
+});

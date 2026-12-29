@@ -8,17 +8,19 @@ type Job = Parameters<AgentTask>[0];
 export type EvalTask = (input: Job, withFiles?: boolean) => Promise<unknown>;
 
 /** With 0 calls or tokens left, work that needs no model still runs and every model call is refused.
- * The pipeline shows bare sources in place of a refused call, so `refused` hears of each one. */
+ * The pipeline shows bare sources in place of a refused call, so `refused` hears of each one.
+ * `change` is what a trial does to the writer's prompt: a line to add, or a function for any other change. */
 export function limitEvaluation(
   task: EvalTask,
   usage: () => PipelineUsage,
   calls: number,
   tokens: number,
-  hint?: string,
+  change?: string | ((prompt: string) => string),
   refused?: (input: Job, reason: string) => void,
 ): EvalTask {
   if (![calls, tokens].every((n) => Number.isSafeInteger(n) && n >= 0))
     throw new Error("Set evaluation call and token limits (0 allows no model calls).");
+  const asked = typeof change === "string" ? (prompt: string) => prompt + "\n" + change : change;
   let tail = Promise.resolve();
   return async (input, withFiles) => {
     const previous = tail;
@@ -37,7 +39,7 @@ export function limitEvaluation(
       const hit = !calls ? "model call" : !tokens ? "token" : reachedLimit(u, calls, tokens);
       if (hit) throw stop("at the evaluation " + hit + " limit");
       return await task(
-        hint && input.phase === "write" ? { ...input, prompt: (dir) => input.prompt(dir) + "\n" + hint } : input,
+        asked && input.phase === "write" ? { ...input, prompt: (dir) => asked(input.prompt(dir)) } : input,
         withFiles,
       );
     } finally {

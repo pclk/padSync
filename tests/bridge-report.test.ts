@@ -16,6 +16,10 @@ describe("coverage", () => {
     expect(coverageOf([unit("c", { t: 30 })]).intuition).toBe(true);
     expect(coverageOf([unit("p", { kind: "problem" })])).toMatchObject({ example: false, practice: true });
     expect(coverageOf([unit("p", { kind: "problem", solution: "x" })])).toMatchObject({ example: true, practice: true });
+    // A solution the page shows as a picture is one too: the page it is on, or its question's own, already there.
+    const pictured = (o: Partial<PageUnit>) => coverageOf([unit("p", { kind: "problem", page: 1, ...o })]).example;
+    expect([pictured({ solutionPage: 5, slide: "img" }), pictured({ solutionPage: 1, image: "img" })]).toEqual([true, true]);
+    expect([pictured({ solutionPage: 5 }), pictured({ solutionPage: 5, image: "img" }), pictured({ slide: "img" })]).toEqual([false, false, false]);
     const withExample = { concept: "C1", body: [{ t: "example", id: "p" }], recall: [], problems: [] } as Composed;
     expect(coverageOf([unit("a")], withExample).example).toBe(true);
   });
