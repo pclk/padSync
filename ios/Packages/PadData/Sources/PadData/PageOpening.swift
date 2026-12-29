@@ -24,15 +24,17 @@ public struct FoldRow: Sendable, Equatable {
     public var lead: Double
     /// The line's y on the closed page, for ink whose line a rewrite of the page took away.
     public var at: Double
+    /// Non-nil for a blank opening between lesson blocks.
+    public var space: Double?
 
-    public init(id: String, key: String, open: Bool, keep: [String] = [], lead: Double = 0, at: Double = 0) {
-        self.id = id; self.key = key; self.open = open; self.keep = keep; self.lead = lead; self.at = at
+    public init(id: String, key: String, open: Bool, keep: [String] = [], lead: Double = 0, at: Double = 0, space: Double? = nil) {
+        self.id = id; self.key = key; self.open = open; self.keep = keep; self.lead = lead; self.at = at; self.space = space
     }
 
     public init?(_ row: Entity) {
         guard row.kind == .fold, !row.deleted, let key = row.data["key"]?.string else { return nil }
         self.init(id: row.id, key: key, open: row.data["open"]?.bool == true, keep: (row.data["keep"]?.array ?? []).compactMap(\.string),
-                  lead: row.data["lead"]?.double ?? 0, at: row.data["at"]?.double ?? 0)
+                  lead: row.data["lead"]?.double ?? 0, at: row.data["at"]?.double ?? 0, space: row.data["space"]?.double)
     }
 
     public static func id(section: String, key: String) -> String { "fold-\(section)-\(key)" }
@@ -54,6 +56,7 @@ public struct FoldRow: Sendable, Equatable {
     public var data: JSONValue {
         var o: [String: JSONValue] = ["key": .string(key), "open": .bool(open), "at": .double(at)]
         if !keep.isEmpty { o["keep"] = .array(keep.map(JSONValue.string)) }
+        if let space { o["space"] = .double(space) }
         if lead > 0 { o["lead"] = .double(lead) }
         return .object(o)
     }
@@ -169,6 +172,7 @@ public struct PageOpening: Sendable {
     /// How much taller the page is than closed.
     public private(set) var grown = 0.0
     private let rows: [FoldRow]
+    public private(set) var dividers: [Divider] = []
     private var nodes: [Node] = []
     private var top: [Int] = []
     private var byRow: [String: Int] = [:]
@@ -213,8 +217,23 @@ public struct PageOpening: Sendable {
         }
         for r in rows where byRow[r.id] == nil { strays[r.id] = r }
         top = measure(nil, top)
+        // A blank opening owns its ink just like a fold. It has no pixels or disclosure
+        // number, and takes no room on the full sheet.
+        let cuts = Self.matchCuts(closed, rows)
+        for cut in cuts {
+            guard let row = byKey[cut.key], let space = row.space, space > 0, space.isFinite else { continue }
+            top.append(nodes.count)
+            byRow[row.id] = nodes.count
+            strays[row.id] = nil
+            nodes.append(Node(n: -1, fold: SheetFold(key: cut.key, y: 0, h: 0), row: row, keep: Set(row.keep), open: true, at: cut.at, own: space))
+        }
+        top = top.sorted { (nodes[$0].at, nodes[$0].n) < (nodes[$1].at, nodes[$1].n) }
         grown = Self.r2(total(top))
         show(top, 0)
+        dividers = cuts.map { cut in
+            let row = byKey[cut.key], y = Self.r2(cut.at + shift(top, cut.at + 0.01, nil, 0))
+            return Divider(key: cut.key, at: cut.at, y: y, space: row?.space ?? 0, keep: row?.keep ?? [])
+        }
     }
 
     private mutating func measure(_ up: Int?, _ list: [Int]) -> [Int] {
@@ -252,7 +271,7 @@ public struct PageOpening: Sendable {
     /// The drop-down whose contents a `fold` row's are, and the ones it's inside, outermost first.
     private func around(_ row: String) -> [Node] {
         var out: [Node] = []
-        var next = nodes.first { row.hasSuffix("-\($0.fold.key)") }
+        var next = nodes.first { $0.n >= 0 && row.hasSuffix("-\($0.fold.key)") }
         while let c = next {
             out.insert(c, at: 0)
             next = c.fold.up.flatMap { up in nodes.first { $0.n == up } }
@@ -289,7 +308,13 @@ public struct PageOpening: Sendable {
     public func place(_ owner: String, _ y: Double, id: String? = nil, cut: Double = PageOpening.inkCut) -> Double? {
         if let i = byRow[owner] {
             let node = nodes[i]
-            return node.shown ? Self.r2(node.top + y + shift(node.children, y, id, cut)) : nil
+            guard node.shown else { return nil }
+            // A note beside a hint can continue onto added paper. Keep both halves
+            // beside the hint when it opens, even though they have different parents.
+            if node.n < 0, let id {
+                return Self.r2(node.at + y + shift(top, node.at, id, 0))
+            }
+            return Self.r2(node.top + y + shift(node.children, y, id, cut))
         }
         let own = (strays[owner]?.at ?? 0) + y
         return Self.r2(own + shift(top, own, id, cut))
@@ -308,6 +333,7 @@ public struct PageOpening: Sendable {
                 if y <= from { break }
                 if y > from + c.total { shift += c.total; continue }
                 // The rest of a note that stays by its line can't be written on another opening half way.
+                if c.n < 0, kept { return (c.row!.id, Self.r2(y - base - c.at - shift)) }
                 if kept { return (owner, Self.r2(c.at + Self.inkCut + 0.01)) }
                 into = i
                 break
@@ -346,6 +372,7 @@ public struct PageOpening: Sendable {
             for i in list where nodes[i].open {
                 let c = nodes[i]
                 upTo(c.at)
+                if c.n < 0 { y = c.at; shift += c.total; continue }
                 if node == nil {
                     let a = sheetFolds[c.n], home = closedFolds[c.n]
                     bands.append(Slice(sheet: true, from: Self.r2(a.y), to: Self.r2(a.y + a.h), top: Self.r2(home.y + self.shift(top, home.y + 0.01, nil, 0))))
@@ -364,7 +391,7 @@ public struct PageOpening: Sendable {
     private func holder(_ y: Double) -> Node? {
         var at: Node?
         var list = top
-        while let next = list.first(where: { y > nodes[$0].fold.y && y < nodes[$0].fold.y + nodes[$0].fold.h }) {
+        while let next = list.first(where: { nodes[$0].n >= 0 && y > nodes[$0].fold.y && y < nodes[$0].fold.y + nodes[$0].fold.h }) {
             at = nodes[next]
             list = nodes[next].children
         }
@@ -437,7 +464,7 @@ public struct PageOpening: Sendable {
                             top: node.open ? node.top : 0, height: node.open ? Self.r2(node.total - node.lead) : 0, pages: node.open ? f.pages : []))
             if node.open { for c in node.children { add(c, node) } }
         }
-        for i in top { add(i, nil) }
+        for i in top where nodes[i].n >= 0 { add(i, nil) }
         return out
     }
 
@@ -478,8 +505,14 @@ public struct PageOpening: Sendable {
         let beside = up.map { nodes[$0].children } ?? top
         let before = beside.prefix { $0 != i }.reduce(0.0) { $0 + (nodes[$1].open ? nodes[$1].total : 0) }
         let cut = Self.r2((up.map { nodes[$0].top } ?? 0) + node.at + before + Self.inkCut)
-        let (keep, bottom) = Self.keptBeside(ink, cut: cut, column: column)
+        let next = up == nil ? dividers.first { $0.y > cut } : nil
+        let end = next?.y
+        let nearby = end.map { limit in ink.filter { $0.start <= limit + Self.inkCut } } ?? ink
+        let (keep, bottom) = Self.keptBeside(nearby, cut: cut, column: column)
         row.keep = keep
+        if let next, next.space > 0, !node.fold.wide {
+            row.keep = Set(keep).union(nearby.filter { $0.x0 >= column - 10 && $0.start > cut }.map(\.id)).sorted()
+        }
         if node.fold.wide, bottom > cut { row.lead = Self.r2(bottom - cut + 16) }
         return row
     }

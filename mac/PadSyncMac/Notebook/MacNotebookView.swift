@@ -452,6 +452,7 @@ struct MacNotebookView: View {
                         model.column = column
                         model.editor.column = column
                         column.editor = model.editor
+                        column.resizeSpace = { [weak model] in model?.resizeSpace($0, on: $1, delta: $2) }
                         column.toggleLine = { [weak model] in model?.toggle($0, on: $1) }
                     },
                     onVisibleSectionChanged: { secId in

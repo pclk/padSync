@@ -1,4 +1,5 @@
 import { folded, NOWHERE, rel, textLines, type ArtifactGeometry, type GeometryText } from "./artifact-geometry";
+import { measureSpacing, spaceBlocks } from "./lesson-blocks";
 import { foldKeys, type SheetFold } from "./page-opening";
 
 // A page's drop-downs opened in the page (page-opening.ts). `wrapFolds` puts what each one holds in one
@@ -125,7 +126,8 @@ function wordsX(el: Element): number {
 }
 
 /** Lays the page out with every drop-down open, its markers left out (the apps draw them open or closed). */
-export function openSheet(root: Element) {
+export function openSheet(root: HTMLElement) {
+  spaceBlocks(root, []);
   wrapFolds(root);
   setOpen(root, () => true);
   for (const d of root.querySelectorAll("details[data-fold]")) {
@@ -191,11 +193,12 @@ export function lineGeometry(root: HTMLElement): ArtifactGeometry {
     textLines(s, box, text, 5000, unit);
     return { kind: "fold", ...rel(s.getBoundingClientRect(), box, unit), data: { text: foldTitle(d) } };
   });
-  return { v: 1, producer: "", width: 0, contentHeight: root.offsetHeight, snapshotHeight: root.offsetHeight, blocks: [], actions, text };
+  return { v: 1, producer: "", width: 0, contentHeight: root.offsetHeight, snapshotHeight: root.offsetHeight, blocks: [], actions: [...actions, ...measureSpacing(root, box, unit)], text };
 }
 
 /** The same with its lines all closed, and all open. It leaves them closed. */
 export function measureLines(root: HTMLElement): { closed: ArtifactGeometry; sheet: ArtifactGeometry } {
+  spaceBlocks(root, []);
   wrapFolds(root);
   setOpen(root, () => true);
   const sheet = sheetGeometry(lineGeometry(root), root);

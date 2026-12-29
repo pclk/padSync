@@ -1,3 +1,4 @@
+import { AUTO_SPACE_KEY } from "@/lib/lesson-spacing";
 import { setGuest } from "@/lib/guest";
 import { Link } from "react-router";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -410,9 +411,10 @@ function LecturesRow() {
 
 /** What each finger gesture does in a notebook on the iPad. */
 function GestureSettings() {
+  const [autoSpace, setAutoSpace] = useStoredState(AUTO_SPACE_KEY, true);
   const [bindings, setBindings] = useGestureBindings();
   const [tuning, setTuning] = useGestureTuning();
-  const changed = GESTURES.some((g) => bindings[g.kind] !== DEFAULT_GESTURES[g.kind]) || JSON.stringify(tuning) !== JSON.stringify(DEFAULT_TUNING);
+  const changed = !autoSpace || GESTURES.some((g) => bindings[g.kind] !== DEFAULT_GESTURES[g.kind]) || JSON.stringify(tuning) !== JSON.stringify(DEFAULT_TUNING);
   return (
     <SettingsSection
       id="gestures"
@@ -422,6 +424,7 @@ function GestureSettings() {
           className="btn btn-ghost btn-sm"
           disabled={!changed}
           onClick={() => {
+            setAutoSpace(true);
             setBindings(DEFAULT_GESTURES);
             setTuning(DEFAULT_TUNING);
           }}
@@ -430,6 +433,9 @@ function GestureSettings() {
         </button>
       }
     >
+      <SettingRow title="Add writing space automatically" hint="Lift the pen near the next lesson block to add three lines. Drag a handle to adjust the gap or double-tap it to fit your writing.">
+        <input type="checkbox" className="switch" aria-label="Add writing space automatically" checked={autoSpace} onChange={e => setAutoSpace(e.target.checked)} />
+      </SettingRow>
       {GESTURES.map((g) => (
         <SettingRow key={g.kind} title={g.label} hint={g.hint}>
           <select

@@ -174,6 +174,24 @@ Markdown, [[KaTeX|katex]] maths, code, study blocks and HTML pages.
 
 A study block's Show chip (answers, reasons, definitions) opens a card over the page and never moves it.
 
+### Writing room in a lesson
+
+Drag a handle between the printed column and the pad with one finger. The guide
+snaps to rows of paper. Lift to move the following blocks and their handwriting.
+Double-tap the handle to fit the space to the working above it. Dragging up
+takes back unused space. The Pencil can write straight across a handle.
+
+**Settings → Writing → Add writing space automatically** starts on. Finish a pen
+stroke on the pad within one row of the next block and the iPad adds three rows
+after you lift the Pencil. A long stroke can add more. Highlighting, writing on the
+printed text or an open answer, and reopening an old page leave the spacing alone.
+The preference belongs to this device. The gaps themselves sync.
+
+`LessonSpacing.swift` treats each gap as a blank opening. New layouts record
+the breaks between lesson blocks. For older PDFs, it looks for whitespace
+between text runs and keeps marked sources and problems whole. The original
+layout and stored stroke points stay unchanged.
+
 ### Drop-downs open in the page
 
 Tap a drop-down's line and what it holds opens under it in the page: a slide or an answer at the

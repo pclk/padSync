@@ -457,6 +457,15 @@ final class NotebookColumnView: NSView, NSMenuItemValidation {
 
     /// Opens or closes a page's drop-down (MacNotebookModel.toggle).
     var toggleLine: ((Int, String) -> Void)?
+    var resizeSpace: ((PageOpening.Divider, String, Double?) -> Void)?
+    private var spacingDrag: (page: String, divider: PageOpening.Divider, start: CGFloat)?
+    private let guide = NSView()
+
+    private func spacingDelta(_ event: NSEvent) -> Double {
+        guard let drag = spacingDrag, let page = sectionsById[drag.page] else { return 0 }
+        let delta = convert(event.locationInWindow, from: nil).y - drag.start
+        return max(-drag.divider.space, (delta / page.writingLineHeight).rounded() * page.writingLineHeight)
+    }
 
     /// A page's drop-down whose line is at a point, unless something placed on the page is over it.
     private func line(at p: CGPoint) -> (page: String, line: PageOpening.Line)? {
@@ -487,7 +496,15 @@ final class NotebookColumnView: NSView, NSMenuItemValidation {
 
     override func mouseDown(with event: NSEvent) {
         if event.modifierFlags.contains(.control) { rightMouseDown(with: event); return }
-        if let (page, line) = line(at: convert(event.locationInWindow, from: nil)) {
+        let point = convert(event.locationInWindow, from: nil)
+        if editor?.available == true, let t = target(at: point), let page = sectionsById[t.page],
+           abs(t.point.x - FoldSheet.column(of: page.entity.data) - 18) <= 22,
+           let d = page.dividers.first(where: { abs($0.y - t.point.y) <= 22 }) {
+            if event.clickCount == 2 { resizeSpace?(d, t.page, nil) }
+            else { spacingDrag = (t.page, d, point.y) }
+            return
+        }
+        if let (page, line) = line(at: point) {
             if event.clickCount == 1 { toggleLine?(line.n, page) }
             return
         }
@@ -495,10 +512,26 @@ final class NotebookColumnView: NSView, NSMenuItemValidation {
     }
 
     override func mouseDragged(with event: NSEvent) {
+        if let drag = spacingDrag, let frame = sectionFrames[drag.page] {
+            guide.frame = NSRect(x: frame.minX, y: frame.minY + drag.divider.y + spacingDelta(event), width: frame.width, height: 2)
+            guide.wantsLayer = true
+            guide.layer?.backgroundColor = NSColor.systemIndigo.cgColor
+            if guide.superview == nil { addSubview(guide) }
+            return
+        }
         editor?.mouseDragged(convert(event.locationInWindow, from: nil))
     }
 
-    override func mouseUp(with event: NSEvent) { editor?.mouseUp() }
+    override func mouseUp(with event: NSEvent) {
+        if let drag = spacingDrag {
+            let delta = spacingDelta(event)
+            spacingDrag = nil
+            guide.removeFromSuperview()
+            if delta != 0 { resizeSpace?(drag.divider, drag.page, delta) }
+            return
+        }
+        editor?.mouseUp()
+    }
 
     override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
         draggingUpdated(sender)
@@ -1233,6 +1266,7 @@ final class SectionCanvasView: NSView {
             isFastScrolling: isFastScrolling,
             isLiveMagnifying: isLiveMagnifying
         )
+        lines.showDividers(section.dividers, column: FoldSheet.column(of: section.entity.data))
         lines.show(section.lines, hiding: section.hiding, column: FoldSheet.column(of: section.entity.data), scale: max(2, targetScale))
         settledInkView.configure(
             sectionId: section.id,

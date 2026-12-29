@@ -8,6 +8,8 @@
 // Phase 12 and by the Mac app), after the section has rendered and settled. Coordinates are section
 // units from the section's top left.
 
+import { measureSpacing } from "./lesson-blocks";
+
 export interface GeometryAction { kind: string; x: number; y: number; w: number; h: number; data?: Record<string, unknown> }
 export interface GeometryText { x: number; y: number; w: number; h: number; t: string }
 export interface ArtifactGeometry {
@@ -127,6 +129,7 @@ export function measureGeometry(opts: {
     const question = [...el.querySelectorAll(":scope > blockquote, :scope > figure blockquote, :scope > p:not(.qtitle):not(.cite)")].map((x) => x.textContent ?? "").join("\n").trim();
     actions.push({ kind: "problem", ...rel(el.getBoundingClientRect(), origin), data: { unit: el.dataset.unit, title: el.querySelector(".qtitle")?.textContent?.trim() ?? "", text: question.slice(0, 4000), block: blockOf(el) } });
   }
+  actions.push(...measureSpacing(opts.content, origin).slice(0, Math.max(0, 5000 - actions.length)));
   const text: GeometryText[] = [];
   textLines(opts.content, origin, text, opts.textLimit ?? 20_000);
   return {

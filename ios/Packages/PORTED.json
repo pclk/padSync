@@ -128,7 +128,12 @@
     {
       "ts": "src/lib/page-opening.ts",
       "swift": "ios/Packages/PadData/Sources/PadData/PageOpening.swift",
-      "sha256": "643cf25627ce7d5c287ca296dd543849e497b5190d46a4709146e27794aa356e"
+      "sha256": "a4a9902cebcc3ea78f2078218f1d5b955fc0aba6616855055c9653613ad7f3f8"
+    },
+    {
+      "ts": "src/lib/lesson-spacing.ts",
+      "swift": "ios/Packages/PadData/Sources/PadData/LessonSpacing.swift",
+      "sha256": "1c1ff7261f02efa7af8a2ea4de66825ae1d4fac21f78ec2a5978f984ee630877"
     },
     {
       "ts": "src/lib/reference-practice.ts",
@@ -138,7 +143,7 @@
     {
       "ts": "bridge/pairs.ts",
       "swift": "ios/Packages/PadModel/Sources/PadModel/ReferencePractice.swift",
-      "sha256": "cd20b1961859711062d89ce4b39017b69d0d839f5152310e42e2e4c2643731d9"
+      "sha256": "85e28b09126304f35aaef76f0aee45c7ec3cd964823c972ea508b5a8c250d06e"
     },
     {
       "ts": "src/lib/concept-context.ts",

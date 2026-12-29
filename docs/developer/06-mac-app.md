@@ -295,6 +295,9 @@ device's work. See `mac/PadSyncMacTests/NotebookEditingTests.swift`.
   and press ⌘Return to send.
 - **Review AI results** in the chat. Inspect proposed card and page changes before applying
   them. If another device edited an item, reload the review before trying again.
+- **Adjust writing space** by dragging a handle between a lesson and the pad.
+  Double-click to fit the working above the handle. The next block and its
+  writing move together here, on the iPad and in the browser.
 - **Open a drop-down** by clicking its line. What it holds opens in the page, here and on the iPad
   ([The iOS app](#md-the-ios-app), “Drop-downs open in the page”). While you're inside a book's
   pages, `NotebookBookBar.swift` shows under the top bar: their numbers to jump between, and Close.

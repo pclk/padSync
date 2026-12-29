@@ -33,6 +33,19 @@ text boxes and pictures.
 6. **Overlays**: the lasso selection, the "sent to AI" band showing which part of the page the next
    chat message will include, and live ink from another device.
 
+### Writing space between lesson blocks
+
+Drag a handle beside the printed column or use its up and down arrow keys.
+Double-click or press Enter to fit the space to the handwriting. The browser
+also adds space after a pen stroke near the next block. Turn this off under
+**Settings → Touch gestures**. The gaps sync with the iPad and Mac.
+
+`src/lib/lesson-blocks.ts` measures the space between complete blocks, so a
+practice question keeps its hint and answer. Live pages and browser exports
+shift the blocks by the extra height. A page drawn from a PDF uses the same
+cuts in `PageOpening` as the iPad. Ink written on the extra paper belongs to
+that gap. Adjusting an earlier gap moves the following text and work together.
+
 ### Zoom and panning
 
 `src/lib/notebook-viewport.ts` is a set of pure functions, shared by the editor and its tests:

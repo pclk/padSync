@@ -36,6 +36,22 @@ final class MacNotebookModel {
         /// Its drop-downs, opened in the page (PadData.PageOpening): everything above is as it shows with
         /// them so. Nil until the page and its fold sheet are both here, all closed.
         var opening: PageOpening?
+        var dividers: [PageOpening.Divider] {
+            FoldSheet.column(of: entity.data) > 0 ? opening?.dividers ?? [] : []
+        }
+
+        var writingLineHeight: Double {
+            switch template {
+            case "dots", "grid", "lines-narrow": 28
+            case "graph", "grid-small", "dots-small": 20
+            case "dots-large": 44
+            case "lines-wide", "grid-large", "checklist": 48
+            case "college": 32
+            case "legal": 34
+            case "isometric", "isometric-dots": 30
+            default: 36
+            }
+        }
         /// What's written on closed ones, which isn't among the page's ink.
         var foldedIDs: Set<String> = []
         /// The document it's drawn from in `artifactDocuments`: the page's own, or as it shows opened.
@@ -318,7 +334,7 @@ final class MacNotebookModel {
         let rev = hasPrinted ? LayoutRevision.revision(d, index: index) : nil
         let page = rev.flatMap { LayoutArtifacts.cached($0) }
         // A page rewritten without the lines that were opened still has what was written on them.
-        let sheet = page.flatMap { FoldSheet.needed($0.geometry) ? LayoutArtifacts.cached(FoldSheet.revision(of: $0.revision)) : folds.isEmpty ? nil : $0 }
+        let sheet = page.flatMap { FoldSheet.needed($0.geometry) ? LayoutArtifacts.cached(FoldSheet.revision(of: $0.revision)) : folds.isEmpty && FoldSheet.column(of: d) == 0 ? nil : $0 }
         let opening = page.flatMap { page in sheet.map { PageOpening(closed: page.geometry, sheet: $0.geometry, rows: folds.compactMap(FoldRow.init)) } }
         // Everything below is where it shows with the page's lines open as they are.
         func shown(_ rows: [Entity]) -> [Entity] {
@@ -489,7 +505,8 @@ final class MacNotebookModel {
             guard let opening = page.opening, opening.isOpen, let key = page.artifactKey, let rev = page.layoutRevision, artifactDocuments[key] == nil,
                   !changed || artifactDocuments[rev] != nil else { continue }
             let made = await Task.detached(priority: .userInitiated) { () -> SendablePDFDoc? in
-                guard let own = LayoutArtifacts.cached(rev), let sheet = LayoutArtifacts.cached(FoldSheet.revision(of: rev)) else { return nil }
+                guard let own = LayoutArtifacts.cached(rev) else { return nil }
+                let sheet = LayoutArtifacts.cached(FoldSheet.revision(of: rev)) ?? own
                 return OpenedPage.artifact(own, sheet: sheet, opening: opening).flatMap { CGPDFDocument($0.pdf as CFURL) }.map(SendablePDFDoc.init)
             }.value
             guard let made else { undrawn.insert(key); continue }
@@ -542,11 +559,26 @@ final class MacNotebookModel {
             }
             return
         }
-        let rows = zip(page.strokeIDs, page.strokes).map { id, s in
+        guard let row = opening.toggled(n, section: section, ink: boxes(on: page), column: FoldSheet.column(of: page.entity.data)) else { return }
+        saveOpening(row, section: section)
+    }
+
+    func resizeSpace(_ divider: PageOpening.Divider, on section: String, delta: Double?) {
+        guard let index = sectionIndex[section], editor.available else { return }
+        let page = sections[index]
+        guard page.dividers.contains(divider) else { return }
+        let row = divider.resized(section: section, ink: boxes(on: page), column: FoldSheet.column(of: page.entity.data), line: page.writingLineHeight, delta: delta)
+        if row.space != divider.space || Set(row.keep) != Set(divider.keep) { saveOpening(row, section: section) }
+    }
+
+    private func boxes(on page: SectionBundle) -> [PageOpening.InkBox] {
+        zip(page.strokeIDs, page.strokes).map { id, s in
             let xs = stride(from: 0, to: s.pts.count - 1, by: s.stride).map { s.pts[$0] }, ys = stride(from: 1, to: s.pts.count, by: s.stride).map { s.pts[$0] }
             return PageOpening.InkBox(id: id, x0: xs.min() ?? 0, y0: ys.min() ?? 0, x1: xs.max() ?? 0, y1: ys.max() ?? 0, start: s.pts[1])
         } + page.objects.map { PageOpening.InkBox(id: $0.row.id, x0: $0.frame.minX, y0: $0.frame.minY, x1: $0.frame.maxX, y1: $0.frame.maxY, start: $0.frame.minY) }
-        guard let row = opening.toggled(n, section: section, ink: rows, column: FoldSheet.column(of: page.entity.data)) else { return }
+    }
+
+    private func saveOpening(_ row: FoldRow, section: String) {
         do {
             try store.database.save([Entity(id: row.id, kind: .fold, notebookId: notebookId, parentId: section, data: row.data, hlc: "", deleted: false, dirty: true)])
             store.sync.requestEditSync(reason: "drop-down")
