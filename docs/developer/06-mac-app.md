@@ -190,6 +190,7 @@ or **Insert Image…**. `MacNotebookEditor.swift` holds the selection, draft and
 history across recycled page views. `NotebookGeometry.swift` maps edits back to
 section coordinates. Move, resize, duplicate or delete an item, edit text and font
 size, or crop a picture. Applying a crop replaces `src` and the picture frame.
+Select a picture and press Space, or choose **View**, to see it larger.
 
 `NotebookObject.swift` limits the encoded image URL to 1,100,000 bytes. The editor
 rejects text payloads over 6,000,000 bytes. Each completed edit validates the live
@@ -304,8 +305,9 @@ device's work. See `mac/PadSyncMacTests/NotebookEditingTests.swift`.
 - **Adjust writing space** by dragging a handle between a lesson and the pad.
   Double-click to fit the working above the handle. The next block and its
   writing move together here, on the iPad and in the browser.
-- **Open a drop-down** by clicking its line. What it holds opens in the page, here and on the iPad
-  ([The iOS app](#md-the-ios-app), “Drop-downs open in the page”). While you're inside a book's
+- **Click a hint or answer** to preview it on this Mac. Choose **Open in page** to annotate it or
+  **Open with notes** to see earlier annotations. Both expand the page on all devices. Other drop-downs
+  open directly in the page ([The iOS app](#md-the-ios-app), “Drop-downs open in the page”). While you're inside a book's
   pages, `NotebookBookBar.swift` shows under the top bar: their numbers to jump between, and Close.
 - **Export as PDF** with ⌘E. After each page that has drop-downs comes a page with all of them
   opened. A missing PDF or failed page stops export so you can retry without saving an

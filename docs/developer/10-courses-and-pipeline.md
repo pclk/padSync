@@ -1113,8 +1113,9 @@ number on the closest one. It adds nothing when a block already opens with that
 number, or when no block seems to state the result. The bridge skips OCR text and
 protected sources when extracting numbers.
 
-The weekly summary draws on the assembled previews. It asks for a task from each lecture,
-the conditions for choosing a method and what to do when those conditions fail. A specific
+The weekly summary draws on the assembled previews and short passages about
+decisions in the Lesson. The writer is asked to give the test and consequence
+for each outcome in both the summary and the week's one idea. A specific
 weekly title can replace the broad subject heading when no week label was supplied. Other material can share
 a call across up to seven concepts within the evidence budget. A single fresh
 batch outside the lecture path can include the summary in the same call.
@@ -1169,7 +1170,14 @@ batch outside the lecture path can include the summary in the same call.
    course's `.padsync/figures` folder. Each box gets a little room so that no label is cut in half, and
    `without_scraps` in `bridge/ink_math.py` then removes any edge of a neighbouring drawing that it caught.
 2. **The week** includes a summary, why it matters and the week's one idea.
-   The writer also proposes an application that changes the givens. A reviewer
+   The writer also proposes an application that changes the givens. The bridge
+   compares it with this week's questions and saved applications from up to
+   twelve nearby weeks. It asks once for a replacement if it spots a repeat
+   and drops a repeat that survives the rewrite. The same pass can request
+   a missing case in a summary about solving linear systems. In Balanced
+   and Learning-first, if the reviewer rejects a summary or the week's one
+   idea, the writer gets one attempt using only the surviving previews
+   and their sources. The revised text must pass another check. A reviewer
    checks its question and answer together. Only the Lesson shows it, with
    the answer folded. The Overview keeps the earlier refresh questions.
 3. **Checks** match citations to the supplied material locally. Balanced and
@@ -1188,9 +1196,14 @@ batch outside the lecture path can include the summary in the same call.
    These rules can miss arguments or flag a routine one. The reviewer
    reworks the selected claims from the stated givens and checks individual
    steps, including proof hypotheses and exceptions. The checker sees the preceding
-   definitions and equations in the same reading as context. It must verify them
-   independently. When a maths check rejects a step for missing givens, the bridge
+   definitions and equations and up to two following blocks that share a
+   citation. These can complete an argument. The reviewer still checks the
+   reasoning independently. A theorem statement can stand on its own even
+   when the source gives no proof. When a maths check rejects a step for missing givens, the bridge
    can recheck it against the original images. Only an explicit pass restores it.
+   If a rule itself lacks a condition, a picture cannot fix the wording.
+   The writer can correct a short phrase in up to four new explanations.
+   Each correction needs a fresh check against the original sources.
    The bridge batches text
    separately from required image checks so a text-only reviewer can check
    the maths. Image checks then go to the planner's model, or the writer's if the
@@ -1372,7 +1385,7 @@ folder. Nobody files it under a week or types a page range (`bridge/week-book.ts
    having: a definition the slides skip, a proof they only state, a worked example, exercises with
    the answers printed at the back. The choice is cached. Across all batches and
    books at most four selections are featured per concept, favouring variety
-   and practice with answers. The full matched pages remain available.
+   and practice with answers.
 5. **Showing them.** Code crops those lines out of the book's own pages. Nothing is retyped, so a
    scan's garbled formulas never reach your notes. A scan's text can miss an equation or a drawing
    altogether, so the model can't name it. Where a part runs on to the next page or column, the crop
@@ -1400,8 +1413,11 @@ folder. Nobody files it under a week or types a page range (`bridge/week-book.ts
 They go under **From the book**, in amber blocks apart from the course's material. Definitions,
 explanations, examples and practice are in sight. Proofs and extras are folded. So is practice on
 something the lesson doesn't teach, such as traffic flow after a lecture on row reduction: the look-over
-marks it, and it is titled **Beyond your slides · Practice**. Also folded are the full
-pages of the matched sections, up to 12 to a drop-down. These pictures are part of the notebook, so
+marks it, and it is titled **Beyond your slides · Practice**. Up to 12 whole pages fit
+in each drop-down. For longer readings the Lesson keeps the start of each matched
+section and every page selected for an excerpt, including a failed crop.
+Sections with no excerpts stay complete. Asking for full books keeps every
+matched page. These pictures are part of the notebook, so
 the page never opens the book's own file, on any device.
 
 *How the textbook was matched*, at the end of the Lesson, names the book, its sections and how many
@@ -1555,7 +1571,9 @@ the section ID, order, solution and ink.
 The studio accepts up to 24 sections with source IDs from the provided evidence.
 The writer can add an HTML, CSS and JavaScript activity to each section. The bridge
 escapes printed prose, inserts quotations from source units, asks a reviewer to check
-claims and logic, and checks inline script syntax without executing it. Unresolved
+claims and logic, and checks inline script syntax without executing it.
+The reviewer sees any syntax errors or unsupported elements such as forms
+and can replace the activity. The same checks run on the replacement. Unresolved
 issues appear as warnings. The student explicitly opens each activity. On the web
 and Mac use **Open activity**. On iPad choose **Study activities** on the course.
 The synced section stores both the printed notes and the self-contained activity.
@@ -1577,13 +1595,17 @@ of those sections invalidates the proposal. Publishing only updates their
 activities. If no new exercises would help, the run explains why and leaves
 the Lesson alone. This also works alongside **Overview** for saved Lessons.
 
-The writer cites the relevant sources. For each supported coding request,
+The writer and reviewer of an interactive exercise get the same cited
+material, including pictures of slides with no usable text. A missing
+source can hold back that exercise while the rest of the Lesson proceeds.
 If a programming week has no activity, the bridge can choose a cited example
 in a supported language for a practice set. `bridge/code-practice.ts` asks for
 private reference answers and an ordering for each shuffled exercise. A disposable
 worker in `bridge/practice-check.mjs` runs them against the player's tests before
 publication, including when reusing a cached set. A reviewer sees runtime errors
-and can replace the set. A replacement must pass the same tests. The reference
+and can replace the set. When a rejected set comes with a proposed replacement,
+the bridge tests the replacement and asks once for a fresh verdict. A set needs
+both explicit approval and passing tests. The reference
 answers and order stay on the Mac. Interactive exercises go through the same offline checks as a
 custom page. Regular notebook runs can reuse approved activities for unchanged
 inputs. If a replacement fails review, the previous activity stays on the
@@ -1593,12 +1615,19 @@ runs a submission or a course file.
 Open **Code practice** on the course. A first exercise can ask you to predict output,
 edit a line, put lines in order and finally write the code yourself. **Run** tries the
 example. **Check answer** runs every case and shows the expected and actual results.
-Choose **Next question**, pick any step from the list or turn on **Auto-next**.
+New sets show the checked step titles. Each group of three predictions
+in a week's generation uses all three answer positions. Saved answers
+still refer to the original choices. Choose **Next question**, pick any
+step from the list or turn on **Auto-next**.
 
 The player in `src/code-practice/player.html` runs each submission in a fresh [[sandbox]]
 on the device with a three-second limit. Python uses [[micropython]]. The MATLAB subset
 supports real vectors and small matrices, including literals, dotted operations,
 products, transpose, row reduction and solving square nonsingular systems.
+Exercises can compare `plus` with `+`, use `all` and `any` on logical
+arrays and compare whole arrays with `isequal`.
+An integer range can specify a step, as in `1:3:10`. In an index, `end`
+can refer to the last entry, row or column, as in `A(2:end, end)`.
 The shell subset runs text pipelines against a supplied
 `app.log`. Both use small local interpreters in `src/code-practice/runner.js`.
 The player sends only progress to the app. Drafts and completed steps sync in the
@@ -1736,10 +1765,11 @@ Rules for what a page may contain:
 - **No scripts.** The page is rendered inline, not in a frame, so the lasso's *Copy image*, exports
   and the iPad renderer capture it like any other content. Scripts, frames, forms, event handlers and
   `javascript:` links are removed by [[DOMPurify|dompurify]] on import and again on every render. Fold-out
-  `<details>` and links to a problem's sheet do respond to taps. A fold-out opens **in** the page under its
-  line, and the page and its handwriting move down to make room (`src/lib/page-opening.ts`;
-  `src/components/page-lines.ts` in the browser). One that starts open is part of the page. The study
-  blocks' Show chips (answers, reasons, definitions, recall) open a card over the page instead
+  `<details>` and links to a problem's sheet do respond to taps. Hints, answers and solutions
+  preview over the printed column without changing the writing space. Choose **Open in page** to
+  expand one under its line. Other fold-outs expand directly. The page and its handwriting move down
+  together (`src/lib/page-opening.ts` and `src/components/page-lines.ts` in the browser). One that starts open
+  is part of the page. The study blocks' Show chips (answers, reasons, definitions, recall) open a card over the page instead
   (`StudyBlocks.tsx`).
 - **CSS is scoped** to the page column with [[CSS scoping|scope-css]] (`@scope (.html-page)`), so a page can't
   restyle padSync. `html`, `body` and `:root` selectors mean the page column; `@import` is dropped;

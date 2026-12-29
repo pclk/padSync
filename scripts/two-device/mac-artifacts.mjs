@@ -38,7 +38,11 @@ try {
   writeFileSync(file, `<!doctype html><html><head><title>Series</title><meta name="padsync-doc" content="check/mac-artifacts-${Date.now()}"></head><body>
     <section data-concept="K1"><h2>Geometric series</h2><p>${"The terms shrink by a constant ratio, so the partial sums settle. ".repeat(12)}</p>
     <details><summary>Why it converges</summary><p>Because |r| &lt; 1 the tail goes to zero.</p><details><summary>The proof</summary><p>By limits.</p></details></details>
-    <div data-source="deck" data-unit="u4"><p>The slide says so.</p><details class="src"><summary>Slide · p. 4</summary><figure><img src="${picture}" alt="Slide 4" width="600" height="400"></figure></details></div></section></body></html>`);
+    <div data-source="deck" data-unit="u4"><p>The slide says so.</p><details class="src"><summary>Slide · p. 4</summary><figure><img src="${picture}" alt="Slide 4" width="600" height="400"></figure></details></div>
+    <div class="recall"><p>True or false? If ax = 0, either a = 0 or x = 0.</p>
+      <details class="hint"><summary>Hint</summary><p>Consider the case where a is nonzero.</p></details>
+      <details><summary>Answer</summary><p>Divide both sides by <span data-math>a</span>.</p></details></div>
+    <div class="recall"><p>Next question</p><details><summary>Answer</summary><p>Different answer.</p></details></div></section></body></html>`);
   const page = h.mac.page;
   await page.goto(`${h.macBase}/`, { waitUntil: "load" });
   const input = page.locator("input[type=file]"), button = page.getByRole("button", { name: /^Import$/ });
@@ -69,10 +73,10 @@ try {
   check(geometry?.actions?.some((a) => a.kind === "fold" && a.data?.body?.includes("tail goes to zero")), "with the fold and its hidden text", JSON.stringify(geometry?.actions?.map((a) => a.kind)));
   check(geometry?.text?.length > 3, "and the page's text by line", String(geometry?.text?.length));
   const folds = geometry?.actions?.filter((a) => a.kind === "fold") ?? [];
-  check(folds.length === 3 && folds[1].w === 0 && folds[2].w > 0, "a drop-down inside a closed one has no place on the page", JSON.stringify(folds.map((a) => [a.data?.text, a.w])));
+  check(folds.length === 6 && folds[1].w === 0 && folds[2].w > 0, "a drop-down inside a closed one has no place on the page", JSON.stringify(folds.map((a) => [a.data?.text, a.w])));
   const sheet = pass?.revisions?.[1] ? await (await api(`/api/artifacts/${pass.revisions[1]}`)).json() : null;
   const held = sheet?.actions?.filter((a) => a.kind === "fold").map((a) => a.data?.fold) ?? [];
-  check(held.length === 3 && held.every((f) => f?.h > 20) && held[1].up === 0 && held[2].h > 400, "the sheet has every line open, the proof inside its answer", JSON.stringify(held));
+  check(held.length === 6 && held.every((f) => f?.h > 20) && held[1].up === 0 && held[2].h > 400, "the sheet has every line open, the proof inside its answer", JSON.stringify(held));
   const again = await inApp(`return await window.padsyncProduceArtifacts({ notebookIds: [${JSON.stringify(notebook)}] })`);
   check(again.made === 0, "a second pass makes nothing again", JSON.stringify(again));
 
@@ -90,7 +94,7 @@ try {
   check(tapped?.performed && tapped.open && tapped.title === "Why it converges" && near(tapped.height, held[0].h - held[1].h), "a finger on the line opens it in the page on the iPad", JSON.stringify(tapped));
   const now = await h.ipad.action("printed", { sectionId });
   const slide = now.lines?.find((l) => l.title.startsWith("Slide"));
-  check(now.lines?.length === 3 && near(slide.y, folds[2].y + tapped.height), "the page goes on below it, with the line inside it in place", JSON.stringify(now.lines));
+  check(now.lines?.length === 6 && near(slide.y, folds[2].y + tapped.height), "the page goes on below it, with the line inside it in place", JSON.stringify(now.lines));
   const opened = await tap(slide);
   check(opened?.open && near(opened.height, held[2].h), "and the slide behind the next one opens under it", JSON.stringify(opened));
   if (process.env.SHOTS) { await wait(1500); execFileSync("xcrun", ["simctl", "io", h.udid, "screenshot", path.join(process.env.SHOTS, "lines-ipad.png")], { stdio: "ignore" }); }
@@ -106,7 +110,11 @@ try {
   const press = async (target) => { await target.evaluate((e) => e.scrollIntoView({ block: "center" })); const b = await target.boundingBox(); await page.mouse.click(b.x + 20, b.y + b.height / 2); };
   await press(summary);
   check(!!(await until(async () => !(await lines())[2], 5_000)), "a click there closes one");
-  check((await page.locator(`${at} [data-fold-marks] [data-line]`).count()) === 3, "and its line runs on in dots");
+  check((await page.locator(`${at} [data-fold-marks] [data-line]`).count()) === 6, "and its line runs on in dots");
+  const preview = page.locator("[data-question-preview]");
+  await press(page.locator(`${at} .section-content summary`, { hasText: "Hint" }));
+  check((await preview.textContent())?.includes("nonzero") && !(await lines())[3], "a live HTML hint is readable without opening the page");
+  await page.keyboard.press("Escape");
   await h.ipad.action("syncNow");
   check(!!(await until(async () => { const l = (await h.ipad.action("printed", { sectionId })).lines; return l && !l.find((x) => x.title.startsWith("Slide")).open; }, 15_000)), "on the iPad too");
 
@@ -114,7 +122,7 @@ try {
   await h.ipad.action("drawStroke", { sectionId, points: Array.from({ length: 16 }, (_, i) => [900 + i * 10, tapped.top + 40 + Math.sin(i) * 4]) });
   await h.ipad.action("syncNow");
   const chips = page.locator(`${at} [data-artifact-action="fold"]`);
-  const drawn = await until(async () => (await chips.count()) === 3 && (await page.locator(`${at} [data-slice="sheet"] img`).count()) > 0, 30_000);
+  const drawn = await until(async () => (await chips.count()) === 6 && (await page.locator(`${at} [data-slice="sheet"] img`).count()) > 0, 30_000);
   check(!!drawn, "with ink on it, the browser draws the Mac's artifact with the line open in it", String(await chips.count()));
   const kept = (await h.ipad.rows(notebook)).filter((r) => r.kind === "stroke" && !r.deleted).map((r) => r.parentId);
   check(kept.length === 1 && kept[0].startsWith(`fold-${sectionId}-`), "the ink is kept with the line", JSON.stringify(kept));
@@ -156,6 +164,28 @@ try {
     return p.spacing?.[0]?.space === 112 && p.ink.some(([, v]) => near(v, strokeY));
   }, 15_000);
   check(!!reopened, "the gap and its handwriting survive reopening");
+  // Question previews leave both old writing and new strokes in page coordinates.
+  const read = () => h.ipad.action("printed", { sectionId });
+  const { lines: rows } = await read();
+  const [hint, answer, next] = [3, 4, 5].map(n => rows.find(l => l.n === n));
+  await h.ipad.action("scrollToSection", { sectionId, offset: Math.max(0, hint.y - 200) });
+  const stroke = y => h.ipad.action("drawStroke", { sectionId, points: [[930, y], [945, y - 4], [960, y]] });
+  await stroke(hint.y);
+  await stroke(answer.y + answer.h + 10);
+  const before = await read(), peek = await tap(hint), during = await read();
+  check(peek?.preview && peek.ready && during.height === before.height && JSON.stringify(during.ink) === JSON.stringify(before.ink),
+    "reading the hint on iPad keeps both lines of working in place", JSON.stringify(peek));
+  const added = await stroke(hint.y + hint.h + 8);
+  const other = await tap(answer), closed = await tap(answer), after = await read();
+  check(other?.preview && other.ready && !closed?.preview && after.lines.find(l => l.n === 5).y === next.y && after.ink.length === before.ink.length + 1,
+    "switching to Answer and back keeps the next question and new ink in place", JSON.stringify(other));
+  await h.ipad.action("syncNow");
+  check((await h.ipad.rows(notebook)).some(r => r.id === added.id && r.parentId === sectionId), "writing beside a preview belongs to the original page");
+  await page.locator(`${at} [data-artifact-action="fold"][aria-label="Answer"]`).first().click();
+  check((await preview.textContent())?.includes("Divide both sides") && await preview.locator(".katex").count() === 1, "the artifact preview shows the right typeset answer");
+  await preview.getByRole("button", { name: "Open in page" }).click();
+  const expanded = await until(async () => (await read()).lines?.some(l => l.n === 4 && l.open), 15_000);
+  check(!!expanded, "only an explicit expansion opens the answer on the other device");
   if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, "lines-mac.png") });
 } catch (e) {
   check(false, "the scenario ran", e.stack ?? String(e));

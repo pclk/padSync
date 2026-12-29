@@ -275,6 +275,37 @@ describe("regenerate, fork and edit", () => {
     expect((await claim()).files[0].text).toBe("contents");
   });
 
+  it("shows a picture a question was sent with, until the next question", async () => {
+    const th = await newThread();
+    const files = [
+      { path: "renders/03-vectors.png", mime: "image/png", base64: "iVBORw==" },
+      { path: "notebook.md", mime: "text/markdown", text: "words" },
+    ];
+    const a = await turnOf(th.id, { question: "check", files, uploads: [{ path: "scan.png", mime: "image/png", size: 4, parts: 1 }] });
+    const get = (path: string, jobId = a.jobId, as: "session" | "none" = "session") => t.fetch(`/api/chat/turns/${jobId}/file?path=${encodeURIComponent(path)}`, { as });
+    const shown = await get("renders/03-vectors.png");
+    expect(shown.status).toBe(200);
+    expect(shown.headers.get("content-type")).toBe("image/png");
+    expect(shown.headers.get("x-content-type-options")).toBe("nosniff");
+    expect([...new Uint8Array(await shown.arrayBuffer())]).toEqual([0x89, 0x50, 0x4e, 0x47]);
+    // An upload shows once every part of it is in.
+    expect((await get("scan.png")).status).toBe(404);
+    await call(t, "PUT", `/api/jobs/${a.jobId}/inputs`, { path: "scan.png", part: 0, data: "QQ==" });
+    expect(await (await get("scan.png")).text()).toBe("A");
+    // Only pictures and PDFs, only that turn's, only signed in.
+    expect((await get("notebook.md")).status).toBe(404);
+    expect((await get("other.png")).status).toBe(404);
+    expect((await get("renders/03-vectors.png", "another")).status).toBe(404);
+    expect((await get("renders/03-vectors.png", a.jobId, "none")).status).toBe(401);
+    // Still there after the answer, and let go with the next question.
+    await claim();
+    await update(a.jobId, { status: "done" });
+    expect((await get("renders/03-vectors.png")).status).toBe(200);
+    expect((await get("scan.png")).status).toBe(200);
+    await send(th.id);
+    expect((await get("renders/03-vectors.png")).status).toBe(404);
+  });
+
   it("regeneration reuses uploaded parts after the bridge finished, and after a cancel", async () => {
     const th = await newThread();
     const a = await turnOf(th.id, { question: "read", uploads: [{ path: "scan.png", mime: "image/png", size: 4, parts: 1 }] });

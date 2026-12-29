@@ -134,10 +134,6 @@ function vector(input, source) {
   };
   function apply(left, right, op) {
     const a = rows(left), b = rows(right);
-    if (op === ":") {
-      if (!Number.isInteger(left) || !Number.isInteger(right)) throw Error("Use integer range limits.");
-      return range(Math.max(0, right - left + 1)).map(i => left + i);
-    }
     if (op === "\\") return pack(reduce(a, b));
     if (op === "/" && !scalar(b)) throw Error("For entrywise division use ./");
     if (op === "*" && !scalar(a) && !scalar(b)) {
@@ -162,6 +158,12 @@ function vector(input, source) {
   }
   function call(name, args) {
     const a = rows(args[0]), flat = a.flat();
+    if (name === "plus" && args.length === 2) return apply(args[0], args[1], "+");
+    if (name === "isequal" && args.length === 2) {
+      const b = rows(args[1]);
+      return a.length === b.length && a[0].length === b[0].length &&
+        a.every((row, i) => row.every((x, j) => +x === +b[i][j]));
+    }
     if (name === "reshape" && args.length === 3) {
       const m = args[1], n = args[2], entries = transpose(a).flat();
       if (m < 1 || n < 1 || m * n !== entries.length) throw Error("Check the reshape dimensions.");
@@ -199,7 +201,8 @@ function vector(input, source) {
       const d = range(Math.min(a.length, a[0].length)).map(i => a[i][i]);
       return name === "trace" ? sum(d) : d.map(x => [x]);
     }
-    const aggregate = { sum, mean: v => sum(v) / v.length, min: v => Math.min(...v), max: v => Math.max(...v) };
+    const aggregate = { sum, mean: v => sum(v) / v.length, min: v => Math.min(...v), max: v => Math.max(...v),
+      all: v => v.every(Boolean), any: v => v.some(Boolean) };
     if (Object.hasOwn(aggregate, name)) {
       const f = aggregate[name];
       return a.length === 1 || a[0].length === 1 ? f(flat) : transpose(a).map(f);
@@ -235,12 +238,24 @@ function vector(input, source) {
 
   // Keep whitespace at literal boundaries to distinguish [1 -2] from [1-2].
   const tokens = [...source.replace(/%[^\n]*/g, "").matchAll(/\n|\d*\.?\d+(?:[eE][-+]?\d+)?|[A-Za-z_]\w*|[.][*/^']|[<>~=]=|\S/g)];
-  let pos = 0;
+  let pos = 0, lastIndex;
   const peek = () => tokens[pos]?.[0];
   const take = () => tokens[pos++]?.[0];
   const gap = (i) => tokens[i] && tokens[i - 1] && tokens[i].index > tokens[i - 1].index + tokens[i - 1][0].length;
   function close(token) {
     if (take() !== token) throw Error("Expected " + token);
+  }
+  // In A(end) MATLAB counts every entry, while A(end,:) counts rows.
+  // Ignore commas inside nested calls and literal arrays.
+  function twoIndices() {
+    let depth = 0;
+    for (let i = pos; i < tokens.length; i++) {
+      const t = tokens[i][0];
+      if (!depth && (t === "," || t === ")")) return t === ",";
+      if (t === "(" || t === "[") depth++;
+      if (t === ")" || t === "]") depth--;
+    }
+    return false;
   }
   function literal() {
     const result = [];
@@ -264,6 +279,7 @@ function vector(input, source) {
   }
   function atom() {
     const p = take();
+    if (p === "end" && lastIndex !== undefined) return lastIndex;
     if (p === "[") return literal();
     if (p === "(") {
       const v = expr(0);
@@ -274,13 +290,15 @@ function vector(input, source) {
     if (peek() === "(") {
       take();
       const args = [];
+      const a = env.has(p) ? rows(env.get(p)) : undefined;
+      const previous = lastIndex;
+      const two = a && twoIndices();
       do {
         if (args.length) take();
-        if (env.has(p) && (peek() === ":" || peek() === "end")) {
-          const a = rows(env.get(p));
-          args.push(take() === ":" ? ":" : args.length ? a[0].length : peek() === "," ? a.length : a.flat().length);
-        } else args.push(expr(0));
+        if (a) lastIndex = two ? (args.length ? a[0].length : a.length) : a.length * a[0].length;
+        args.push(a && peek() === ":" ? take() : expr(0));
       } while (peek() === ",");
+      lastIndex = previous;
       close(")");
       return env.has(p) ? index(env.get(p), args) : call(p, args);
     }
@@ -296,6 +314,16 @@ function vector(input, source) {
       if (inArray && n === 4 && gap(pos) && !gap(pos+1)) break;
       const op = take();
       if (op.endsWith("'")) a = pack(transpose(rows(a)));
+      else if (op === ":") {
+        const next = expr(n + 1, inArray);
+        const stepped = peek() === ":";
+        if (stepped) take();
+        const step = stepped ? next : 1;
+        const stop = stepped ? expr(n + 1, inArray) : next;
+        if (![a, step, stop].every(Number.isSafeInteger) || !step) throw Error("Use integer limits and a nonzero integer step.");
+        const start = a;
+        a = range(Math.max(0, Math.floor((stop - start) / step) + 1)).map(i => start + i * step);
+      }
       else {
         const sign = n === levels.length - 1 && ["-", "+"].includes(peek()) ? take() : "";
         const rhs = expr(n + 1, inArray);

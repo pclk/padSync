@@ -86,6 +86,9 @@ final class ConversationScrollView: NSScrollView {
     /// text while `place` is putting it right.
     override class var isCompatibleWithResponsiveScrolling: Bool { false }
 
+    /// Asks what scrolls sideways in a row, like the pictures sent with a question, to pass the rest on.
+    override func wantsForwardedScrollEvents(for axis: NSEvent.GestureAxis) -> Bool { axis == .vertical }
+
     private static let margin: CGFloat = 18
     private let document = Document()
     private var rows: [Row] = []

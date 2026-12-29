@@ -52,6 +52,11 @@ It runs through the handle, so it moves with the space above it. `questionRules`
 them, which works for stored PDFs too. Prose blocks keep their handles without a line.
 The line isn't printed.
 
+**Hint** and **Answer** open a local preview above the printed column. The browser
+copies the typeset text from the lesson into `QuestionPreview.tsx`, even when the
+page shows another device’s PDF. Reading it leaves the ink surface unchanged.
+Choose **Open in page** to add room for an annotation that folds up with the answer.
+
 ### Zoom and panning
 
 `src/lib/notebook-viewport.ts` is a set of pure functions, shared by the editor and its tests:

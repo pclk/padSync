@@ -36,16 +36,26 @@ final class ChatScrollTests: XCTestCase {
         }
     }
 
-    static func turn(_ i: Int, status: String = "done", output: String? = nil, rev: Int = 1) -> String {
+    nonisolated static let picture: Data = {
+        let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 40, pixelsHigh: 40, bitsPerSample: 8, samplesPerPixel: 4,
+                                   hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        return rep.representation(using: .png, properties: [:])!
+    }()
+
+    static func turn(_ i: Int, status: String = "done", output: String? = nil, rev: Int = 1, sent: String = "") -> String {
         let text = String(decoding: try! JSONSerialization.data(withJSONObject: [output ?? answer(i)]), as: UTF8.self).dropFirst().dropLast()
-        return #"{"turn":\#(i),"jobId":"job\#(i)","status":"\#(status)","question":"Question number \#(i), about this page?","output":\#(text),"rev":\#(rev),"outputRev":1,"thinkingRev":1,"createdAt":"2026-12-29T10:00:00.000Z"\#(status == "done" ? #","finishedAt":"2026-12-29T10:00:20.000Z""# : "")}"#
+        return #"{"turn":\#(i),"jobId":"job\#(i)","status":"\#(status)","question":"Question number \#(i), about this page?","output":\#(text),"rev":\#(rev),"outputRev":1,"thinkingRev":1,"createdAt":"2026-12-29T10:00:00.000Z"\#(sent)\#(status == "done" ? #","finishedAt":"2026-12-29T10:00:20.000Z""# : "")}"#
     }
 
-    private func open(turns: Int, live: Bool = false) async throws {
+    private func open(turns: Int, live: Bool = false, last: String? = nil) async throws {
         let served = served
-        served.turns = (1...turns).map { Self.turn($0, status: live && $0 == turns ? "running" : "done") }.joined(separator: ",")
+        served.turns = (1...turns).map { $0 == turns ? last ?? Self.turn($0, status: live ? "running" : "done") : Self.turn($0) }.joined(separator: ",")
         chat = MacChatModel(scopeId: "book", client: MacChatClient(transport: { request in
             let path = request.url?.path ?? ""
+            if path.hasSuffix("/file") {
+                try await Task.sleep(for: .milliseconds(400))
+                return (Self.picture, 200)
+            }
             let reply = path == "/api/chat/threads" ? #"{"threads":[{"id":"t1","title":"Long chat"}]}"#
                 : path.hasPrefix("/api/chat/threads/") ? #"{"turns":[\#(served.turns)],"rev":1,"now":"2026-12-29T10:00:00.000Z"}"# : "{}"
             return (Data(reply.utf8), 200)
@@ -80,11 +90,11 @@ final class ChatScrollTests: XCTestCase {
     }
 
     /// Phases as Core Graphics numbers them: 1 began, 2 changed, 4 ended, 128 fingers resting. None is a mouse wheel.
-    private func wheel(_ dy: Int32, across dx: Int32 = 0, phase: Int64 = 0) {
+    private func wheel(_ dy: Int32, across dx: Int32 = 0, phase: Int64 = 0, at point: NSPoint = NSPoint(x: 200, y: 450)) {
         let cg = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: dy, wheel2: dx, wheel3: 0)!
         cg.setIntegerValueField(.scrollWheelEventScrollPhase, value: phase)
         cg.setIntegerValueField(.scrollWheelEventIsContinuous, value: phase == 0 ? 0 : 1)
-        window.contentView!.hitTest(NSPoint(x: 200, y: 450))?.scrollWheel(with: NSEvent(cgEvent: cg)!)
+        window.contentView!.hitTest(point)?.scrollWheel(with: NSEvent(cgEvent: cg)!)
     }
     private func nap(_ ms: Int) async { try? await Task.sleep(for: .milliseconds(ms)) }
 
@@ -203,6 +213,35 @@ final class ChatScrollTests: XCTestCase {
         try await settle()
         XCTAssertNotEqual(asked.frame.height, height, "the activity above changed")
         XCTAssertEqual(reply.convert(reply.bounds, to: nil).maxY, y, accuracy: 1)
+    }
+
+    /// The pictures a question was sent with load after the chat opens, and scroll sideways themselves.
+    func testSentPicturesDoNotGetInTheWay() async throws {
+        let files = (0..<6).map { #"{"path":"renders/0\#($0).png","mime":"image/png","size":900}"# }.joined(separator: ",")
+        try await open(turns: 5, last: Self.turn(5, output: "A short answer.", sent: #","attachments":[\#(files)]"#))
+        for _ in 0..<200 where rows.count < 10 { await nap(10) }
+        let asked = try XCTUnwrap(rows.dropLast().last)
+        await nap(60)
+        let before = asked.frame.height
+        try await settle()
+        await nap(500)
+        XCTAssertGreaterThan(asked.frame.height, before + 60, "the pictures arrived")
+        XCTAssertEqual(state.gap, 0, accuracy: 1, "still at the end")
+        let strip = try XCTUnwrap(views(NSScrollView.self, in: asked).first)
+        let over = strip.convert(NSPoint(x: strip.bounds.midX, y: strip.bounds.midY), to: nil)
+        let from = state.y
+        wheel(0, phase: 128, at: over)
+        wheel(10, phase: 1, at: over)
+        for _ in 0..<3 { await nap(8); wheel(10, phase: 2, at: over) }
+        wheel(0, phase: 4, at: over)
+        await nap(60)
+        // AppKit may use up the first movement deciding which way the gesture goes.
+        XCTAssertLessThanOrEqual(state.y, from - 30, "up, with the pointer over them")
+        XCTAssertGreaterThanOrEqual(state.y, from - 40)
+        let mouse = state.y
+        wheel(20, at: strip.convert(NSPoint(x: strip.bounds.midX, y: strip.bounds.midY), to: nil))
+        await nap(60)
+        XCTAssertEqual(state.y, mouse - 20, accuracy: 1, "and with a mouse wheel")
     }
 
     func testJumpToLatestIsAboveTheAnswers() async throws {

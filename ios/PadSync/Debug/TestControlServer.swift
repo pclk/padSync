@@ -291,6 +291,15 @@ final class TestControlServer {
             if action.kind == "link" {
                 try? await Task.sleep(for: .milliseconds(100))
             } else if action.kind == "fold" {
+                if let reply = v.line(of: action), reply.previewsReply {
+                    let deadline = Date.now.addingTimeInterval(8)
+                    while let card = NotebookViewController.current?.previewing, !card.ready, Date.now < deadline {
+                        try? await Task.sleep(for: .milliseconds(30))
+                    }
+                    let card = NotebookViewController.current?.previewing
+                    return ["action": action.kind, "performed": done, "title": reply.title, "open": false,
+                            "preview": card?.section == sectionId && card?.n == reply.n, "ready": card?.ready == true]
+                }
                 // Opened once it's drawn.
                 let title = action.data["text"]?.string, was = v.line(of: action)?.open
                 let deadline = Date.now.addingTimeInterval(8)

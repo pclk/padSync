@@ -211,7 +211,7 @@ final class MacChatModel {
     /// Optional closure that supplies native notebook/source context files when sending a turn.
     @ObservationIgnored var sourceCommand: ((String) async throws -> Void)?
     @ObservationIgnored var contextProvider: ((ContextScope) async throws -> Attachment)?
-    @ObservationIgnored private let client: MacChatClient
+    @ObservationIgnored let client: MacChatClient
     @ObservationIgnored private var sinceRev: Int?
     @ObservationIgnored private var since: String?
     @ObservationIgnored private var pollTask: Task<Void, Never>?

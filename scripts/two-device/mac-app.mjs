@@ -401,6 +401,18 @@ async function nativeShell(notebook, bridge) {
     hlc: `${String(Date.now()).padStart(13, "0")}-0000-maccheck`,
     data: { device: "maccheck", deviceKind: "chat", chatThreadId: asked.id, at: Date.now() },
   }] });
+  // Sent with a long lesson's page as the iPad draws it: 1,376 × 5,693.
+  const page = "renders/01-long-lesson.png";
+  const picture = await ipad.page.evaluate(() => {
+    const c = Object.assign(document.createElement("canvas"), { width: 1376, height: 5693 });
+    const g = c.getContext("2d");
+    g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height);
+    g.fillStyle = "#1e293b"; g.font = "28px sans-serif";
+    for (let i = 0; i < 90; i++) g.fillText(`${i + 1}. True or false: if x + y = 0, then ax + by = 0 for all a and b.`, 60, 70 + i * 62);
+    return c.toDataURL("image/png").split(",")[1];
+  });
+  await api("POST", `/api/chat/threads/${asked.id}/turns`, { question: "Check my working on this page", uploads: [],
+    files: [{ path: "notebook.md", mime: "text/markdown", text: "# Notebook" }, { path: page, mime: "image/png", base64: picture }] });
   const elsewhere = await act("notebookLayout", { chat: false });
   await ping(0);
   let handed;
@@ -410,6 +422,21 @@ async function nativeShell(notebook, bridge) {
   }, 10_000, 50);
   check(elsewhere.thread !== asked.id && !!shown && handed.draft === "A7 7a", "A prompt from the iPad opens its chat here and keeps the draft",
     JSON.stringify({ from: elsewhere.thread, to: handed.thread, title: handed.chatTitle, panes: handed.panes, draft: handed.draft, ms: shown?.ms }));
+  // Under the question, what the AI got: a click shows it at the width of the sheet.
+  let missed = "";
+  const opened = await until(async () => {
+    await act("click", { label: `Open the picture sent: ${page}` }).then(() => { missed = "clicked, no sheet"; }, (e) => { missed = e.message; });
+    return (await act("notebookLayout")).sheet;
+  }, 10_000, 500);
+  check(!!opened, "The page picture sent with a question opens from the notebook's chat", opened ? "" : missed);
+  if (process.env.SHOTS && opened) {
+    await wait(800);
+    await act("snapshot", { path: path.resolve(process.env.SHOTS, "native-sent-picture.png"), menu: true });
+  }
+  if (opened) {
+    await act("click", { label: "Done", menu: true });
+    check(!!(await until(async () => !(await act("notebookLayout")).sheet, 5000, 100)), "Done closes the picture");
+  }
   await snapshot("prompt-from-ipad");
   await ping(1); // The web editor opened later takes a ping under a minute old too.
   await api("POST", "/api/bridge/catalog", { accounts: [] }, bridge);

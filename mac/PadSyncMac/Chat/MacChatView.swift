@@ -249,8 +249,8 @@ struct MacChatView: View {
         for (index, turn) in model.turns.enumerated() {
             let last = index == model.turns.count - 1
             let id = "\(model.selectedThreadId ?? "")/\(Int(turn["turn"]?.jsNumber ?? Double(index)))"
-            rows.append(ConversationRow(id: id, gap: index == 0 ? 16 : 24, value: [turn, .int(Int64(readingSize)), .bool(busy)]) {
-                AnyView(TurnQuestion(model: model, turn: turn, size: size, busy: busy) { reader.stay() })
+            rows.append(ConversationRow(id: id, gap: index == 0 ? 16 : 24, value: [turn, .int(Int64(readingSize)), .bool(busy), .bool(last)]) {
+                AnyView(TurnQuestion(model: model, turn: turn, size: size, busy: busy, isLast: last) { reader.stay() })
             })
             rows.append(ConversationRow(id: id + "/reply", gap: 10, value: [turn, .int(Int64(readingSize)), .bool(last)]) {
                 AnyView(TurnReply(model: model, turn: turn, size: size, isLast: last, onReview: review))
@@ -476,6 +476,7 @@ private struct TurnQuestion: View {
     let turn: JSONValue
     let size: CGFloat
     let busy: Bool
+    let isLast: Bool
     let onOpen: () -> Void
     @State private var editing = false
     @State private var draft = ""
@@ -506,6 +507,7 @@ private struct TurnQuestion: View {
                             .buttonStyle(.pad(.ghost, small: true)).font(Pad.xs).disabled(busy)
                     }
                 }
+                if isLast && turn["status"]?.string != "uploading" { SentPictures(model: model, turn: turn).id(turn["jobId"]?.string) }
                 TurnReceipt(turn: turn)
             }
             if live || !thinking.isEmpty || !subtasks.isEmpty || !evidence.isEmpty || turn["finishedAt"]?.string != nil {

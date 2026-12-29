@@ -28,6 +28,12 @@ struct MacChatClient {
     // MARK: - Generic JSON helper
 
     func json(_ path: String, method: String = "GET", body: JSONValue? = nil, timeout: TimeInterval = 25) async throws -> JSONValue {
+        let data = try await bytes(path, method: method, body: body, timeout: timeout)
+        if data.isEmpty { return .object([:]) }
+        return try JSONValue.parse(data)
+    }
+
+    private func bytes(_ path: String, method: String = "GET", body: JSONValue? = nil, timeout: TimeInterval = 25) async throws -> Data {
         var req = await Server.request(path)
         req.httpMethod = method
         req.timeoutInterval = timeout
@@ -50,8 +56,15 @@ struct MacChatClient {
             let msg = parsed?["error"]?.string ?? "HTTP \(status)"
             throw Failure.server(msg)
         }
-        if data.isEmpty { return .object([:]) }
-        return try JSONValue.parse(data)
+        return data
+    }
+
+    /// A picture or PDF a turn was sent with. The room keeps them for a chat's latest question only.
+    func sentFile(jobId: String, path: String) async throws -> Data {
+        var comps = URLComponents()
+        comps.path = "/api/chat/turns/\(jobId)/file"
+        comps.queryItems = [.init(name: "path", value: path)]
+        return try await bytes(comps.string ?? "")
     }
 
     // MARK: - Threads & Turns

@@ -148,6 +148,25 @@ final class TestControlServer {
         NSApp.windows.last { $0.isVisible && ($0.isSheet || String(describing: type(of: $0)).contains("Popover")) }
     }
 
+    /// Where the control VoiceOver calls `label` is, from the window's top left.
+    private func middle(of label: String, in window: NSWindow) -> NSPoint? {
+        guard let content = window.contentView else { return nil }
+        // SwiftUI builds what VoiceOver reads only once something asks for it.
+        _ = NSApp.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true, with: "AXEnhancedUserInterface")
+        // SwiftUI's elements answer these without declaring the protocol.
+        func value(_ e: NSObject, _ key: String) -> Any? { e.responds(to: NSSelectorFromString(key)) ? e.value(forKey: key) : nil }
+        func find(_ e: NSObject, _ depth: Int) -> NSRect? {
+            guard depth < 60 else { return nil }
+            if ["accessibilityLabel", "accessibilityTitle"].contains(where: { value(e, $0) as? String == label }), let frame = (value(e, "accessibilityFrame") as? NSValue)?.rectValue, !frame.isEmpty { return frame }
+            for child in value(e, "accessibilityChildren") as? [NSObject] ?? [] { if let found = find(child, depth + 1) { return found } }
+            return nil
+        }
+        return find(content, 0).map { frame in
+            let p = window.convertPoint(fromScreen: NSPoint(x: frame.midX, y: frame.midY))
+            return NSPoint(x: p.x, y: content.bounds.height - p.y)
+        }
+    }
+
     private func act(_ app: AppDelegate, _ body: [String: Any]) async -> (Int, Any) {
         switch body["type"] as? String {
         case "park":
@@ -190,7 +209,7 @@ final class TestControlServer {
                 window.setContentSize(NSSize(width: width, height: height))
             }
             content.layoutSubtreeIfNeeded()
-            var result: [String: Any] = ["width": content.bounds.width, "height": content.bounds.height]
+            var result: [String: Any] = ["width": content.bounds.width, "height": content.bounds.height, "sheet": window.attachedSheet != nil]
             if let book = app.appModel.currentNotebook {
                 result["following"] = book.remoteFollowTarget != nil
                 result["ipadHere"] = app.store.latestRemoteView?.notebookId == book.notebookId
@@ -394,8 +413,12 @@ final class TestControlServer {
             ])
         case "click":
             // {x, y, right?, menu?}: a click in the window, or in the open menu or sheet, from its top left. This Mac's pointer stays put.
-            guard let window = body["menu"] as? Bool == true ? openMenu : app.window.window, let content = window.contentView,
-                  let x = (body["x"] as? NSNumber)?.doubleValue, let y = (body["y"] as? NSNumber)?.doubleValue else { return (400, ["error": "no window or point"]) }
+            // {label} instead of a point: the middle of the control VoiceOver calls that.
+            guard let window = body["menu"] as? Bool == true ? openMenu : app.window.window, let content = window.contentView else { return (400, ["error": "no window"]) }
+            var point = (body["x"] as? NSNumber).flatMap { x in (body["y"] as? NSNumber).map { NSPoint(x: x.doubleValue, y: $0.doubleValue) } }
+            if let label = body["label"] as? String { point = middle(of: label, in: window) }
+            guard let point else { return (404, ["error": "nothing there to click"]) }
+            let x = point.x, y = point.y
             let right = body["right"] as? Bool == true
             for kind in right ? [NSEvent.EventType.rightMouseDown, .rightMouseUp] : [.leftMouseDown, .leftMouseUp] {
                 if let event = NSEvent.mouseEvent(with: kind, location: NSPoint(x: x, y: content.bounds.height - y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,

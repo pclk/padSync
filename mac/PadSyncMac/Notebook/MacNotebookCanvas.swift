@@ -457,6 +457,62 @@ final class NotebookColumnView: NSView, NSMenuItemValidation {
 
     /// Opens or closes a page's drop-down (MacNotebookModel.toggle).
     var toggleLine: ((Int, String) -> Void)?
+    var loadReply: ((MacNotebookModel.SectionBundle) async -> LayoutArtifact?)?
+    private var reply: (section: String, revision: String?, key: String, host: NSHostingView<QuestionPreview>, ratio: CGFloat?)?
+
+    private func closeReply() {
+        reply?.host.removeFromSuperview()
+        reply = nil
+    }
+
+    private func press(_ line: PageOpening.Line, on id: String) {
+        let same = reply?.section == id && reply?.key == line.key
+        closeReply()
+        guard !same, let page = sectionsById[id] else { return }
+        guard line.previewsReply, let scroll = enclosingScrollView, let loadReply else {
+            toggleLine?(line.n, id)
+            return
+        }
+        let card = QuestionPreview(line: line, written: page.hiding.contains(line.n), load: {
+            await loadReply(page)
+        }, expand: { [weak self] in
+            self?.closeReply()
+            guard let current = self?.sectionsById[id], current.layoutRevision == page.layoutRevision,
+                  current.lines.contains(where: { $0.key == line.key && !$0.open }) else { return }
+            self?.toggleLine?(line.n, id)
+        }, close: { [weak self] in self?.closeReply() }, fitted: { [weak self] ratio in
+            guard self?.reply?.section == id, self?.reply?.key == line.key else { return }
+            self?.reply?.ratio = ratio
+            self?.placeReply()
+        })
+        let host = NSHostingView(rootView: card)
+        host.sizingOptions = []
+        host.wantsLayer = true
+        host.layer?.cornerRadius = 12
+        host.layer?.masksToBounds = true
+        host.layer?.borderWidth = 1
+        host.layer?.borderColor = NSColor.separatorColor.cgColor
+        reply = (id, page.layoutRevision, line.key, host, nil)
+        scroll.addSubview(host)
+        placeReply()
+    }
+
+    /// Above the clip view so that reading and scrolling the answer never resize the document.
+    private func placeReply() {
+        guard let reply else { return }
+        guard let scroll = enclosingScrollView, let section = sectionsById[reply.section],
+              section.layoutRevision == reply.revision, let origin = sectionFrames[section.id]?.origin,
+              let line = section.lines.first(where: { $0.key == reply.key && !$0.open }) else { return closeReply() }
+        let anchor = line.replyAnchor(in: section.lines).offsetBy(dx: origin.x, dy: origin.y)
+        guard visibleRect.intersects(anchor) else { return closeReply() }
+        let column = CGRect(origin: origin, size: CGSize(width: FoldSheet.column(of: section.entity.data), height: section.height))
+        let scale = scroll.magnification
+        let up = CGAffineTransform(scaleX: scale, y: scale)
+        let box = QuestionPreview.frame(anchor: anchor.applying(up), column: column.applying(up),
+                                        screen: visibleRect.applying(up).insetBy(dx: 8, dy: 8), ratio: reply.ratio)
+        reply.host.frame = convert(box.applying(up.inverted()), to: scroll)
+    }
+
     var resizeSpace: ((PageOpening.Divider, String, Double?) -> Void)?
     private var spacingDrag: (page: String, divider: PageOpening.Divider, start: CGFloat)?
     private let guide = NSView()
@@ -505,7 +561,7 @@ final class NotebookColumnView: NSView, NSMenuItemValidation {
             return
         }
         if let (page, line) = line(at: point) {
-            if event.clickCount == 1 { toggleLine?(line.n, page) }
+            if event.clickCount == 1 { press(line, on: page) }
             return
         }
         editor?.mouseDown(convert(event.locationInWindow, from: nil), double: event.clickCount == 2)
@@ -565,8 +621,10 @@ final class NotebookColumnView: NSView, NSMenuItemValidation {
         let canInsert = pasteTarget() != nil
         PadContext.show(in: self, at: point) {
             if let selected = editor.selection {
-                if selected.image != nil { Button("Crop Image") { editor.beginCrop() } }
-                else { Button("Edit Text…") { editor.editText() } }
+                if selected.image != nil {
+                    Button("View Image") { editor.previewPicture() }
+                    Button("Crop Image") { editor.beginCrop() }
+                } else { Button("Edit Text…") { editor.editText() } }
                 Button("Cut") { editor.copy(cut: true) }
                 Button("Copy") { editor.copy() }
                 Button("Duplicate") { editor.duplicate() }
@@ -586,6 +644,7 @@ final class NotebookColumnView: NSView, NSMenuItemValidation {
         let step: CGFloat = event.modifierFlags.contains(.shift) ? 10 : 1
         switch event.keyCode {
         case 53: editor.escape()
+        case 49 where editor.selection?.image != nil: editor.previewPicture()
         case 51, 117: editor.deleteSelection()
         case 36, 76:
             if editor.crop != nil { editor.applyCrop() }
@@ -825,6 +884,7 @@ final class NotebookColumnView: NSView, NSMenuItemValidation {
         isFastScrolling: Bool = false,
         isLiveMagnifying: Bool = false
     ) {
+        placeReply()
         let mag = magnification ?? lastMagnification
         let backing = backingScale ?? lastBackingScale
         let effectiveScale = max(0.5, mag * backing)
