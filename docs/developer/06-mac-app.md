@@ -65,7 +65,7 @@ notifications, menus and Handoff outside notebooks. Live ink works before
 | `PadSyncMac/Render/MacPaper.swift` | Every paper pattern, colour, line weight and size of `src/lib/paper.ts` (as `ios/PadSync/Notebook/Paper.swift`), for the New notebook dialog, previews and `QuartzRenderer.drawPaper`. |
 | `PadSyncMac/Cards/` | `MacCardsModel` and `MacCardsView` (FSRS Review, keyboard Approval Queue, Browse/Edit). |
 | `PadSyncMac/Render/` | `MacRichText` (native Markdown, `SwiftMath` LaTeX, color spans, callouts, code blocks, tables, and lazy sandboxed `InteractiveWidgetWebView`). |
-| `PadSyncMac/Chat/` | `MacChatClient`, `MacChatModel`, `MacChatView`, and `MacDialogueEngine` (audio capture and local speech through `LocalSpeech.swift`). Rich replies use `ios/PadSync/Chat/ChatAnswer.swift`, shared with iOS. Interactive widgets keep their own isolated views. |
+| `PadSyncMac/Chat/` | `MacChatClient`, `MacChatModel`, `MacChatView`, and `MacDialogueEngine` (audio capture and local speech through `LocalSpeech.swift`). Rich replies use `ios/PadSync/Chat/ChatAnswer.swift`, shared with iOS. `ConversationScroll` lays the whole chat out and is the only thing that moves it; `AnswerPages` measures replies before they show and lends a loaded page to the ones near the view. Interactive widgets keep their own isolated views. |
 | `PadSyncMac/Settings/` | `MacSettingsModel` and `MacSettingsView` (`⌘,`) manage local appearance, library and notebook preferences, synced AI models and sub-agents, Canvas status and bridge tokens. `MacTimingSettings` edits shared sync presets and timings for admins. Native gesture and lasso controls configure this Mac’s web editor. |
 | `PadSyncMac/Sources/` | `MacSourcesModel` and `MacSourcesView` (GRDB course sources, direct-from-disk `PDFKit`/`AVKit`/`MacRichText` preview, Pipeline job runner & watcher). `MacSourceInspection` shares the browser’s week assignments, PDF ranges and file checks through the same job service. |
 | `PadSyncMac/Notebook/` | `MacNotebookModel`, `MacNotebookCanvas` (windowed `NSScrollView`, `CATiledLayer`, saved and live Core Graphics ink), `MacNotebookEditor` (image and text edits) and `MacNotebookView` (chat split and Quartz vector PDF export). |
@@ -305,8 +305,9 @@ device's work. See `mac/PadSyncMacTests/NotebookEditingTests.swift`.
 - **Adjust writing space** by dragging a handle between a lesson and the pad.
   Double-click to fit the working above the handle. The next block and its
   writing move together here, on the iPad and in the browser.
-- **Open a drop-down** by clicking its line. What it holds opens in the page, here and on the iPad
-  ([The iOS app](#md-the-ios-app), “Drop-downs open in the page”). While you're inside a book's
+- **Click a hint or answer** to preview it on this Mac. Choose **Open in page** to annotate it or
+  **Open with notes** to see earlier annotations. Both expand the page on all devices. Other drop-downs
+  open directly in the page ([The iOS app](#md-the-ios-app), “Drop-downs open in the page”). While you're inside a book's
   pages, `NotebookBookBar.swift` shows under the top bar: their numbers to jump between, and Close.
 - **Export as PDF** with ⌘E. After each page that has drop-downs comes a page with all of them
   opened. A missing PDF or failed page stops export so you can retry without saving an

@@ -617,6 +617,9 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
     private var marksScale: CGFloat = 2
     /// Drop-downs with ink on them, by their rows' ids (`hiding`).
     private var inkOn: Set<String> = []
+    /// A finger can read a question's reply without changing the page. Programmatic
+    /// opens (such as a visit to old handwriting) always go through toggle.
+    var onReply: ((PageOpening.Line) -> Void)?
     /// Wraps the change when a line opens or closes, so the notebook holds the place being read.
     var onTurn: (_ tapped: (cut: CGFloat, opens: Bool)?, _ change: () -> Void) -> Void = { _, change in change() }
 
@@ -1107,7 +1110,9 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
                   let content = PageReveal.content(blocks: blocks, block: Int(block), n: Int(n)) else { return false }
             present(title: content.title, markdown: content.markdown, at: action.rect)
         case "fold":
-            return line(of: action).map { toggle($0.n) } ?? false
+            guard let line = line(of: action) else { return false }
+            if line.previewsReply, let onReply { onReply(line); return true }
+            return toggle(line.n)
         case "clip":
             if let why = context.refusal(.citation) { present(title: "Not now", markdown: why, at: action.rect); return true }
             present(title: "Recording", markdown: action.data["text"]?.string ?? "", at: action.rect)

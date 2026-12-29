@@ -546,17 +546,30 @@ final class MacNotebookModel {
         sectionIndex[section].flatMap { sections[$0].lines.last { CGRect(x: $0.x, y: $0.y, width: $0.w, height: $0.h).insetBy(dx: -4, dy: -4).contains(p) } }
     }
 
+    /// Join the notebook's existing sheet request, including the first press on a cold page.
+    func sheet(for page: SectionBundle) async -> LayoutArtifact? {
+        guard let rev = page.layoutRevision else { return nil }
+        let key = FoldSheet.revision(of: rev)
+        if page.opening != nil, let cached = LayoutArtifacts.cached(key) { return cached }
+        withoutSheet.remove(rev)
+        warmAssets(for: [page])
+        for _ in 0..<60 {
+            guard !Task.isCancelled, !withoutSheet.contains(rev),
+                  let i = sectionIndex[page.id], sections[i].layoutRevision == rev else { return nil }
+            if sections[i].opening != nil { return LayoutArtifacts.cached(key) }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        return nil
+    }
+
     /// Opens a page's drop-down in the page, or closes it, on every device.
     func toggle(_ n: Int, on section: String) {
         guard let index = sectionIndex[section] else { return }
         let page = sections[index]
         guard let opening = page.opening else {
-            if let rev = page.layoutRevision { withoutSheet.remove(rev) }
             statusMessage = "Getting what this line holds…"
             Task {
-                warmAssets(for: [page])
-                for _ in 0..<60 where sectionIndex[section].map({ sections[$0].opening == nil }) ?? false { try? await Task.sleep(for: .milliseconds(100)) }
-                let ready = sectionIndex[section].map { sections[$0].opening != nil } ?? false
+                let ready = await sheet(for: page) != nil
                 statusMessage = ready ? nil : "Couldn’t open this line. Try again when you’re online."
                 if ready { toggle(n, on: section) }
             }

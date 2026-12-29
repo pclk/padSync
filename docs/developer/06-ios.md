@@ -203,9 +203,18 @@ layout and stored stroke points stay unchanged.
 
 ### Drop-downs open in the page
 
-Tap a drop-down's line and what it holds opens under it in the page: a slide or an answer at the
-column's width, with the pad beside it free, and a book's pages two across over the whole page.
-Tap the line again to close it. Each line is a full-height row (44 units, `src/globals.css`) with an arrow
+Tap **Hint**, **Answer**, **Solution** or **Check your guess** to read it over the printed column.
+The preview scrolls independently. Tap the same line again to close it, or tap the other line to
+switch. The question and the pad stay put. You can keep writing beside the preview and the writing
+stays on the page when you close it. Each device has its own preview. Both native apps draw the
+equations and pictures from the fold sheet (`QuestionPreview.swift`).
+
+Choose **Open in page** to annotate what you opened, or **Open with notes** to see writing you
+already put there. Expand the answer to follow any sources folded inside it.
+Slides and book pages open directly in the page. A slide or an answer gets the
+column's width and a book's pages appear two across over the whole page. Tap the line again to close it.
+
+Each line is a full-height row (44 units, `src/globals.css`) with an arrow
 at its end, and takes a tap over at least 44 points on screen however far out you zoom
 (`SectionView.action(at:)`). If you have written on what it holds, dots go into the pad from it in ink with a
 pencil at the end. Inside a book's pages, a bar at the top names them, jumps between them and closes them.
