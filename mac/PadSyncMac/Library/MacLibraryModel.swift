@@ -261,8 +261,7 @@ final class MacLibraryModel {
                 let p = Library.folderOf(nb.folderId, folders: fmap)
                 if !s.archivedIds.contains(p) { nonBooks.append(nb) }
                 if fmap[p]?.courseCode != nil {
-                    // A notebook of your own belongs to the week its title names.
-                    s.weeks[nb.id] = s.weekPages[nb.id].map { $0.week > 0 ? $0.week : nil } ?? MacTeachingWeek.fileWeek(nb.title, lectures: false)
+                    s.weeks[nb.id] = LibraryWeek.number(for: nb.title, page: s.weekPages[nb.id])
                 }
                 nByFolder[p, default: []].append(nb)
             }

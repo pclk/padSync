@@ -20,6 +20,9 @@ final class LibraryModel {
         var folderMap: [String: LibraryFolder] = [:]
         var foldersByParent: [String: [LibraryFolder]] = [:]
         var notebooksByFolder: [String: [LibraryNotebook]] = [:]
+        /// Course sections and the short labels for published pages within them.
+        var weeksByFolder: [String: [LibraryWeek]] = [:]
+        var weekPages: [String: WeekPage] = [:]
         /// The folders you archived, for the Archive (one inside another archived folder is in there).
         var archived: [LibraryFolder] = []
         /// Every archived folder, the ones inside an archived one included (`Library.archivedFolders`).
@@ -122,6 +125,7 @@ final class LibraryModel {
                 if now - at < deletedRetention { s.deleted.append(Deleted(id: notebook.id, isFolder: false, name: notebook.title, deletedAt: at, folderId: notebook.folderId)) }
                 continue
             }
+            s.weekPages[notebook.id] = data["doc"]?.string.flatMap(WeekPage.init(doc:))
             s.notebooks.append(notebook)
             let st = statsByNb[notebook.id]
             if let newest = st?.newest, let wall = HLC.decode(newest)?.0 { s.edited[notebook.id] = wall }
@@ -145,6 +149,13 @@ final class LibraryModel {
             nByFolder[p, default: []].append(nb)
         }
         s.notebooksByFolder = nByFolder.mapValues { Library.select($0, query: "", sort: .recent, edited: s.edited) }
+        for (id, notebooks) in s.notebooksByFolder where fmap[id]?.courseCode != nil {
+            var numbers: [String: Int] = [:]
+            for nb in notebooks {
+                numbers[nb.id] = LibraryWeek.number(for: nb.title, page: s.weekPages[nb.id])
+            }
+            s.weeksByFolder[id] = LibraryWeek.groups(notebooks, weeks: numbers, pages: s.weekPages)
+        }
         return s
     }
 

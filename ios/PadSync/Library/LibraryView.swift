@@ -13,6 +13,7 @@ struct LibraryContentView: View {
     var onOpenArchive: (() -> Void)?
 
     @AppStorage("padsync.library.sort") private var sortRaw = LibrarySort.recent.rawValue
+    @AppStorage("padsync.library.courseSort") private var courseSort = LibraryWeek.sort
     @AppStorage("padsync.library.listView") private var listView = false
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var query = ""
@@ -24,9 +25,13 @@ struct LibraryContentView: View {
     @State private var importing = false
     @State private var error: String?
 
-    private var sort: LibrarySort { LibrarySort(rawValue: sortRaw) ?? .recent }
+    /// A search spans courses, so it uses the Library's own order.
+    private var inCourse: Bool { !model.isPhone && query.isEmpty && library.folderMap[folder]?.courseCode != nil }
+    private var byWeek: Bool { inCourse && courseSort == LibraryWeek.sort }
+    private var sort: LibrarySort { LibrarySort(rawValue: inCourse ? courseSort : sortRaw) ?? .recent }
     private var sortLabel: String {
-        switch sort {
+        if byWeek { return "By week" }
+        return switch sort {
         case .recent: "Recent"
         case .newest: "Newest"
         case .oldest: "Oldest"
@@ -87,34 +92,7 @@ struct LibraryContentView: View {
                         }
                     }
                 }
-                if !notebooks.isEmpty {
-                    VStack(alignment: .leading, spacing: 12) {
-                        if !model.isPhone {
-                            HStack {
-                                heading(query.isEmpty ? "Notebooks" : "Search results")
-                                Spacer()
-                                if !typeSize.isAccessibilitySize {
-                                    Picker("Notebook layout", selection: $listView) {
-                                        Image(systemName: "square.grid.2x2").accessibilityLabel("Grid").tag(false)
-                                        Image(systemName: "list.bullet").accessibilityLabel("List").tag(true)
-                                    }
-                                    .pickerStyle(.segmented)
-                                    .frame(width: 112)
-                                }
-                            }
-                        }
-                        LazyVGrid(columns: columns, alignment: .leading, spacing: asList ? 10 : 22) {
-                            ForEach(notebooks) { n in
-                                NotebookCard(notebook: n, edited: library.snapshot.edited[n.id], pages: library.snapshot.pages[n.id] ?? 0,
-                                             database: model.database, asList: asList)
-                                    .accessibilityIdentifier("notebook:\(n.title)")
-                                    .onTapGesture { model.open(notebook: n.id) }
-                                    .contextMenu { if !model.isPhone { itemMenu(id: n.id, name: n.title) } }
-                                    .accessibilityAddTraits(.isButton)
-                            }
-                        }
-                    }
-                }
+                if !notebooks.isEmpty { notebookGrid(notebooks) }
             }
             .padding(.horizontal, model.isPhone ? 20 : 26)
             .padding(.vertical, 16)
@@ -144,7 +122,8 @@ struct LibraryContentView: View {
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
                 Menu {
-                    Picker("Sort", selection: $sortRaw) {
+                    Picker("Sort", selection: inCourse ? $courseSort : $sortRaw) {
+                        if inCourse { Text("By week").tag(LibraryWeek.sort) }
                         Text("Recently edited").tag(LibrarySort.recent.rawValue)
                         Text("Newest").tag(LibrarySort.newest.rawValue)
                         Text("Oldest").tag(LibrarySort.oldest.rawValue)
@@ -214,6 +193,67 @@ struct LibraryContentView: View {
 
     private func heading(_ title: String) -> some View {
         Text(title).font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
+    }
+
+    @ViewBuilder private var layoutPicker: some View {
+        if !typeSize.isAccessibilitySize {
+            Picker("Notebook layout", selection: $listView) {
+                Image(systemName: "square.grid.2x2").accessibilityLabel("Grid").tag(false)
+                Image(systemName: "list.bullet").accessibilityLabel("List").tag(true)
+            }
+            .pickerStyle(.segmented)
+            .frame(width: 112)
+        }
+    }
+
+    private func notebookGrid(_ notebooks: [LibraryNotebook]) -> some View {
+        let weeks = byWeek ? library.snapshot.weeksByFolder[folder] ?? [] : []
+        return VStack(alignment: .leading, spacing: 12) {
+            if weeks.isEmpty && !model.isPhone {
+                HStack {
+                    heading(query.isEmpty ? "Notebooks" : "Search results")
+                    Spacer()
+                    layoutPicker
+                }
+            }
+            LazyVGrid(columns: columns, alignment: .leading, spacing: asList ? 10 : 22) {
+                if weeks.isEmpty {
+                    notebookCards(notebooks)
+                } else {
+                    ForEach(weeks) { week in
+                        Section {
+                            notebookCards(week.notebooks, inWeek: true)
+                        } header: {
+                            let first = week.id == weeks.first?.id
+                            HStack(spacing: 12) {
+                                let label = Text(week.label).font(.title3.weight(.semibold)).foregroundColor(.primary)
+                                Group {
+                                    if week.topic.isEmpty { label }
+                                    else { Text("\(label)  ·  \(week.topic)").foregroundStyle(Color.quiet) }
+                                }
+                                .fixedSize(horizontal: false, vertical: true)
+                                .accessibilityAddTraits(.isHeader)
+                                Spacer(minLength: 0)
+                                if first { layoutPicker }
+                            }
+                            .padding(.top, first ? 0 : 12)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func notebookCards(_ notebooks: [LibraryNotebook], inWeek: Bool = false) -> some View {
+        ForEach(notebooks) { n in
+            let shortTitle = inWeek ? library.snapshot.weekPages[n.id]?.titleInWeek(n.title) : nil
+            NotebookCard(notebook: n, edited: library.snapshot.edited[n.id], pages: library.snapshot.pages[n.id] ?? 0,
+                         database: model.database, asList: asList, shortTitle: shortTitle)
+                .accessibilityIdentifier("notebook:\(n.title)")
+                .onTapGesture { model.open(notebook: n.id) }
+                .contextMenu { if !model.isPhone { itemMenu(id: n.id, name: n.title) } }
+                .accessibilityAddTraits(.isButton)
+        }
     }
 
     private func setArchived(_ id: String, _ name: String, _ on: Bool) {
@@ -315,6 +355,7 @@ struct NotebookCard: View {
     let pages: Int
     var database: AppDatabase? = nil
     var asList = false
+    var shortTitle: String?
 
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -365,7 +406,8 @@ struct NotebookCard: View {
 
     private var description: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(notebook.title).font(.body.weight(.semibold)).lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+            Text(shortTitle ?? notebook.title).font(.body.weight(.semibold)).lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+                .accessibilityLabel(notebook.title)
             Text(subtitle).font(.footnote).foregroundStyle(Color.quiet).fixedSize(horizontal: false, vertical: true)
         }
     }
