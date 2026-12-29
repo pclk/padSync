@@ -72,7 +72,28 @@ final class QuietCanvasView: PKCanvasView {
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        for case let menu as UIEditMenuInteraction in interactions { removeInteraction(menu) }
+        if window != nil { suppressEditMenu(in: self) }
+    }
+
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        guard let hit = super.hitTest(point, with: event) else { return nil }
+        // Catch interactions PencilKit installs after mounting, before the touch reaches them.
+        if event == nil || event?.type == .touches { suppressEditMenu(in: self) }
+        return hit
+    }
+
+    /// PencilKit puts the menu and its selection gestures on separate inner views, neither
+    /// necessarily the one hit. Page controls and the notebook's lasso live outside the canvas.
+    private func suppressEditMenu(in view: UIView) {
+        for case let menu as UIEditMenuInteraction in view.interactions { view.removeInteraction(menu) }
+        for child in view.subviews {
+            for gesture in child.gestureRecognizers ?? [] where gesture.isEnabled {
+                if gesture is UITapGestureRecognizer || gesture is UILongPressGestureRecognizer {
+                    gesture.isEnabled = false
+                }
+            }
+            suppressEditMenu(in: child)
+        }
     }
 }
 
