@@ -1065,7 +1065,7 @@ describe("runPipeline", () => {
         if (task.outFile === "practice.json") {
           expect(String(task.files["lesson.json"])).toContain(lesson.sections[0].text);
           return { title: "Test a relation", questions: [
-            { kind: "write", title: "Remainder", task: "Store x mod 3 in y.", hint: "Use %.", explanation: "The remainder gives the class.",
+            { kind: "write", title: "Remainder", solution: "y = x % 3", task: "Store x mod 3 in y.", hint: "Use %.", explanation: "The remainder gives the class.",
               output: "value", tests: [{ input: 8, expected: 2 }, { input: 0, expected: 0 }] },
           ] };
         }
@@ -1098,7 +1098,7 @@ describe("runPipeline", () => {
         tasks.push(task.outFile);
         if (task.outFile === "activity.json") return { activities, reason: "Already covered by recall." };
         if (task.outFile === "practice.json") return { title: "Remainders", questions: [{
-          kind: "write", title: "Remainder", task: "Store x mod 3 in y.", hint: "Use %.", explanation: "This gives the remainder.",
+          kind: "write", title: "Remainder", solution: "y = x % 3", task: "Store x mod 3 in y.", hint: "Use %.", explanation: "This gives the remainder.",
           output: "value", tests: [{input: 8, expected: 2}, {input: 0, expected: 0}],
         }] };
         if (task.outFile === "studio.json") {
@@ -1190,7 +1190,7 @@ describe("runPipeline", () => {
           extra.push(task.outFile);
           expect(JSON.parse(String(task.files["lesson.json"])).sources[0].quote).toContain("relation");
           return { title: "Test a relation", questions: [
-            { kind: "write", title: "Remainder", task: "Store x mod 3 in y.", hint: "Use %.", explanation: "The remainder gives the class.",
+            { kind: "write", title: "Remainder", solution: "y = x % 3", task: "Store x mod 3 in y.", hint: "Use %.", explanation: "The remainder gives the class.",
               output: "value", tests: [{input: 8, expected: 2}, {input: 0, expected: 0}], grader: "untrusted" },
           ] };
         }

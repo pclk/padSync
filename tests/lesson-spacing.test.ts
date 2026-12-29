@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
 import { foldRowId, PageOpening, type FoldRow } from "@/lib/page-opening";
-import { growth, lessonCuts, resizeSpace } from "@/lib/lesson-spacing";
+import { growth, lessonCuts, questionRules, resizeSpace } from "@/lib/lesson-spacing";
 import { measureSpacing, spaceBlocks } from "@/lib/lesson-blocks";
 import { pages } from "./helpers/opening";
 
@@ -66,6 +66,19 @@ describe("lesson writing space", () => {
     expect(growth(ds, "", 60, 80, 28)).toBeNull();
     expect(growth(ds, "fold-s-answer", 210, 230, 28)).toBeNull();
     expect(growth(ds, "", 245, 285, 28)).toBeNull();
+  });
+
+  it("rules off each question, clear of its box, and moves the line with the space above it", () => {
+    const at = (kind: string, y: number, h = 16, text = "") => ({ kind, x: 64, y, w: 600, h, data: { text } });
+    const cuts = [100, 200, 300, 400, 500, 600].map((y, i) => ({ key: "k" + i, at: y }));
+    // Prose, a question, another, prose with its source, a problem with no answer yet, prose twice.
+    const actions = [at("fold", 160, 16, "Hint"), at("fold", 180, 16, "Answer"), at("fold", 270, 16, "Answer"), at("fold", 380, 16, "Slide · p. 6"),
+      at("problem", 410, 80), at("fold", 0, 0, "Answer")];
+    const g = { ...pages([]).closed, actions };
+    expect(questionRules({ ...g, actions: [...actions, at("spacing", 100, 0)] }, cuts)).toEqual([0, 0, 0, 0, 0, undefined]);
+    // An older PDF's cut is off by half the padding of a box it only knows the words of.
+    expect(questionRules(g, cuts)).toEqual([-4.5, 0, 4.5, 0, 0, undefined]);
+    expect([layout(), layout(gap)].map(o => [o.dividers[0].y, o.dividers[0].rule])).toEqual([[150, 150], [234, 234]]);
   });
 
   it("uses whitespace in older layouts and never divides a source image", () => {

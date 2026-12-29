@@ -245,12 +245,28 @@ export function matchSections(book: Pick<Book, "pages" | "sections">, week: stri
     for (const [w, x] of v) dot += x * (q.get(w) ?? 0);
     return { section, shared: [...(shared.get(section) ?? [])], score: Math.round((dot / (norm(v) * qn)) * 1000) / 1000 };
   });
-  const sure = all.filter((m) => m.shared.length);
-  // Two shared statements settle it; the wording only decides when the numbers can't.
+  // A lecturer can cite theorems in one section and only the section
+  // heading in the next. Match the number AND title, never the number alone.
+  const clean = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  const lines = [...week, ...topics].map(s => " " + clean(s) + " ");
+  const named = ({ section: s }: SectionMatch) => {
+    const title = clean(s.title);
+    return !!title && (/^\d/.test(s.id) && lines.some(l => l.includes(" " + clean(s.id) + " " + title + " ")) ||
+      words(title).length >= 2 && topics.some(t => clean(t) === title));
+  };
+  const sure = all.filter(m => m.shared.length || named(m));
   if (sure.reduce((n, m) => n + m.shared.length, 0) >= 2) return sure;
-  const best = [...all].sort((a, b) => b.shared.length - a.shared.length || b.score - a.score);
+  const best = [...all].sort((a, b) => b.score - a.score);
   const top = best[0]?.score ?? 0;
-  return best.filter((m) => m.shared.length || (m.score >= 0.12 && m.score >= top * 0.6)).slice(0, most).sort((a, b) => a.section.from - b.section.from);
+  const selected = new Set(sure);
+  for (const m of best) {
+    if (selected.size >= most || m.score < Math.max(0.12, top * 0.6)) break;
+    // General vocabulary in a long chapter can dominate cosine similarity.
+    // Require some evidence for its actual subject before including every page.
+    const title = words(m.section.title);
+    if (!title.length || title.some(w => q.has(w))) selected.add(m);
+  }
+  return all.filter(m => selected.has(m));
 }
 
 /** How well a book's section titles cover a week's topics, 0 to 1, before any of it is read. */

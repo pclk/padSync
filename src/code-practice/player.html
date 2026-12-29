@@ -495,7 +495,7 @@
   const lesson = JSON.parse(decode("__LESSON__"));
   const names = {
     python: "Python · MicroPython",
-    matlab: "MATLAB · Vector subset",
+    matlab: "MATLAB · Matrix subset",
     shell: "Terminal · Pipeline subset",
   };
   const qlist = lesson.questions;
@@ -525,12 +525,6 @@
     else parent.postMessage({ kind: "codeProgress", json }, "*");
   }
   const format = (x) => (typeof x === "string" ? x : JSON.stringify(x));
-  const same = (a, b) =>
-    typeof a === "number" && typeof b === "number"
-      ? Math.abs(a - b) <= 1e-7 * Math.max(1, Math.abs(b))
-      : Array.isArray(a) && Array.isArray(b)
-        ? a.length === b.length && a.every((v, i) => same(v, b[i]))
-        : a === b;
   const language = lesson.language;
   byId("title").textContent = lesson.title;
   byId("meta").textContent = "Week " + lesson.week + " · Code practice";
@@ -785,11 +779,16 @@
     if (q.kind === "predict") {
       row("input", "Code", q.starter);
       const choices = el("div", null, "pick");
-      q.choices.forEach((s, i) => {
+      // Rotate presentation only. Saved choices always use the original indices.
+      const seed = Array.from(lesson.id).reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 0);
+      const shift = (seed + state.at) % q.choices.length;
+      q.choices.forEach((_, slot) => {
+        const i = (slot + shift) % q.choices.length;
+        const s = q.choices[i];
         const b = button(s, () => {
           answer.choice = i;
           changed();
-          Array.from(choices.children).forEach((c, j) => c.setAttribute("aria-pressed", String(i === j)));
+          Array.from(choices.children).forEach((c, j) => c.setAttribute("aria-pressed", String(slot === j)));
         });
         b.setAttribute("aria-pressed", String(i === answer.choice));
         choices.append(b);
@@ -867,7 +866,7 @@
         progress();
         renderOutput(data.results[0]);
         if (!check) return feedback("Example ran. Check your answer to test all cases.");
-        const matches = tests.map((t, i) => same(data.results[i].value, t.expected));
+        const matches = data.matches;
         const ok = matches.filter(Boolean).length;
         const details = byId("results");
         details.hidden = false;
@@ -890,7 +889,7 @@
         if (ok === tests.length) pass();
         else feedback("Look at the first difference below. The hint can help.", "error");
       };
-      worker.postMessage({ mod, inputs: tests.map((t) => t.input), code, language, output: q.output });
+      worker.postMessage({ mod, inputs: tests.map((t) => t.input), expected: tests.map(t => t.expected), code, language, output: q.output });
     } catch (e) {
       fail("Couldn’t load the runner. " + e.message);
     }

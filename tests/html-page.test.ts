@@ -207,3 +207,11 @@ describe("the rendered-page cache (PS-101)", () => {
     expect(first[0]).toContain('class="katex"');
   });
 });
+
+it("renders LaTeX arrays with intercolumn spacing and preserves meaningful material", () => {
+  const formula = "\\[\\begin{array}{c@{\\qquad}c}1&2\\\\3&4\\end{array}\\]";
+  const html = renderHtmlBody(formula);
+  expect(html).toContain("katex-display");
+  expect(html).not.toContain("katex-error");
+  expect(renderHtmlBody(formula.replace("\\qquad","="))).toContain("katex-error");
+});

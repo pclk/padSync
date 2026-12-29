@@ -15,22 +15,39 @@ public final class PageLinesLayer: CALayer {
         var all: [CAShapeLayer] { [dots, ink, pencil, triangle] }
     }
 
-    private var grips: [CAShapeLayer] = []
+    private var grips: [CAShapeLayer] = [], rules: [CAShapeLayer] = []
     private var dividers: [PageOpening.Divider] = []
     private var column = 0.0
 
-    /// Small grips in the gutter. The layer never takes touches away from the Pencil.
-    public func showDividers(_ values: [PageOpening.Divider], column: Double) {
+    /// Small grips in the gutter, and a dotted line across the page, pad and all, wherever a question starts
+    /// or ends: what's written above it stays with what's above. The web's are `LessonDividers.tsx`.
+    /// The layer never takes touches away from the Pencil.
+    public func showDividers(_ values: [PageOpening.Divider], column: Double, width: Double) {
         guard values != dividers || column != self.column else { return }
         dividers = values
         self.column = column
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
-        grips.forEach { $0.removeFromSuperlayer() }
+        (rules + grips).forEach { $0.removeFromSuperlayer() }
+        rules = values.compactMap(\.rule).map { y in
+            let rule = CAShapeLayer()
+            rule.contentsScale = max(2, scale)
+            rule.strokeColor = Self.color("#818cf8")
+            rule.fillColor = nil
+            rule.lineWidth = 2.2
+            rule.lineCap = .round
+            rule.lineDashPattern = [0, 7]
+            let path = CGMutablePath()
+            path.addPath(Self.rule(4, column - 2, y))
+            path.addPath(Self.rule(column + 40, width - 4, y))
+            rule.path = path
+            addSublayer(rule)
+            return rule
+        }
         grips = values.map { d in
             let grip = CAShapeLayer()
-            grip.frame = CGRect(x: column + 3, y: d.y - 9, width: 30, height: 18)
+            grip.frame = CGRect(x: column + 3, y: (d.rule ?? d.y) - 9, width: 30, height: 18)
             grip.cornerRadius = 6
             grip.backgroundColor = Self.color(d.space > 0 ? "#e0e7ff" : "#f1f5f9")
             grip.strokeColor = Self.color(d.space > 0 ? "#4338ca" : "#71839b")
@@ -68,6 +85,7 @@ public final class PageLinesLayer: CALayer {
         shown = lines
         self.hiding = hiding
         self.scale = scale
+        rules.forEach { $0.contentsScale = max(2, scale) }
         while marks.count > lines.count { marks.removeLast().all.forEach { $0.removeFromSuperlayer() } }
         while marks.count < lines.count {
             let m = Marks()

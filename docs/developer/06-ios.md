@@ -181,6 +181,9 @@ snaps to rows of paper. Lift to move the following blocks and their handwriting.
 Double-tap the handle to fit the space to the working above it. Dragging up
 takes back unused space. The Pencil can write straight across a handle.
 
+A dotted line through the handle marks where a question starts or ends, across the
+printed column and the pad. `PageLinesLayer` draws it under the ink here and in the Mac app.
+
 **Settings → Writing → Add writing space automatically** starts on. Finish a pen
 stroke on the pad within one row of the next block and the iPad adds three rows
 after you lift the Pencil. A long stroke can add more. Highlighting, writing on the
@@ -363,10 +366,10 @@ The iPad uses `chatfocus-<device>` [[presence]] rows for two different decisions
 After a successful online turn with files from `AskBundles`, the iPad attempts
 to save `chatping-<device>` so the Mac can show the thread.
 
-Tap the status below the notes (queued, waiting for the Mac, answering, ready)
-to open the **reply viewer**. It shows the question, model, folded thinking,
-sub-agents, answer, one hint at a time and citations that open at their sources. Apply returned files
-and proposed edits on the Mac.
+The iPad says nothing about a prompt that went through. Only a queued or failed one leaves a
+note. The reply appears on the Mac: with this notebook open there, the ping switches it to that chat
+and opens a hidden chat panel. A Mac that ignores the ping looks like a prompt that never sent. Check
+`MacNotebookModel.observePrompts` in the Mac app and `latestChatPing` in the browser.
 
 Offline, `AskOutbox` freezes the request and retries with the same
 [[idempotent]] client request id. It reuses a known thread or creates one

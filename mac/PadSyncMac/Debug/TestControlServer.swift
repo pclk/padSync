@@ -197,6 +197,8 @@ final class TestControlServer {
                 result["draft"] = book.chat.draft
                 result["model"] = book.chat.selectedModel
                 result["account"] = book.chat.selectedAccount
+                result["thread"] = book.chat.selectedThreadId ?? ""
+                result["chatTitle"] = book.chat.selectedThread?.title ?? ""
             }
             let column = app.appModel.currentNotebook?.column
             if let column, let scroll = column.enclosingScrollView {

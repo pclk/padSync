@@ -85,8 +85,8 @@ export function lectureEntries(deck: Lecture, raw: Record<string,unknown>): Lect
 
 /**
  * Consecutive readings can share an anchor. Prefer the less frequently used tag so a
- * broad parent stays available for later headings. Reserve the last available tag of
- * a later section when we can continue the current one. An unavoidable return to a
+ * broad parent stays available for later headings. When moving from one topic
+ * to another, start the new pad at its first primary heading. An unavoidable return to a
  * topic goes on its original pad, never on an unrelated one.
  */
 export function readingOrder(readings: Reading[]) {
@@ -97,9 +97,9 @@ export function readingOrder(readings: Reading[]) {
   for (const [i,r] of readings.entries()) {
     const unused = r.topics.filter(id=>!grouped.has(id)).sort((a,b)=>frequency.get(a)!-frequency.get(b)!);
     const continuing = r.topics.includes(previous);
-    const reserve = continuing && unused.length===1 && readings.slice(i+1).some(next=>
+    const reserve = continuing && r.topics[0] === previous && unused.length===1 && readings.slice(i+1).some(next=>
       next.topics.includes(unused[0]) && next.topics.every(id=>id===unused[0] || grouped.has(id)));
-    const id = !r.flexible ? r.topics[0] : reserve ? previous : unused[0] ?? (continuing ? previous : r.topics[0]);
+    const id = !r.flexible || (continuing && unused.includes(r.topics[0])) ? r.topics[0] : reserve ? previous : unused[0] ?? (continuing ? previous : r.topics[0]);
     if (!grouped.has(id)) grouped.set(id, []);
     grouped.get(id)!.push(r);
     previous = id;

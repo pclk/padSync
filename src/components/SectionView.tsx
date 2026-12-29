@@ -32,7 +32,7 @@ import { isTap, pageTapTarget, type PageTap } from "@/lib/page-taps";
 import { setPageInk, type PageInk, type PageRow } from "@/lib/page-ink";
 import { BookBar } from "./BookBar";
 import { FoldMarks } from "./FoldMarks";
-import { LessonDividers } from "./LessonDividers";
+import { LessonDividers, QuestionLines } from "./LessonDividers";
 import { usePageLines } from "./page-lines";
 import { FollowUpRecord, TransferCheck } from "./PageChecks";
 
@@ -251,6 +251,7 @@ export const SectionView = memo(function SectionView(p: Props) {
         </div>
       )}
       {foreign && <ArtifactPage art={foreign} sheet={page.sheet} opening={opening} lines={page.lines} onLine={page.toggle} blocks={section.data.blocks} zoom={p.zoom} />}
+      {section.data.html && <QuestionLines dividers={page.dividers} column={htmlPx(section.data.html)} />}
       {section.data.html && <FoldMarks lines={page.lines} hiding={hiding} column={htmlPx(section.data.html)} />}
 
       {/* Pictures sit under the ink, so they can be written on. */}

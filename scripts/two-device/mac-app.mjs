@@ -393,6 +393,25 @@ async function nativeShell(notebook, bridge) {
   const continued = await act("palette", { keys: ["7", "a"] });
   const resumed = await act("notebookLayout");
   check(resumed.following && resumed.draft === "A7 7a", "A digit resumes an existing draft at the end", continued.focus);
+  // A prompt sent from the iPad, with this Mac on another chat and its panel hidden. The iPad shows
+  // nothing about it, so the Mac has to open the chat the reply comes in.
+  const asked = (await api("POST", "/api/chat/threads", { notebookId: notebook, agent: "claude", title: `Asked on the iPad ${Date.now()}` })).thread;
+  const ping = (deleted) => api("POST", "/api/sync", { since: 0, events: [], changes: [{
+    id: "chatping-maccheck", kind: "presence", notebookId: notebook, parentId: "", deleted,
+    hlc: `${String(Date.now()).padStart(13, "0")}-0000-maccheck`,
+    data: { device: "maccheck", deviceKind: "chat", chatThreadId: asked.id, at: Date.now() },
+  }] });
+  const elsewhere = await act("notebookLayout", { chat: false });
+  await ping(0);
+  let handed;
+  const shown = await until(async () => {
+    handed = await act("notebookLayout");
+    return handed.thread === asked.id && handed.chatTitle === asked.title && handed.panes === 2;
+  }, 10_000, 50);
+  check(elsewhere.thread !== asked.id && !!shown && handed.draft === "A7 7a", "A prompt from the iPad opens its chat here and keeps the draft",
+    JSON.stringify({ from: elsewhere.thread, to: handed.thread, title: handed.chatTitle, panes: handed.panes, draft: handed.draft, ms: shown?.ms }));
+  await snapshot("prompt-from-ipad");
+  await ping(1); // The web editor opened later takes a ping under a minute old too.
   await api("POST", "/api/bridge/catalog", { accounts: [] }, bridge);
   await act("open", { path: "/settings" });
   await snapshot("settings");

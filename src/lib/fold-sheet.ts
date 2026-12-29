@@ -193,7 +193,9 @@ export function lineGeometry(root: HTMLElement): ArtifactGeometry {
     textLines(s, box, text, 5000, unit);
     return { kind: "fold", ...rel(s.getBoundingClientRect(), box, unit), data: { text: foldTitle(d), ...(isRow(s) ? { row: true } : {}) } };
   });
-  return { v: 1, producer: "", width: 0, contentHeight: root.offsetHeight, snapshotHeight: root.offsetHeight, blocks: [], actions: [...actions, ...measureSpacing(root, box, unit)], text };
+  const problems = [...root.querySelectorAll(".problem[data-unit]")].filter((el) => !folded(el))
+    .map((el) => ({ kind: "problem", ...rel(el.getBoundingClientRect(), box, unit) }));
+  return { v: 1, producer: "", width: 0, contentHeight: root.offsetHeight, snapshotHeight: root.offsetHeight, blocks: [], actions: [...actions, ...problems, ...measureSpacing(root, box, unit)], text };
 }
 
 /** The same with its lines all closed, and all open. It leaves them closed. */

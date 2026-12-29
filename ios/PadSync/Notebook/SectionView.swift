@@ -738,7 +738,7 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
     private func mark() {
         let written = inkOn.union((keptBoxes + keptImages).map(\.parentId))
         hiding = opening.map { o in Set(lines.map(\.n).filter { o.hides($0, written: written) }) } ?? []
-        marks.showDividers(dividers, column: FoldSheet.column(of: section.data))
+        marks.showDividers(dividers, column: FoldSheet.column(of: section.data), width: Self.pageWidth)
         marks.show(lines, hiding: hiding, column: FoldSheet.column(of: section.data), scale: marksScale)
     }
 

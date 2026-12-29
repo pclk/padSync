@@ -5,7 +5,7 @@
 // the result only when it closes gaps and loses nothing. Erasable TypeScript only (see lib.ts).
 
 import type { Composed } from "./compose.ts";
-import { proseOnly } from "./code-fences.ts";
+import { fenceParts, proseOnly } from "./code-fences.ts";
 import { needsPicture, sendsElsewhere } from "./self-contained.ts";
 
 type Entry = Record<string, unknown>;
@@ -24,11 +24,46 @@ function words(entry: Entry): string[] {
   return fields.flatMap((f) => [f.text, f.question, f.hint, f.q, f.a].filter((x): x is string => typeof x === "string"));
 }
 
+type Check = { q: string; text: string };
+const normalized = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim().replace(/[.?!]+$/, "");
+const formulae = (s: string) => [...s.matchAll(/\\\((.*?)\\\)|\x60([^\x60]+)\x60/g)]
+  .map(m => (m[1] ?? m[2]).replace(/\s+/g, ""));
+
+/** Keep unrelated prompts with the same short answer (e.g. two false statements).
+ * Identical givens and a non-trivial mathematical answer survive paraphrasing. */
+export function repeatedCheck(a: Check, b: Check) {
+  if (normalized(a.q) === normalized(b.q)) return true;
+  const givens = formulae(a.q), answer = formulae(a.text);
+  if (givens.join("").length >= 8 && answer.join("").length >= 3 &&
+      JSON.stringify(givens) === JSON.stringify(formulae(b.q)) &&
+      JSON.stringify(answer) === JSON.stringify(formulae(b.text))) return true;
+  const words = (s: string) => new Set(normalized(s).match(/[\p{L}\d]+/gu));
+  const left = words(a.q), right = words(b.q);
+  return normalized(a.text) === normalized(b.text) && left.size >= 5 &&
+    [...left].filter(w => right.has(w)).length >= Math.max(left.size, right.size) * 0.8 &&
+    JSON.stringify(a.q.match(/[-+]?\d+/g)) === JSON.stringify(b.q.match(/[-+]?\d+/g));
+}
+
+export function duplicateRecall(made: Composed) {
+  const seen: Check[] = [...(made.prequestion ? [made.prequestion] : []), ...made.guesses ?? []];
+  return made.recall.flatMap((q, i) => {
+    if (seen.some(prev => repeatedCheck(prev, q))) return [i];
+    seen.push(q);
+    return [];
+  });
+}
+
 /** Only report evidence and presentation faults, regardless of how the writer taught the topic. */
 export function sectionFaults(entry: unknown, made: Composed, o: { dropped: string[]; pictures: boolean }): string[] {
   const out: string[] = [];
   const say = made.body.filter((b) => b.t === "say");
   for (const d of [...new Set(o.dropped)].slice(0, 12)) out.push(`Left out by the citation check: ${d.replace(/^[^:]+: /, "")}. Give the block again with a correct cite, in its place.`);
+  for (const i of duplicateRecall(made))
+    out.push("Replace recall " + i + " with a new application using different givens. Return the entire updated recall list with replaceRecall:true.");
+  for (const [i,b] of made.body.entries()) {
+    if ("text" in b && fenceParts(b.text).some(p => p.code && /^\s*(?:>>|>>>)\s+\S/m.test(p.code)))
+      out.push("Replace body block " + i + " with a self-contained script. Keep the explanation, define all inputs, name the result, and separate console output from commands. Use a %% heading for MATLAB.");
+  }
   const said = words(row(entry)).map(s => proseOnly(s));
   for (const s of said.filter(sendsElsewhere).slice(0, 4)) out.push(`${quoted(s)} sends the student somewhere else. Say or show here what they would find there.`);
   for (const s of said.filter((x) => NAMES_A_PART.test(x)).slice(0, 2)) out.push(`${quoted(s)} names a part. The student sees one section: name the idea instead.`);
@@ -69,7 +104,8 @@ export function mergeSecondLook(entry: unknown, fix: unknown): Entry {
     if (instead === true && place < body.length) replaced.add(place);
     before.set(place, [...(before.get(place) ?? []), block]);
   }
-  const recall = [...list(e.recall), ...list(f.recall)];
+  const recall = f.replaceRecall === true && list(f.recall).length >= list(e.recall).length
+    ? list(f.recall) : [...list(e.recall), ...list(f.recall)];
   return {
     ...e,
     ...Object.fromEntries((["preview", "prequestion", "watch"] as const).flatMap((k) => (f[k] ? [[k, f[k]]] : []))),
