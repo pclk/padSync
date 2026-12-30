@@ -13,6 +13,7 @@
 // only (see lib.ts).
 
 import type { PracticeItem } from "./practice.ts";
+import type { Illustration } from "./lesson-svg.ts";
 import type { Block, Composed, ForYou, Said, WeekComposed } from "./compose.ts";
 import type { SourceClass } from "./sources.ts";
 import { ROLE_LABELS, solved, type ConceptReport, type CoverageRole, type WeekReport } from "./report.ts";
@@ -152,6 +153,8 @@ export interface PageContext {
   drawings?: number;
   /** Drawings the writing cut out of a page (cutKey), as data:image/jpeg URLs. */
   cutouts?: Map<string, string>;
+  /** Original drawings attached to the exact checked prose they illustrate. */
+  diagrams?: Map<Said, Illustration>;
   /** The model's writing for the week (bridge/compose.ts); absent: the sources as they are. */
   writing?: { composed: Map<string, Composed>; week: WeekComposed; rest: Map<string, PageUnit[]>; alsoIn: Map<string, NonNullable<PageUnit["alsoIn"]>> };
   extras?: WeekExtras;
@@ -612,7 +615,7 @@ function resultPlaces(ctx: PageContext): ResultPlaces {
  * The model's words, wrapped in the data-source of every source they cite (removing any of those
  * sources removes the sentence), with the sources named after them.
  */
-function written(claimed: Said, units: Map<string, PageUnit> | undefined, cls: string, role: ClaimRole, label?: PageNode, st?: Shown): PageNode {
+function written(claimed: Said, units: Map<string, PageUnit> | undefined, cls: string, role: ClaimRole, label?: PageNode, st?: Shown, diagram?: Illustration): PageNode {
   const s = { ...claimed, text: selfContained(claimed.text) };
   if (!s.text) return "";
   const cited = s.cite.map((id) => units?.get(id)).filter((u): u is PageUnit => !!u);
@@ -632,9 +635,16 @@ function written(claimed: Said, units: Map<string, PageUnit> | undefined, cls: s
     { k: "claim", role, text: by ? `${by} · ${s.text}` : s.text, sources, units: cited.map((u) => u.id), refs },
   );
   const wrap = (el: PageEl) => sources.reduce<PageEl>((x, id) => h("div", { "data-source": id }, x), el);
-  if (!before.length && !after.length) return wrap(claim);
+  // Keep the sketch beside the explanation, inside the same source-removal boundary.
+  // Its caption is generated commentary in search and study chat, never a source quote.
+  const illustrated = diagram ? h("div", null, claim,
+    mark(h("figure", { class: "fig", "data-lesson-diagram": true },
+      h("p", { class: "label by" }, "AI diagram"), diagram.svg,
+      h("figcaption", null, esc(diagram.caption))),
+    { k: "claim", role, text: "AI diagram · " + diagram.caption, sources, units: cited.map(u => u.id), refs })) : claim;
+  if (!before.length && !after.length) return wrap(illustrated);
   // The sources sit beside the claim, not inside it: removing one source leaves the others' pictures.
-  return h("div", { class: "said" }, joined(before, "\n"), wrap(claim), after.length ? h("div", { class: "srcs" }, joined(after, "\n")) : "");
+  return h("div", { class: "said" }, joined(before, "\n"), wrap(illustrated), after.length ? h("div", { class: "srcs" }, joined(after, "\n")) : "");
 }
 
 const label = (text: string) => h("p", { class: "label" }, text);
@@ -654,7 +664,7 @@ function block(b: Block, ctx: PageContext, st?: Shown): PageNode {
   switch (b.t) {
     case "say":
       if (b.question && b.origin) return recall(b.question, b, ctx, st, "say", { tag: b.origin === "generated" ? "AI practice" : "Practice from sources" });
-      return written(b, ctx.byId, "ai", "say", undefined, st);
+      return written(b, ctx.byId, "ai", "say", undefined, st, pictures ? ctx.diagrams?.get(b) : undefined);
     case "pitfall":
       return written(b, ctx.byId, "ai pitfall", "pitfall", label("Watch out"), st);
     case "show": {

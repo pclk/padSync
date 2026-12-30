@@ -95,6 +95,7 @@ export type PipelineStep = "concepts" | "assign" | "plan" | "process" | "pages";
 
 import { studioPage, type StudioRequest } from "./studio.ts";
 import { createActivities, interactiveActivity, lessonActivities, type ActivityLesson, type ActivityTarget } from "./lesson-activities.ts";
+import { lessonDiagrams } from "./lesson-diagrams.ts";
 import { activitiesOnly, activityExcerptLength, runOutputs, type RunOutputs } from "./course-workflow.ts";
 import { codeActivity, practiceExample, predictionSlots } from "./code-practice.ts";
 import { keptWriting } from "./kept.ts";
@@ -2943,13 +2944,28 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
         }
       }
     };
-    // None of the three reads another's result, so they run side by side. All of them end before
+    // These read the finished writing independently. All of them end before
     // anything goes on: a run that stops leaves no call behind it.
-    const notesFor = { personal: [] as string[], activities: [] as string[] };
-    const beside = await Promise.allSettled([addTextbook(), cacheOnly ? undefined : writePersonal(notesFor.personal), addActivities(notesFor.activities)]);
+    const notesFor = { personal: [] as string[], activities: [] as string[], diagrams: [] as string[] };
+    let illustrated: Awaited<ReturnType<typeof lessonDiagrams>> | undefined;
+    const addDiagrams = async () => {
+      if (!outputs.lesson || !teaching || !writing) return;
+      try {
+        illustrated = await lessonDiagrams({
+          composed: writing.composed, units: unitById, cacheDir: work, deps, label, warnings: notesFor.diagrams,
+          cacheOnly, revise: req.revise?.concepts,
+        });
+      } catch (e) {
+        aborted();
+        notesFor.diagrams.push(`${label}: could not load Lesson diagrams (${(e as Error).message})`);
+      }
+    };
+    const beside = await Promise.allSettled([
+      addTextbook(), cacheOnly ? undefined : writePersonal(notesFor.personal), addActivities(notesFor.activities), addDiagrams(),
+    ]);
     for (const r of beside) if (r.status === "rejected") throw r.reason;
-    result.warnings.push(...notesFor.personal, ...notesFor.activities);
-    if (book?.waiting && cacheOnly && !reviewOnly) {
+    result.warnings.push(...notesFor.personal, ...notesFor.activities, ...notesFor.diagrams);
+    if ((book?.waiting || illustrated?.waiting) && cacheOnly && !reviewOnly) {
       result.deferredWeeks.push(week);
       deps.progress(`${label}: waits for the next job (the run's writing time is used up)`);
       continue;
@@ -2983,7 +2999,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
         const lesson = kind === "reference";
         if (!lesson && early) { pages.push(early); continue; }
         const doc = docId(req.course, week, kind);
-        const page = lesson ? referencePage({ ...ctx, doc, pictures: refPictures, drawings })
+        const page = lesson ? referencePage({ ...ctx, doc, pictures: refPictures, drawings, diagrams: illustrated?.diagrams })
           : { ...overviewPage({ ...ctx, doc, pictures: overviewPictures }), solutions: {} };
         gaps.push(...lookUps(lesson ? "Lesson" : "Overview", page));
         pages.push(pageOut(kind, page, {

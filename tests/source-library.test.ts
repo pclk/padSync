@@ -461,6 +461,11 @@ it.each(["balanced", "learning"])("rebuilds outline children from saved original
   };
   const agent = vi.fn<AgentTask>(async task => {
     expect(task.phase).toBe("write");
+    if (task.outFile === "diagrams.json") {
+      expect(task.files["illustrate.json"]).toContain("Velocity has direction.");
+      expect(task.files["illustrate.json"]).not.toMatch(/private routing hint|Borrowed an invalid ID|outline lists matrices/);
+      return { diagrams: [] };
+    }
     expect(task.images).toHaveLength(3);
     expect(task.files["concepts.json"]).not.toContain("private routing hint");
     const [parent, vectors, matrices] = JSON.parse(String(task.files["concepts.json"]));
@@ -484,7 +489,7 @@ it.each(["balanced", "learning"])("rebuilds outline children from saved original
     expect(JSON.stringify(reference.semantic)).toContain('"units":["u1","u2"]');
     expect(reference.html).not.toContain("Borrowed an invalid ID");
   }
-  expect(agent).toHaveBeenCalledOnce();
+  expect(agent.mock.calls.map(([task]) => task.outFile)).toEqual(["composed.json", "diagrams.json"]);
 });
 
 // "C1.6: not written (Original unavailable: Chapter2_2026_YISS Week 2.pdf, p. 6)", in a run of Week 1 alone.
