@@ -21,6 +21,12 @@ struct MacInteractiveWidget: View {
     }
 }
 
+/// PadHostView takes a mouse-down for itself when a child declines activation clicks.
+/// Keep the press and the following drag together in WebKit, even on the first click.
+private final class WidgetWebView: WKWebView {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
 /// A separate, ephemeral page for each widget. Only the bundled host can report its size.
 /// The answer itself runs inside the same scripts-only sandbox as in the web chat.
 private struct InteractiveWidgetWebView: NSViewRepresentable {
@@ -34,7 +40,7 @@ private struct InteractiveWidgetWebView: NSViewRepresentable {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
         config.userContentController.add(context.coordinator, name: "widget")
-        let web = WKWebView(frame: .zero, configuration: config)
+        let web = WidgetWebView(frame: .zero, configuration: config)
         web.setValue(false, forKey: "drawsBackground")
         web.navigationDelegate = context.coordinator
         if let url = Coordinator.page {

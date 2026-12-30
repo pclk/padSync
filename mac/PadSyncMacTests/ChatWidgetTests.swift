@@ -38,28 +38,36 @@ final class ChatWidgetTests: XCTestCase {
           <line id="ax" style="stroke:var(--green)" x2="60" y2="-20"/>
           <line id="x" style="stroke:var(--blue)" x2="20" y2="0"/>
         </svg>
-        <input id="a" type="range" min="0" max="360" value="0">
+        <input id="a" type="range" min="0" max="180" step="45" value="0"
+               style="display:block;width:100%;height:24px;margin:0">
         <script>
           const $ = id => document.getElementById(id);
-          $('a').oninput = () => {
+          $('a').oninput = event => {
             const t = $('a').value * Math.PI / 180;
+            $('x').setAttribute('x2', 20 * Math.cos(t));
             $('x').setAttribute('y2', -20 * Math.sin(t));
-          };
-          addEventListener('message', e => {
-            if (e.data !== 'try-angle') return;
-            $('a').value = 45;
-            $('a').dispatchEvent(new Event('input'));
-            parent.postMessage({result: [
-              getComputedStyle($('x')).stroke, getComputedStyle($('ax')).stroke,
-              Math.round($('x').getAttribute('y2')), $('a').getBoundingClientRect().bottom <= innerHeight
+            if (event.isTrusted) parent.postMessage({vector: [
+              $('a').value, Math.round($('x').getAttribute('x2')), Math.round($('x').getAttribute('y2')),
+              getComputedStyle($('x')).stroke, getComputedStyle($('ax')).stroke
             ]}, '*');
-          });
+          };
         </script>
         ```
         """#
-        let host = NSHostingView(rootView: MacChatAnswer(markdown: reply, fontSize: 16)
-            .frame(width: 420).environment(\.colorScheme, .dark))
-        host.frame = NSRect(x: 0, y: 0, width: 420, height: 600)
+        // Exercise the same nested hosting view and hit testing as a notebook conversation.
+        let row = ConversationRow(id: "reply", gap: 0, value: [.string(reply)]) {
+            AnyView(MacChatAnswer(markdown: reply, fontSize: 16).environment(\.colorScheme, .dark))
+        }
+        let host = NSHostingView(rootView: ConversationScroll(chat: "test", rows: [row], reader: ConversationReader(), onReview: nil))
+        host.sizingOptions = []
+        let window = NSWindow(contentRect: NSRect(x: 40, y: 40, width: 480, height: 600),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.alphaValue = 0
+        window.contentView = host
+        window.orderFrontRegardless()
+        defer { window.close() }
+
         func page(in view: NSView) -> WKWebView? {
             if let web = view as? WKWebView { return web }
             for subview in view.subviews {
@@ -70,22 +78,50 @@ final class ChatWidgetTests: XCTestCase {
         for _ in 0..<500 {
             host.layoutSubtreeIfNeeded()
             try await Task.sleep(for: .milliseconds(10))
-            guard let web = page(in: host), web.bounds.height > 400 else { continue }
-            XCTAssertFalse(web.configuration.websiteDataStore.isPersistent)
-            let result = try await web.callAsyncJavaScript("""
-                const frame = document.querySelector('iframe');
-                if (!frame || frame.sandbox.value !== 'allow-scripts' || frame.contentDocument) return 'Missing sandbox';
-                return new Promise(resolve => {
-                    addEventListener('message', e => {
-                        if (e.source === frame.contentWindow && e.data.result) resolve(e.data.result.join('|'));
-                    });
-                    frame.contentWindow.postMessage('try-angle', '*');
-                    setTimeout(() => resolve('No slider response'), 1500);
-                });
-                """, arguments: [:], in: nil, contentWorld: .page)
-            XCTAssertEqual(result as? String, "rgb(77, 171, 247)|rgb(81, 207, 102)|-14|true")
-            return
+            if let web = page(in: host), web.bounds.height > 400 { break }
         }
-        XCTFail("The titled diagram and slider never reached their full height. Page: \\(String(describing: page(in: host)))")
+        let web = try XCTUnwrap(page(in: host))
+        XCTAssertGreaterThan(web.bounds.height, 400)
+        XCTAssertFalse(web.configuration.websiteDataStore.isPersistent)
+        let sandboxed = try await web.evaluateJavaScript("""
+            const frame = document.querySelector('iframe');
+            window.vectors = [];
+            addEventListener('message', e => {
+                if (e.source === frame.contentWindow && e.data.vector) vectors.push(e.data.vector.join('|'));
+            });
+            frame.sandbox.value === 'allow-scripts' && !frame.contentDocument
+            """)
+        XCTAssertEqual(sandboxed as? Bool, true)
+
+        // The slider ends 12 pt above the bottom of the page and is 24 pt tall.
+        let bounds = web.convert(web.bounds, to: nil)
+        func mouse(_ type: NSEvent.EventType, at fraction: CGFloat) async throws {
+            let point = NSPoint(x: bounds.minX + fraction * bounds.width, y: bounds.minY + 24)
+            let event = try XCTUnwrap(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+            NSApp.postEvent(event, atStart: true)
+            let next = try XCTUnwrap(NSApp.nextEvent(matching: .any, until: .distantPast, inMode: .default, dequeue: true))
+            if type == .leftMouseDown {
+                let hit = try XCTUnwrap(host.hitTest(point))
+                XCTAssertTrue(hit.isDescendant(of: web), "Slider press went to \(hit)")
+                XCTAssertTrue(hit.acceptsFirstMouse(for: next))
+            }
+            window.sendEvent(next)
+            try await Task.sleep(for: .milliseconds(40))
+        }
+        try await mouse(.leftMouseDown, at: 0.25)
+        try await mouse(.leftMouseDragged, at: 0.5)
+        try await mouse(.leftMouseDragged, at: 0.75)
+        try await mouse(.leftMouseUp, at: 0.75)
+
+        var vectors: [String] = []
+        for _ in 0..<50 {
+            vectors = try await web.evaluateJavaScript("vectors") as? [String] ?? []
+            if vectors.last?.hasPrefix("135|") == true { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(vectors.first, "45|14|-14|rgb(77, 171, 247)|rgb(81, 207, 102)")
+        XCTAssertEqual(vectors.last, "135|-14|-14|rgb(77, 171, 247)|rgb(81, 207, 102)")
     }
 }
