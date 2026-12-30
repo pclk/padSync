@@ -211,7 +211,9 @@ extension WebController {
 
     /// A plain reload can still be served by the old worker. Use the same activation
     /// as the web update banner, including when the new build is still downloading.
-    private func updateCourseService() async throws {
+    func updateCourseService(whileHidden: Bool = false) async throws {
+        let original = web.url
+        if whileHidden && web.window != nil { return }
         _ = try await web.callAsyncJavaScript("""
             const sw = navigator.serviceWorker;
             if (!sw) return;
@@ -235,6 +237,7 @@ extension WebController {
             """, arguments: [:], in: nil, contentWorld: .page)
         try Task.checkCancellation()
         guard let url = web.url, Server.isServer(url) else { throw CancellationError() }
+        if whileHidden && (web.window != nil || url != original || web.isLoading) { return }
         web.reload()
     }
 
