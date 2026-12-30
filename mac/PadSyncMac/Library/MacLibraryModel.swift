@@ -442,7 +442,8 @@ final class MacLibraryModel {
 
     /// Native PDF / EPUB import directly from disk using PDFKit + CryptoKit or PadModel.Epub.
     @discardableResult
-    func importFile(url: URL, folderId: String? = nil, asBook: Bool = false, upload: Bool = true, drafts: [JSONValue]? = nil, prepared: Data? = nil) async -> String? {
+    func importFile(url: URL, folderId: String? = nil, asBook: Bool = false, upload: Bool = true, drafts: [JSONValue]? = nil, prepared: Data? = nil,
+                    slides: MacSlides = MacSlides()) async -> String? {
         importError = nil
         let ext = url.pathExtension.lowercased()
         guard ext == "pdf" || ext == "epub" || (!asBook && ["html","htm","xhtml"].contains(ext)) else {
@@ -459,7 +460,7 @@ final class MacLibraryModel {
             if ext == "epub" {
                 return try await importEPUB(data: data, fileName: url.lastPathComponent)
             } else if ext == "pdf" {
-                return try await importPDF(data: data, fileName: url.lastPathComponent, folderId: folderId, asBook: asBook, upload: upload, drafts: drafts)
+                return try await importPDF(data: data, fileName: url.lastPathComponent, folderId: folderId, asBook: asBook, upload: upload, drafts: drafts, slides: slides)
             }
             let page = try await MacImportFile.html(data, name: url.lastPathComponent)
             return try saveConverted(title: page.str("title"), sections: page["sections"]?.array ?? [], folder: folderId)
@@ -469,7 +470,7 @@ final class MacLibraryModel {
         }
     }
 
-    private func importPDF(data: Data, fileName: String, folderId: String?, asBook: Bool, upload: Bool, drafts: [JSONValue]?) async throws -> String {
+    private func importPDF(data: Data, fileName: String, folderId: String?, asBook: Bool, upload: Bool, drafts: [JSONValue]?, slides: MacSlides) async throws -> String {
         let extracted = try await Task.detached(priority: .userInitiated) {
             try NativeBridge.extractPDF(data: data, includePreview: false)
         }.value
@@ -497,7 +498,7 @@ final class MacLibraryModel {
                 return try saveConverted(title: title, sections: result.array ?? [], folder: folderId, id: notebookId)
             }
             return try savePDF(extracted, documentId: documentId, notebookId: notebookId, title: title, fileName: fileName,
-                               folderId: folderId, asBook: asBook)
+                               folderId: folderId, asBook: asBook, slides: slides)
         } catch {
             try? FileManager.default.removeItem(at: localFile)
             if let remoteId { await MacImportFile.abort(remoteId) }
@@ -523,7 +524,7 @@ final class MacLibraryModel {
     }
 
     private func savePDF(_ extracted: NativeBridge.ExtractedPDF, documentId: String, notebookId: String, title: String,
-                         fileName: String, folderId: String?, asBook: Bool) throws -> String {
+                         fileName: String, folderId: String?, asBook: Bool, slides: MacSlides) throws -> String {
         let now = Int64(Date.now.timeIntervalSince1970 * 1000)
         var nbData: [String: JSONValue] = [
             "title": .string(title.isEmpty ? "Imported PDF" : title),
@@ -545,14 +546,15 @@ final class MacLibraryModel {
 
         let pageWidth: Double = 1376
         for (i, page) in extracted.pages.enumerated() {
+            let onHalf = !asBook && slides.half ? SlideLayout.frame(page.width, page.height, half: true) : nil
             let ratio = page.width > 0 ? (page.height / page.width) : (1948.0 / 1376.0)
-            let pdfW = asBook ? (pageWidth * 0.68) : pageWidth
-            let scaledH = (pdfW * ratio).rounded()
+            let pdfW = asBook ? (pageWidth * 0.68) : onHalf?.width ?? pageWidth
+            let scaledH = onHalf?.height ?? (pdfW * ratio).rounded()
             var secData: [String: JSONValue] = [
                 "order": .int(Int64(i + 1)),
                 "createdAt": .int(now + Int64(i)),
-                "template": .string("blank"),
-                "minHeight": .double(max(scaledH, 600)),
+                "template": .string(onHalf == nil ? "blank" : slides.paper),
+                "minHeight": .double(onHalf?.minHeight ?? max(scaledH, 600)),
                 "blocks": .array([]),
                 "pdf": .object([
                     "documentId": .string(documentId),

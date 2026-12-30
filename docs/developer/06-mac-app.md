@@ -281,6 +281,8 @@ device's work. See `mac/PadSyncMacTests/NotebookEditingTests.swift`.
   and after a scan, independently of notebook import options.
 - **Import** with ⌘I. PDF imports go to the server, so the iPad can open them while this Mac is
   off. In **Import options**, preview a batch or turn that off to keep the originals on this Mac.
+  **Slides** there puts a PDF's pages on the left half with room to write beside them, or at full
+  width. ⌘I and dropped files use what you chose last. Change a notebook's slides later on the iPad.
   An import made offline is saved here and sent once the Mac reconnects. `MacPDFUploads.swift`
   also sends PDFs imported before this was the default. A single PDF can become a problem sheet
   with paired solutions. Notebook entries, extracted text, HTML and EPUB content still sync

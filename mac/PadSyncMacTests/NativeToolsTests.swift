@@ -246,6 +246,27 @@ final class NativeToolsTests: XCTestCase {
         XCTAssertEqual(count, before)
     }
 
+    /// A letter page is 1376 × 1781 at full width; half of that beside room to write, up to a screen.
+    func testPDFImportsPutSlidesOnTheLeftHalfWhenAsked() async throws {
+        let db = try AppDatabase.inMemory(), bytes = try onePage()
+        let library = MacLibraryModel(database: db, sync: SyncEngine(db: db, transport: Offline()))
+        func page(_ slides: MacSlides, asBook: Bool = false) async throws -> JSONValue {
+            let id = await library.importFile(url: URL(fileURLWithPath: "/tmp/Deck.pdf"), asBook: asBook, upload: false, prepared: bytes, slides: slides)
+            let book = try XCTUnwrap(id, library.importError ?? "")
+            let data = try await db.writer.read { try XCTUnwrap(AppDatabase.liveSections($0, notebookId: book).first).data }
+            try? FileManager.default.removeItem(at: PDFFiles.localURL(data["pdf"]?.str("documentId") ?? ""))
+            return data
+        }
+        let half = try await page(MacSlides(half: true, paper: "grid"))
+        XCTAssertEqual([half["pdf"]?["width"]?.double, half["pdf"]?["height"]?.double, half["minHeight"]?.double], [688, 891, 1032])
+        XCTAssertEqual(half["template"]?.string, "grid")
+        let full = try await page(MacSlides())
+        XCTAssertFalse(SlideLayout.onLeftHalf(full))
+        let book = try await page(MacSlides(half: true), asBook: true)
+        XCTAssertFalse(SlideLayout.isSlide(book), "a book keeps its notes margin")
+        XCTAssertEqual(book["pdf"]?["width"]?.double ?? 0, 1376 * 0.68, accuracy: 0.01)
+    }
+
     func testCourseOriginalsUploadByFingerprintAfterScan() async throws {
         let db = try AppDatabase.inMemory(), server = PDFServer(), bytes = try onePage()
         let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).resolvingSymlinksInPath()

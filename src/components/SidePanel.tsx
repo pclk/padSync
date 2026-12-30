@@ -11,6 +11,7 @@ import { StudyPanel, StudyStrip, useSectionStudy } from "./StudyPanel";
 import { useLiveQuery } from "dexie-react-hooks";
 import { copySectionImage, sectionSource, sectionStats } from "@/lib/export";
 import { pageName } from "@/lib/pdf-meta";
+import { slideHalves } from "@/lib/slide-layout";
 import { placeOf } from "@/lib/reading";
 import { downloadFile } from "@/lib/download";
 import { renderMarkdown } from "@/lib/markdown";
@@ -319,10 +320,11 @@ export function SidePanel(p: Props) {
               <PaperDialog
                 initial={paperOf(current.data)}
                 pageCount={p.sections.length}
+                slides={slideHalves(p.sections, current)}
                 onCancel={() => setPaperOpen(false)}
                 onApply={(paper, o) => {
                   setPaperOpen(false);
-                  void setPaper(p.notebookId, o.all ? p.sections.map((s) => s.id) : [current.id], paper, o).then(() => flash(o.all ? "Paper changed on every page" : "Paper changed"));
+                  void setPaper(p.notebookId, o.all ? p.sections.map((s) => s.id) : [current.id], paper, o).then((n) => flash(n ? `${n === 1 ? "Slide" : `${n} slides`} ${o.half ? "on the left half" : "at full width"}` : o.all ? "Paper changed on every page" : "Paper changed"));
                 }}
               />
             </Suspense>

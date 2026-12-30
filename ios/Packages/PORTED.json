@@ -154,6 +154,11 @@
       "ts": "src/lib/priority.ts",
       "swift": "ios/Packages/PadModel/Sources/PadModel/Priority.swift",
       "sha256": "0e9246df5e0b2083d0ce3591b1758ec63c1bb805d0ef234b5b9f17660c2a6904"
+    },
+    {
+      "ts": "src/lib/slide-layout.ts",
+      "swift": "ios/Packages/PadModel/Sources/PadModel/SlideLayout.swift",
+      "sha256": "a0de2bdd395b9a072dbfc13a2908049a769bff4b859700b53c333afa9b3e7fcf"
     }
   ]
 }
