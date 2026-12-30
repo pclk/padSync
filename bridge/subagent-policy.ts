@@ -1,5 +1,5 @@
 // Which models a lead model may call on as sub-agents, and at what effort (docs/developer/09-chat-and-voice.md). The
-// setting is a synced pref, "ai.subagents" (Settings → AI models → Other models consulted); the bridge enforces it
+// synced prefs are "ai.subagents" for chat and "ai.pipelineSubagents" for course runs. The bridge enforces them
 // whatever the lead asks for, and padSync shows it. No imports: the app uses this file as it is
 // (src/lib/subagents.ts), like speech-text.ts.
 
@@ -17,7 +17,7 @@ export interface SubagentPref {
   autoRoute?: boolean;
   verify?: boolean;
   python?: boolean;
-  /** Off: no lead gets the sub-agent tools. Default on. */
+  /** Chat defaults on. Pipeline steps require explicit permission and a list of allowed models. */
   enabled?: boolean;
   /** account id → model id → allowed efforts. A model that isn't listed can't be a sub-agent. */
   models?: Record<string, Record<string, EffortRange>>;
@@ -89,7 +89,7 @@ export function clampEffort(allowed: string[], wanted?: string): string | undefi
   return [...allowed].sort((a, b) => Math.abs(rank(a) - rank(wanted)) - Math.abs(rank(b) - rank(wanted)) || rank(a) - rank(b))[0];
 }
 
-/** What's allowed with no setting saved: every model the chat offers on personal logins, at any effort. */
+/** Chat defaults to every model it offers on personal logins, at any effort. */
 export function defaultModels(accounts: PolicyAccount[], disabled: Record<string, string[]> = {}): Record<string, Record<string, EffortRange>> {
   const out: Record<string, Record<string, EffortRange>> = {};
   for (const a of accounts) {
@@ -129,6 +129,12 @@ export function resolvePolicy(accounts: PolicyAccount[], pref: SubagentPref | nu
     maxRunning: clampInt(pref?.maxRunning, DEFAULT_MAX_RUNNING, MAX_RUNNING_LIMIT),
     maxPerTurn: clampInt(pref?.maxPerTurn, DEFAULT_MAX_PER_TURN, MAX_PER_TURN_LIMIT),
   };
+}
+
+/** Never inherit chat's defaults, even when a previous Worker sent chat permissions with a course job. */
+export function pipelinePolicy(accounts: PolicyAccount[], settings?: { scope?: "pipeline"; pref: SubagentPref | null }) {
+  if (settings?.scope !== "pipeline" || settings.pref?.enabled !== true || !settings.pref.models) return null;
+  return resolvePolicy(accounts, settings.pref);
 }
 
 /** The allowed agent a lead named: "account/model", or just a model id when only one login has it. */

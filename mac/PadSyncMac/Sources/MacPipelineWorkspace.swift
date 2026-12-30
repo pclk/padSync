@@ -1027,6 +1027,17 @@ struct MacPipelineWorkspace: View {
             PadFormSection("Sources and processing") {
                 updatePlan(nil)
             }
+            PadFormSection("Other models for the pipeline") {
+                if let error = app.settings.error { PadInlineError(message: error) }
+                if app.settings.prefsLoaded {
+                    MacConsultationSettings(model: app.settings, scope: .pipeline)
+                } else if app.settings.loading {
+                    ProgressView("Loading model permissions…")
+                } else {
+                    Button("Reload model permissions") { Task { await app.settings.refresh(modelsOnly: true) } }
+                        .buttonStyle(.padSecondary)
+                }
+            }.task { await app.settings.refresh(modelsOnly: true) }
             PadFormSection("Publication") {
                 Toggle("Require my approval before publishing new pages", isOn: $manual)
                 Text("Existing work always gets an impact review. Checked new pages can open while the run continues.")
@@ -1454,7 +1465,8 @@ private extension MacPipelineWorkspace {
                 }
                 if !singlePane || compactDetail {
                     if let event = data.rows("steps").first(where: { $0.rowID == step }) {
-                        MacEventInspector(event: event, inspect: { perform("inspect", ["step": step], show: .inputs) },
+                        MacEventInspector(event: event, inspect: { perform("inspect", ["step": event["consultedBy"]?.string ?? step], show: .inputs) },
+                                          settings: { model.workspaceTab = "Settings" },
                                           showDraft: { step = "" }, showFile: showFile)
                     } else {
                         studyPage.padCard(radius: 14)

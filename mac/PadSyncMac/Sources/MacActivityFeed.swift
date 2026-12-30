@@ -148,7 +148,8 @@ struct MacActivityFeed: View {
         let state = event.str("status")
         let running = state == "running"
         let date = event["startedAt"]?.double ?? event["createdAt"]?.double
-        let subtitle = [event["source"]?.str("name") ?? "", event.str("phase").capitalized, modelName(event)]
+        let task = event.str("consultedBy").isEmpty ? event.str("phase").capitalized : "Consultation"
+        let subtitle = [event["source"]?.str("name") ?? "", task, modelName(event)]
             .filter { !$0.isEmpty }.joined(separator: " · ")
         return Button { hold(); step = event.rowID } label: {
             HStack(spacing: 12) {
@@ -175,6 +176,7 @@ struct MacActivityFeed: View {
 struct MacEventInspector: View {
     let event: JSONValue
     let inspect: () -> Void
+    let settings: () -> Void
     let showDraft: () -> Void
     let showFile: (String) -> Void
 
@@ -207,7 +209,14 @@ struct MacEventInspector: View {
                         }
                     }
                     Divider()
-                    Button(action: inspect) { Label("Inspect model inputs…", systemImage: "curlybraces") }.buttonStyle(PadRowStyle(link: true))
+                    let consulted = !event.str("consultedBy").isEmpty
+                    if consulted {
+                        Button(action: settings) { Label("Pipeline consultation settings", systemImage: "slider.horizontal.3") }
+                            .buttonStyle(PadRowStyle(link: true))
+                    }
+                    Button(action: inspect) {
+                        Label(consulted ? "Inspect lead model inputs…" : "Inspect model inputs…", systemImage: "curlybraces")
+                    }.buttonStyle(PadRowStyle(link: true))
                 }.frame(maxWidth: .infinity, alignment: .leading).padding(24)
             }
         }.padCard(radius: 14)

@@ -20,6 +20,7 @@ import { countsInWords, pipelineProgress, progressLines, type PipelineProgress }
 import { courseNotebooks, deleteWeeklyPage } from "@/lib/sources";
 import { studyTitle, weeklyPage } from "@/lib/weekly-pages";
 import { Dialog } from "../Dialog";
+import { SubagentSettings } from "../SubagentSettings";
 import { CourseWarnings } from "./CourseWarnings";
 import { useLecternHost } from "@/lib/lectern";
 import { MAX_COURSE_PAGE_CHARS, parseHtmlPage } from "@/lib/html-page";
@@ -190,7 +191,8 @@ function Run({ course, sources, run, live, queued, output, onFinished, ...board 
   run?: RunRecord; live: boolean; queued: boolean; output?: string;
   onFinished(id: string, status: FinishedStatus): void;
 }) {
-  const [models, setModels] = useState<ReturnType<typeof liveModels>>([]);
+  const [catalog, setCatalog] = useState<Awaited<ReturnType<typeof processingCatalog>>>();
+  const models = useMemo(() => catalog ? liveModels(catalog) : [], [catalog]);
   const [recovery, setRecovery] = useState<Awaited<ReturnType<typeof readWorkspace>>["recovery"]>();
   const [snapshot, setProgress] = useState<PipelineProgress>();
   const [editingRoute, editRoute] = useState(false);
@@ -199,7 +201,7 @@ function Run({ course, sources, run, live, queued, output, onFinished, ...board 
     void processingCatalog()
       .then((c) => {
         if (!active) return;
-        setModels(liveModels(c));
+        setCatalog(c);
       })
       .catch(() => {});
     return () => {
@@ -568,7 +570,7 @@ function Run({ course, sources, run, live, queued, output, onFinished, ...board 
       )}
       {live && editingRoute && (
         <RunRecovery control={control} status={recovery} models={models} close={() => editRoute(false)}
-          reload={async () => setModels(liveModels(await processingCatalog(true)))} update={update} />
+          reload={async () => setCatalog(await processingCatalog(true))} update={update} />
       )}
       <header>
         {revision && (
@@ -901,6 +903,7 @@ function Run({ course, sources, run, live, queued, output, onFinished, ...board 
             )}
             {tab === "Plan" && (
               <div className="pw-detail">
+                <SubagentSettings pipeline accounts={catalog?.accounts ?? []} real={!!catalog && !catalog.fallback} disabled={catalog?.disabled ?? {}} />
                 <h3>Course defaults on this device</h3>
                 <label>
                   <input

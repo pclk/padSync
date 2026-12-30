@@ -636,6 +636,20 @@ overrides saved roles for that job. The processing preset sets depth and comment
 escalation lets the orchestrator retry once if all extracted units fail
 validation or break a tie between maths readings.
 
+**Other models for the pipeline** controls whether the model proposing topics or
+checking written claims can ask another model for an independent check. Open
+**Sources → Settings** on the Mac or **Sources → Plan** in a browser. The same
+controls appear in **Settings → AI models**. Consultations start off. Turn them on
+and choose at least one model and login. You can limit each model's effort, how
+many consultations run at once and how many each step can start. Turning them
+off keeps your selection. The assigned model still does the check.
+
+The Worker reads `ai.pipelineSubagents` when the bridge claims a job. This
+permission applies to all courses, including those with task overrides. Chat has
+its own list. The lead may share inputs with an allowed model and uses extra
+quota for the call. On the Mac, **Consultation** in Activity identifies these
+calls. Open one to inspect the lead's inputs or go to the pipeline settings.
+
 For Balanced and Learning-first, the bridge assigns a short file locally when every
 selected page starts with the same distinctive syllabus heading and there is no
 competing week in the samples. It leaves scans and ambiguous matches to the model.

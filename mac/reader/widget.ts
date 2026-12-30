@@ -12,7 +12,7 @@ window.addEventListener("message", (event) => {
   if (event.source !== frame.contentWindow || event.data?.type !== WIDGET_HEIGHT) return;
   const height = event.data.height;
   if (!Number.isFinite(height)) return;
-  const host = window as Window & { webkit: { messageHandlers: { widget: { postMessage(height: number): void } } } };
+  const host = window as typeof window & { webkit: { messageHandlers: { widget: { postMessage(height: number): void } } } };
   host.webkit.messageHandlers.widget.postMessage(Math.min(WIDGET_MAX_HEIGHT, Math.max(48, Math.ceil(height))));
 });
 

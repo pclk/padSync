@@ -110,6 +110,7 @@ export function ModelSettings() {
         ))}
       </div>
 
+      <SubagentSettings pipeline accounts={accounts} real={!!catalog?.length} disabled={disabled} />
       <SubagentSettings accounts={accounts} real={!!catalog?.length} disabled={disabled} />
 
       <div className="space-y-2.5">

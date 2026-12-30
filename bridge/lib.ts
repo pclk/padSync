@@ -88,8 +88,8 @@ export interface ClaimedJob {
   files?: JobFile[];
   /** Inputs too large for the claim response; fetch them with fetchUploads. */
   uploads?: UploadSpec[];
-  /** A chat turn's sub-agent setting (bridge/subagent-policy.ts) and the models hidden from the chat. */
-  subagents?: { pref: SubagentPref | null; disabled: Record<string, string[]> };
+  /** Claims without a scope carry chat permissions, including pipeline claims from older Workers. */
+  subagents?: { scope?: "pipeline"; pref: SubagentPref | null; disabled: Record<string, string[]> };
 }
 
 export function courseRequest(job: Pick<ClaimedJob, "question" | "kind" | "options" | "files" | "uploads">): "mac" | "browser" | undefined {

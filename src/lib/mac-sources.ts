@@ -23,7 +23,7 @@ import { applyCourseRefresh, planCourseRefresh, planSignature } from "./course-r
 import { firstCitation, readingPreview } from "./pipeline-preview";
 import { countsInWords, pipelineProgress, progressLines, type PipelineProgress } from "./pipeline-progress";
 import { liveModels, processingCatalog, runModelName } from "./mac-processing";
-import { fetchRunSteps, mergeSteps, type RunStep } from "./run-steps";
+import { fetchRunSteps, mergeSteps, stepParent, type RunStep } from "./run-steps";
 import {
   changeControls,
   finishedPages,
@@ -391,9 +391,12 @@ export async function nativeSources(r: NativeRequest) {
       stageUsage: stageUsage(run.usage),
       // The picker needs titles. Keep large historical outputs in the cache
       // until a specific call or the full run log is opened.
-      steps: r.fullSteps === false ? run.steps.map(s =>
-        s.status === "running" || s.id === r.step || s === run.steps.at(-1) ? s :
-          { id: s.id, title: s.title, model: s.model, status: s.status }) : run.steps,
+      steps: run.steps.map(s => {
+        if (r.fullSteps === false && s.status !== "running" && s.id !== r.step && s !== run.steps.at(-1))
+          return { id: s.id, title: s.title, model: s.model, status: s.status };
+        const parent = stepParent(s.id);
+        return parent ? { ...s, consultedBy: parent } : s;
+      }),
       policy: { ...defaultPolicy, ...read(k.policy, defaultPolicy) },
       models,
       time: read(k.schedule, ""),

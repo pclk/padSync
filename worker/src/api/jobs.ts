@@ -218,8 +218,8 @@ export interface ClaimedJob extends Job {
   /** A chat turn's thread (its agent session) and earlier answers. */
   thread?: { id?: string; agent: string; agent_session: unknown };
   history?: { question: string; output: string }[];
-  /** A chat turn's sub-agent setting (bridge/subagent-policy.ts) and the models hidden from the chat. */
-  subagents?: { pref: unknown; disabled: Record<string, string[]> };
+  /** Pipeline permission is explicit so a bridge can distinguish older claims carrying chat settings. */
+  subagents?: { scope?: "pipeline"; pref: unknown; disabled: Record<string, string[]> };
 }
 
 /** A jobs row as SQLite holds it: times in ms, JSON as text, booleans as 0/1. */
@@ -411,8 +411,8 @@ export type InputResult = { ok: true; status: JobStatus; received: number; expec
 
 export type UpdateResult = { ok: true; status: JobStatus } | { ok: false; reason: "cancelled" | "not_claimed" | "result_too_large" };
 
-/** The sub-agent setting and the chat's hidden models (worker/src/api/account.ts prefs); the room has one user. */
-function subagentPrefs(room: RoomContext): { pref: unknown; disabled: Record<string, string[]> } {
+/** Read the applicable permission when claiming the job. The room has one user. */
+function subagentPrefs(room: RoomContext, scope: "chat" | "pipeline" = "chat"): NonNullable<ClaimedJob["subagents"]> {
   const read = (key: string) => {
     const v = room.sql.exec<{ value: string }>("select value from user_prefs where key = ? order by updated_at desc limit 1", key).toArray()[0]?.value;
     try {
@@ -421,7 +421,10 @@ function subagentPrefs(room: RoomContext): { pref: unknown; disabled: Record<str
       return null;
     }
   };
-  return { pref: read("ai.subagents"), disabled: read("chat.disabledModels") ?? {} };
+  const disabled = read("chat.disabledModels") ?? {};
+  // Older bridges interpret a missing preference as permission to use every personal model.
+  if (scope === "pipeline") return { scope, pref: read("ai.pipelineSubagents") ?? { enabled: false, models: {} }, disabled };
+  return { pref: read("ai.subagents"), disabled };
 }
 
 /** Bound values per statement this code uses at most: the Durable Object's SQLite refuses more than 100. */
@@ -926,7 +929,7 @@ export const jobs: Area = {
           room.sql.exec(`update job_subtasks set data=json_set(data,'$.status','cancelled','$.endedAt',?), updated_at=?
             where job_id=? and json_extract(data,'$.status') in ('queued','running')`, now, now, r.id);
         }
-        return { ...job, subagents: subagentPrefs(room) };
+        return { ...job, subagents: subagentPrefs(room, "pipeline") };
       }
       if (r.kind !== "chat" || !r.thread_id) return job;
       // A chat turn also carries the thread's agent session and its earlier answers.

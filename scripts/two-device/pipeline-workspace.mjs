@@ -65,6 +65,29 @@ export async function run(roomArg) {
     assert.equal(await mac.page.getByLabel("Original file").inputValue(), id + "-source");
     await mac.page.getByRole("heading", { name: "Model output" }).waitFor();
     await mac.page.getByRole("button", { name: "Study pages", exact: true }).first().click();
+    const coursePanel = mac.page.locator('aside[aria-label="Course panel"]');
+    await coursePanel.getByRole("button", { name: "Plan", exact: true }).click();
+    const permission = coursePanel.getByLabel("Let the pipeline consult other models", { exact: true });
+    const pipelinePrefs = async (change) => {
+      const saved = mac.page.waitForResponse(r => r.url().endsWith("/api/prefs") && r.request().method() === "PUT");
+      await change();
+      assert.equal((await saved).status(), 200);
+    };
+    assert.equal(await permission.isChecked(), false);
+    await pipelinePrefs(() => permission.check());
+    const allowOpus = coursePanel.locator('[data-subagent-model="claude/claude-opus-5-5"] input');
+    assert.equal(await allowOpus.isChecked(), false);
+    await pipelinePrefs(() => allowOpus.check());
+    await pipelinePrefs(() => coursePanel.getByLabel(/Opus.*highest effort/).selectOption("medium"));
+    await pipelinePrefs(() => permission.uncheck());
+    const otherDevice = (await (await ipad.page.request.get(room.base + "/api/prefs")).json()).prefs;
+    assert.deepEqual(otherDevice["ai.pipelineSubagents"], {
+      enabled: false, models: { claude: { "claude-opus-5-5": { min: "low", max: "medium" } } },
+    });
+    assert.equal(otherDevice["ai.subagents"], undefined);
+    await pipelinePrefs(() => permission.check());
+    console.log("✓ Pipeline permissions sync across devices and leave chat untouched");
+    await coursePanel.getByRole("button", { name: "Study pages", exact: true }).click();
     await mac.page.getByRole("button", { name: "Inspect sources", exact: true }).click({ timeout: 10000 });
     const inspection = mac.page.getByRole("dialog", { name: "Inspect sources" });
     await inspection.getByRole("group", { name: "Weeks to update" }).getByRole("button", { name: /^only$/i }).click();
@@ -88,6 +111,8 @@ export async function run(roomArg) {
     assert.deepEqual(plan.sources.map((s) => s.id), [id + "-source"]);
     assert.deepEqual(plan.pageRanges, { [id + "-source"]: "17" });
     const match = (await claimPipeline()).value;
+    assert.equal(match.subagents.scope, "pipeline");
+    assert.deepEqual(match.subagents.pref, { ...otherDevice["ai.pipelineSubagents"], enabled: true });
     await api("/api/bridge/jobs/" + match.id, {
       claimId: match.claimId, status: "done", output: "Matched one file.",
       files: [{ path: "result.json", mime: "application/json", text: JSON.stringify({

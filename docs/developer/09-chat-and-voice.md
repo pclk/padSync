@@ -226,7 +226,7 @@ option, gets a configuration file written into the lead's own job folder plus a 
 
 ![Two active helpers leave one lead slot. Login A is full, so another helper on A queues until a slot opens.](figures/helper-capacity.svg)
 
-- **Permissions.** Synced `ai.subagents` selects models, logins and effort
+- **Chat permissions.** Synced `ai.subagents` selects models, logins and effort
   ranges. Default to all offered personal models. Work logins (`*_work`)
   require opt-in. Clamp effort to the nearest allowed value.
 - **Capacity.** Each lead defaults to 3 concurrent and 6 total starts per reply,
@@ -292,8 +292,9 @@ from your files settles it, checked with `verify_quotes`) beats **Models agree**
 ### Beyond the chat
 
 The bridge decides which tools a job can use. Typed study tools have their own
-eligibility checks. Course concept planning can ask a second model for objectives
-and weeks, while role-based processing assigns specific models to stages.
+eligibility checks. Course runs have separate permissions in `ai.pipelineSubagents`.
+Consultations for topic planning and claim checks start off, even when chat can
+consult other models.
 See [Courses and the pipeline](#md-courses-and-the-pipeline).
 
 ## Dialogue mode: talking to the AI

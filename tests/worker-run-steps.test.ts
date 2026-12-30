@@ -21,13 +21,30 @@ async function claimedPipeline() {
   })).body.job.id as string;
   const job = (await call(t, "POST", "/api/bridge/claim", { agents: ["claude"], features: ["pipeline"] }, { bearer: bridge.token })).body.job as Json;
   expect(job.id).toBe(id);
-  return { id, claimId: job.claimId as string };
+  return { id, claimId: job.claimId as string, subagents: job.subagents };
 }
 
 describe("the Worker", () => {
   beforeEach(async () => {
     t = testRoom();
     bridge = await bridgeToken(t, "A");
+  });
+
+  it("keeps pipeline consultations off when only chat has permission", async () => {
+    await call(t, "PUT", "/api/prefs", { key: "ai.subagents", value: { enabled: true, verify: true } });
+    expect((await claimedPipeline()).subagents).toEqual({ scope: "pipeline", pref: { enabled: false, models: {} }, disabled: {} });
+  });
+
+  it("claims only the pipeline's models and limits, independently of chat", async () => {
+    const key = "ai.pipelineSubagents";
+    const value = { enabled: true, models: { codex: { gpt: { min: "low", max: "medium" } } }, maxPerTurn: 2, maxRunning: 1 };
+    const put = (v: unknown) => call(t, "PUT", "/api/prefs", { key, value: v });
+    expect((await put({ enabled: true })).status).toBe(400);
+    expect((await put({ ...value, verify: true })).status).toBe(400);
+    expect((await put({ ...value, maxPerTurn: 13 })).status).toBe(400);
+    expect((await put(value)).status).toBe(200);
+    await call(t, "PUT", "/api/prefs", { key: "ai.subagents", value: { enabled: false } });
+    expect((await claimedPipeline()).subagents).toEqual({ scope: "pipeline", pref: value, disabled: {} });
   });
 
   it("isolates pipeline artifacts by lease, keeps deltas and sends controls back", async () => {

@@ -91,7 +91,7 @@ import { claudeRateLimit, probeClaude, readCodexLimits, UsageTracker } from "./u
 import { HarnessHub, type HarnessSession } from "./harness.ts";
 import { StepLog } from "./steps.ts";
 import { harnessGuide } from "./harness-tools.ts";
-import { resolvePolicy } from "./subagent-policy.ts";
+import { pipelinePolicy, resolvePolicy } from "./subagent-policy.ts";
 import { keepToHttp1 } from "./http.ts";
 import { OUTDATED_APP, outdatedApp, shrinkPictures } from "./pictures.ts";
 import { bookTools } from "./week-book.ts";
@@ -510,8 +510,7 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
     const o = cleanOptions(job.agent, job.options);
     const primary = { agent: job.agent, options: o };
     const choices = pipelineChoices(primary, req.fallbacks, catalog.accounts, job.subagents?.disabled);
-    // A step with a recipe leads sub-agents, when the setting allows any (docs/developer/09-chat-and-voice.md).
-    const policy = harness && job.subagents ? resolvePolicy(catalog.accounts, job.subagents.pref, job.subagents.disabled) : null;
+    const policy = harness && pipelinePolicy(catalog.accounts, job.subagents);
     // Every model call is a step padSync shows as it streams (bridge/steps.ts).
     const steps = new StepLog({
       lastStep: job.lastStep,
@@ -633,7 +632,7 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
         await mkdir(join(dir, "out"));
         const env = { ...profile.env } as NodeJS.ProcessEnv;
         let guide = "";
-        if (recipe && !choice.role && policy?.enabled) {
+        if (recipe && policy?.enabled) {
           hx = await harness!.open({ jobId: job.id, dir, leadAgent: [provider, o.model, o.account].filter(Boolean).join(" "), policy, webSearch: false, signal: abort.signal, noBackground: true, idPrefix: step, deadline: Date.now() + PIPELINE_AGENT_MS });
           if (provider === "claude") env.MCP_TOOL_TIMEOUT = String(HARNESS_TOOL_TIMEOUT_S * 1000);
           if (provider === "antigravity") await harnessWorkspace(dir, hx);

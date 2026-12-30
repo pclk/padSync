@@ -552,6 +552,7 @@ describe("sub-agents (docs/developer/09-chat-and-voice.md)", () => {
   const save = (jobId: string, subtasks: unknown[], b = mac) => call(t, "POST", `/api/bridge/jobs/${jobId}/subtasks`, { subtasks }, { bearer: b.token });
 
   it("a claimed chat turn carries the sub-agent setting and the chat's hidden models", async () => {
+    await call(t, "PUT", "/api/prefs", { key: "ai.pipelineSubagents", value: { enabled: false, models: {} } });
     const th = await newThread();
     await send(th.id);
     expect((await claim()).subagents).toEqual({ pref: null, disabled: {} });

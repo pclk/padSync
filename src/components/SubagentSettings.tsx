@@ -15,16 +15,17 @@ import {
   type SubagentPref,
 } from "@/lib/subagents";
 
-const KEY = "ai.subagents";
 const range = (n: number) => Array.from({ length: n }, (_, i) => i + 1);
 
-/**
- * Settings → AI models → Other models consulted: which models the chat model may consult, at what effort, and
- * how many at once (docs/developer/09-chat-and-voice.md). The Mac enforces it whatever the chat model asks for.
- */
-export function SubagentSettings({ accounts, real, disabled }: { accounts: CatalogAccount[]; real: boolean; disabled: DisabledModels }) {
-  const [pref, setPref] = useState<SubagentPref | null>(() => readStored<SubagentPref | null>(`padsync.${KEY}`, null));
+/** Chat and course runs share the controls, but each saves its own list of logins, models and limits. */
+export function SubagentSettings({ accounts, real, disabled, pipeline = false }: {
+  accounts: CatalogAccount[]; real: boolean; disabled: DisabledModels; pipeline?: boolean;
+}) {
+  const key = pipeline ? "ai.pipelineSubagents" : "ai.subagents";
+  const [pref, setPref] = useState<SubagentPref | null>(() => readStored<SubagentPref | null>(`padsync.${key}`, null));
   const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     let live = true;
@@ -32,31 +33,31 @@ export function SubagentSettings({ accounts, real, disabled }: { accounts: Catal
       .getPrefs()
       .then(({ prefs }) => {
         if (!live) return;
-        const next = (prefs[KEY] as SubagentPref | undefined) ?? null;
+        const next = (prefs[key] as SubagentPref | undefined) ?? null;
         setPref(next);
-        writeStored(`padsync.${KEY}`, next);
+        writeStored(`padsync.${key}`, next);
+        setLoading(false);
       })
-      .catch(() => {});
+      .catch(() => { if (live) setError("Could not load permissions. Reopen these settings to try again."); });
     return () => {
       live = false;
     };
-  }, []);
+  }, [key]);
 
-  const save = (next: SubagentPref | null) => {
+  const save = (value: SubagentPref) => {
+    const next = pipeline ? { ...value, enabled: value.enabled === true, models: value.models ?? {} } : value;
     const before = pref;
     setError("");
+    setSaving(true);
     setPref(next);
-    writeStored(`padsync.${KEY}`, next);
-    api.putPref(KEY, next).catch((e: Error) => {
+    api.putPref(key, next).then(() => writeStored(`padsync.${key}`, next)).catch((e: Error) => {
       setPref(before);
-      writeStored(`padsync.${KEY}`, before);
       setError(`Could not save which models may be consulted: ${e.message}`);
-    });
+    }).finally(() => setSaving(false));
   };
 
-  const enabled = pref?.enabled !== false;
-  // Until the student changes a model, the defaults apply (and follow new models the Mac finds).
-  const models = pref?.models ?? defaultModels(accounts, disabled);
+  const enabled = pipeline ? pref?.enabled === true : pref?.enabled !== false;
+  const models = pref?.models ?? (pipeline ? {} : defaultModels(accounts, disabled));
   const setModel = (account: string, model: string, r: EffortRange | null) => {
     const next = structuredClone(models);
     if (r) (next[account] ??= {})[model] = r;
@@ -70,8 +71,8 @@ export function SubagentSettings({ accounts, real, disabled }: { accounts: Catal
 
   const bridge = real ? accounts.find(a => a.bridge)?.bridge : undefined;
   return (
-    <>
-    <div className="mb-4 overflow-hidden rounded-xl border border-slate-200">
+    <fieldset disabled={loading || saving} className="min-w-0" aria-label={pipeline ? "Pipeline consultations" : "Chat consultations"}>
+    {!pipeline && <div className="mb-4 overflow-hidden rounded-xl border border-slate-200">
       <div className="space-y-2 bg-slate-50 px-3 py-3">
         <h3 className="text-sm font-semibold text-slate-800">AI on your Mac</h3>
         {!bridge ? <p className="text-xs text-slate-500">Waiting for a capability report from the Mac.</p> : <>
@@ -108,16 +109,20 @@ export function SubagentSettings({ accounts, real, disabled }: { accounts: Catal
           <input type="checkbox" aria-label={label} className="switch shrink-0" disabled={blocked && !pref?.[key]} checked={!!pref?.[key]} onChange={e => save({ ...pref, [key]: e.target.checked })} />
         </label>;
       })}
-    </div>
-    <div className="mb-4 rounded-xl border border-slate-200" data-subagents>
+    </div>}
+    <div className="mb-4 rounded-xl border border-slate-200" data-subagents={pipeline ? undefined : true}>
       <div className="flex items-center gap-3 border-b border-slate-100 px-3 py-2">
         <span className="min-w-0 flex-1">
-          <span className="block text-xs font-semibold uppercase tracking-wide text-slate-500">Other models consulted</span>
+          <span className="block text-xs font-semibold uppercase tracking-wide text-slate-500">
+            {pipeline ? "Other models for the pipeline" : "Other models consulted"}
+          </span>
           <span className="block text-xs text-slate-500">
-            The model you chat with can consult other models (a second opinion, a proof check) and decides with what they return.
+            {pipeline
+              ? "Allow topic planning and claim checks to share inputs with the models you choose. Uses extra quota. Saves immediately for new jobs in all courses, independently of chat."
+              : "The model you chat with can consult other models (a second opinion, a proof check) and decides with what they return."}
           </span>
         </span>
-        <input type="checkbox" className="switch shrink-0" aria-label="Let the chat model consult other models" checked={enabled} onChange={(e) => save({ ...pref, enabled: e.target.checked })} />
+        <input type="checkbox" className="switch shrink-0" aria-label={pipeline ? "Let the pipeline consult other models" : "Let the chat model consult other models"} checked={enabled} onChange={(e) => save({ ...pref, enabled: e.target.checked })} />
       </div>
       {enabled && (
         <>
@@ -129,14 +134,14 @@ export function SubagentSettings({ accounts, real, disabled }: { accounts: Catal
               </select>
             </label>
             <label className="flex items-center gap-2">
-              Per reply
+              {pipeline ? "Per step" : "Per reply"}
               <select className="field h-8 w-auto py-0" value={pref?.maxPerTurn ?? DEFAULT_MAX_PER_TURN} onChange={(e) => save({ ...pref, maxPerTurn: Number(e.target.value) })}>
                 {range(MAX_PER_TURN_LIMIT).map((n) => <option key={n} value={n}>{n}</option>)}
               </select>
             </label>
-            {pref?.models && (
+            {pref?.models && (!pipeline || allowedCount > 0) && (
               <button type="button" className="btn btn-ghost btn-sm ml-auto" onClick={() => save({ ...pref, models: undefined })}>
-                Reset models
+                {pipeline ? "Clear selection" : "Reset models"}
               </button>
             )}
           </div>
@@ -146,17 +151,17 @@ export function SubagentSettings({ accounts, real, disabled }: { accounts: Catal
             <div className="divide-y divide-slate-100">
               {accounts.map((a) =>
                 a.models
-                  .filter((m) => !m.more || models[a.id]?.[m.id])
+                  .filter((m) => pipeline || !m.more || models[a.id]?.[m.id])
                   .map((m) => {
                     const r = models[a.id]?.[m.id];
                     const efforts = effortsIn(m.efforts);
                     return (
                       <div key={`${a.id}/${m.id}`} className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1.5" data-subagent-model={`${a.id}/${m.id}`}>
-                        <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2">
+                        <label className="flex min-w-36 flex-1 cursor-pointer items-center gap-2">
                           <input
                             type="checkbox"
                             className="switch shrink-0"
-                            aria-label={`Consult ${a.label} ${m.label}`}
+                            aria-label={`${pipeline ? "Let the pipeline consult" : "Consult"} ${a.label} ${m.label}`}
                             checked={!!r}
                             onChange={(e) => setModel(a.id, m.id, e.target.checked ? { min: efforts[0] ?? "low", max: efforts.at(-1) ?? "ultra" } : null)}
                           />
@@ -194,13 +199,13 @@ export function SubagentSettings({ accounts, real, disabled }: { accounts: Catal
                     );
                   }),
               )}
-              {!allowedCount && <p className="px-3 py-2 text-xs text-amber-700">No model is allowed, so the chat model can&rsquo;t consult any.</p>}
+              {!allowedCount && <p className="px-3 py-2 text-xs text-amber-700">Choose at least one model to allow consultations.</p>}
             </div>
           )}
         </>
       )}
-      {error && <p className="px-3 pb-2 text-xs text-rose-700">{error}</p>}
+      {error && <p role="alert" className="px-3 pb-2 text-xs text-rose-700">{error}</p>}
     </div>
-    </>
+    </fieldset>
   );
 }

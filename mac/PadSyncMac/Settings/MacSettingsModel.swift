@@ -70,30 +70,32 @@ final class MacSettingsModel {
         }
     }
 
-    func refresh() async {
+    func refresh(modelsOnly: Bool = false) async {
         guard !loading, !saving else { return }
         loading = true
         defer { loading = false }
         error = nil
 
-        async let timingTask = try? client.json("/api/sync-config")
-        async let statusTask = try? client.getStatus()
-        async let tokensTask = try? client.listTokens()
         async let prefsTask = try? client.getPrefs()
         async let catalogTask = try? client.getCatalog()
 
-        if let st = await statusTask {
-            serverAuthed = st["authed"]?.bool ?? false
-            serverLogin = st["login"]?.string
-            canvasConfigured = st["canvas"]?["configured"]?.bool ?? false
+        if !modelsOnly {
+            async let timingTask = try? client.json("/api/sync-config")
+            async let statusTask = try? client.getStatus()
+            async let tokensTask = try? client.listTokens()
+            if let st = await statusTask {
+                serverAuthed = st["authed"]?.bool ?? false
+                serverLogin = st["login"]?.string
+                canvasConfigured = st["canvas"]?["configured"]?.bool ?? false
+            }
+            if let rawTokens = await tokensTask { tokens = Self.active(rawTokens) }
+            let timing = await timingTask
+            timings = timing?.object ?? [:]
+            canEditTiming = timing?["admin"]?.bool == true
         }
-        if let rawTokens = await tokensTask { tokens = Self.active(rawTokens) }
         let response = await prefsTask
         prefsLoaded = response?["prefs"]?.object != nil
         prefs = response?["prefs"]?.object ?? [:]
-        let timing = await timingTask
-        timings = timing?.object ?? [:]
-        canEditTiming = timing?["admin"]?.bool == true
         allModels = MacChatModel.CatalogChoice.choices(await catalogTask ?? .null, disabled: nil)
     }
 
@@ -124,9 +126,15 @@ final class MacSettingsModel {
         await savePreference("chat.disabledModels", hidden.isEmpty ? .null : .object(hidden))
     }
 
-    // Mirror bridge/subagent-policy.ts until the user explicitly customizes the allowlist.
-    var allowedModels: [String: JSONValue] {
-        if let saved = prefs["ai.subagents"]?["models"]?.object { return saved }
+    enum Consultation: String {
+        case chat = "ai.subagents"
+        case pipeline = "ai.pipelineSubagents"
+    }
+
+    // Only chat follows new personal models until the user customizes its list.
+    func allowedModels(for scope: Consultation) -> [String: JSONValue] {
+        if let saved = prefs[scope.rawValue]?["models"]?.object { return saved }
+        guard scope == .chat else { return [:] }
         var result: [String: JSONValue] = [:]
         for choice in catalog where !choice.isWork && !choice.more {
             var models = result[choice.account]?.object ?? [:]
@@ -136,18 +144,22 @@ final class MacSettingsModel {
         return result
     }
 
-    func setRange(_ choice: MacChatModel.CatalogChoice, _ range: JSONValue?) async {
-        var allowed = allowedModels
+    func setRange(_ choice: MacChatModel.CatalogChoice, _ range: JSONValue?, for scope: Consultation) async {
+        var allowed = allowedModels(for: scope)
         var models = allowed[choice.account]?.object ?? [:]
         models[choice.model] = range
         allowed[choice.account] = models.isEmpty ? nil : .object(models)
-        await updateSubagents("models", .object(allowed))
+        await updateSubagents("models", .object(allowed), for: scope)
     }
 
-    func updateSubagents(_ field: String, _ value: JSONValue?) async {
-        var policy = prefs["ai.subagents"]?.object ?? [:]
+    func updateSubagents(_ field: String, _ value: JSONValue?, for scope: Consultation) async {
+        var policy = prefs[scope.rawValue]?.object ?? [:]
         policy[field] = value
-        await savePreference("ai.subagents", .object(policy))
+        if scope == .pipeline {
+            policy["enabled"] = policy["enabled"] ?? .bool(false)
+            policy["models"] = policy["models"] ?? .object([:])
+        }
+        await savePreference(scope.rawValue, .object(policy))
     }
 
     func saveTiming(_ changes: [String: Int]) async {

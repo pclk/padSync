@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { followUpText, HarnessHub, insideDir, subLimitMs, subPrompt, verifyQuotes, type HarnessDeps, type SubRun, type Subtask } from "../bridge/harness";
 import { harnessGuide, HARNESS_TOOLS } from "../bridge/harness-tools";
 import { problemLines, runLimitNote } from "../bridge/lib";
-import { clampEffort, defaultModels, effortsIn, findAgent, resolvePolicy, type PolicyAccount, type SubagentPolicy } from "../bridge/subagent-policy";
+import { clampEffort, defaultModels, effortsIn, findAgent, pipelinePolicy, resolvePolicy, type PolicyAccount, type SubagentPolicy } from "../bridge/subagent-policy";
 import type { AccountUsage } from "../bridge/usage";
 
 // The agent harness on the Mac (docs/developer/09-chat-and-voice.md): the sub-agent setting, the lead's tools and the
@@ -20,6 +20,18 @@ const accounts: PolicyAccount[] = [
 ];
 
 describe("sub-agent setting", () => {
+  it("requires a pipeline grant and restricts consultations to the selected login, models and efforts", () => {
+    const pref = { enabled: true, models: { claude_work: { opus: { min: "low", max: "low" } } }, maxRunning: 1, maxPerTurn: 2 };
+    expect(pipelinePolicy(accounts, { pref })).toBeNull(); // an older Worker sent chat settings
+    expect(pipelinePolicy(accounts, { scope: "pipeline", pref: { enabled: true } })).toBeNull();
+    expect(pipelinePolicy(accounts, { scope: "pipeline", pref: { ...pref, enabled: false } })).toBeNull();
+    expect(pipelinePolicy(accounts, { scope: "pipeline", pref: { ...pref, models: {} } })?.enabled).toBe(false);
+    expect(pipelinePolicy(accounts, { scope: "pipeline", pref })).toMatchObject({
+      enabled: true, maxRunning: 1, maxPerTurn: 2,
+      agents: [{ ref: "claude_work/opus", efforts: ["low"], defaultEffort: "low" }],
+    });
+  });
+
   it("defaults to every model the chat offers on personal logins, at any effort", () => {
     expect(defaultModels(accounts)).toEqual({
       claude: { opus: { min: "low", max: "max" } },

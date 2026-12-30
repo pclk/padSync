@@ -5,7 +5,7 @@ import PadModel
 /// Settings (`⌘,`), owner's answers P-36 and P-37: its own pane that replaces the app's sidebar, with
 /// a short category list and one section at a time, plus search. Ordinary rows only; the server,
 /// the data folder, live updates and AI-on-this-Mac tokens are under Advanced.
-struct MacSettingsView: View {
+struct MacSettingsView: SettingsRows {
     @Bindable var model: MacSettingsModel
     let store: MacStore
     let onSignIn: () -> Void
@@ -24,7 +24,7 @@ struct MacSettingsView: View {
     @Binding var requested: String?
     @AppStorage(GlobalPalette.key, store: MacAppModel.places) private var globalKeys = GlobalPalette.Keys.optionCommandK.rawValue
     @State private var query = ""
-    @State private var destination: String?
+    @State fileprivate var destination: String?
     @State private var recovering = false
     /// The rows of each section, for this search and ⌘K's.
     static let settings: [String: [String]] = [
@@ -33,7 +33,7 @@ struct MacSettingsView: View {
         "library": ["Library layout", "Sort notebooks", "Sort books"],
         "notebook": ["Return to iPad view after", "Open new notebooks with chat", "Show Copy Page as Image in the notebook’s bar"],
         "writing": ["Touch gestures", "Lasso"],
-        "ai": ["New chats", "Course pipeline", "Study record", "Account usage"],
+        "ai": ["New chats", "Course pipeline", "Let the pipeline consult other models", "Study record", "Account usage"],
         "agents": ["Let the chat model consult other models", "Allowed models"],
         "keyboard": ["Open ⌘K from any app", "Keyboard shortcuts"],
         "performance": ["Notebook connection", "Usage and latency"], "canvas": ["Canvas token"], "advanced": ["Troubleshooting"]
@@ -224,7 +224,7 @@ struct MacSettingsView: View {
         case "ai", "agents":
             if model.prefsLoaded {
                 Group {
-                    if id == "ai" { ai } else { agents }
+                    if id == "ai" { ai } else { MacConsultationSettings(model: model, scope: .chat, destination: destination) }
                 }.disabled(model.saving || model.loading)
             } else { unavailable }
         case "performance":
@@ -250,23 +250,6 @@ struct MacSettingsView: View {
     private var systemIsDark: Bool {
         NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
     }
-
-    private func row<Trailing: View>(_ title: String, detail: String? = nil, @ViewBuilder trailing: () -> Trailing) -> some View {
-        HStack(alignment: .center, spacing: 16) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title).font(Pad.smMedium).foregroundStyle(Pad.text)
-                if let detail { Text(detail).font(Pad.font(13)).foregroundStyle(Pad.textMuted).fixedSize(horizontal: false, vertical: true) }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            trailing()
-        }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 16)
-        .background(destination == title ? Pad.brand50 : .clear)
-        .id(title)
-    }
-
-    private var divider: some View { Rectangle().fill(Pad.cardBorder).frame(height: 1) }
 
     private var account: some View {
         let login = MacAccount.shared.session?.login ?? model.serverLogin
@@ -371,6 +354,8 @@ struct MacSettingsView: View {
             divider
             job("Course pipeline", "ai.pipeline")
             divider
+            MacConsultationSettings(model: model, scope: .pipeline, destination: destination)
+            divider
             job("Study record", "ai.studyRecord")
         }
         divider
@@ -423,64 +408,6 @@ struct MacSettingsView: View {
                     }), options: [("", "Default effort")] + selected.efforts.map { ($0, $0.capitalized + " effort") }, width: 160)
                 }
             }
-        }
-    }
-
-    @ViewBuilder private var agents: some View {
-        let enabled = model.prefs["ai.subagents"]?["enabled"]?.bool ?? true
-        toggle("Let the chat model consult other models", Binding(get: { enabled }, set: { value in
-            Task { await model.updateSubagents("enabled", .bool(value)) }
-        }))
-        if enabled {
-            divider
-            limit("Running at once", "maxRunning", 3, 6)
-            divider
-            limit("Total per turn", "maxPerTurn", 6, 12)
-            divider
-            row("Allowed models", detail: "Work logins are off by default. Choose the lowest and highest effort each model can use.") {
-                if model.prefs["ai.subagents"]?["models"] != nil {
-                    Button("Reset models") { Task { await model.updateSubagents("models", nil) } }.buttonStyle(.padSecondary)
-                }
-            }
-            let allowed = model.allowedModels
-            ForEach(model.allModels) { choice in
-                divider
-                agentRow(choice, range: allowed[choice.account]?[choice.model])
-            }
-            if model.allModels.isEmpty { row("Start the Mac bridge to see available models.") { EmptyView() } }
-        }
-    }
-
-    private func agentRow(_ choice: MacChatModel.CatalogChoice, range: JSONValue?) -> some View {
-        let efforts = choice.efforts
-        let low = efforts.firstIndex(of: range?["min"]?.string ?? "") ?? 0
-        let high = efforts.firstIndex(of: range?["max"]?.string ?? "") ?? max(0, efforts.count - 1)
-        func picker(_ minimum: Bool) -> some View {
-            PadSelect(selection: Binding(get: { minimum ? low : high }, set: { index in
-                let lower = minimum ? index : min(low, index)
-                let upper = minimum ? max(index, high) : index
-                let next = JSONValue.object(["min": .string(efforts[lower]), "max": .string(efforts[upper])])
-                Task { await model.setRange(choice, next) }
-            }), options: efforts.indices.map { ($0, efforts[$0]) }, width: 98, small: true)
-            .accessibilityLabel(minimum ? "Lowest effort" : "Highest effort")
-        }
-        return row(choice.label, detail: choice.isWork ? "Work login" : nil) {
-            if range != nil && efforts.count > 1 {
-                picker(true)
-                Text("to").font(Pad.sm)
-                picker(false)
-            }
-            Toggle(choice.label, isOn: Binding(get: { range != nil }, set: { enabled in
-                Task { await model.setRange(choice, enabled ? choice.fullRange : nil) }
-            })).toggleStyle(PadToggleStyle(isSwitch: true, iconOnly: true))
-        }
-    }
-
-    private func limit(_ title: String, _ key: String, _ fallback: Int, _ maximum: Int) -> some View {
-        row(title) {
-            PadSelect(selection: Binding(get: { Int(model.prefs["ai.subagents"]?[key]?.int ?? Int64(fallback)) }, set: { value in
-                Task { await model.updateSubagents(key, .int(Int64(value))) }
-            }), options: (1...maximum).map { ($0, String($0)) }, width: 90)
         }
     }
 
@@ -573,6 +500,116 @@ extension MacSettingsView {
         MainActor.assumeIsolated {
             guard let d = isoFractional.date(from: iso) ?? isoBasic.date(from: iso) else { return iso }
             return PadDate.short(d)
+        }
+    }
+}
+
+private protocol SettingsRows: View {
+    var destination: String? { get }
+}
+
+private extension SettingsRows {
+    func row<Trailing: View>(_ title: String, detail: String? = nil, @ViewBuilder trailing: () -> Trailing) -> some View {
+        HStack(alignment: .center, spacing: 16) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(Pad.smMedium).foregroundStyle(Pad.text)
+                if let detail { Text(detail).font(Pad.font(13)).foregroundStyle(Pad.textMuted).fixedSize(horizontal: false, vertical: true) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            trailing()
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 16)
+        .background(destination == title ? Pad.brand50 : .clear)
+        .id(title)
+    }
+
+    var divider: some View { Rectangle().fill(Pad.cardBorder).frame(height: 1) }
+}
+
+struct MacConsultationSettings: SettingsRows {
+    let model: MacSettingsModel
+    let scope: MacSettingsModel.Consultation
+    var destination: String? = nil
+    @State private var expanded = false
+
+    var body: some View {
+        let pipeline = scope == .pipeline
+        let enabled = model.prefs[scope.rawValue]?["enabled"]?.bool ?? !pipeline
+        let title = pipeline ? "Let the pipeline consult other models" : "Let the chat model consult other models"
+        VStack(alignment: .leading, spacing: 0) {
+            row(title, detail: pipeline ? "Topic planning and claim checks can share inputs with the models you choose. This uses extra quota. Changes save immediately for new jobs in all courses, independently of chat." : nil) {
+                Toggle(title, isOn: Binding(get: { enabled }, set: { value in
+                    expanded = value
+                    Task { await model.updateSubagents("enabled", .bool(value), for: scope) }
+                })).toggleStyle(PadToggleStyle(isSwitch: true, iconOnly: true))
+            }
+            if enabled {
+                divider
+                if pipeline {
+                    let count = model.allowedModels(for: scope).values.reduce(0) { $0 + ($1.object?.count ?? 0) }
+                    DisclosureGroup(isExpanded: $expanded) {
+                        options
+                    } label: {
+                        Text(count == 0 ? "Choose models to allow consultations" : "Allowed models (\(count)) and limits")
+                            .font(Pad.smMedium).foregroundStyle(Pad.brand700)
+                    }.padding(.horizontal, 20).padding(.vertical, 12)
+                } else { options }
+            }
+        }.disabled(model.saving || model.loading || !model.prefsLoaded)
+    }
+
+    @ViewBuilder private var options: some View {
+        let pipeline = scope == .pipeline
+        let allowed = model.allowedModels(for: scope)
+        limit("Running at once", "maxRunning", 3, 6)
+        divider
+        limit(pipeline ? "Total per step" : "Total per turn", "maxPerTurn", 6, 12)
+        divider
+        row("Allowed models", detail: "Choose the lowest and highest effort each model can use. Work logins are off by default.") {
+            if pipeline ? !allowed.isEmpty : model.prefs[scope.rawValue]?["models"] != nil {
+                Button(pipeline ? "Clear selection" : "Reset models") {
+                    Task { await model.updateSubagents("models", nil, for: scope) }
+                }.buttonStyle(.padSecondary)
+            }
+        }
+        ForEach(model.allModels) { choice in
+            divider
+            agentRow(choice, range: allowed[choice.account]?[choice.model])
+        }
+        if model.allModels.isEmpty { row("Start the Mac bridge to see available models.") { EmptyView() } }
+    }
+
+    private func agentRow(_ choice: MacChatModel.CatalogChoice, range: JSONValue?) -> some View {
+        let efforts = choice.efforts
+        let low = efforts.firstIndex(of: range?["min"]?.string ?? "") ?? 0
+        let high = efforts.firstIndex(of: range?["max"]?.string ?? "") ?? max(0, efforts.count - 1)
+        func picker(_ minimum: Bool) -> some View {
+            PadSelect(selection: Binding(get: { minimum ? low : high }, set: { index in
+                let lower = minimum ? index : min(low, index)
+                let upper = minimum ? max(index, high) : index
+                let next = JSONValue.object(["min": .string(efforts[lower]), "max": .string(efforts[upper])])
+                Task { await model.setRange(choice, next, for: scope) }
+            }), options: efforts.indices.map { ($0, efforts[$0]) }, width: 98, small: true)
+            .accessibilityLabel(minimum ? "Lowest effort" : "Highest effort")
+        }
+        return row(choice.label, detail: choice.isWork ? "Work login" : nil) {
+            if range != nil && efforts.count > 1 {
+                picker(true)
+                Text("to").font(Pad.sm)
+                picker(false)
+            }
+            Toggle(choice.label, isOn: Binding(get: { range != nil }, set: { enabled in
+                Task { await model.setRange(choice, enabled ? choice.fullRange : nil, for: scope) }
+            })).toggleStyle(PadToggleStyle(isSwitch: true, iconOnly: true))
+        }
+    }
+
+    private func limit(_ title: String, _ key: String, _ fallback: Int, _ maximum: Int) -> some View {
+        row(title) {
+            PadSelect(selection: Binding(get: { Int(model.prefs[scope.rawValue]?[key]?.int ?? Int64(fallback)) }, set: { value in
+                Task { await model.updateSubagents(key, .int(Int64(value)), for: scope) }
+            }), options: (1...maximum).map { ($0, String($0)) }, width: 90)
         }
     }
 }
