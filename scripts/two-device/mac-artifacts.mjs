@@ -38,7 +38,11 @@ try {
   writeFileSync(file, `<!doctype html><html><head><title>Series</title><meta name="padsync-doc" content="check/mac-artifacts-${Date.now()}"></head><body>
     <section data-concept="K1"><h2>Geometric series</h2><p>${"The terms shrink by a constant ratio, so the partial sums settle. ".repeat(12)}</p>
     <details><summary>Why it converges</summary><p>Because |r| &lt; 1 the tail goes to zero.</p><details><summary>The proof</summary><p>By limits.</p></details></details>
-    <div data-source="deck" data-unit="u4"><p>The slide says so.</p><details class="src"><summary>Slide · p. 4</summary><figure><img src="${picture}" alt="Slide 4" width="600" height="400"></figure></details></div></section></body></html>`);
+    <div data-source="deck" data-unit="u4"><p>The slide says so.</p><details class="src"><summary>Slide · p. 4</summary><figure><img src="${picture}" alt="Slide 4" width="600" height="400"></figure></details></div>
+    <div class="recall"><p>True or false? If ax = 0, either a = 0 or x = 0.</p>
+      <details class="hint"><summary>Hint</summary><p>Consider the case where a is nonzero.</p></details>
+      <details><summary>Answer</summary><p>Divide both sides by <span data-math>a</span>.</p></details></div>
+    <div class="recall"><p>Next question</p><details><summary>Answer</summary><p>Different answer.</p></details></div></section></body></html>`);
   const page = h.mac.page;
   await page.goto(`${h.macBase}/`, { waitUntil: "load" });
   const input = page.locator("input[type=file]"), button = page.getByRole("button", { name: /^Import$/ });
@@ -69,10 +73,10 @@ try {
   check(geometry?.actions?.some((a) => a.kind === "fold" && a.data?.body?.includes("tail goes to zero")), "with the fold and its hidden text", JSON.stringify(geometry?.actions?.map((a) => a.kind)));
   check(geometry?.text?.length > 3, "and the page's text by line", String(geometry?.text?.length));
   const folds = geometry?.actions?.filter((a) => a.kind === "fold") ?? [];
-  check(folds.length === 3 && folds[1].w === 0 && folds[2].w > 0, "a drop-down inside a closed one has no place on the page", JSON.stringify(folds.map((a) => [a.data?.text, a.w])));
+  check(folds.length === 6 && folds[1].w === 0 && folds[2].w > 0, "a drop-down inside a closed one has no place on the page", JSON.stringify(folds.map((a) => [a.data?.text, a.w])));
   const sheet = pass?.revisions?.[1] ? await (await api(`/api/artifacts/${pass.revisions[1]}`)).json() : null;
   const held = sheet?.actions?.filter((a) => a.kind === "fold").map((a) => a.data?.fold) ?? [];
-  check(held.length === 3 && held.every((f) => f?.h > 20) && held[1].up === 0 && held[2].h > 400, "the sheet has every line open, the proof inside its answer", JSON.stringify(held));
+  check(held.length === 6 && held.every((f) => f?.h > 20) && held[1].up === 0 && held[2].h > 400, "the sheet has every line open, the proof inside its answer", JSON.stringify(held));
   const again = await inApp(`return await window.padsyncProduceArtifacts({ notebookIds: [${JSON.stringify(notebook)}] })`);
   check(again.made === 0, "a second pass makes nothing again", JSON.stringify(again));
 
@@ -90,7 +94,7 @@ try {
   check(tapped?.performed && tapped.open && tapped.title === "Why it converges" && near(tapped.height, held[0].h - held[1].h), "a finger on the line opens it in the page on the iPad", JSON.stringify(tapped));
   const now = await h.ipad.action("printed", { sectionId });
   const slide = now.lines?.find((l) => l.title.startsWith("Slide"));
-  check(now.lines?.length === 3 && near(slide.y, folds[2].y + tapped.height), "the page goes on below it, with the line inside it in place", JSON.stringify(now.lines));
+  check(now.lines?.length === 6 && near(slide.y, folds[2].y + tapped.height), "the page goes on below it, with the line inside it in place", JSON.stringify(now.lines));
   const opened = await tap(slide);
   check(opened?.open && near(opened.height, held[2].h), "and the slide behind the next one opens under it", JSON.stringify(opened));
   if (process.env.SHOTS) { await wait(1500); execFileSync("xcrun", ["simctl", "io", h.udid, "screenshot", path.join(process.env.SHOTS, "lines-ipad.png")], { stdio: "ignore" }); }
@@ -106,15 +110,25 @@ try {
   const press = async (target) => { await target.evaluate((e) => e.scrollIntoView({ block: "center" })); const b = await target.boundingBox(); await page.mouse.click(b.x + 20, b.y + b.height / 2); };
   await press(summary);
   check(!!(await until(async () => !(await lines())[2], 5_000)), "a click there closes one");
-  check((await page.locator(`${at} [data-fold-marks] [data-line]`).count()) === 3, "and its line runs on in dots");
+  check((await page.locator(`${at} [data-fold-marks] [data-line]`).count()) === 6, "and its line runs on in dots");
+  const liveHint = page.locator(`${at} .section-content summary`, { hasText: "Hint" });
+  await press(liveHint);
+  // The extra writing space makes the browser adopt the Mac's layout. The old
+  // HTML remains mounted but hidden, so follow the visible control through the switch.
+  const hintChip = page.locator(`${at} [data-artifact-action="fold"][aria-label="Hint"]`);
+  await hintChip.waitFor({ state: "visible" });
+  check(!!(await until(async () => (await hintChip.getAttribute("aria-expanded")) === "true", 10_000)),
+    "the live hint opens inline and stays open when the browser adopts the Mac's layout");
+  await hintChip.click();
+  check(!!(await until(async () => (await hintChip.getAttribute("aria-expanded")) === "false", 5_000)), "a second click closes it in the page");
   await h.ipad.action("syncNow");
   check(!!(await until(async () => { const l = (await h.ipad.action("printed", { sectionId })).lines; return l && !l.find((x) => x.title.startsWith("Slide")).open; }, 15_000)), "on the iPad too");
 
-  // Ink on what a line opened: it's kept with the line, and the browser then draws the Mac's artifact.
+  // Ink on what a line opened stays with the line.
   await h.ipad.action("drawStroke", { sectionId, points: Array.from({ length: 16 }, (_, i) => [900 + i * 10, tapped.top + 40 + Math.sin(i) * 4]) });
   await h.ipad.action("syncNow");
   const chips = page.locator(`${at} [data-artifact-action="fold"]`);
-  const drawn = await until(async () => (await chips.count()) === 3 && (await page.locator(`${at} [data-slice="sheet"] img`).count()) > 0, 30_000);
+  const drawn = await until(async () => (await chips.count()) === 6 && (await page.locator(`${at} [data-slice="sheet"] img`).count()) > 0, 30_000);
   check(!!drawn, "with ink on it, the browser draws the Mac's artifact with the line open in it", String(await chips.count()));
   const kept = (await h.ipad.rows(notebook)).filter((r) => r.kind === "stroke" && !r.deleted).map((r) => r.parentId);
   check(kept.length === 1 && kept[0].startsWith(`fold-${sectionId}-`), "the ink is kept with the line", JSON.stringify(kept));
@@ -156,6 +170,41 @@ try {
     return p.spacing?.[0]?.space === 112 && p.ink.some(([, v]) => near(v, strokeY));
   }, 15_000);
   check(!!reopened, "the gap and its handwriting survive reopening");
+  // The live hint already made room. Reuse it, then open both replies and write on the extra paper.
+  const read = () => h.ipad.action("printed", { sectionId });
+  const line = (p, n) => p.lines.find(l => l.n === n);
+  const initial = await read(), hint = line(initial, 3), answer = line(initial, 4), next = line(initial, 5);
+  await h.ipad.action("scrollToSection", { sectionId, offset: Math.max(0, hint.y - 200) });
+  const stroke = y => h.ipad.action("drawStroke", { sectionId, points: [[930, y], [945, y], [960, y]] });
+  const has = (p, y) => p.ink.some(([x, v]) => near(x, 945, 4) && near(v, y, 2));
+  const work = [hint.y, answer.y + answer.h - 5];
+  for (const y of [...work, next.y]) await stroke(y);
+  const openedHint = await tap(hint), during = await read();
+  check(openedHint.open && openedHint.height > 0 && near(line(during, 4).y, answer.y + openedHint.height) && work.every(y => has(during, y)),
+    "Hint unfolds in the question without splitting the working beside it");
+  const openedAnswer = await tap(line(during, 4)), both = await read();
+  const divider = both.spacing.find(d => d.y > line(both, 4).y);
+  const shift = line(both, 5).y - next.y;
+  check(openedAnswer.open && shift > 0 && shift <= openedAnswer.height + 2 && has(both, next.y + shift) && work.every(y => has(both, y)),
+    "Answer shares the question's paper and moves later work with the next question", JSON.stringify({ shift, openedAnswer }));
+  const beside = hint.y + hint.h + 8, extra = divider.y - 12;
+  const added = await stroke(beside);
+  await stroke(extra);
+  await tap(line(both, 3));
+  await tap(line(await read(), 4));
+  const after = await read(), stable = p => [...work, beside, extra, next.y + shift].every(y => has(p, y));
+  check(!line(after, 3).open && !line(after, 4).open && stable(after) && near(line(after, 5).y, next.y + shift),
+    "closing both keeps old and new ink on the same paper", JSON.stringify(after.ink));
+  await h.ipad.action("syncNow");
+  check((await h.ipad.rows(notebook)).some(r => r.id === added.id && r.parentId === sectionId), "writing beside the open hint belongs to the page");
+  const answerChip = page.locator(`${at} [data-artifact-action="fold"][aria-label="Answer"]`).first();
+  await until(async () => (await page.locator(`${at} [data-slice="sheet"]`).count()) === 0, 10_000);
+  await answerChip.click();
+  const expanded = await until(async () => {
+    const p = await read();
+    return line(p, 4).open && near(line(p, 5).y, next.y + shift) && stable(p);
+  }, 15_000);
+  check(!!expanded, "the browser reopens the answer inline on both devices without another shift");
   if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, "lines-mac.png") });
 } catch (e) {
   check(false, "the scenario ran", e.stack ?? String(e));

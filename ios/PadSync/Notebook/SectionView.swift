@@ -72,7 +72,28 @@ final class QuietCanvasView: PKCanvasView {
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        for case let menu as UIEditMenuInteraction in interactions { removeInteraction(menu) }
+        if window != nil { suppressEditMenu(in: self) }
+    }
+
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        guard let hit = super.hitTest(point, with: event) else { return nil }
+        // Catch interactions PencilKit installs after mounting, before the touch reaches them.
+        if event == nil || event?.type == .touches { suppressEditMenu(in: self) }
+        return hit
+    }
+
+    /// PencilKit puts the menu and its selection gestures on separate inner views, neither
+    /// necessarily the one hit. Page controls and the notebook's lasso live outside the canvas.
+    private func suppressEditMenu(in view: UIView) {
+        for case let menu as UIEditMenuInteraction in view.interactions { view.removeInteraction(menu) }
+        for child in view.subviews {
+            for gesture in child.gestureRecognizers ?? [] where gesture.isEnabled {
+                if gesture is UITapGestureRecognizer || gesture is UILongPressGestureRecognizer {
+                    gesture.isEnabled = false
+                }
+            }
+            suppressEditMenu(in: child)
+        }
     }
 }
 
@@ -561,6 +582,16 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
     /// The page laid out with all its drop-downs open, which each one's contents are cut out of.
     private var sheet: LayoutArtifact?
     private var sheetTask: Task<Void, Never>?
+    /// Lines tapped before the sheet was here. They're open, with a skeleton in the room (`guess`).
+    private var tappedEarly: [Int] = []
+    /// `sheetTask` is getting the sheet now, for lines that are open.
+    private var hurrying = false
+    /// The sheet couldn't be had: the page shows with its lines closed until one is tapped again.
+    private var sheetless = false
+    /// The page's drop-downs as its HTML has them, and what those opened hold, for `guess`.
+    private var outlined: (rev: String, folds: [PageOutline.Fold], held: [Int: PageOutline])?
+    /// By the line whose contents they stand in for.
+    private(set) var lineSkeletons: [Int: PageSkeleton] = [:]
     /// Which are open, synced between devices; and the stamps of the rows read.
     private var foldRows: [FoldRow] = []
     private var foldStamps: [String: String]?
@@ -612,27 +643,76 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
     /// tap once the page has been stopped at, so a line opens at once.
     private func takeSheet() {
         sheetTask?.cancel()
+        (sheetless, hurrying, tappedEarly) = (false, false, [])
         guard let page, !showingOwn else { sheet = nil; return }
         if foldStamps == nil, FoldSheet.column(of: section.data) > 0 { readFolds() }
         guard FoldSheet.needed(page.geometry) else { sheet = nil; return }
         let rev = FoldSheet.revision(of: page.revision)
         sheet = LayoutArtifacts.cached(rev)
         guard sheet == nil else { return }
-        let section = section, index = index, open = foldRows.contains(where: \.open)
+        if foldRows.contains(where: \.open) { return hurrySheet() }
+        let section = section, index = index
         sheetTask = Task { [weak self] in
             var got = await PrintedContent.artifact(rev)
             if got == nil {
-                if !open {
-                    if !Task.isCancelled { self?.blocksSettled = true }
-                    try? await Task.sleep(for: .milliseconds(1500))
-                }
+                if !Task.isCancelled { self?.blocksSettled = true }
+                try? await Task.sleep(for: .milliseconds(1500))
                 guard !Task.isCancelled else { return }
-                got = await PrintedContent.make(section, index: index, sheet: true, urgent: open)
+                got = await PrintedContent.make(section, index: index, sheet: true, urgent: false)
             }
             guard let self, !Task.isCancelled, self.page?.revision == page.revision else { return }
             self.sheet = got
             if got == nil { self.blocksSettled = true } else { self.turn(now: false) }
         }
+    }
+
+    /// Lines are open before what they hold is here, `n` just tapped: that comes before anything else, and goes
+    /// in the room they opened. If it can't be had, those tapped close again.
+    private func hurrySheet(for n: Int? = nil) {
+        guard let page else { return }
+        if let n { tappedEarly.append(n) }
+        guard !hurrying else { return }
+        hurrying = true
+        let rev = FoldSheet.revision(of: page.revision), section = section, index = index
+        sheetTask?.cancel()
+        sheetTask = Task { [weak self] in
+            var got = await PrintedContent.artifact(rev)
+            if got == nil { got = await PrintedContent.make(section, index: index, sheet: true, urgent: true) }
+            guard let self, !Task.isCancelled, self.page?.revision == page.revision else { return }
+            let early = self.tappedEarly
+            (self.hurrying, self.tappedEarly) = (false, [])
+            self.sheet = got
+            if got != nil {
+                // The page goes on from under the room, which was only about as tall.
+                if let line = self.lines.last(where: { $0.open && early.contains($0.n) }), !line.isReply { self.tapped = (line.top + line.height, true) }
+            } else {
+                self.sheetless = true
+                // By what's stored: the room may not have been drawn yet.
+                let open = PageOpening(closed: page.geometry, sheet: self.guess(page).geometry, rows: self.foldRows, column: FoldSheet.column(of: section.data))
+                for line in open.lines() where line.open && early.contains(line.n) {
+                    guard let row = open.toggled(line.n, section: section.id, ink: [], column: FoldSheet.column(of: section.data)) else { continue }
+                    _ = self.saveOpening(row, paper: open.roomForToggle(line.n, section: section.id), tap: line.isReply ? nil : (line.y + line.h, false))
+                }
+                if !early.isEmpty { self.context.onNote("This line couldn\u{2019}t be opened. Try again.") }
+            }
+            self.turn(now: false)
+        }
+    }
+
+    /// Stands in for the sheet until it's here: the page's own layout with room under its open lines.
+    private func guess(_ page: LayoutArtifact) -> LayoutArtifact {
+        let html = section.data["html"], body = html?["body"]?.string ?? "", css = html?["css"]?.string ?? ""
+        if outlined?.rev != page.revision { outlined = (page.revision, PageOutline.folds(in: body), [:]) }
+        let folds = outlined?.folds ?? [], actions = page.geometry.actions.filter { $0.kind == "fold" }
+        let keys = PageOpening.keys(actions.map { $0.data["text"]?.string ?? "" }), open = Set(foldRows.filter(\.open).map(\.key))
+        for (n, key) in keys.enumerated() where open.contains(key) && outlined?.held[n] == nil && actions[n].h > 0 {
+            // HTML that doesn't match the layout: a few lines, whatever it holds.
+            outlined?.held[n] = folds.count == actions.count
+                ? PageOutline(folds[n], of: body, css: css, width: actions[n].w, rows: section.data["compactRows"]?.bool != true)
+                : PageOutline(body: "<p>\(String(repeating: "word ", count: 40))</p>", css: css, column: actions[n].w)
+        }
+        let heights = (outlined?.held ?? [:]).filter { open.contains(keys[$0.key]) }.mapValues(\.height)
+        return FoldGuess.sheet(of: page, folds: folds, open: heights)
     }
 
     private func readFolds() {
@@ -649,11 +729,12 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
         guard let page else { return }
         let folds = !showingOwn && FoldSheet.needed(page.geometry)
         // A page rewritten without the lines that were opened still has what was written on them.
-        let from = folds ? sheet : showingOwn || (foldRows.isEmpty && FoldSheet.column(of: section.data) == 0) ? nil : page
-        let next = from.map { PageOpening(closed: page.geometry, sheet: $0.geometry, rows: foldRows) }
+        let waits = folds && sheet == nil && !sheetless && foldRows.contains(where: \.open)
+        let from = folds ? sheet ?? (waits || (opening?.isGuess == true && !sheetless) ? guess(page) : nil) : showingOwn || (foldRows.isEmpty && FoldSheet.column(of: section.data) == 0) ? nil : page
+        let next = from.map { PageOpening(closed: page.geometry, sheet: $0.geometry, rows: foldRows, column: FoldSheet.column(of: section.data)) }
         let plan = next.map { OpenedPage.planned(page, opening: $0) } ?? (page: page, drawn: true)
         // Open lines whose contents are on their way count as not drawn yet (settle).
-        blocksSettled = plan.drawn && !(folds && sheet == nil && foldRows.contains(where: \.open))
+        blocksSettled = plan.drawn && !waits
         if now || (plan.drawn && !isOnScreen) { apply(next, drawn: plan.page) }
         guard !now || !plan.drawn else { return }
         guard isOnScreen || !plan.drawn else { return }
@@ -669,7 +750,7 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
                 return (art, Self.cover(art.pdf, area, pixels))
             }.value
             guard let self, !Task.isCancelled, self.page?.revision == page.revision else { return }
-            self.blocksSettled = true
+            self.blocksSettled = !waits
             guard let made else { self.context.onNote("This page couldn\u{2019}t be drawn with that line open."); return }
             self.apply(next, drawn: made.page, cover: made.cover)
         }
@@ -729,9 +810,33 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
     /// The page's height, marks and what VoiceOver finds on it, after its drawing changed.
     private func refreshPage() {
         lines = showingOwn ? [] : opening?.lines() ?? page.map { PageOpening.closedLines($0.geometry) } ?? []
+        if opening?.isGuess == true {
+            // The page is drawn from its own layout, markers and all; a line inside another isn't known yet.
+            lines = lines.filter { $0.w > 0 }.map { var l = $0; l.bare = false; l.wide = false; return l }
+        }
+        placeLineSkeletons()
         mark()
         relayout()
         onArtifactChange(artifact)
+    }
+
+    /// The shape of what each open line holds, in its room, until that's here.
+    private func placeLineSkeletons() {
+        let waiting = opening?.isGuess == true ? lines.filter { $0.open && $0.height > 0 } : []
+        for (n, old) in lineSkeletons where !waiting.contains(where: { $0.n == n }) {
+            old.leave(fading: isOnScreen)
+            lineSkeletons[n] = nil
+        }
+        for line in waiting {
+            guard let held = outlined?.held[line.n], let page else { continue }
+            let frame = CGRect(x: 0, y: line.top, width: Self.pageWidth, height: line.height)
+            if let here = lineSkeletons[line.n] { here.frame = frame; continue }
+            let wide = outlined?.folds.indices.contains(line.n) == true && outlined?.folds[line.n].wide == true
+            let shape = PageSkeleton(held: held, revision: page.revision, frame: frame, x: wide ? 0 : line.x)
+            // Under the ink: it can be written beside meanwhile, and that stays by the line.
+            insertSubview(shape, aboveSubview: artifactView ?? blocksView)
+            lineSkeletons[line.n] = shape
+        }
     }
 
     /// Dots after each closed line, in ink where something is written behind it.
@@ -746,18 +851,31 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
     @discardableResult
     func toggle(_ n: Int) -> Bool {
         guard !showingOwn, let line = lines.first(where: { $0.n == n }) else { return false }
-        guard let opening else { fetch(line: n); return true }
+        if opening == nil, let page {
+            // What it holds isn't here yet: the line opens all the same, with room for that.
+            sheetless = false
+            apply(PageOpening(closed: page.geometry, sheet: guess(page).geometry, rows: foldRows, column: FoldSheet.column(of: section.data)), drawn: nil)
+            // Opened before, when its sheet couldn't be had: it only has to show.
+            if let line = lines.first(where: { $0.n == n }), line.open { hurrySheet(for: n); turn(now: false); return true }
+        }
+        guard let opening else { return false }
         // Decided by the ink as it is on the page: what runs past the line stays by it.
         guard saveInk() else { return false }
         let written = PageOpening.boxes(Array(entities.values) + underStrokes + textboxes + images)
         guard let row = opening.toggled(n, section: section.id, ink: written, column: FoldSheet.column(of: section.data)) else { return false }
-        return saveOpening(row, tap: (line.y + line.h, row.open))
+        if opening.isGuess {
+            if row.open { hurrySheet(for: n) } else { tappedEarly.removeAll { $0 == n } }
+        }
+        // The sliding snapshot spans the entire screen, including the stationary pad.
+        return saveOpening(row, paper: opening.roomForToggle(n, section: section.id), tap: line.isReply ? nil : (line.y + line.h, row.open))
     }
 
-    private func saveOpening(_ row: FoldRow, tap: (CGFloat, Bool)? = nil) -> Bool {
-        guard let saved = try? context.save([Entity(id: row.id, kind: .fold, notebookId: context.notebookId, parentId: section.id, data: row.data, hlc: "", deleted: false, dirty: true)]).first else { return false }
-        foldRows = foldRows.filter { $0.id != row.id } + [row]
-        foldStamps = (foldStamps ?? [:]).merging([saved.id: saved.hlc]) { _, b in b }
+    private func saveOpening(_ row: FoldRow, paper: FoldRow? = nil, tap: (CGFloat, Bool)? = nil) -> Bool {
+        let updates = [paper, row].compactMap { $0 }
+        let entities = updates.map { Entity(id: $0.id, kind: .fold, notebookId: context.notebookId, parentId: section.id, data: $0.data, hlc: "", deleted: false, dirty: true) }
+        guard let saved = try? context.save(entities), saved.count == updates.count else { return false }
+        foldRows = foldRows.filter { old in !updates.contains { $0.id == old.id } } + updates
+        foldStamps = (foldStamps ?? [:]).merging(saved.map { ($0.id, $0.hlc) }) { _, b in b }
         context.sync.requestEditSync(reason: "drop-down")
         tapped = tap
         turn(now: false)
@@ -806,7 +924,7 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
         guard context.inking.isEmpty, dividers.contains(d), saveInk() else { return false }
         let ink = PageOpening.boxes(Array(entities.values) + underStrokes + textboxes + images)
         let row = d.resized(section: section.id, ink: ink, column: FoldSheet.column(of: section.data), line: paper.writingLineHeight, delta: delta)
-        if row.space == d.space && Set(row.keep) == Set(d.keep) { return true }
+        if row.space == d.space + d.used && Set(row.keep) == Set(d.keep) { return true }
         guard saveOpening(row) else {
             context.onNote("Couldn’t save the writing space. Try again.")
             return false
@@ -814,15 +932,15 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
         return true
     }
 
-    /// Only new pen strokes on the pad can move the next block. A mark on printed text
-    /// or on an open answer never changes spacing. PencilKit can notify before or after lift.
+    /// Only pen strokes on the pad can move the next block, including beside an answer.
+    /// PencilKit can notify before or after lift.
     private func offerSpace(for stroke: PKStroke) {
         guard stroke.ink.inkType == .pen, !dividers.isEmpty,
               stroke.renderBounds.minX >= FoldSheet.column(of: section.data),
               UserDefaults.standard.object(forKey: "padsync.autoLessonSpace") as? Bool != false,
               let first = stroke.path.first?.location.applying(stroke.transform) else { return }
         let line = paper.writingLineHeight
-        guard let d = opening?.nearbyDivider(start: first.y, bottom: stroke.renderBounds.maxY, line: line) else { return }
+        guard let d = opening?.nearbyDivider(start: first.y, bottom: stroke.renderBounds.maxY, line: line, x: first.x) else { return }
         pendingSpace = (d, max(3, ceil((stroke.renderBounds.maxY - d.y) / line) + 2) * line)
         if context.inking.isEmpty { Task { [weak self] in self?.expandAfterLift() } }
     }
@@ -841,29 +959,6 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
                 guard let self, let n = self.opening?.nextToOpen(row), self.toggle(n) else { return }
                 for _ in 0..<100 where self.opening?.nextToOpen(row) == n { try? await Task.sleep(for: .milliseconds(30)) }
             }
-        }
-    }
-
-    /// A line tapped before what it holds is here: fetched or laid out, then opened.
-    private func fetch(line n: Int) {
-        guard let page else { return }
-        let rev = FoldSheet.revision(of: page.revision), section = section, index = index
-        sheetTask?.cancel()
-        sheetTask = Task { [weak self] in
-            // Said only when there's a wait to explain, and gone once the line is open.
-            let waiting = Task { [weak self] in
-                try? await Task.sleep(for: .milliseconds(400))
-                if !Task.isCancelled { self?.context.onNote("Getting what this line holds\u{2026}") }
-            }
-            var got = await PrintedContent.artifact(rev)
-            if got == nil { got = await PrintedContent.make(section, index: index, sheet: true, urgent: true) }
-            waiting.cancel()
-            guard let self, !Task.isCancelled, self.page?.revision == page.revision else { return }
-            guard let got else { return self.context.onNote("This line couldn\u{2019}t be opened. Try again.") }
-            self.context.onNote("")
-            self.sheet = got
-            self.turn(now: true)
-            self.toggle(n)
         }
     }
 
@@ -955,7 +1050,7 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
             let words = art.geometry.text.filter { $0.y + $0.h / 2 > line.top && $0.y + $0.h / 2 < line.top + line.height }.map(\.t).joined(separator: " ")
             let e = PageActionElement(accessibilityContainer: self)
             e.accessibilityFrameInContainerSpace = CGRect(x: line.x, y: line.top, width: line.wide ? Self.pageWidth - 2 * line.x : line.w, height: line.height)
-            e.accessibilityLabel = InlineText.spoken(words.isEmpty ? "Picture from \(line.title)" : words)
+            e.accessibilityLabel = opening?.isGuess == true ? "Loading \(InlineText.spoken(line.title))" : InlineText.spoken(words.isEmpty ? "Picture from \(line.title)" : words)
             e.accessibilityTraits = .staticText
             elements.insert(e, at: elements.firstIndex { ($0 as? PageActionElement).map { $0.accessibilityFrameInContainerSpace.minY > line.top } ?? false } ?? elements.count)
         }
@@ -1289,7 +1384,7 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
         let step = 6 * line
         // A long stroke can continue across the old edge before the Pencil lifts.
         let steps = max(1, ceil((bottom + line - height) / step))
-        let closedHeight = height + steps * step - (opening?.grown ?? 0)
+        let closedHeight = height + steps * step - (opening?.padGrowth ?? 0)
         context.writingHeights[section.id] = max(context.writingHeights[section.id] ?? 0, closedHeight)
         return true
     }
@@ -1317,7 +1412,7 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
         let printed = blocksView.image != nil || artifact != nil
         let content = !printed ? Self.baseHeight(section, index: index) : max(CGFloat(section.data["minHeight"]?.double ?? 0), contentHeight + 80)
         let pdfHeight = CGFloat(section.data["pdf"]?["height"]?.double ?? 0)
-        let writingHeight = context.writingHeights[section.id].map { $0 + (opening?.grown ?? 0) } ?? 0
+        let writingHeight = context.writingHeights[section.id].map { $0 + (opening?.padGrowth ?? 0) } ?? 0
         let inkHeight = inkBottom + (context.readOnly ? 360 : paper.writingLineHeight)
         let next = ceil(max(360, content, pdfHeight, inkHeight, writingHeight, textBottom + 200, imageBottom))
         paper.frame = CGRect(x: 0, y: 0, width: Self.pageWidth, height: next)
@@ -1697,7 +1792,7 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
             let strokes = underStrokes.filter { InkLayers.role(InkLayers.layer(of: $0.data), in: context.layers) == role }
                 .compactMap { StrokeCodec.stroke(id: $0.id, data: $0.data) }
             view.isHidden = strokes.isEmpty
-            view.image = strokes.isEmpty ? nil : PKDrawing(strokes: strokes).image(from: CGRect(origin: .zero, size: size), scale: scale)
+            view.image = strokes.isEmpty ? nil : PKDrawing(strokes: strokes).picture(from: CGRect(origin: .zero, size: size), scale: scale)
             view.frame = CGRect(origin: .zero, size: size)
         }
         faintInk.alpha = context.layers.overlayOpacity
@@ -2280,13 +2375,12 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
             skeleton?.isHidden = false
             selectionView.isHidden = hidden
         }
-        let ink = canvas.drawing.image(from: shown, scale: scale)
         return UIGraphicsImageRenderer(size: shown.size, format: format).image { ctx in
             ctx.cgContext.translateBy(x: -shown.minX, y: -shown.minY)
             UIColor.white.setFill()
             ctx.fill(shown)
             layer.render(in: ctx.cgContext)
-            ink.draw(in: shown)
+            canvas.drawing.draw(shown, scale: scale)
         }
     }
 

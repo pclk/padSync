@@ -240,6 +240,16 @@ async function phoneCourseJobs(notebook, bridge) {
   check(plan.step === "process" && plan.sources.length === 2 && plan.only?.length === 1 && plan.only[0] === file.value.id,
     "The Mac processes only the file picked on the phone");
   await api("POST", "/api/bridge/jobs/" + run.id, { claimId: run.claimId, output: "(1/1) Week 1 Notes.md" }, bridge);
+  const name = "Week 1 Slides.pdf", bytes = pdf("Import during processing " + notebook);
+  const hash = createHash("sha256").update(bytes).digest("hex");
+  writeFileSync(path.join(work, name), bytes);
+  const imported = await act("importCourseFile", { courseId, name });
+  const uploaded = await until(async () => {
+    const response = await ipad.page.request.get(BASE + "/api/pdfs?id=source-" + hash);
+    return response.ok() && (await response.json()).sha256 === hash;
+  }, 20000, 250);
+  check(imported.added === 1 && uploaded && (await phone("/api/jobs/" + run.id)).job.status === "running",
+    "The Mac imports and uploads a new course PDF while the same pipeline keeps running");
   const activity = await phone("/api/jobs/" + run.id + "/activity?files=1");
   check(activity.files.length === 1 && activity.files[0].path === "Week 1 Notes.md" && activity.lines[0].includes("Notes.md"),
     "The phone sees the exact file list and live Mac activity");
@@ -259,7 +269,8 @@ async function phoneCourseJobs(notebook, bridge) {
   check(report.files[0].result === "Processed", "The phone sees the processed file after publication");
   const rest = await start("process");
   const remaining = JSON.parse(rest.files.find(f => f.path === "pipeline.json").text);
-  check(remaining.only?.length === 1 && remaining.only[0] !== file.value.id, "Process pending still picks up the untouched file");
+  const pending = remaining.sources.filter(s => remaining.only?.includes(s.id)).map(s => s.path).sort();
+  check(pending.join() === ["Week 1 Extra.md", name].join(), "The next run picks up the untouched file and the new import");
   await phone("/api/jobs/" + rest.id + "/cancel", {});
 }
 
@@ -401,6 +412,18 @@ async function nativeShell(notebook, bridge) {
     hlc: `${String(Date.now()).padStart(13, "0")}-0000-maccheck`,
     data: { device: "maccheck", deviceKind: "chat", chatThreadId: asked.id, at: Date.now() },
   }] });
+  // Sent with a long lesson's page as the iPad draws it: 1,376 × 5,693.
+  const page = "renders/01-long-lesson.png";
+  const picture = await ipad.page.evaluate(() => {
+    const c = Object.assign(document.createElement("canvas"), { width: 1376, height: 5693 });
+    const g = c.getContext("2d");
+    g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height);
+    g.fillStyle = "#1e293b"; g.font = "28px sans-serif";
+    for (let i = 0; i < 90; i++) g.fillText(`${i + 1}. True or false: if x + y = 0, then ax + by = 0 for all a and b.`, 60, 70 + i * 62);
+    return c.toDataURL("image/png").split(",")[1];
+  });
+  await api("POST", `/api/chat/threads/${asked.id}/turns`, { question: "Check my working on this page", uploads: [],
+    files: [{ path: "notebook.md", mime: "text/markdown", text: "# Notebook" }, { path: page, mime: "image/png", base64: picture }] });
   const elsewhere = await act("notebookLayout", { chat: false });
   await ping(0);
   let handed;
@@ -410,8 +433,42 @@ async function nativeShell(notebook, bridge) {
   }, 10_000, 50);
   check(elsewhere.thread !== asked.id && !!shown && handed.draft === "A7 7a", "A prompt from the iPad opens its chat here and keeps the draft",
     JSON.stringify({ from: elsewhere.thread, to: handed.thread, title: handed.chatTitle, panes: handed.panes, draft: handed.draft, ms: shown?.ms }));
+  // Under the question, what the AI got: a click shows it at the width of the sheet.
+  let missed = "";
+  const opened = await until(async () => {
+    await act("click", { label: `Open the picture sent: ${page}` }).then(() => { missed = "clicked, no sheet"; }, (e) => { missed = e.message; });
+    return (await act("notebookLayout")).sheet;
+  }, 10_000, 500);
+  check(!!opened, "The page picture sent with a question opens from the notebook's chat", opened ? "" : missed);
+  if (process.env.SHOTS && opened) {
+    await wait(800);
+    await act("snapshot", { path: path.resolve(process.env.SHOTS, "native-sent-picture.png"), menu: true });
+  }
+  if (opened) {
+    await act("click", { label: "Done", menu: true });
+    check(!!(await until(async () => !(await act("notebookLayout")).sheet, 5000, 100)), "Done closes the picture");
+  }
   await snapshot("prompt-from-ipad");
   await ping(1); // The web editor opened later takes a ping under a minute old too.
+
+  // Leave the pasted image selected. The next iPad scroll should dismiss its controls and move the Mac.
+  await act("notebookLayout", { pasteImage: true });
+  const pictureSelected = await until(async () => (await act("notebookLayout")).selectedImage, 5000);
+  const received = await until(async () => (await rows(ipad.page, notebook, "image")).some((r) => !r.deleted), 10_000, 100);
+  const beforeScroll = await act("notebookLayout");
+  check(pictureSelected && received && beforeScroll.following, "Pasting a picture syncs it to the iPad and keeps Follow on", JSON.stringify(beforeScroll));
+  const originalY = await ipad.page.evaluate(() => {
+    const y = window.scrollY;
+    document.querySelectorAll("[data-section-slot]")[1].scrollIntoView();
+    return y;
+  });
+  const followed = await until(async () => {
+    const s = await act("notebookLayout");
+    return s.following && !s.selectedImage && s.top > beforeScroll.top + 64;
+  }, 5000);
+  check(!!followed, "The Mac follows the next iPad scroll and clears the picture selection without Done");
+  await ipad.page.evaluate((y) => window.scrollTo(0, y), originalY);
+
   await api("POST", "/api/bridge/catalog", { accounts: [] }, bridge);
   await act("open", { path: "/settings" });
   await snapshot("settings");
@@ -564,8 +621,8 @@ async function nativeShell(notebook, bridge) {
   check(!!recovery, "A waiting pipeline exposes model recovery in a native sheet");
   const control = { routing: { primary: "claude:claude:sonnet", mechanical: "primary", fallbacks: [] }, paused: true };
   await inApp("return await window.padsyncMaterials(" + JSON.stringify({action:"workspace", op:"control", jobId, courseId, control}) + ")");
-  const rows = (await api("GET", "/api/jobs/" + jobId + "/workspace?key=control")).rows;
-  check(JSON.parse(rows[0].data).routing.primary === control.routing.primary, "The native service can redirect the existing job");
+  const controlRows = (await api("GET", "/api/jobs/" + jobId + "/workspace?key=control")).rows;
+  check(JSON.parse(controlRows[0].data).routing.primary === control.routing.primary, "The native service can redirect the existing job");
   await act("recoverPipeline", {});
   await api("POST", "/api/jobs/" + jobId + "/workspace", { paused: false });
   await api("POST", "/api/bridge/jobs/" + jobId + "/workspace", {

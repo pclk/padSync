@@ -99,6 +99,13 @@ final class NotebookEditingTests: XCTestCase {
         let item = try XCTUnwrap(editor.selection)
         XCTAssertEqual(item.frame, CGRect(x: 240, y: 180, width: 320, height: 240))
         XCTAssertTrue(editor.handles.superview === column.mountedPageViews["page"])
+        let space = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
+                                                   context: nil, characters: " ", charactersIgnoringModifiers: " ", isARepeat: false, keyCode: 49))
+        column.keyDown(with: space)
+        let shown = try XCTUnwrap(editor.preview, "Space shows the selected picture larger")
+        XCTAssertNotNil(ShownPicture.image(shown.data, width: 1720))
+        XCTAssertNotNil(editor.selection, "looking changes nothing")
+        editor.preview = nil
         editor.beginCrop()
         let keep = CGRect(x: 320, y: 240, width: 160, height: 120)
         editor.setCrop(keep)

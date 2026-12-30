@@ -477,6 +477,10 @@ struct MacNotebookView: View {
     }
 
     private func jumpTo(sectionId: String, offsetY: Double, stamp: Int64? = nil) {
+        // A fresh timestamp alone doesn't move the page. Leave the picture ready to adjust.
+        if stamp != nil, scrollTarget?.sectionId != sectionId || scrollTarget?.offsetY != offsetY {
+            model.editor.followMoved()
+        }
         scrollToken += 1
         scrollTarget = MacNotebookCanvas.ScrollTarget(sectionId: sectionId, offsetY: offsetY, token: scrollToken, stamp: stamp,
                                                      direct: stamp != nil && store.latestRemoteView?.direct == true)

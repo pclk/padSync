@@ -219,7 +219,14 @@ desktop still handles saved preferences and final review of existing pages.
 
 ## Sources: what files the course has
 
-**Update sources** submits a `sources` job. After downloading linked Canvas
+On the Mac, use **Import** or drop files in **Sources** or **AI activity** while
+a pipeline runs. New files appear in **Sources** for the next run. The current
+run keeps its original selection. If you already copied files into the course
+folder, choose **Find new files** in **Sources**. This reads only new local
+paths. After the run, use **Scan folder** to pick up replacements, moves,
+removals and downloads.
+
+**Scan folder** submits a `sources` job. After downloading linked Canvas
 files and Panopto recordings, the bridge scans up to 1,000 files per course,
 skipping hidden files and links. It returns path, size, modification time,
 [[SHA-256|sha256]] fingerprint and class. Automatic week assignment runs separately.
@@ -1340,7 +1347,8 @@ drop-down right where it's needed:
 - **Slides and solution sheets** are shown as pictures of the page, never as "see the original".
   A question whose solution is known only by its page has that page's picture under *Solution*.
 - **Questions** keep their answers beside them: *Check your guess* is on the Overview itself, and
-  *Refresh first* has each earlier concept's question with its answer.
+  *Refresh first* has each earlier concept's question with its answer. Hints and answers
+  open inside the question, leaving the working on the pad in place.
 - **Wording.** Every writer is told the page must stand alone. `bridge/self-contained.ts` then
   removes words that only send you elsewhere ("see slide 14", "ask your tutor"), and lists anything
   left, such as a sentence about a picture that isn't there, in the run's notes.
@@ -1515,7 +1523,7 @@ applying a proposal. **Topics**, in **Study**, includes study priorities, export
 **Study** offers diagnostics, practice, exam setup, printable workbooks, reference sheets
 and offline notebook PDF downloads. **Settings** controls future runs, publication and daily scheduling.
 The gear beside the tabs opens the course settings. The **⋯** in **AI activity** opens the inspector and the run log.
-Return to **Sources** to import files, scan the course folder or process the selection.
+Return to **Sources** to scan the course folder or process the selection.
 Open a larger preview by clicking a file name.
 
 The native screens send data requests through the background course job service

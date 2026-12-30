@@ -9,8 +9,10 @@ import { createReadStream } from "node:fs";
 import { lstat, readdir, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, relative, sep } from "node:path";
+import { classify, MAX_FILES, sourceName, type ScannedFile } from "./source-files.ts";
 import type { CanvasReport } from "./canvas.ts";
 import type { PanoptoReport } from "./panopto.ts";
+export { classify, MAX_FILES, type SourceClass, type ScannedFile } from "./source-files.ts";
 
 export interface SourcesConfig {
   /** The folder holding one folder per course (default ~/padSync/Courses). */
@@ -19,18 +21,6 @@ export interface SourcesConfig {
   writers?: number;
   /** Independent file workers. Default 2, range 1–3. */
   readers?: number;
-}
-
-export type SourceClass = "video" | "readable" | "interactive" | "problem" | "admin";
-
-export interface ScannedFile {
-  /** Relative to the course folder, with "/" between folders. */
-  path: string;
-  size: number;
-  /** Last modified (ms). */
-  mtime: number;
-  sha256: string;
-  class: SourceClass;
 }
 
 /** What a sources job returns as its output (JSON). src/lib/sources.ts reads it. */
@@ -66,27 +56,8 @@ export interface ScanReport {
 export const defaultSourcesRoot = () => join(homedir(), "padSync", "Courses");
 const expand = (p: string) => p.replace(/^~(?=\/|$)/, homedir());
 
-/** At most this many files a course (the scan goes back as a job's file, scan.json). */
-export const MAX_FILES = 1000;
 /** Skipped lines kept in a report; past this only how many more. */
 export const MAX_SKIPPED = 50;
-
-const VIDEO = /\.(mp4|m4v|mov|mkv|webm|avi|m4a|mp3|wav|aac)$/i;
-const INTERACTIVE = /\.(ipynb|py|m|sh|bash|java|c|cc|cpp|h|hs|js|ts|r|rmd|sql|scala|go|rs|zip)$/i;
-// Folder or file names; the first that matches wins, checked admin first (a "Midterm rubric" is admin).
-const ADMIN = /(syllabus|admin|announcement|schedule|timetable|rubric|scope|outline|handbook|module.?info|grading|calendar)/i;
-const PROBLEM = /(tut(orial)?s?\b|tut\d|\blabs?\b|lab\d|problem|pset|assignment|homework|\bhw\d*|past.?year|\bpyp\b|exam|midterm|final|quiz|practice|exercise|worksheet)/i;
-
-/** Which class a file is, from its extension and the names of the folders it is in. */
-export function classify(path: string): SourceClass {
-  if (VIDEO.test(path)) return "video";
-  if (ADMIN.test(path)) return "admin";
-  if (PROBLEM.test(path)) return "problem";
-  if (INTERACTIVE.test(path)) return "interactive";
-  return "readable";
-}
-
-const PARTIAL = /\.(part|ytdl)$|\.part-Frag\d+$|\.temp\.\w+$/i;
 
 /** A course code is one folder name: letters, digits, space, . _ - (no separators, no leading dot). */
 export const COURSE_RE = /^[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}$/;
@@ -135,7 +106,7 @@ export async function scanCourse(course: string, cfg: SourcesConfig = {}, now = 
     entries.sort((a, b) => a.name.localeCompare(b.name));
     for (const e of entries) {
       // Hidden files, and downloads still in progress (yt-dlp's .part files).
-      if (e.name.startsWith(".") || PARTIAL.test(e.name)) continue;
+      if (!sourceName(e.name)) continue;
       const full = join(dir, e.name);
       if (e.isDirectory()) await walk(full);
       else if (e.isFile()) {

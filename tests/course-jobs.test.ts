@@ -268,6 +268,34 @@ describe("course jobs", () => {
     expect(inFlight()).toEqual([]);
   });
 
+  it("adds local imports during a Mac run without replacing, moving or dropping its sources", async () => {
+    const course = await makeCourse("MA1000");
+    const courseId = course.id;
+    const original = "a".repeat(64);
+    const file = (path: string, sha256 = original) => ({ path, sha256, size: 50, mtime: 42 });
+    await putEntities(["notes.pdf", "slides.pdf"].map(path => newEntity<"source", SourceData>("source", courseId, "", {
+      name: path, path, class: "readable", origin: "folder", fingerprint: original, size: 50,
+      modifiedAt: 42, state: "new", addedAt: 1, seenAt: 1,
+    }, path)));
+    const before = await courseSources(courseId);
+    const jobId = await startPipeline(course, "process", { only: ["notes.pdf"] });
+    const request = { courseId, action: "importSources", code: "MA1000", imports: [
+      file("Week 2/Tutorial.pdf"), file("notes.pdf", "b".repeat(64)), file("Lecture.mp4"),
+      file("Lecture.mp4.part"), file(".padsync/cache.json"), file("Week 2/Tutorial.pdf"),
+    ] } as const;
+    await expect(macMaterials({ ...request, code: "MA2000" })).rejects.toThrow("folder changed");
+    expect(await macMaterials(request)).toBe(2);
+    expect(await macMaterials(request)).toBe(0);
+    const files = await courseSources(courseId);
+    expect(files).toHaveLength(4);
+    expect(files).toEqual(expect.arrayContaining(before));
+    expect(files.find(s => s.data.path === "Week 2/Tutorial.pdf")?.data).toMatchObject({ state: "new", class: "problem" });
+    expect(files.find(s => s.data.path === "Lecture.mp4")?.data).toMatchObject({ state: "new", class: "video" });
+    expect(posted).toHaveLength(1);
+    expect(inFlight().map(j => j.id)).toEqual([jobId]);
+    await cancelCourseJob(jobId);
+  });
+
   it("can set aside even short book PDFs without losing the course evidence or broadening a selection", async () => {
     const course = await makeCourse("MA1000");
     const paths = ["Week 1/References/part.PDF", "Textbooks/Ch1.pdf", "Notebooks/demo.pdf", "Readings/notes.md"];
@@ -1264,6 +1292,40 @@ describe("a run's place from its progress lines (performance plan 2.2)", () => {
 });
 
 describe("course automation on the collecting desktop", () => {
+  it("returns failed files to pending without losing read ranges or starting a job", async () => {
+    const { executeCourseTool: call } = await import("@/lib/course-automation");
+    const { id: courseId } = await makeCourse("AI101");
+    const files = ["slides.pdf", "notes.pdf"].map((path, i) => newEntity<"source", SourceData>("source", courseId, "", {
+      name: path, path, class: "readable", origin: "folder", fingerprint: "fp" + i, size: 100,
+      modifiedAt: 1, state: "failed", error: "Usage limit", addedAt: 1, seenAt: 1,
+      processed: i ? { fingerprint: "fp1", at: 1, parts: ["1-4"] } : undefined,
+    }));
+    await putEntities(files);
+    const reset = (file: string, fingerprint: string) => call("mark_source", { courseId, file, fingerprint, processed: false });
+    await expect(reset(files[0].id, "old")).rejects.toThrow("changed");
+    for (const f of files) await reset(f.id, f.data.fingerprint);
+    const result = await courseSources(courseId);
+    expect(result.map(f => [f.data.path, f.data.state, f.data.error, f.data.processed?.parts])).toEqual([
+      ["notes.pdf", "changed", undefined, ["1-4"]], ["slides.pdf", "new", undefined, undefined],
+    ]);
+    expect(posted).toHaveLength(0);
+  });
+
+  it("estimates with the course fallback even when the preset saved a retired model", async () => {
+    const { executeCourseTool: call } = await import("@/lib/course-automation");
+    const { id: courseId } = await makeCourse("AI101");
+    const keys = courseKeys(courseId);
+    writeValue(keys.processing, { selected: "moderate", overrides: { moderate: {
+      fallbacks: [{ agent: "claude", options: { model: "retired" } }],
+    } } });
+    writeValue(keys.models, { base: {}, roles: {}, fallbacks: [{ model: "codex:work:backup" }], escalate: true });
+    const estimate = await call("estimate_cost", { courseId }) as { presets: { id: string }[] };
+    expect(estimate.presets.find(p => p.id === "moderate")).toMatchObject({
+      fallbacks: [{ account: "work", model: "backup" }],
+    });
+    expect(posted).toHaveLength(0);
+  });
+
   it("scans, approves topics, freezes file versions, approves a reading plan and verifies publication", async () => {
     const { executeCourseTool: call } = await import("@/lib/course-automation");
     const { courseId } = await call("create_course", { code: "AI101", name: "Trees" }) as { courseId: string };

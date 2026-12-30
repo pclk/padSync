@@ -150,6 +150,8 @@ extension WebController {
                (try? await web.evaluateJavaScript("typeof window.padsyncMaterials === 'function'") as? Bool) == true {
                 let result = try await web.callAsyncJavaScript("""
                     // Check before dispatch so a submission is never replayed.
+                    if (request.action === "importSources" && !window.padsyncMaterials.importSources)
+                        return {outdated: "yes"};
                     if ((request.action === "processFiles" || request.action === "review") &&
                         !window.padsyncMaterials.courseModels) return {outdated: "yes"};
                     if ((request.action === "activities" || (request.outputs?.practice && !request.outputs.lesson)) &&

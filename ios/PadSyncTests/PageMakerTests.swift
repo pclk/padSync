@@ -51,10 +51,18 @@ struct PageMakerTests {
         #expect(art.geometry.text.contains { $0.t.contains("After it") })
         let height = v.height
 
-        // Tapped at once, before its sheet was made ahead.
+        // Tapped at once, before its sheet was made ahead: it opens all the same, with the shape of what it holds.
         #expect(v.toggle(0))
-        for _ in 0..<1000 where v.lines.count != 2 { try await Task.sleep(for: .milliseconds(20)) }
+        var waited: (room: Double, shapes: Int, settled: Bool)?
+        for _ in 0..<1000 where v.lines.count != 2 {
+            if waited == nil, let line = v.lines.first, line.open { waited = (line.height, v.lineSkeletons.count, v.isSettled) }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        let early = try #require(waited), line = try #require(v.lines.first)
+        #expect(early.shapes == 1 && !early.settled)
+        #expect(abs(early.room - line.height) < 40)
         #expect(v.lines.map(\.title) == ["Slide 3", "More"])
+        #expect(v.lineSkeletons.isEmpty)
         #expect(v.height > height)
         #expect(v.toggle(0))
         for _ in 0..<150 where v.lines.count != 1 { try await Task.sleep(for: .milliseconds(20)) }

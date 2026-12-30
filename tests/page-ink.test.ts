@@ -45,6 +45,19 @@ describe("ink on a page with a line open", () => {
     expect(new PageInk(S, null).all([kept, new_])).toEqual([new_]);
   });
 
+  it("keeps separate lines of working beside the final answer, including ink added while open", () => {
+    const last = row(6), y = page.closed.actions[6].y + 36;
+    const before = stroke(S, 920, y + 90, "before");
+    const open = ink(last);
+    expect(open.shown(before)).toEqual(before);
+    const beside = stroke(S, 920, y, "beside");
+    expect(open.stored(beside)).toEqual(beside);
+    expect(ink(row(6, false)).shown(open.stored(beside))).toEqual(beside);
+    const onAnswer = open.stored(stroke(S, 120, y, "on-answer"));
+    expect(onAnswer.parentId).toBe(last.id);
+    expect(ink(row(6, false)).shown(onAnswer)).toBeNull();
+  });
+
   it("is one picture for the AI, each opening's ink under the page's", () => {
     const all = stackedInk(S, [stroke(S, 0, 100, "a"), stroke(under, 0, 5, "b")]);
     expect(all.map((s) => s.data.pts[1])).toEqual([100, 206]);

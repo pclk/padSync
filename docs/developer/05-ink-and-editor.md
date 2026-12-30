@@ -46,6 +46,12 @@ shift the blocks by the extra height. A page drawn from a PDF uses the same
 cuts in `PageOpening` as the iPad. Ink written on the extra paper belongs to
 that gap. Adjusting an earlier gap moves the following text and work together.
 
+Hint, Answer and Solution open under their labels. They use the question's blank
+paper first. If the open replies need more, the next block and its writing move
+down together by just the difference. That paper stays when the replies close.
+New pen strokes on the pad beside an answer belong to the page or its writing
+space. Marks made directly on the answer still close with it.
+
 A dotted line crosses the page, pad included, wherever a question starts or ends.
 It runs through the handle, so it moves with the space above it. `questionRules` in
 `src/lib/lesson-spacing.ts` finds the questions by the hint or answer folded under

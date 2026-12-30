@@ -328,42 +328,6 @@ struct MacLibraryScrollView<Header: View, Shelf: View, EmptyContent: View>: NSVi
     }
 }
 
-/// SwiftUI content beside the grid. A hosting view inside another one refuses a click that also brings the window
-/// forward, whatever `allowsWindowActivationEvents` says, so every button in the header and the pinned row was dead then.
-@MainActor
-private final class LibraryHostView: NSHostingView<AnyView> {
-    private var content = AnyView(EmptyView())
-    private var width: CGFloat?
-
-    required init(rootView: AnyView) {
-        super.init(rootView: rootView)
-        sizingOptions = [.intrinsicContentSize]
-    }
-    @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError() }
-
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-    /// The pinned row's scroll view has views of its own that refuse it too.
-    override func hitTest(_ point: NSPoint) -> NSView? {
-        let hit = super.hitTest(point)
-        guard let hit, hit !== self, let event = NSApp.currentEvent, event.type == .leftMouseDown, !hit.acceptsFirstMouse(for: event) else { return hit }
-        return self
-    }
-
-    func show(_ view: AnyView) {
-        content = AnyView(view.padControls())
-        rootView = AnyView(content.frame(width: width))
-    }
-
-    func height(width: CGFloat) -> CGFloat {
-        if width != self.width {
-            self.width = width
-            rootView = AnyView(content.frame(width: width))
-        }
-        return ceil(intrinsicContentSize.height)
-    }
-}
-
 /// Hosts `NSScrollView`, `headerHost`, `emptyHost`, and `shelfHost` as SIBLINGS so ZERO
 /// `NSHostingView`s ever live inside `NSScrollView.documentView` — completely eliminating
 /// AppKit/SwiftUI `boundsDidChange` layout invalidations during 120 Hz scrolling!
@@ -373,10 +337,10 @@ final class MacLibraryScrollContainer: NSView {
 
     let scrollView = NSScrollView()
     let doc: LibraryDocumentView
-    private let headerHost = LibraryHostView(rootView: AnyView(EmptyView()))
-    private let emptyHost = LibraryHostView(rootView: AnyView(EmptyView()))
-    private let shelfHost = LibraryHostView(rootView: AnyView(EmptyView()))
-    private var practiceHosts: [Int: (group: WeeklyPractice, compact: Bool, host: LibraryHostView)] = [:]
+    private let headerHost = PadHostView(rootView: AnyView(EmptyView()))
+    private let emptyHost = PadHostView(rootView: AnyView(EmptyView()))
+    private let shelfHost = PadHostView(rootView: AnyView(EmptyView()))
+    private var practiceHosts: [Int: (group: WeeklyPractice, compact: Bool, host: PadHostView)] = [:]
 
     private var showShelf = false
     private var showEmpty = false
@@ -445,7 +409,7 @@ final class MacLibraryScrollContainer: NSView {
         let compact = width < 540
         let week = group.week
         let existing = practiceHosts[week]
-        let host = existing?.host ?? LibraryHostView(rootView: AnyView(EmptyView()))
+        let host = existing?.host ?? PadHostView(rootView: AnyView(EmptyView()))
         if existing == nil { addSubview(host) }
         if existing?.group != group || existing?.compact != compact {
             host.show(AnyView(WeeklyPracticeRow(group: group, compact: compact,

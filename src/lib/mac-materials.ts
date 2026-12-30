@@ -1,5 +1,6 @@
 import { automaticModels, modelSetting, modelSummary, pipelineModels, refreshPipelineModels, taskLabels, type ModelEdit } from "./course-models";
 import { defaultWorkflow, roleDefaults, roles, type Workflow, type Use } from "../../bridge/course-workflow";
+import { classify, MAX_FILES, sourceName, type ScannedFile } from "../../bridge/source-files";
 import { checkCourseRequests, courseModels, editCourseModels, preserveCourseModels, approveReadingPlan, pendingReviews, activeCourseJobs, cancelCourseJob, courseKeys, processFilesNow, read, startPipeline, startScan, type ReadingReport, type RunRecord, writeValue } from "./course-jobs";
 import { changeControls, pipelineCommand, readWorkspace } from "./pipeline-workspace";
 import { reviseLesson } from "./lesson-changes";
@@ -9,13 +10,18 @@ import { DEFAULT_PROCESSING, processingFor, PRESETS, type Preset } from "./cours
 import { db } from "./db";
 import { approveConcepts, type PipelineResult } from "./pipeline";
 import { liveModels, configureProcessing, processingCatalog, processingReview, type ProcessingChange } from "./mac-processing";
-import { courseSources } from "./sources";
+import { courseSources, saveScan } from "./sources";
 import { courseWarnings } from "./course-warnings";
 import { approveWaitingWeek, proposedTopics, startWeekTopics, weekTopicFiles, topicWeeks } from "./week-topics";
 import { proposalUsage, topicEstimate, topicInputs } from "./pipeline-estimate";
 import type { FolderEntity } from "./types";
 
 type Request = ({ action: "courseRequests" } | {
+  action: "importSources";
+  courseId: string;
+  code: string;
+  imports: readonly Omit<ScannedFile, "class">[];
+} | {
   courseId: string;
   action: "weekTopics" | "nativeTool" | "renderInk" | "ink" | "decideInk" | "models" | "workflow" | "approveReading" | "dismissReading" | "assign" | "sourcePlan" | "inspect" | "workspace" | "command" | "configure" | "review" | "scan" | "concepts" | "approve" | "dismiss" | "activities" | "processFiles" | "process" | "cancel" | "pages";
 }) & {
@@ -52,6 +58,31 @@ const submitting = new Set<string>();
 export async function macMaterials(request: Request) {
   if (request.action === "courseRequests") return checkCourseRequests();
   const { courseId, action, jobId, preset } = request;
+  // The running pipeline owns its inputs and the bridge's folder job. Only add
+  // new paths here, without starting a download, week assignment or processing.
+  if (request.action === "importSources") {
+    return db.transaction("rw", db.entities, db.events, async () => {
+      const folder = await db.entities.get(courseId) as FolderEntity | undefined;
+      if (!folder || folder.deleted || folder.kind !== "folder" || !request.code || folder.data.course?.code !== request.code)
+        throw new Error("The course folder changed. Check the folder name and scan again.");
+      const known = new Set((await courseSources(courseId)).filter(s => s.data.state !== "deleted").map(s => s.data.path));
+      const files: ScannedFile[] = [];
+      for (const file of request.imports) {
+        const { path, sha256, size, mtime } = file;
+        if (known.has(path) || !path.split("/").every(sourceName)) continue;
+        if (!/^[a-f0-9]{64}$/.test(sha256) || !Number.isSafeInteger(size) || size < 0 || !Number.isSafeInteger(mtime))
+          throw new Error("Invalid file details. Scan the folder again.");
+        if (known.size >= MAX_FILES) throw new Error(`A course can have up to ${MAX_FILES} files. Check the folder and scan again.`);
+        files.push({ path, sha256, size, mtime, class: classify(path) });
+        known.add(path);
+      }
+      if (!files.length) return 0;
+      // No coverage of other paths. Even identical content is a copy, never a move.
+      const result = await saveScan(courseId, { version: 1, course: request.code, folder: request.code, found: true,
+        files, complete: false, unreadableDirs: [""], skipped: [], scannedAt: Date.now() });
+      return result.added.length;
+    });
+  }
   if (action === "nativeTool") return (await import("./mac-tools")).runTool(courseId, request.op, request.note);
   if (action === "workspace") return (await import("./mac-sources")).nativeSources({ ...request, op: request.op ?? "" });
   const edit = action !== "ink" && action !== "review" && action !== "inspect";

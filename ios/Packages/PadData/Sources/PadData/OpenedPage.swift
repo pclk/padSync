@@ -9,6 +9,10 @@ extension PageOpening {
         row.kind == .stroke ? row.data["pts"]?.array.flatMap { $0.count > 1 ? $0[1].double : nil } : row.data["y"]?.double
     }
 
+    private static func startX(_ row: Entity) -> Double {
+        (row.kind == .stroke ? row.data["pts"]?.array?.first?.double : row.data["x"]?.double) ?? 0
+    }
+
     /// The row with everything in it moved by `dy`. A stroke's archived PencilKit copy (`pk`, `pkAt`) stays
     /// as it was drawn: it's read by how far `pts` moved from it (StrokeCodec.original).
     static func moved(_ row: Entity, by dy: Double) -> Entity {
@@ -29,7 +33,7 @@ extension PageOpening {
     /// Ink, a text box or a picture as it shows on `section`'s page; nil when it's folded away.
     public func shown(_ row: Entity, section: String) -> Entity? {
         guard let y = Self.start(row) else { return row.parentId == section ? row : nil }
-        guard let at = place(row.parentId == section ? "" : row.parentId, y, id: row.id) else { return nil }
+        guard let at = place(row.parentId == section ? "" : row.parentId, y, id: row.id, x: Self.startX(row)) else { return nil }
         var out = Self.moved(row, by: at - y)
         out.parentId = section
         return out
@@ -38,7 +42,7 @@ extension PageOpening {
     /// The other way: a row as edited on `section`'s page, as it's kept.
     public func stored(_ row: Entity, section: String) -> Entity {
         guard row.parentId == section, let y = Self.start(row) else { return row }
-        let at = locate(y, id: row.id)
+        let at = locate(y, id: row.id, x: Self.startX(row))
         var out = Self.moved(row, by: at.y - y)
         if !at.owner.isEmpty { out.parentId = at.owner }
         return out
@@ -99,7 +103,8 @@ public enum OpenedPage {
             try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: url.path)
             return LayoutArtifact(revision: key, geometry: geometry, pdf: url)
         }
-        guard let own = CGPDFDocument(page.pdf as CFURL)?.page(at: 1), let all = CGPDFDocument(sheet.pdf as CFURL)?.page(at: 1),
+        // Room only, until the sheet is here (FoldGuess): the page is all there is to draw.
+        guard let own = CGPDFDocument(page.pdf as CFURL)?.page(at: 1), let all = opening.isGuess ? own : CGPDFDocument(sheet.pdf as CFURL)?.page(at: 1),
               let pdf = draw(opening, page: own, sheet: all, size: CGSize(width: geometry.width, height: geometry.snapshotHeight)) else { return nil }
         do { try pdf.write(to: url, options: .atomic) } catch { return nil }
         prune()
@@ -111,18 +116,31 @@ public enum OpenedPage {
         var box = CGRect(origin: .zero, size: size)
         guard let consumer = CGDataConsumer(data: out), let ctx = CGContext(consumer: consumer, mediaBox: &box, nil) else { return nil }
         ctx.beginPDFPage(nil)
-        for s in opening.slices() {
-            let source = s.sheet ? sheet : page, media = source.getBoxRect(.mediaBox)
-            guard media.width > 0 else { return nil }
-            let scale = size.width / media.width
+        guard page.getBoxRect(.mediaBox).width > 0, sheet.getBoxRect(.mediaBox).width > 0 else { return nil }
+        /// Draws what's in `area` of the page, from what's at `from` in the source; `by`: stretched, or upside down.
+        func put(_ source: CGPDFPage, _ area: CGRect, from: Double, by: Double = 1) {
+            let media = source.getBoxRect(.mediaBox), scale = size.width / media.width
             ctx.saveGState()
             // PDF pages count up from the bottom.
-            ctx.clip(to: CGRect(x: 0, y: size.height - s.top - (s.to - s.from), width: size.width, height: s.to - s.from))
-            ctx.translateBy(x: 0, y: size.height - s.top + s.from - media.height * scale)
-            ctx.scaleBy(x: scale, y: scale)
+            ctx.clip(to: CGRect(x: area.minX, y: size.height - area.maxY, width: area.width, height: area.height))
+            ctx.translateBy(x: 0, y: size.height - (by < 0 ? area.maxY : area.minY) + (from - media.height * scale) * by)
+            ctx.scaleBy(x: scale, y: scale * by)
             ctx.translateBy(x: -media.minX, y: -media.minY)
             ctx.drawPDFPage(source)
             ctx.restoreGState()
+        }
+        for s in opening.slices() where !(s.sheet && opening.isGuess) {
+            put(s.sheet ? sheet : page, CGRect(x: 0, y: s.top, width: size.width, height: s.to - s.from), from: s.from)
+        }
+        if opening.isGuess {
+            let home = opening.closed.actions.filter { $0.kind == "fold" }
+            for line in opening.lines() where line.open && line.w > 0 {
+                let at = home[line.n], end = line.y + line.h, room = line.top + line.height - end
+                // The column and any box around the line go on down past the room.
+                if room > 0 { put(page, CGRect(x: 0, y: end, width: size.width, height: room), from: at.y + at.h + 0.5, by: room) }
+                // A row's arrow points up. It's the page's own, so in the line's colour, on its tint.
+                if line.row { put(page, CGRect(x: line.x + line.w - 34, y: line.y, width: 22, height: line.h), from: at.y, by: -1) }
+            }
         }
         ctx.endPDFPage()
         ctx.closePDF()

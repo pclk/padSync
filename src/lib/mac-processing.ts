@@ -1,4 +1,4 @@
-import { roleModel, singleModel, type CourseModels } from "./course-models";
+import { modelChoiceFor, roleModel, singleModel, type CourseModels } from "./course-models";
 import { atLimit, blockedUntil, effectiveWindows, readingAge, resetsIn } from "./account-usage";
 import * as api from "./chat-api";
 import { BUILTIN_PRICES, formatUsd, priceFor } from "./chat-cost";
@@ -142,7 +142,7 @@ export function processingReview(catalog: Catalog, prefs: ProcessingPreferences,
     return {
       ...config,
       mathsLimits: faithful ? PDF_MATHS_LIMITS : [],
-      fallbacks: (config.fallbacks ?? []).map(c => {
+      fallbacks: route.fallbacks.flatMap(f => modelChoiceFor(f) ?? []).map(c => {
         const item = describeModel(catalog.enabled, c);
         return { label: item.label, model: c.options.model, account: c.options.account ?? c.agent,
           login: item.account?.label ?? c.options.account ?? c.agent, effort: c.options.effort ?? "",

@@ -49,7 +49,7 @@ enum HandwritingReader {
         return autoreleasepool { () -> CGImage? in
             var ink: CGImage?
             UITraitCollection(userInterfaceStyle: .light).performAsCurrent {
-                ink = drawing.image(from: bounds, scale: scale).cgImage
+                ink = drawing.picture(from: bounds, scale: scale).cgImage
             }
             guard let ink, let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
                                                    space: CGColorSpaceCreateDeviceGray(),

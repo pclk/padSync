@@ -1,5 +1,5 @@
 import type { ArtifactGeometry, GeometryAction, GeometryText } from "./artifact-geometry";
-import { matchCuts, questionRules, type Divider } from "./lesson-spacing";
+import { matchCuts, questionRules, REPLY, type Divider } from "./lesson-spacing";
 import type { FoldData } from "./types";
 
 // A page with some of its drop-downs open, in the page itself. The page's own layout (its canonical
@@ -118,12 +118,15 @@ function words(a: GeometryAction, text: GeometryText[]): { end: number; mid: num
   return { end: r2(end), mid: r2(mid) };
 }
 
-const byPlace = (a: Node, b: Node) => a.at - b.at || a.n - b.n;
+// If a summary ends exactly at a divider, its body goes above the blank paper.
+const byPlace = (a: Node, b: Node) => a.at - b.at || (a.n < 0 ? Number.MAX_SAFE_INTEGER : a.n) - (b.n < 0 ? Number.MAX_SAFE_INTEGER : b.n);
 
 export class PageOpening {
   /** How much taller the page is than closed. */
   readonly grown: number;
   private readonly top: Node[] = [];
+  private readonly pad: Node[] = [];
+  private padX = Infinity;
   private readonly nodes: Node[] = [];
   readonly dividers: Divider[];
   private readonly byRow = new Map<string, Node>();
@@ -131,7 +134,7 @@ export class PageOpening {
   private readonly closedFolds: GeometryAction[];
   private readonly sheetFolds: GeometryAction[];
 
-  constructor(readonly closed: ArtifactGeometry, readonly sheet: ArtifactGeometry, private readonly rows: FoldRow[]) {
+  constructor(readonly closed: ArtifactGeometry, readonly sheet: ArtifactGeometry, private readonly rows: FoldRow[], private readonly column?: number) {
     this.closedFolds = closed.actions.filter(isFold);
     this.sheetFolds = sheet.actions.filter(isFold);
     const byKey = new Map(rows.map((r) => [r.data.key, r]));
@@ -161,23 +164,41 @@ export class PageOpening {
       list.sort(byPlace);
     };
     measure(null, this.top);
-    // Blank openings have no line or sheet pixels. Add them after measuring real disclosures
-    // so they never change a fold's number or the coordinate system of the full sheet.
-    const cuts = matchCuts(closed, rows.map(r => r.data));
-    for (const { key, at } of cuts) {
-      const row = byKey.get(key), space = row?.data.space;
-      if (!row || !space || space <= 0 || !Number.isFinite(space)) continue;
-      const node: Node = { n: -1, fold: { key, y: 0, h: 0, up: null }, row, keep: new Set(row.data.keep), open: true, shown: true, at, own: space, lead: 0, total: 0, top: 0, children: [] };
-      this.top.push(node);
-      this.byRow.set(row.id, node);
-      this.strays.delete(row.id);
-    }
-    this.top.sort(byPlace);
     const total = (list: Node[]): number => list.reduce((s, c) => {
       c.total = r2(c.lead + c.own + total(c.children));
       return s + (c.open ? c.total : 0);
     }, 0);
-    this.grown = r2(total(this.top));
+    let grown = total(this.top);
+    // The print opens under each summary. Beside it the same height is paper at the end
+    // of the question. A last question has no following block to move on the pad.
+    const cuts = matchCuts(closed, rows.map(r => r.data));
+    const used = new Map<string, number>();
+    for (const c of this.top) {
+      if (!c.open || !this.reply(c)) { this.pad.push(c); continue; }
+      const line = this.closedFolds[c.n];
+      this.padX = column ? column - 10 : Math.min(this.padX, line.x + line.w);
+      const cut = cuts.find(d => d.at >= c.at);
+      if (!cut) continue;
+      const { key, at } = cut;
+      used.set(key, r2((used.get(key) ?? 0) + c.total));
+      // During sync the reply can arrive before its paper. Give the gap its usual identity.
+      if (!byKey.has(key)) byKey.set(key, { id: foldRowId(pageOf(c.row!.id), key), data: { key, open: true, at } });
+    }
+    for (const { key, at } of cuts) {
+      const row = byKey.get(key), taken = used.get(key) ?? 0;
+      const space = Math.max(taken, row?.data.space ?? 0);
+      if (!row || space <= 0 || !Number.isFinite(space)) continue;
+      const blank = r2(space - taken);
+      const node: Node = { n: -1, fold: { key, y: 0, h: 0, up: null }, row, keep: new Set(row.data.keep), open: true, shown: true, at, own: blank, lead: 0, total: blank, top: 0, children: [] };
+      this.top.push(node);
+      this.pad.push({ ...node, total: space });
+      grown += blank;
+      this.byRow.set(row.id, node);
+      this.strays.delete(row.id);
+    }
+    this.top.sort(byPlace);
+    this.pad.sort(byPlace);
+    this.grown = r2(grown);
     const show = (list: Node[], base: number) => {
       let shift = 0;
       for (const c of list) if (c.open) {
@@ -191,8 +212,33 @@ export class PageOpening {
     const rules = questionRules(closed, cuts);
     this.dividers = cuts.map(({ key, blockKey, at }, i) => {
       const data = byKey.get(key)?.data, y = r2(at + this.shift(this.top, at + 0.01, undefined, 0)), by = rules[i];
-      return { key, blockKey, at, y, space: data?.space ?? 0, keep: data?.keep ?? [], ...(by === undefined ? {} : { rule: r2(y + by) }) };
+      const taken = used.get(key) ?? 0;
+      return { key, blockKey, at, y, used: taken, space: r2(Math.max(0, (data?.space ?? 0) - taken)), keep: data?.keep ?? [], ...(by === undefined ? {} : { rule: r2(y + by) }) };
     });
+  }
+
+  private reply(c: Node) {
+    return c.fold.up === null && !c.fold.wide && REPLY.test(titleOf(this.closedFolds[c.n]));
+  }
+
+  /** Save any extra height as normal, resizable paper. On closing, also cover a
+   *  reply opened before the exact height was known. Never shorten someone's work. */
+  roomForToggle(n: number): FoldData | null {
+    const node = this.nodes.find(c => c.n === n);
+    if (!node) return null;
+    let outer = node;
+    while (outer.fold.up !== null) {
+      const parent = this.nodes.find(c => c.n === outer.fold.up);
+      if (!parent) return null;
+      outer = parent;
+    }
+    if (!this.reply(outer)) return null;
+    const d = this.dividers.find(d => d.at >= outer.at);
+    if (!d) return null;
+    const space = r2((d.used ?? 0) + (node.open ? 0 : node.total));
+    const saved = this.rows.find(r => r.data.key === d.key)?.data.space ?? 0;
+    if (space <= saved) return null;
+    return { key: d.key, at: d.at, open: true, space, ...(d.keep.length ? { keep: d.keep } : {}) };
   }
 
   /** Whether any line is open. */
@@ -217,7 +263,7 @@ export class PageOpening {
     for (const id of parents) for (const c of this.around(id)) open.set(c.fold.key, foldRowId(pageOf(id), c.fold.key));
     const rows = this.rows.map((r) => ({ id: r.id, data: { ...r.data, open: open.has(r.data.key) } }));
     for (const [key, id] of open) if (!rows.some((r) => r.data.key === key)) rows.push({ id, data: { key, open: true } });
-    return new PageOpening(this.closed, this.sheet, rows);
+    return new PageOpening(this.closed, this.sheet, rows, this.column);
   }
 
   /** The line to open first for what's kept under a `fold` row to show; null when it shows, or its line is gone. */
@@ -238,21 +284,22 @@ export class PageOpening {
   }
 
   /** Where something stored at `y` under `owner` (a fold row, or "" for the page) shows; null when it's folded away. */
-  place(owner: string, y: number, id?: string, cut = INK_CUT): number | null {
+  place(owner: string, y: number, id?: string, cut = INK_CUT, x = 0): number | null {
+    const top = x >= this.padX ? this.pad : this.top;
     const node = owner ? this.byRow.get(owner) : undefined;
     if (node) {
       if (!node.shown) return null;
       // A note beside a hint can continue onto added paper. Keep both halves together.
-      if (node.n < 0 && id) return r2(node.at + y + this.shift(this.top, node.at, id, 0));
+      if (node.n < 0 && (id || top === this.pad)) return r2(node.at + y + this.shift(top, node.at, id, 0));
       return r2(node.top + y + this.shift(node.children, y, id, cut));
     }
     const own = owner ? (this.strays.get(owner)?.data.at ?? 0) + y : y;
-    return r2(own + this.shift(this.top, own, id, cut));
+    return r2(own + this.shift(top, own, id, cut));
   }
 
   /** What a shown y belongs to: the fold row it's written on, or "" for the page, and its y there. */
-  locate(y: number, id?: string): { owner: string; y: number } {
-    let owner = "", base = 0, list = this.top;
+  locate(y: number, id?: string, x = 0): { owner: string; y: number } {
+    let owner = "", base = 0, list = x >= this.padX ? this.pad : this.top;
     for (;;) {
       let shift = 0, kept = false, into: Node | null = null;
       for (const c of list) {
@@ -262,7 +309,7 @@ export class PageOpening {
         if (y <= from) break;
         if (y > from + c.total) { shift += c.total; continue; }
         // The rest of a note that stays by its line can't be written on another opening half way.
-        if (c.n < 0 && kept) return { owner: c.row!.id, y: r2(y - base - c.at - shift) };
+        if (c.n < 0) return { owner: c.row!.id, y: r2(y - base - c.at - shift) };
         if (kept) return { owner, y: r2(c.at + INK_CUT + 0.01) };
         into = c;
         break;

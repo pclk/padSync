@@ -259,7 +259,10 @@ async function execute(call: CourseCall): Promise<unknown> {
     if (!file) throw new Error("The source changed. Check list_sources again.");
     if (name === "mark_source") {
       if (active(id).length || file.data.state === "deleted") throw new Error("Wait for a current file and an idle course.");
-      if ((file.data.state === "processed") !== a.processed) await markProcessed([file], a.processed);
+      if (!a.processed && file.data.state === "failed") {
+        // A failed retry can still have completed page ranges. Keep the receipt.
+        await putEntities([{ ...file, data: { ...file.data, state: file.data.processed ? "changed" : "new", error: undefined } }]);
+      } else if ((file.data.state === "processed") !== a.processed) await markProcessed([file], a.processed);
       return { processed: a.processed };
     }
     if (name === "configure_source") {

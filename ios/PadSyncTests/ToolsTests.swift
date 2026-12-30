@@ -33,6 +33,48 @@ struct ToolsTests {
     }
 }
 
+@MainActor
+struct CanvasMenuTests {
+    @Test func canvasTapsAndHoldsBelongToTheNotebook() throws {
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        let page = UIViewController()
+        window.rootViewController = page
+        window.isHidden = false
+        defer { window.isHidden = true }
+        let pageTap = UITapGestureRecognizer()
+        page.view.addGestureRecognizer(pageTap)
+        let canvas = QuietCanvasView(frame: page.view.bounds)
+        canvas.isScrollEnabled = false
+        canvas.drawingPolicy = .pencilOnly
+        page.view.addSubview(canvas)
+        canvas.becomeFirstResponder()
+        window.layoutIfNeeded()
+
+        // PencilKit's own menu is on an inner view, outside the chain of views hit by a tap.
+        func checkMenus(in view: UIView) {
+            #expect(!view.interactions.contains { $0 is UIEditMenuInteraction })
+            for child in view.subviews { checkMenus(in: child) }
+        }
+        let point = CGPoint(x: 100, y: 100)
+        _ = try #require(canvas.hitTest(point, with: nil))
+        checkMenus(in: canvas)
+
+        // The next touch must also catch a menu and gestures installed after mounting.
+        let inner = UIView()
+        canvas.addSubview(inner)
+        inner.addInteraction(UIEditMenuInteraction(delegate: nil))
+        let tap = UITapGestureRecognizer(), hold = UILongPressGestureRecognizer()
+        inner.addGestureRecognizer(tap)
+        inner.addGestureRecognizer(hold)
+        _ = try #require(canvas.hitTest(point, with: nil))
+        checkMenus(in: inner)
+        #expect(!tap.isEnabled && !hold.isEnabled)
+        #expect(pageTap.isEnabled)
+        #expect(canvas.drawingGestureRecognizer.isEnabled)
+    }
+}
+
 struct DeviceSettingsTests {
     /// A server backup: each key's localStorage JSON under `v`.
     private func backup(_ values: [String: String]) -> JSONValue {

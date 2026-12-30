@@ -148,6 +148,25 @@ final class TestControlServer {
         NSApp.windows.last { $0.isVisible && ($0.isSheet || String(describing: type(of: $0)).contains("Popover")) }
     }
 
+    /// Where the control VoiceOver calls `label` is, from the window's top left.
+    private func middle(of label: String, in window: NSWindow) -> NSPoint? {
+        guard let content = window.contentView else { return nil }
+        // SwiftUI builds what VoiceOver reads only once something asks for it.
+        _ = NSApp.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true, with: "AXEnhancedUserInterface")
+        // SwiftUI's elements answer these without declaring the protocol.
+        func value(_ e: NSObject, _ key: String) -> Any? { e.responds(to: NSSelectorFromString(key)) ? e.value(forKey: key) : nil }
+        func find(_ e: NSObject, _ depth: Int) -> NSRect? {
+            guard depth < 60 else { return nil }
+            if ["accessibilityLabel", "accessibilityTitle"].contains(where: { value(e, $0) as? String == label }), let frame = (value(e, "accessibilityFrame") as? NSValue)?.rectValue, !frame.isEmpty { return frame }
+            for child in value(e, "accessibilityChildren") as? [NSObject] ?? [] { if let found = find(child, depth + 1) { return found } }
+            return nil
+        }
+        return find(content, 0).map { frame in
+            let p = window.convertPoint(fromScreen: NSPoint(x: frame.midX, y: frame.midY))
+            return NSPoint(x: p.x, y: content.bounds.height - p.y)
+        }
+    }
+
     private func act(_ app: AppDelegate, _ body: [String: Any]) async -> (Int, Any) {
         switch body["type"] as? String {
         case "park":
@@ -190,8 +209,18 @@ final class TestControlServer {
                 window.setContentSize(NSSize(width: width, height: height))
             }
             content.layoutSubtreeIfNeeded()
-            var result: [String: Any] = ["width": content.bounds.width, "height": content.bounds.height]
+            var result: [String: Any] = ["width": content.bounds.width, "height": content.bounds.height, "sheet": window.attachedSheet != nil]
             if let book = app.appModel.currentNotebook {
+                if body["pasteImage"] as? Bool == true {
+                    let board = NSPasteboard.withUniqueName()
+                    defer { board.releaseGlobally() }
+                    let page = QuartzRenderer.PageSpec(width: 240, height: 160, template: "dots", pdf: nil, strokes: [], texts: [], images: [])
+                    guard let png = QuartzRenderer.renderPNG(page: page, scale: 1, pdfProvider: { _ in nil }),
+                          board.setData(png, forType: .png), book.editor.paste(board) else {
+                        return (400, ["error": "could not paste the test image"])
+                    }
+                }
+                result["selectedImage"] = book.editor.selection?.image != nil
                 result["following"] = book.remoteFollowTarget != nil
                 result["ipadHere"] = app.store.latestRemoteView?.notebookId == book.notebookId
                 result["draft"] = book.chat.draft
@@ -250,6 +279,21 @@ final class TestControlServer {
         case "recoverPipeline":
             app.appModel.sources.recoveryJob = body["jobId"] as? String
             return (200, state(app))
+        case "importCourseFile":
+            let model = app.appModel.sources
+            guard Server.testBase != nil, let root = ProcessInfo.processInfo.environment["PADSYNC_TEST_HOME"],
+                  let id = body["courseId"] as? String, model.liveRun(courseId: id),
+                  let code = model.courses.first(where: { $0.id == id })?.courseCode,
+                  let name = body["name"] as? String, name == (name as NSString).lastPathComponent
+            else { return (400, ["error": "Expected a file and a running test course"]) }
+            do {
+                let home = URL(fileURLWithPath: root)
+                let folder = try MacSourcesModel.courseDirectory(code, home: home)
+                let (copied, errors) = MacSourcesModel.importFiles([home.appendingPathComponent(name)], into: folder)
+                guard errors.isEmpty else { return (400, ["error": errors.joined()]) }
+                let added = try await model.scanFolder(courseId: id, code: code, web: app.web, imported: copied, home: home)
+                return (200, ["added": added ?? -1])
+            } catch { return (400, ["error": error.localizedDescription]) }
         case "materials":
             // Any request as Native Sources sends it, with its update check.
             guard let request = body["request"] as? [String: Any] else { return (400, ["error": "no request"]) }
@@ -394,8 +438,12 @@ final class TestControlServer {
             ])
         case "click":
             // {x, y, right?, menu?}: a click in the window, or in the open menu or sheet, from its top left. This Mac's pointer stays put.
-            guard let window = body["menu"] as? Bool == true ? openMenu : app.window.window, let content = window.contentView,
-                  let x = (body["x"] as? NSNumber)?.doubleValue, let y = (body["y"] as? NSNumber)?.doubleValue else { return (400, ["error": "no window or point"]) }
+            // {label} instead of a point: the middle of the control VoiceOver calls that.
+            guard let window = body["menu"] as? Bool == true ? openMenu : app.window.window, let content = window.contentView else { return (400, ["error": "no window"]) }
+            var point = (body["x"] as? NSNumber).flatMap { x in (body["y"] as? NSNumber).map { NSPoint(x: x.doubleValue, y: $0.doubleValue) } }
+            if let label = body["label"] as? String { point = middle(of: label, in: window) }
+            guard let point else { return (404, ["error": "nothing there to click"]) }
+            let x = point.x, y = point.y
             let right = body["right"] as? Bool == true
             for kind in right ? [NSEvent.EventType.rightMouseDown, .rightMouseUp] : [.leftMouseDown, .leftMouseUp] {
                 if let event = NSEvent.mouseEvent(with: kind, location: NSPoint(x: x, y: content.bounds.height - y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,

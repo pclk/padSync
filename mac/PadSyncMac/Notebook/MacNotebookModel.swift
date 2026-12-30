@@ -338,7 +338,7 @@ final class MacNotebookModel {
         let page = rev.flatMap { LayoutArtifacts.cached($0) }
         // A page rewritten without the lines that were opened still has what was written on them.
         let sheet = page.flatMap { FoldSheet.needed($0.geometry) ? LayoutArtifacts.cached(FoldSheet.revision(of: $0.revision)) : folds.isEmpty && FoldSheet.column(of: d) == 0 ? nil : $0 }
-        let opening = page.flatMap { page in sheet.map { PageOpening(closed: page.geometry, sheet: $0.geometry, rows: folds.compactMap(FoldRow.init)) } }
+        let opening = page.flatMap { page in sheet.map { PageOpening(closed: page.geometry, sheet: $0.geometry, rows: folds.compactMap(FoldRow.init), column: FoldSheet.column(of: d)) } }
         // Everything below is where it shows with the page's lines open as they are.
         func shown(_ rows: [Entity]) -> [Entity] {
             opening.map { o in rows.compactMap { o.shown($0, section: sec.id) } } ?? rows.filter { $0.parentId == sec.id }
@@ -563,7 +563,7 @@ final class MacNotebookModel {
             return
         }
         guard let row = opening.toggled(n, section: section, ink: boxes(on: page), column: FoldSheet.column(of: page.entity.data)) else { return }
-        saveOpening(row, section: section)
+        saveOpening(row, section: section, paper: opening.roomForToggle(n, section: section))
     }
 
     func resizeSpace(_ divider: PageOpening.Divider, on section: String, delta: Double?) {
@@ -571,7 +571,7 @@ final class MacNotebookModel {
         let page = sections[index]
         guard page.dividers.contains(divider) else { return }
         let row = divider.resized(section: section, ink: boxes(on: page), column: FoldSheet.column(of: page.entity.data), line: page.writingLineHeight, delta: delta)
-        if row.space != divider.space || Set(row.keep) != Set(divider.keep) { saveOpening(row, section: section) }
+        if row.space != divider.space + divider.used || Set(row.keep) != Set(divider.keep) { saveOpening(row, section: section) }
     }
 
     private func boxes(on page: SectionBundle) -> [PageOpening.InkBox] {
@@ -581,9 +581,10 @@ final class MacNotebookModel {
         } + page.objects.map { PageOpening.InkBox(id: $0.row.id, x0: $0.frame.minX, y0: $0.frame.minY, x1: $0.frame.maxX, y1: $0.frame.maxY, start: $0.frame.minY) }
     }
 
-    private func saveOpening(_ row: FoldRow, section: String) {
+    private func saveOpening(_ row: FoldRow, section: String, paper: FoldRow? = nil) {
         do {
-            try store.database.save([Entity(id: row.id, kind: .fold, notebookId: notebookId, parentId: section, data: row.data, hlc: "", deleted: false, dirty: true)])
+            let updates = [paper, row].compactMap { $0 }
+            try store.database.save(updates.map { Entity(id: $0.id, kind: .fold, notebookId: notebookId, parentId: section, data: $0.data, hlc: "", deleted: false, dirty: true) })
             store.sync.requestEditSync(reason: "drop-down")
         } catch { statusMessage = error.localizedDescription }
     }
