@@ -167,6 +167,7 @@ final class FullNativeTests: XCTestCase {
         let fakeClient = MacChatClient { req in
             let path = req.url?.path ?? ""
             let method = req.httpMethod ?? "GET"
+            if path == "/api/prefs" { return (Data(#"{"prefs":{}}"#.utf8), 200) }
             if path == "/api/chat/threads" && method == "POST" {
                 return (Data(#"{"thread":{"id":"th-1","title":"New chat","agent":"claude","pinned":false,"archived":false,"updatedAt":"2026-12-11T00:00:00Z"}}"#.utf8), 200)
             }
@@ -191,6 +192,38 @@ final class FullNativeTests: XCTestCase {
         XCTAssertEqual(chat.turns.first?["output"]?.string, "SVD factors a matrix.")
         XCTAssertEqual(chat.turns.first?["status"]?.string, "done")
         XCTAssertTrue(chat.exportTranscriptMarkdown().contains("SVD factors a matrix."))
+    }
+
+    func testNotebookDraftKeepsTheSavedModelInAnOlderClaudeChat() async throws {
+        let chat = MacChatModel(scopeId: "book", client: MacChatClient { req in
+            switch req.url?.path {
+            case "/api/prefs":
+                return (Data(#"{"prefs":{"chat.defaultModel":{"agent":"codex","options":{"model":"gpt-6","account":"codex_work","effort":"high"}}}}"#.utf8), 200)
+            case "/api/chat/catalog":
+                return (Data(#"{"accounts":[{"agent":"claude","id":"claude","models":[{"id":"opus"}]}]}"#.utf8), 200)
+            case "/api/chat/usage":
+                XCTFail("A saved model doesn't need a Claude quota lookup")
+            case "/api/chat/threads":
+                return (Data(#"{"threads":[{"id":"old","agent":"claude","options":{"model":"opus"}}]}"#.utf8), 200)
+            case "/api/chat/threads/old/turns":
+                let options = try JSONValue.parse(XCTUnwrap(req.httpBody))["options"]
+                XCTAssertEqual(options?["pinnedAgent"], .string("codex"))
+                XCTAssertEqual(options?["model"], .string("gpt-6"))
+                XCTAssertEqual(options?["account"], .string("codex_work"))
+                XCTAssertEqual(options?["effort"], .string("high"))
+                return (Data(#"{"turn":{"jobId":"j","turn":1,"status":"queued"}}"#.utf8), 201)
+            default: break
+            }
+            return (Data("{}".utf8), 200)
+        })
+        defer { chat.stop() }
+        await chat.selectThread("old")
+        chat.beginNotebookDraft()
+        chat.draft = "Check my working"
+        await chat.send()
+        XCTAssertNil(chat.error)
+        XCTAssertTrue(chat.isDefaultModel)
+        XCTAssertEqual(chat.turns.last?["jobId"], .string("j"))
     }
 
     func testRoomStreamPreservesMetadataAndRejectsGaps() async {

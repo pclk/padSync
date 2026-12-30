@@ -69,8 +69,9 @@ struct PromptSender {
     /// The section the screen is on.
     let currentSectionId: String?
     let database: AppDatabase
-    /// A section's image at a scale: the mounted view's, or one made off screen.
-    let render: (Entity, Int, CGFloat) async -> (png: Data, width: Int, height: Int)?
+    typealias Picture = (png: Data, width: Int, height: Int)
+    /// Draw only the requested area in page units. Nil requests the whole section.
+    let render: (Entity, Int, CGFloat, CGRect?) async throws -> Picture?
     /// The words in the ink the scope covers, read on the iPad (HandwritingReader.file), or nil.
     var handwriting: (ChatPrompt.Context) async -> JSONValue? = { _ in nil }
     /// How much a section prompt covers, and what the screen shows for `.viewport`.
@@ -134,47 +135,46 @@ struct PromptSender {
         let clientRequestId = "ask-\(newId())"
         let question = (text ?? prompt.text).trimmingCharacters(in: .whitespacesAndNewlines)
         let sectionId = context["sectionIds"]?.array?.first?.string
-        // Offline: kept as asked and sent when the connection comes back (AskOutbox).
-        func queue(threadId: String?, options: [String: JSONValue]) async throws -> String {
-            let model = await client.defaultModel()
-            var made = model.options.mapValues(JSONValue.string)
-            made["webSearch"] = .bool(true)
-            made["allowCode"] = .bool(true)
-            let body: JSONValue = .object([
+        let threadClientId = "thread-\(newId())"
+        var thread: JSONValue?
+        var newThread: JSONValue = .null
+        var options: [String: JSONValue] = ["webSearch": .bool(true), "allowCode": .bool(true), "allowEdits": .bool(true)]
+        var body: JSONValue {
+            .object([
                 "question": .string(question), "files": .array(files), "uploads": .array([]), "context": context,
-                "options": .object(options.isEmpty ? made.merging(["allowEdits": .bool(true)]) { a, _ in a } : options),
-                "clientRequestId": .string(clientRequestId),
+                "options": .object(options), "clientRequestId": .string(clientRequestId),
+                "trace": .object(["client.pressed": .int(Int64(Date.now.timeIntervalSince1970 * 1000)), "client.sent": .int(Int64(Date.now.timeIntervalSince1970 * 1000))]),
             ])
-            try AskOutbox.enqueue(.init(clientRequestId: clientRequestId, notebookId: notebookId, sectionId: sectionId, threadId: threadId, body: body,
-                                        newThread: .object(["title": .string(""), "agent": .string(model.agent), "options": .object(made)])), in: database)
-            return "Offline: \(prompt.label) will be asked when you're back online"
         }
-        let thread: JSONValue
-        do {
-            thread = try await targetThread()
-        } catch where AskOutbox.isOffline(error) {
-            return Sent(note: try await queue(threadId: nil, options: [:]))
-        }
-        var options: [String: JSONValue] = if case .object(let o)? = thread["options"] { o } else { [:] }
-        // toolsOf: web search and code are on unless turned off; edits come with the bundle.
-        options["webSearch"] = .bool(options["webSearch"]?.bool != false)
-        options["allowCode"] = .bool(options["allowCode"]?.bool != false)
-        options["allowEdits"] = .bool(true)
-        let body: JSONValue = .object([
-            "clientRequestId": .string(clientRequestId),
-            "question": .string(question),
-            "files": .array(files),
-            "uploads": .array([]),
-            "context": context,
-            "options": .object(options),
-            "trace": .object(["client.pressed": .int(Int64(Date.now.timeIntervalSince1970 * 1000)), "client.sent": .int(Int64(Date.now.timeIntervalSince1970 * 1000))]),
-        ])
-        guard let id = thread["id"]?.string else { throw ChatClient.Failure.server("No chat to send to.") }
+
         let made: JSONValue
+        let id: String
         do {
+            async let preference = client.savedModel()
+            thread = try await targetThread()
+            if let existing = thread?["options"]?.object {
+                // Preserve the conversation's tool switches. Edits come with the bundle.
+                options["webSearch"] = .bool(existing["webSearch"]?.bool != false)
+                options["allowCode"] = .bool(existing["allowCode"]?.bool != false)
+                for key in ["model", "account", "effort"] { options[key] = existing[key] }
+            }
+            let saved = try await preference
+            saved?.pin(in: &options)
+            var fields = (saved ?? .fallback).promptThread
+            fields["notebookId"] = .string(notebookId)
+            fields["clientRequestId"] = .string(threadClientId)
+            newThread = .object(fields)
+            if thread == nil {
+                thread = try await client.json("/api/chat/threads", method: "POST", body: newThread)["thread"]
+            }
+            guard let destination = thread?["id"]?.string else { throw ChatClient.Failure.server("No chat to send to.") }
+            id = destination
             made = try await client.json("/api/chat/threads/\(id)/turns", method: "POST", body: body)
         } catch where AskOutbox.isOffline(error) {
-            return Sent(note: try await queue(threadId: id, options: options), threadId: id)
+            let id = thread?["id"]?.string
+            try AskOutbox.enqueue(.init(clientRequestId: clientRequestId, notebookId: notebookId, sectionId: sectionId, threadId: id,
+                                        threadClientId: threadClientId, body: body, newThread: newThread), in: database)
+            return Sent(note: "Offline: \(prompt.label) will be asked when you're back online", threadId: id)
         }
         // Tells a computer showing this notebook's chat to open this one (src/lib/chat-handoff.ts).
         let device = database.device
@@ -183,7 +183,7 @@ struct PromptSender {
                                                       "at": .int(Int64(Date.now.timeIntervalSince1970 * 1000))]),
                                        hlc: "", deleted: false, dirty: true)])
         return Sent(note: audio != nil ? "Sent: \(prompt.label)" : "Asked: \(prompt.label)", threadId: id,
-                    turn: made["turn"]?["turn"]?.jsNumber.map { Int($0) }, chat: thread["title"]?.string)
+                    turn: made["turn"]?["turn"]?.jsNumber.map { Int($0) }, chat: thread?["title"]?.string)
     }
 
     // MARK: Bundle
@@ -211,7 +211,7 @@ struct PromptSender {
         let target = selection?.sectionId ?? currentSectionId ?? sections.first?.id ?? ""
         var inputs = try await gather()
         if let i = sections.firstIndex(where: { $0.id == target }) {
-            if let r = await render(sections[i], i, 2) {
+            if let r = try await render(sections[i], i, 2, nil) {
                 let parts = Self.parts(r)
                 if parts.count > 1 { inputs[i]["renderParts"] = .array(parts.map { raster($0) }) } else { inputs[i]["render"] = raster(r) }
             } else {
@@ -248,12 +248,16 @@ struct PromptSender {
             for id in spanIds {
                 guard let i = sections.firstIndex(where: { $0.id == id }) else { continue }
                 // On the screen, only the part showing, at full detail.
-                let slice = shown?.slices.first { $0.sectionId == id }
-                guard let r = await render(sections[i], i, spanIds.count == 1 || slice != nil ? 2 : 1) else {
+                let area = shown.flatMap { view in
+                    view.slices.first { $0.sectionId == id }.map {
+                        CGRect(x: view.x0, y: $0.y0, width: view.x1 - view.x0, height: $0.y1 - $0.y0)
+                    }
+                }
+                guard let r = try await render(sections[i], i, spanIds.count == 1 || area != nil ? 2 : 1, area) else {
                     inputs[i]["renderNote"] = .string("could not render")
                     continue
                 }
-                inputs[i]["render"] = raster(slice.flatMap { Self.crop(r, y0: $0.y0, y1: $0.y1, x0: shown!.x0, x1: shown!.x1) } ?? r)
+                inputs[i]["render"] = raster(r)
             }
         case .notebook:
             var used = 0
@@ -266,7 +270,7 @@ struct PromptSender {
                     inputs[i]["renderNote"] = .string("size limit")
                     continue
                 }
-                guard let r = await render(s, i, 1) else {
+                guard let r = try await render(s, i, 1, nil) else {
                     inputs[i]["renderNote"] = .string("could not render")
                     continue
                 }
@@ -375,17 +379,7 @@ struct PromptSender {
         return Priority.recall(concepts: concepts, cards: cards, states: states, now: now)
     }
 
-    /// A render cut down to a part of its section, in page units.
-    private static func crop(_ r: (png: Data, width: Int, height: Int), y0: CGFloat, y1: CGFloat, x0: CGFloat, x1: CGFloat) -> (png: Data, width: Int, height: Int)? {
-        guard let image = UIImage(data: r.png)?.cgImage else { return nil }
-        let scale = CGFloat(image.width) / SectionView.pageWidth
-        let rect = CGRect(x: x0 * scale, y: y0 * scale, width: (x1 - x0) * scale, height: (y1 - y0) * scale).integral
-            .intersection(CGRect(x: 0, y: 0, width: image.width, height: image.height))
-        guard !rect.isEmpty, let cut = image.cropping(to: rect), let png = UIImage(cgImage: cut).pngData() else { return nil }
-        return (png, cut.width, cut.height)
-    }
-
-    private func raster(_ r: (png: Data, width: Int, height: Int)) -> JSONValue {
+    private func raster(_ r: Picture) -> JSONValue {
         .object(["base64": .string(r.png.base64EncodedString()), "width": .int(Int64(r.width)), "height": .int(Int64(r.height))])
     }
 
@@ -421,8 +415,8 @@ struct PromptSender {
     // MARK: Which chat
 
     /// The chat the Mac has open on this notebook (its `chatfocus-` row, written by the web's chat
-    /// panel), else the notebook's most recent chat, else a new one on the default model.
-    private func targetThread() async throws -> JSONValue {
+    /// panel), else the notebook's most recent chat. The destination doesn't decide the model.
+    private func targetThread() async throws -> JSONValue? {
         let notebookId = notebookId
         let focus = try? await database.writer.read { db in
             try Entity.filter(sql: "kind = 'presence' AND notebookId = ? AND id LIKE 'chatfocus-%' AND deleted = 0", arguments: [notebookId]).fetchAll(db)
@@ -435,18 +429,7 @@ struct PromptSender {
             if let t = list.first(where: { $0["id"]?.string == id }) { return t }
             if let t = try? await client.json("/api/chat/threads/\(id)")["thread"] { return t }
         }
-        if let latest = list.filter({ $0["notebookId"]?.string == notebookId }).max(by: { ($0["updatedAt"]?.string ?? "") < ($1["updatedAt"]?.string ?? "") }) {
-            return latest
-        }
-        let model = await client.defaultModel()
-        var options = model.options.mapValues(JSONValue.string)
-        options["webSearch"] = .bool(true)
-        options["allowCode"] = .bool(true)
-        let made = try await client.json("/api/chat/threads", method: "POST", body: .object([
-            "notebookId": .string(notebookId), "title": .string(""), "agent": .string(model.agent), "options": .object(options),
-        ]))
-        guard let t = made["thread"] else { throw ChatClient.Failure.server("Couldn't start a chat.") }
-        return t
+        return list.filter({ $0["notebookId"]?.string == notebookId }).max(by: { ($0["updatedAt"]?.string ?? "") < ($1["updatedAt"]?.string ?? "") })
     }
 }
 

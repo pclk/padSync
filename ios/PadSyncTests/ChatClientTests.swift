@@ -79,12 +79,12 @@ struct ChatClientTests {
         #expect((sent["context"] as? [String: Any])?["scope"] as? String == "selection")
     }
 
-    @Test func noSavedDefaultStartsOnClaude() async {
+    @Test func aMissingDefaultIsDifferentFromAnUnavailablePreference() async throws {
         let fake = Fake()
         fake.routes = ["/api/prefs": (200, #"{"prefs":{},"updatedAt":{}}"#)]
-        #expect(await fake.client().defaultModel() == ChatClient.ModelChoice(agent: "claude", options: [:]))
-        fake.routes = [:]
-        #expect(await fake.client().defaultModel().agent == "claude")
+        #expect(try await fake.client().savedModel() == nil)
+        fake.routes = ["/api/prefs": (503, "{}")]
+        await #expect(throws: ChatClient.Failure.unavailable) { try await fake.client().savedModel() }
     }
 
     @Test func pollingReadsTheTurnsAndErrorsAreNamed() async throws {

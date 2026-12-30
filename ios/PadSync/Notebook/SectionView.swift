@@ -2358,6 +2358,37 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
         if let skeleton, !isOnScreen { showWords(skeleton.revision) }
     }
 
+    /// Round outwards at the requested resolution, before drawing. A screen-sized crop shouldn't
+    /// require encoding and decoding a 16,384-pixel-tall lesson just to discard most of it.
+    func promptPicture(scale requested: CGFloat, area: CGRect?) throws -> PromptSender.Picture {
+        let region = (area ?? bounds).intersection(bounds)
+        guard !region.isEmpty else { throw PromptSender.Failure.bundle("The page moved. Ask again from the part you want to send.") }
+        let scale = AskSelection.scale(for: region.size, asked: requested)
+        for factor in [scale, scale / 2] {
+            let pixels = region.applying(CGAffineTransform(scaleX: factor, y: factor)).integral
+            let shown = pixels.applying(CGAffineTransform(scaleX: 1 / factor, y: 1 / factor))
+            let picture: PromptSender.Picture? = autoreleasepool {
+                let image = snapshot(scale: factor, area: shown)
+                guard let cg = image.cgImage, !Self.isBlack(cg), let png = image.pngData() else { return nil }
+                return (png, cg.width, cg.height)
+            }
+            if let picture { return picture }
+        }
+        throw PromptSender.Failure.bundle("The page picture came out black. Nothing was sent. Try a smaller selection.")
+    }
+
+    /// A failed render can still be a valid PNG. Check the composite before sending it.
+    private static func isBlack(_ image: CGImage) -> Bool {
+        var pixels = [UInt8](repeating: 0, count: 32 * 32)
+        pixels.withUnsafeMutableBytes { bytes in
+            let ctx = CGContext(data: bytes.baseAddress, width: 32, height: 32, bitsPerComponent: 8,
+                                bytesPerRow: 32, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)
+            ctx?.interpolationQuality = .high
+            ctx?.draw(image, in: CGRect(x: 0, y: 0, width: 32, height: 32))
+        }
+        return !pixels.contains { $0 != 0 }
+    }
+
     /// The section as shown (paper, PDF, blocks, text boxes and ink, no selection box) at `scale`
     /// pixels per page unit, or only the part in `area`. Composed from its parts so it works off
     /// screen too.
@@ -2366,20 +2397,21 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
         let format = UIGraphicsImageRendererFormat()
         format.scale = scale
         format.opaque = true
-        let hidden = selectionView.isHidden
-        selectionView.isHidden = true
-        canvas.isHidden = true
-        skeleton?.isHidden = true
-        defer {
-            canvas.isHidden = false
-            skeleton?.isHidden = false
-            selectionView.isHidden = hidden
-        }
+        format.preferredRange = .standard
         return UIGraphicsImageRenderer(size: shown.size, format: format).image { ctx in
-            ctx.cgContext.translateBy(x: -shown.minX, y: -shown.minY)
+            let cg = ctx.cgContext
+            cg.translateBy(x: -shown.minX, y: -shown.minY)
             UIColor.white.setFill()
             ctx.fill(shown)
-            layer.render(in: ctx.cgContext)
+            // Use the lesson PDF directly in its place in the stack. Screen tiles and their
+            // masked underlay are transient, and neither belongs in an exported picture.
+            for view in subviews where !view.isHidden && view !== canvas && view !== selectionView && view !== skeleton && view.frame.intersects(shown) {
+                cg.saveGState()
+                cg.translateBy(x: view.frame.minX, y: view.frame.minY)
+                if let page = view as? ArtifactView { page.drawPage(in: cg) }
+                else { view.layer.render(in: cg) }
+                cg.restoreGState()
+            }
             canvas.drawing.draw(shown, scale: scale)
         }
     }

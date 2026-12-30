@@ -60,12 +60,16 @@ whichever device asked. Click one to read it at full width.
 Open a citation to jump to its notebook page, inspect a highlighted PDF region
 or open a recording at the cited time. Close the source to return to the conversation. The activity line expands to show helper progress, timing and cost when available.
 
-When you start typing a notebook question on the Mac, it compares the enabled Claude models
-across logins. Each model gets the lowest percentage left across its five-hour, weekly and
-model-specific limits. The Mac skips expired readings and treats 98% used as full. It prefers
-a measured choice and keeps the current one on a tie. Pick a model yourself to override the
-suggestion. The automatic choice travels with the turn as `pinnedAgent`, so even a chat started
-with another provider can use Claude without changing your saved default.
+The Mac uses your saved chat model unless you pick another one. An iPad prompt
+also uses the saved model, even when it lands in an older conversation. Both
+clients send the provider as `pinnedAgent` with the model, login and effort.
+That choice applies to the turn and leaves the thread's original settings intact.
+
+With no saved or manual choice, typing a notebook question on the Mac compares
+the enabled Claude models across logins. Each model gets the lowest percentage
+left across its five-hour, weekly and model-specific limits. The Mac skips expired
+readings and treats 98% used as full. It prefers a measured choice and keeps
+the current one on a tie.
 
 ### Reading math
 

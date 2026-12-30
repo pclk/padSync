@@ -177,6 +177,11 @@ final class ArtifactView: UIView {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
+    /// An export can cover tiles that haven't drawn yet or have already been discarded.
+    func drawPage(in context: CGContext) {
+        document.draw(in: context)
+    }
+
     private var columns: Int { max(1, Int((bounds.width / cell).rounded(.up))) }
 
     private func tileDrew(_ rect: CGRect) {

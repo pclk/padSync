@@ -17,7 +17,7 @@ enum AskOutbox {
         var threadClientId: String
         /// The turn's body as it would have been sent (question, files, context, options, clientRequestId).
         var body: JSONValue
-        /// The chat to make when there's none: agent and options.
+        /// The chat to make when there's none. Null means the prompt was offline before it could read the default.
         var newThread: JSONValue
         var createdAt: Int64
         var status: String
@@ -82,6 +82,17 @@ enum AskOutbox {
             let exam = try? await database.writer.read { try Entity.filter(key: notebookId).fetchOne($0)?.data["exam"] }
             if Exam.refusal(.prompt, exam: exam ?? nil) != nil { continue }
             do {
+                if item.newThread == .null {
+                    let saved = try await client.savedModel()
+                    item.newThread = .object((saved ?? .fallback).promptThread)
+                    var turn = item.body.object ?? [:]
+                    var options = turn["options"]?.object ?? [:]
+                    saved?.pin(in: &options)
+                    turn["options"] = .object(options)
+                    item.body = .object(turn)
+                    // Freeze the choice before a lost reply can cause a second creation attempt.
+                    try enqueue(item, in: database)
+                }
                 if item.threadId == nil {
                     var body = item.newThread
                     if case .object(var o) = body {

@@ -690,6 +690,7 @@ final class HybridShellTests: XCTestCase {
 
     func testAPromptFromTheIPadWaitsForAQuestionBeingSentHere() async throws {
         let chat = MacChatModel(scopeId: "book", client: MacChatClient(transport: { request in
+            if request.url?.path == "/api/prefs" { return (Data(#"{"prefs":{}}"#.utf8), 200) }
             let post = request.httpMethod == "POST"
             let reply = post && request.url?.path == "/api/chat/threads" ? #"{"thread":{"id":"chat_mac"}}"#
                 : post ? #"{"turn":{"turn":1,"jobId":"job","status":"done"}}"# : "{}"

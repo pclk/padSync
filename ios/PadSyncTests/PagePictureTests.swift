@@ -73,4 +73,69 @@ struct PagePictureTests {
             #expect(try gray(image, x: 1600, y: y * 2) > 200, "paper beside \(y)")
         }
     }
+
+    /// The failed screen prompt cropped 2,739 × 2,055 pixels from partway down a lesson.
+    /// Check the actual attachment and the provider sent to an existing Claude thread.
+    @Test func screenPromptKeepsTheLessonInkAndSavedModel() async throws {
+        let db = try AppDatabase.inMemory()
+        let id = UUID().uuidString
+        let page = Entity(id: id, kind: .section, notebookId: "book", parentId: "",
+                          data: .object(["title": .string(id), "html": .object(["body": .string("<p>Question</p>")])]),
+                          hlc: "", deleted: false, dirty: false)
+        let rev = LayoutRevision.revision(page.data, index: 0)
+        let pdf = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 1376, height: 8000)).pdfData { ctx in
+            ctx.beginPage()
+            UIColor.black.setFill()
+            ctx.fill(CGRect(x: 120, y: 2480, width: 80, height: 20))
+        }
+        try LayoutArtifacts.store(rev, pdf: pdf, geometry: .init(producer: "test", width: 1376, contentHeight: 8000, snapshotHeight: 8000))
+        defer { LayoutArtifacts.removeAll(rev) }
+        _ = try db.save([page])
+        let v = SectionView(section: page, index: 0, context: EditorContext(notebookId: "book", database: db, sync: SyncEngine(db: db)))
+        defer { v.teardown() }
+        await v.settle()
+        v.purgeArtifactTiles()
+        v.canvas.drawing = PKDrawing(strokes: [line(x: 800, y: 2800)])
+        let screen = ScreenView(slices: [.init(sectionId: id, y0: 2400.1, y1: 3427.4, h: 8080)], x0: 3.25, x1: 1372.25)
+        let fake = ChatClientTests.Fake()
+        fake.routes = [
+            "/api/prefs": (200, #"{"prefs":{"chat.defaultModel":{"agent":"codex","options":{"model":"gpt-6","account":"codex_work"}}}}"#),
+            "/api/chat/threads": (200, #"{"threads":[{"id":"old","notebookId":"book","agent":"claude","options":{"account":"claude_work","model":"opus","effort":"max","webSearch":false}}]}"#),
+            "/api/chat/threads/old/turns": (201, #"{"turn":{"turn":1}}"#)
+        ]
+        // A private Worker can supply the same fixture from a signed-in desktop.
+        let live = Server.testBase != nil && ProcessInfo.processInfo.environment["PADSYNC_PROMPT_THREAD"] != nil
+        var client = live ? ChatClient() : fake.client()
+        let transport = client.transport
+        var posted: JSONValue?
+        client.transport = { req in
+            if req.url?.path.hasSuffix("/turns") == true { posted = try JSONValue.parse(req.httpBody ?? Data()) }
+            return try await transport(req)
+        }
+        let sender = PromptSender(notebookId: "book", title: "Maths", sections: [page], currentSectionId: id, database: db,
+                                  render: { _, _, scale, area in try v.promptPicture(scale: scale, area: area) },
+                                  span: .viewport, view: screen, client: client)
+        let sent = try await sender.send(ChatPrompt.defaults[0])
+        #expect(sent.threadId == (live ? ProcessInfo.processInfo.environment["PADSYNC_PROMPT_THREAD"] : "old"))
+        let options = try #require(posted?["options"])
+        #expect(options["pinnedAgent"] == .string("codex"))
+        #expect(options["model"] == .string("gpt-6"))
+        #expect(options["account"] == .string("codex_work"))
+        #expect(options["effort"] == nil)
+        #expect(options["webSearch"] == .bool(false))
+        let file = try #require(posted?["files"]?.array?.first { $0["path"]?.string?.hasPrefix("renders/") == true })
+        let png = try #require(Data(base64Encoded: file["base64"]?.string ?? ""))
+        let image = try #require(UIImage(data: png)?.cgImage)
+        #expect(image.width == 2739 && image.height == 2055)
+        #expect(try gray(image, x: 294, y: 180) < 100, "printed lesson")
+        #expect(try gray(image, x: 1694, y: 800) < 100, "handwriting")
+        #expect(try gray(image, x: 2100, y: 800) > 200, "paper")
+
+        let black = UIView(frame: v.bounds)
+        black.backgroundColor = .black
+        v.addSubview(black)
+        posted = nil
+        await #expect(throws: PromptSender.Failure.self) { try await sender.send(ChatPrompt.defaults[0]) }
+        #expect(posted == nil)
+    }
 }

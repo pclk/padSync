@@ -311,16 +311,17 @@ final class MacChatModel {
     private enum ModelSource { case saved, usage, manual }
     @ObservationIgnored private var modelSource = ModelSource.saved
 
-    /// One reading per new notebook draft. Typing never waits for the bridge or a hidden
-    /// panel's catalog. An immediate Send joins the same lookup before creating the turn.
+    /// Only the implicit Claude fallback is quota-based. A saved model (including a specific
+    /// Claude login) or a manual choice takes precedence, even if it arrives during the lookup.
     func beginNotebookDraft() {
         guard draft.isEmpty, modelSource != .manual, outgoing == nil else { return }
         start()
         claudePick?.cancel()
         claudePick = Task { [catalogLoad] in
-            let usage = try? await client.json("/api/chat/usage", timeout: 3)
             await catalogLoad?.value
-            guard !Task.isCancelled, let choice = bestClaude(usage) else { return }
+            guard !Task.isCancelled, choicesLoaded, defaultModel?.object == nil else { return }
+            let usage = try? await client.json("/api/chat/usage", timeout: 3)
+            guard !Task.isCancelled, defaultModel?.object == nil, let choice = bestClaude(usage) else { return }
             applyChoice(choice)
             modelSource = .usage
         }
@@ -374,6 +375,8 @@ final class MacChatModel {
 
     func applySettings(_ settings: MacSettingsModel) {
         if !settings.allModels.isEmpty { catalog = settings.catalog }
+        guard settings.prefsLoaded || settings.prefs["chat.defaultModel"] != nil else { return }
+        choicesLoaded = true
         applyDefault(settings.prefs["chat.defaultModel"])
     }
 
@@ -409,7 +412,8 @@ final class MacChatModel {
 
     private func applyDefault(_ value: JSONValue?) {
         defaultModel = value
-        guard modelSource == .saved else { return }
+        guard modelSource != .manual else { return }
+        modelSource = .saved
         if let def = value?.object {
             selectedAgent = def["agent"]?.string ?? "claude"
             selectedModel = def["options"]?["model"]?.string ?? ""
@@ -421,6 +425,22 @@ final class MacChatModel {
             selectedModel = ""
             selectedEffort = nil
         }
+    }
+
+    /// The Worker otherwise uses the provider that created this thread, even if the picker
+    /// now shows a different model and login. Send the three together for this turn only.
+    private func turnOptions() async throws -> [String: JSONValue] {
+        if modelSource != .manual, !choicesLoaded {
+            await catalogLoad?.value
+            if !choicesLoaded { await loadCatalogAndPrefs() }
+            guard choicesLoaded || modelSource == .manual else {
+                throw MacChatClient.Failure.server("Couldn’t load your chat default. Choose a model or try again.")
+            }
+        }
+        await claudePick?.value
+        var options = selectedOptions
+        if modelSource != .saved || defaultModel?.object != nil { options["pinnedAgent"] = .string(selectedAgent) }
+        return options
     }
 
     func refreshThreads(selectFirstIfNeeded: Bool = false) async {
@@ -481,7 +501,7 @@ final class MacChatModel {
         claudePick?.cancel()
         claudePick = nil
         modelSource = .saved
-        if defaultModel?.object != nil { applyDefault(defaultModel) }
+        applyDefault(defaultModel)
         branchedFrom = nil
         selectedThreadId = nil
         turns = []
@@ -570,7 +590,10 @@ final class MacChatModel {
         if !choicesLoaded { await loadCatalogAndPrefs() }
         let picked = modelSource == .manual, choice = (selectedAgent, selectedModel, selectedAccount, selectedEffort)
         startNewThread()
-        if picked { (selectedAgent, selectedModel, selectedAccount, selectedEffort) = choice }
+        if picked {
+            (selectedAgent, selectedModel, selectedAccount, selectedEffort) = choice
+            modelSource = .manual
+        }
         let kept = draft
         draft = question
         await send()
@@ -598,14 +621,12 @@ final class MacChatModel {
 
         do {
             var bundle = try await contextProvider?(contextScope) ?? Attachment()
-            await claudePick?.value
+            var turnOptions = try await turnOptions()
             guard conversation == selectedThreadId else { throw MacChatClient.Failure.server("The conversation changed. Check the draft and send again.") }
             bundle.files += files
             let ctx = try bundle.metadata()
             let agent = selectedAgent, options = selectedOptions
-            var turnOptions = options
             turnOptions["allowEdits"] = .bool(bundle.allowEdits)
-            if modelSource != .saved { turnOptions["pinnedAgent"] = .string(agent) }
             let tid: String
             if let existing = selectedThreadId {
                 tid = existing
@@ -655,6 +676,7 @@ final class MacChatModel {
             #endif
             let bundle = try await page
             let metadata = try bundle.metadata()
+            var options = try await turnOptions()
             try Task.checkCancellation()
             outgoing = OutgoingTurn(question: text, stage: "Sending…", startedAt: .now)
             let tid: String
@@ -667,12 +689,15 @@ final class MacChatModel {
                 tid = newId
                 selectedThreadId = newId
             }
+            options["dialogue"] = .bool(true)
+            options["dialogueVisual"] = .bool(true)
+            options["allowEdits"] = .bool(bundle.allowEdits)
             let turn = try await client.sendTurn(
                 threadId: tid,
                 question: String(text.prefix(4000)),
                 files: bundle.files,
                 context: metadata,
-                options: selectedOptions.merging(["dialogue": .bool(true), "dialogueVisual": .bool(true), "allowEdits": .bool(bundle.allowEdits)]) { _, new in new }
+                options: options
             )
             try Task.checkCancellation()
             if dialogue.active { spokenJob = turn["jobId"]?.string }

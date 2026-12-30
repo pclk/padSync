@@ -380,6 +380,16 @@ The iPad uses `chatfocus-<device>` [[presence]] rows for two different decisions
   device's focus to be under 10 minutes old for receipts and dialogue status.
   The web panel refreshes every 5 minutes (`src/lib/chat-handoff.ts`).
 
+The iPad reads the saved chat model while finding the conversation. When one
+is set, the prompt uses that provider, login, model and effort for this turn.
+The conversation keeps its history and tool switches. Without a saved model
+the existing chat keeps its model, and a new chat starts on Claude.
+
+For **Screen** and lasso prompts the iPad draws just the requested area. It
+draws printed content from the lesson PDF, even if the screen tiles have been
+discarded, then adds the handwriting. If the picture is solid black, it tries
+again at half scale. If that fails too, it stops and tells you nothing was sent.
+
 After a successful online turn with files from `AskBundles`, the iPad attempts
 to save `chatping-<device>` so the Mac can show the thread.
 
@@ -390,7 +400,8 @@ and opens a hidden chat panel. A Mac that ignores the ping looks like a prompt t
 
 Offline, `AskOutbox` freezes the request and retries with the same
 [[idempotent]] client request id. It reuses a known thread or creates one
-with a separate stable request id. Outbox replay sends no `chatping`.
+with a separate stable request id. If the iPad was offline before it could read
+the saved model, it resolves that choice on reconnect. Outbox replay sends no `chatping`.
 
 **Structured jobs** (a card the web app asked for from a lassoed mistake) are completed by `JobCollector`,
 which polls the job while the app is in front and fills in the draft card when it's done.

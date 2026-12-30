@@ -2405,10 +2405,12 @@ extension NotebookViewController {
     private func deliver(_ p: ChatPrompt, text: String?, audio: Data?, fromSelection: Bool) {
         // Checked again at send: the paper may have started on another device meanwhile.
         if refused(audio != nil ? .voiceAsk : .prompt) { return }
-        let selection = fromSelection ? selectionCrop() : nil
+        let selection: PromptSender.Selection?
+        do { selection = fromSelection ? try selectionCrop() : nil }
+        catch { return note(error.localizedDescription, seconds: 4) }
         let sender = PromptSender(notebookId: context.notebookId, title: notebookTitle(), sections: sections,
                                   currentSectionId: currentSection()?.id, database: context.database,
-                                  render: { [weak self] s, i, scale in await self?.renderSection(s, index: i, scale: scale) },
+                                  render: { [weak self] s, i, scale, area in try await self?.renderSection(s, index: i, scale: scale, area: area) },
                                   handwriting: { [weak self] scope in await self?.handwritingNote(scope) },
                                   span: settings.settings.sectionSpan, view: screenView(), reading: notebookReading())
         Task {
@@ -2458,23 +2460,19 @@ extension NotebookViewController {
     }
 
     /// The selection as a picture: the section at 2× cropped to the box plus a margin.
-    private func selectionCrop() -> PromptSender.Selection? {
+    private func selectionCrop() throws -> PromptSender.Selection? {
         guard let sel = context.selection, let v = views[sel.sectionId] else { return nil }
-        let scale = AskSelection.scale(for: v.bounds.size)
-        guard let full = v.snapshot(scale: scale).cgImage else { return nil }
-        let crop = AskSelection.cropRect(box: sel.box, section: v.bounds.size, scale: scale)
-        guard let part = full.cropping(to: crop), let png = UIImage(cgImage: part).pngData() else { return nil }
-        return PromptSender.Selection(sectionId: sel.sectionId, png: png, width: part.width, height: part.height)
+        let area = sel.box.insetBy(dx: -AskSelection.pad, dy: -AskSelection.pad)
+        let part = try v.promptPicture(scale: 2, area: area)
+        return PromptSender.Selection(sectionId: sel.sectionId, png: part.png, width: part.width, height: part.height)
     }
 
     /// A section's picture for a bundle: the mounted view, or one built off screen for it.
-    private func renderSection(_ s: Entity, index: Int, scale: CGFloat) async -> (png: Data, width: Int, height: Int)? {
+    private func renderSection(_ s: Entity, index: Int, scale: CGFloat, area: CGRect?) async throws -> PromptSender.Picture {
         let v = views[s.id] ?? SectionView(section: s, index: index, context: context)
+        defer { if views[s.id] !== v { v.teardown() } }
         await v.settle(timeout: views[s.id] == nil ? 5 : 2)
-        let image = v.snapshot(scale: min(scale, AskSelection.scale(for: v.bounds.size, asked: scale)))
-        if views[s.id] !== v { v.teardown() }
-        guard let cg = image.cgImage, let png = image.pngData() else { return nil }
-        return (png, cg.width, cg.height)
+        return try v.promptPicture(scale: scale, area: area)
     }
 
     // MARK: Hovering Pencil

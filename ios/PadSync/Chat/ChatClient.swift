@@ -9,6 +9,22 @@ struct ChatClient {
         var agent: String
         /// model, effort and account: the parts of the options a default model keeps.
         var options: [String: String]
+
+        static let fallback = ModelChoice(agent: "claude", options: [:])
+
+        var promptThread: [String: JSONValue] {
+            var tools = options.mapValues(JSONValue.string)
+            tools["webSearch"] = .bool(true)
+            tools["allowCode"] = .bool(true)
+            return ["title": .string(""), "agent": .string(agent), "options": .object(tools)]
+        }
+
+        /// A chat supplies history and tool switches. Replace the entire model choice together,
+        /// including clearing any login or effort the saved choice leaves unspecified.
+        func pin(in options: inout [String: JSONValue]) {
+            options["pinnedAgent"] = .string(agent)
+            for key in ["model", "account", "effort"] { options[key] = self.options[key].map(JSONValue.string) }
+        }
     }
 
     struct Thread: Decodable, Equatable, Sendable {
@@ -46,9 +62,8 @@ struct ChatClient {
         return (data, (res as? HTTPURLResponse)?.statusCode ?? 0)
     }
 
-    /// What a new chat starts on: the synced `chat.defaultModel`, else Claude with the bridge's
-    /// default model (the web's catalog default needs the catalog; the bridge picks the same).
-    func defaultModel() async -> ModelChoice {
+    /// An absent preference is different from a failed lookup. Never choose a provider on a network error.
+    func savedModel() async throws -> ModelChoice? {
         struct Prefs: Decodable {
             struct Values: Decodable {
                 let model: ModelChoice?
@@ -56,7 +71,7 @@ struct ChatClient {
             }
             let prefs: Values
         }
-        return (try? await call(Prefs.self, "/api/prefs"))?.prefs.model ?? ModelChoice(agent: "claude", options: [:])
+        return try await call(Prefs.self, "/api/prefs").prefs.model
     }
 
     func createThread(notebookId: String, model: ModelChoice) async throws -> Thread {
@@ -80,7 +95,7 @@ struct ChatClient {
     /// Makes a thread for the notebook and asks the question with the bundle; returns the thread
     /// id and the new turn, which `turns(thread:)` then follows.
     func ask(notebookId: String, question: String, bundle: AskBundle) async throws -> (thread: String, turn: Turn) {
-        let thread = try await createThread(notebookId: notebookId, model: defaultModel())
+        let thread = try await createThread(notebookId: notebookId, model: savedModel() ?? .fallback)
         return (thread.id, try await sendTurn(thread: thread.id, question: question, bundle: bundle))
     }
 
