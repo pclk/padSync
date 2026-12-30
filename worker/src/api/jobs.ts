@@ -78,6 +78,9 @@ export type JobOptions = z.infer<typeof jobOptionsSchema>;
 
 export const MAX_RESULT_FILES = 20;
 export const MAX_RESULT_BYTES = 2_000_000;
+// A single week can exceed the bridge's multi-week packing budget. The final
+// pipeline row drops its inputs and has no chat replay copy to store alongside it.
+export const MAX_PIPELINE_RESULT_BYTES = 3_200_000;
 
 /** A course run's pictures: base64 characters in one request or answer, and in one run (about a term's weeks). */
 export const PICTURE_BATCH_CHARS = 1_800_000;
@@ -109,6 +112,9 @@ const fileList = (maxFiles: number, maxBytes: number) =>
 
 export const jobFilesSchema = fileList(MAX_BUNDLE_FILES, MAX_BUNDLE_BYTES);
 export const resultFilesSchema = fileList(MAX_RESULT_FILES, MAX_RESULT_BYTES);
+const pipelineResultSchema = fileList(1, MAX_PIPELINE_RESULT_BYTES).refine(
+  fs => fs[0]?.path === "result.json" && fs[0].mime === "application/json",
+);
 export type JobFile = z.infer<typeof jobFileSchema>;
 
 export const uploadSchema = z
@@ -176,7 +182,7 @@ export const jobUpdateSchema = z
     thinkingAppend: z.string().max(MAX_THINKING).optional(),
     status: z.enum(["done", "error"]).optional(),
     error: z.string().max(4000).optional(),
-    files: resultFilesSchema.optional(),
+    files: resultFilesSchema.or(pipelineResultSchema).optional(),
   })
   .refine((u) => !(u.append !== undefined && u.output !== undefined), "send append or output, not both")
   .refine((u) => !(u.thinkingAppend !== undefined && u.thinking !== undefined), "send thinkingAppend or thinking, not both")
@@ -403,7 +409,7 @@ export function cancelJob(room: RoomContext, id: string): Job | null {
 /** One part of a declared upload; the last one queues the job. A 409 carries the job's status. */
 export type InputResult = { ok: true; status: JobStatus; received: number; expected: number } | { ok: false; status: 400 | 404 | 409; error: string; jobStatus?: JobStatus };
 
-export type UpdateResult = { ok: true; status: JobStatus } | { ok: false; reason: "cancelled" | "not_claimed" };
+export type UpdateResult = { ok: true; status: JobStatus } | { ok: false; reason: "cancelled" | "not_claimed" | "result_too_large" };
 
 /** The sub-agent setting and the chat's hidden models (worker/src/api/account.ts prefs); the room has one user. */
 function subagentPrefs(room: RoomContext): { pref: unknown; disabled: Record<string, string[]> } {
@@ -958,6 +964,10 @@ export const jobs: Area = {
         if (u.status !== undefined && cur.status === u.status && u.claimId !== undefined) return { ok: true, status: cur.status };
         return { ok: false, reason: "not_claimed" };
       }
+      // The route cannot know the claimed job's kind. A filename alone must
+      // never raise the allowance on a chat, ask or scan.
+      if (r.kind !== "pipeline" && u.files && !resultFilesSchema.safeParse(u.files).success)
+        return { ok: false, reason: "result_too_large" };
       const now = room.now();
       const needsTranscript = !r.transcribed && u.question !== undefined && parse<{ path: string }[]>(r.attachments, []).some((f) => /^voice-message\./.test(f.path));
       const transcript = u.question !== undefined && needsTranscript;

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { MAX_IMAGE, MAX_OUTPUT, MAX_RESULT_BYTES, MAX_RESULT_FILES, MAX_RUN_PICTURE_CHARS, MAX_THINKING, ROW_BYTES, STALE_AFTER_MS } from "../worker/src/api/jobs";
+import { MAX_IMAGE, MAX_OUTPUT, MAX_PIPELINE_RESULT_BYTES, MAX_RESULT_BYTES, MAX_RESULT_FILES, MAX_RUN_PICTURE_CHARS, MAX_THINKING, ROW_BYTES, STALE_AFTER_MS } from "../worker/src/api/jobs";
 import { MAX_BUNDLE_BYTES, MAX_BUNDLE_FILES } from "../src/lib/bundle";
 import { PART_CHARS } from "../src/lib/uploads";
 import { testRoom, type TestRoom } from "./helpers/room";
@@ -441,6 +441,7 @@ describe("row size", () => {
       + growth + small + 2000 * 110 + 500 + 84 * FILE_OVERHEAD + 20 * FILE_OVERHEAD;
     expect(ask).toBeLessThan(ROW_BYTES);
     expect(chat).toBeLessThan(ROW_BYTES);
+    expect(MAX_PIPELINE_RESULT_BYTES + FILE_OVERHEAD + growth + small).toBeLessThan(ROW_BYTES);
   });
 
   it("counts files as stored bytes, so multi-byte or escaped text can't pass as short", async () => {
@@ -479,6 +480,23 @@ describe("pipeline jobs (Process sources)", () => {
       kind: "pipeline", notebookId: "folder1", agent, question: "Process CS1231S",
       files: [{ path: "pipeline.json", mime: "application/json", text: JSON.stringify({ version: 1, course: "CS1231S", step: "process" }) }],
     });
+
+  it("delivers an oversized week with its semantic tree only for a claimed pipeline result", async () => {
+    const text = JSON.stringify({ version: 1, pages: [{ html: "中".repeat(350_000), semantic: { text: "中".repeat(350_000) } }] });
+    const file = { path: "result.json", mime: "application/json", text };
+    const askJob = await askId();
+    const askClaim = await claimAs(bridgeA);
+    expect((await update(bridgeA, askJob, { claimId: askClaim.claimId, status: "done", files: [file] })).status).toBe(400);
+    expect((await fetchJob(askJob)).status).toBe("running");
+
+    const id = (await process()).body.job.id;
+    const { claimId } = await claimAs(bridgeA, ["claude"], ["pipeline"]);
+    const finish = (files: (typeof file)[]) => update(bridgeA, id, { claimId, status: "done", files });
+    expect((await finish([{ ...file, path: "other.json" }])).status).toBe(400);
+    expect((await finish([{ ...file, text: "\n".repeat(MAX_PIPELINE_RESULT_BYTES / 2) }])).status).toBe(400);
+    expect((await finish([file])).status).toBe(200);
+    expect((await fetchJob(id)).resultFiles[0].text).toBe(text);
+  });
 
   it("keeps the current file and model after parallel calls resume under an old pause line", async () => {
     const id = (await process()).body.job.id as string;

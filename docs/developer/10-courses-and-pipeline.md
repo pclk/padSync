@@ -1345,7 +1345,7 @@ drop-down right where it's needed:
   removes words that only send you elsewhere ("see slide 14", "ask your tutor"), and lists anything
   left, such as a sentence about a picture that isn't there, in the run's notes.
 
-A week's pictures come to several megabytes, more than the 2 MB one result can carry, so they
+A week's pictures can take several megabytes on their own, so they
 **travel apart from the page** (`bridge/pictures.ts`). The page names each picture by its content
 (`src="#picture-…"`). The bridge sends it once to `/api/bridge/jobs/:id/pictures`, and the app puts
 it back through `/api/jobs/:id/pictures` (`src/lib/run-pictures.ts`) before the page is previewed
@@ -1470,7 +1470,9 @@ discarding use the saved result and cost no AI tokens.
   for `ProcessedInfo` on its row, including units, rejected quotes and reasons,
   maths retained as images, OCR pages and skipped textbook pages.
 - **Result.** A typical summary reads `3 processed, 1 failed · Week 5 Lesson: 2 new, 4 updated · calendar: 3 added`.
-  Use **Render weeks …** for weeks omitted by the 2 MB result cap (pictures don't count towards it).
+  Use **Render weeks …** for weeks deferred when a batch fills up. The bridge aims to pack
+  1.8 MB of pages per batch. For a large single week the Worker accepts up to 3.2 MB in a single
+  `result.json`, including the structured source references and exercises. Pictures travel separately.
   Older runs could leave out a week's pictures to fit that limit. Select the week's files
   and choose **Reprocess** to rebuild it with pictures sent separately.
 

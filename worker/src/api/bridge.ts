@@ -5,7 +5,7 @@ import type { AccountUsage, CatalogAccount, CatalogResponse, Turn, UsageResponse
 import { MAX_STEP_OUTCOME, MAX_STEP_OUTPUT, MAX_STEP_THINKING, RUN_PHASES } from "../../../src/lib/run-steps";
 import type { SyncConfig } from "../../../src/lib/sync-policy";
 import { allowedLogin, equal, isTestMultiRoom, makeToken, sign, TEST_ROOM_RE } from "../auth";
-import { AGENTS, BRIDGE_FEATURES, claimIdSchema, iso, jobUpdateSchema, parse, picturesSchema, type ClaimedJob, type UpdateResult } from "./jobs";
+import { AGENTS, BRIDGE_FEATURES, MAX_RESULT_BYTES, claimIdSchema, iso, jobUpdateSchema, parse, picturesSchema, type ClaimedJob, type UpdateResult } from "./jobs";
 import { bearerToken, hashToken, isWellFormedToken, type DeviceToken } from "./tokens";
 import { error, json, type ApiContext, type Area, type Env, type RoomContext } from "./types";
 
@@ -292,6 +292,7 @@ export const bridge: Area = {
         const r = await ctx.room<UpdateResult>("jobs", "update", { id: ctx.params.id, deviceId: device(ctx).deviceId, u: parsed.data });
         if (r.ok) return json({ status: r.status, cancelled: false });
         if (r.reason === "cancelled") return json({ status: "cancelled", cancelled: true });
+        if (r.reason === "result_too_large") return error(400, `files may total at most ${MAX_RESULT_BYTES} bytes`);
         return error(409, "job is not running on this device");
       },
     },

@@ -236,7 +236,8 @@ How each agent is restricted:
 Treat agent output as untrusted. Require `out/` and its subdirectories to be
 real directories inside the job folder. Open files without following links,
 verify each against its listing and enforce 20 files and 2 MB total. The
-final update stores them as `resultFiles`.
+final update stores them as `resultFiles`. The course pipeline builds its own
+`result.json`. For that one file the Worker allows 3.2 MB after checking the job type.
 
 `src/lib/roundtrip.ts` patches supplied editable fields on known section ids.
 A new page needs blocks and no id. Unknown ids and duplicate updates are skipped.
