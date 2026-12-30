@@ -63,6 +63,12 @@ export function PageHistory({ notebookId, section, undo, onClose }: { notebookId
   const [opening, setOpening] = useState<PageOpening | null>(null);
   const [reload, setReload] = useState(0);
 
+  function chooseMoment(i: number) {
+    setIndex(i);
+    // The same row id can offer a different version after a restore.
+    setChosen(new Set());
+  }
+
   useEffect(() => {
     let live = true;
     void listSectionHistory(notebookId, section.id).then((h) => {
@@ -71,7 +77,7 @@ export function PageHistory({ notebookId, section, undo, onClose }: { notebookId
       setOpening((page && pageInkOf(page)?.opening) ?? null);
       setHistory(h);
       // Start one step back from now: the latest moment is the page as it is.
-      setIndex(Math.max(0, h.moments.length - 2));
+      chooseMoment(Math.max(0, h.moments.length - 2));
     });
     void db.entities.where("[notebookId+kind]").equals([notebookId, "section"]).filter((s) => s.deleted === 1).toArray().then((rows) => live && setDeletedPages(rows as SectionEntity[]));
     return () => { live = false; };
@@ -86,6 +92,7 @@ export function PageHistory({ notebookId, section, undo, onClose }: { notebookId
     undo?.push({ label: "restore", undo: () => unrestore(before, ids), redo: async () => { await restoreVersions(versions); } });
     // Behind a closed line, it wouldn't be seen to come back.
     for (const parent of new Set(restored.map((r) => r.parentId))) showLine(section.id, parent);
+    setChosen(new Set());
     setStatus(`Restored ${what}. Undo takes it back.`);
     setReload((n) => n + 1);
   };
@@ -101,7 +108,7 @@ export function PageHistory({ notebookId, section, undo, onClose }: { notebookId
         <>
           <label className="mt-2 block text-sm text-slate-700">
             <span className="flex justify-between"><span>As it was at</span><span className="tabular-nums" data-history-moment>{when(at)}</span></span>
-            <input type="range" min={0} max={history.moments.length - 1} value={index} onChange={(e) => { setIndex(Number(e.target.value)); setChosen(new Set()); }} className="w-full" aria-valuetext={when(at)} aria-label="Moment" />
+            <input type="range" min={0} max={history.moments.length - 1} value={index} onChange={(e) => chooseMoment(Number(e.target.value))} className="w-full" aria-valuetext={when(at)} aria-label="Moment" />
           </label>
           <div className="mt-3 grid gap-3 sm:grid-cols-[auto_1fr]">
             <Preview history={history} at={at} opening={opening} selected={chosen} />
