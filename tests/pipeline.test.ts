@@ -251,7 +251,7 @@ describe("the pages' semantic tree (plan 4.7)", () => {
 
 describe("the week's review section", () => {
   it("ends the Reference, lists what to connect and try, and keeps its place when the page changes", async () => {
-    await applyPage(course, page(["C5.1", "C5.2"], [unit("C5.1", "Def.", "src-notes", { concepts: ["C5.1", "C5"] }), unit("C5.2", "Partitions.", "src-epp"), unit("C5.1", "Prove R is one.", "src-tut", { kind: "problem", title: "T5 Q1" })], true));
+    await applyPage(course, page(["C5.1", "C5.2"], [unit("C5.1", "Def.", "src-notes", { concepts: ["C5.1", "C5"] }), unit("C5.2", "Partitions.", "src-epp"), unit("C5.1", "Prove R is one.", "src-tut", { kind: "problem", title: "T5 Q1", solution: "R is reflexive, symmetric and transitive." })], true));
     const [nb] = await courseNotebooks(course);
     let secs = await liveSections(nb.id);
     expect(secs.map((s) => s.data.html?.concept)).toEqual(["C5.1", "C5.2", "review-w05"]);

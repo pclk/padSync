@@ -50,8 +50,8 @@ extension PageOpening {
 
     static func isReply(_ title: String) -> Bool {
         switch title {
-        case "Hint", "Answer", "Solution", "Worked solution", "Check your guess", "Selected printed answers": true
-        default: title.hasPrefix("Printed answers for ")
+        case "Hint", "Answer", "Solution", "Worked solution", "Check your guess", "Selected printed answers", "AI solution": true
+        default: title.hasPrefix("Printed answers for ") || title.hasPrefix("AI solution for ")
         }
     }
 

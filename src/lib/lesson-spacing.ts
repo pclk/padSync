@@ -9,7 +9,7 @@ export interface Divider { key: string; blockKey?: string; at: number; y: number
 
 /** What a question's own drop-downs are called (bridge/pages.ts). A layout names no block, but a question
  *  is the one with its answer folded under it, on pages already printed too. */
-export const REPLY = /^(Hint|Answer|Solution|Worked solution|Check your guess|Selected printed answers|Printed answers for .*)$/;
+export const REPLY = /^(Hint|Answer|Solution|Worked solution|Check your guess|Selected printed answers|Printed answers for .*|AI solution(?: for .*)?)$/;
 /** Half the padding of a question's box, which an older PDF's cuts don't know about (lessonCuts). */
 const HALF_PAD = 4.5;
 

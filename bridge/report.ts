@@ -6,6 +6,7 @@
 
 import type { Composed, ConceptWriting, WriteReport } from "./compose.ts";
 import type { PipelineUsage } from "./pipeline-tokens.ts";
+import { covered, hasAnswer, sourceAnswer, type PracticeAnswers } from "./practice-answers.ts";
 import type { PageUnit } from "./pages.ts";
 
 /** What a concept's section should have, in the order a student meets them (docs/developer/10-courses-and-pipeline.md). */
@@ -77,18 +78,19 @@ const WPM = 200;
 const words = (s: string) => (s.match(/\S+/g) ?? []).length;
 
 /** A solution the page shows: its words, or a picture of the page it is on, its question's included. */
-export const solved = (u: PageUnit) => !!u.solution || (!!u.solutionPage && !!(u.slide || (u.solutionPage === u.page && u.image)));
+export const solved = (u: PageUnit) => hasAnswer(u.layout ?? u.quote, sourceAnswer(u)) || (!!u.solutionPage && !!(u.slide || (u.solutionPage === u.page && u.image)));
 
 /** A concept's coverage, from its own units (primary concept) and its writing. */
-export function coverageOf(units: PageUnit[], writing?: Composed): Record<CoverageRole, boolean> {
+export function coverageOf(units: PageUnit[], writing?: Composed, answers?: Map<string, PracticeAnswers>): Record<CoverageRole, boolean> {
   const own = units;
-  const practice = !!writing?.body.some(b=>b.t==="say" && b.origin && b.question);
+  const practice = !!writing?.body.some(b=>b.t==="say" && b.origin && b.question && hasAnswer(b.question, b.text)) ||
+    own.some(u => (u.kind === "problem" || u.kind === "exercise") && (solved(u) || covered(answers?.get(u.id))));
   const roles = new Set(own.filter((u) => u.kind === "passage").map((u) => u.role));
   return {
     definition: roles.has("definition") || roles.has("theorem"),
     intuition: roles.has("intuition") || roles.has("motivation") || own.some((u) => u.kind === "figure" && !u.visual) || own.some((u) => u.t !== undefined && u.kind === "passage"),
-    example: practice || roles.has("worked-example") || !!writing?.body.some((b) => b.t === "example") || own.some((u) => (u.kind === "problem" || u.kind === "exercise") && solved(u)),
-    practice: practice || own.some((u) => u.kind === "problem" || u.kind === "exercise"),
+    example: practice || roles.has("worked-example") || !!writing?.body.some((b) => b.t === "example"),
+    practice,
   };
 }
 
@@ -115,7 +117,7 @@ export function leadsFor(missing: CoverageRole[], o: { own: PageUnit[]; shown: S
     role === "definition" ? u.kind === "passage" && (u.role === "definition" || u.role === "theorem")
       : role === "intuition" ? u.kind === "passage" && (u.role === "intuition" || u.role === "motivation")
         : role === "example" ? (u.kind === "passage" && u.role === "worked-example") || ((u.kind === "problem" || u.kind === "exercise") && !!u.solution)
-          : u.kind === "problem" || u.kind === "exercise";
+          : (u.kind === "problem" || u.kind === "exercise") && solved(u);
   return missing.map((role) => {
     const unit = o.own.find((u) => !o.shown.has(u.id) && has(u, role));
     if (unit) return { role, unit: { id: unit.id, sourceName: unit.sourceName, ...(unit.page ? { page: unit.page } : {}) } };
@@ -200,12 +202,13 @@ export function metricsOf(r: GenerationReport): Metrics {
 export function conceptReport(c: { id: string; label: string }, o: {
   writing?: ConceptWriting;
   composed?: Composed;
+  practiceAnswers?: Map<string, PracticeAnswers>;
   units: PageUnit[];
   byId: Map<string, PageUnit>;
   near: { id: string; label: string; units: PageUnit[] }[];
 }): ConceptReport {
   const own = o.units.filter((u) => u.concepts[0] === c.id);
-  const coverage = coverageOf(own, o.composed);
+  const coverage = coverageOf(own, o.composed, o.practiceAnswers);
   // Pages read as originals aren't sorted into definitions, examples and so on, so nothing can be
   // said to be missing from them.
   const missing = own.some((u) => u.visual) || o.composed?.sharedExcerpt ? [] : ROLES.filter((r) => !coverage[r]);
