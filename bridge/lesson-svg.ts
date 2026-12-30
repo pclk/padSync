@@ -31,13 +31,20 @@ function figure(caption: string, height: number, body: string): Illustration {
 
 const round = (n: number) => Math.round(n * 10) / 10;
 
+// System fonts can have the subscript digits but lack letters such as ₘ and ₙ.
+// Lower a whole index together so Aₘ₁ stays legible in both the PNG review and the Lesson.
+function label(text: string): string {
+  return esc(text).replace(/[₀-₎ₐ-ₜᵢ-ᵪⱼ]+/gu, index =>
+    `<tspan font-size="12" baseline-shift="-4">${esc(index.normalize("NFKC"))}</tspan>`);
+}
+
 // Draw arrowheads directly. A marker URL could be stripped on import or collide
 // with another SVG on the same page.
 function draw(op: Shape): string {
   const [kind, tint, a, b, c, d, e, f] = op;
   const paint = colors[tint];
   switch (kind) {
-    case "text": return `<text x="${a}" y="${b + 5}" fill="${paint}">${esc(c)}</text>`;
+    case "text": return `<text x="${a}" y="${b + 5}" fill="${paint}">${label(c)}</text>`;
     case "dot": return `<circle cx="${a}" cy="${b}" r="3.5" fill="${paint}"/>`;
     case "circle": return `<circle cx="${a}" cy="${b}" r="${c}" stroke="${paint}"/>`;
     case "box": return `<rect x="${a}" y="${b}" width="${c-a}" height="${d-b}" rx="5" stroke="${paint}" fill="${paint}" fill-opacity="0.06"/>`;

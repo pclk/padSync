@@ -3,10 +3,10 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { parseHtmlPage, renderHtmlBody } from "@/lib/html-page";
+import { parseHtmlPage, renderHtmlBody, sanitizeHtml } from "@/lib/html-page";
 import type { Block, Composed } from "../bridge/compose";
 import { lessonDiagrams } from "../bridge/lesson-diagrams";
-import { anglePair } from "../bridge/lesson-svg";
+import { anglePair, compileSketch } from "../bridge/lesson-svg";
 import { withoutSourceSemantic } from "../bridge/page-tree";
 import { referencePage, overviewPage, type PageContext, type PageUnit } from "../bridge/pages";
 import type { AgentTask } from "../bridge/pipeline";
@@ -75,6 +75,18 @@ it("illustrates the checked cosine identity and sign cases in a saved reading, e
   expect(anglePair("Theorem 1.2.8, angles between vectors")).toBeUndefined();
   expect(anglePair(String.raw`\cos \theta = \frac{a \cdot b}{\lVert a\rVert\,\lVert b\rVert}`)).toEqual({u:"a",v:"b"});
   expect(anglePair(String.raw`\cos\theta=\frac{a\cdot b}{\|b\|\|b\|}`)).toBeUndefined();
+});
+
+it("keeps mixed matrix indices legible without subscript fonts after Lesson sanitization", () => {
+  const diagram = compileSketch({
+    caption: "Compare the two entries.",
+    shapes: [["box", "blue", 90, 30, 310, 80], ["text", "ink", 200, 55, "Aₘ₁ & B₂ₙ + Cᵢⱼ"]],
+  });
+  const root = document.createElement("div");
+  root.innerHTML = sanitizeHtml(diagram!.svg);
+  expect(root.querySelector("text")?.textContent).toBe("Am1 & B2n + Cij");
+  const indices = root.querySelectorAll('tspan[font-size="12"][baseline-shift="-4"]');
+  expect(Array.from(indices, t => t.textContent)).toEqual(["m1", "2n", "ij"]);
 });
 
 it("checks original sketches against visible prose, reuses decisions and only revisits changed text", async () => {
