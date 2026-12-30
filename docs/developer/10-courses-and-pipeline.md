@@ -1284,11 +1284,37 @@ A week's concepts are written a few calls at a time (`sources.writers` in `bridg
 at most 4); each batch's result is read back in order, so the pages are the same whichever finishes
 first. The same setting limits how many of the textbook's calls run at once.
 
+#### Diagrams beside the explanation
+
+In Balanced and Learning-first, a separate pass looks for steps you have to picture even when
+the text never mentions a drawing. For example, the angle between two vectors makes a triangle
+when you join their tips. The Lesson shows why the cosine rule and a dot product give the same
+squared length. When the following explanation compares signs, three sketches show the angle
+passing through 90°.
+
+For an existing week, choose **Render again** in **Sources**. When the checked writing still
+matches, padSync can add diagrams without writing the Lesson again. Preview changes to a
+published page before applying them. **AI diagram** marks the new drawing and caption. They
+share the paragraph's sources, work offline and stay out of the Overview and grading keys.
+
+`bridge/lesson-diagrams.ts` reads the visible explanations in batches. It skips questions,
+answer sheets and passages already beside a drawing from the same source page. It never sends
+personal notes or folded solutions to the illustrator. The model proposes labelled shapes and
+a caption for each useful illustration. There is no weekly quota. `bridge/lesson-svg.ts`
+checks the coordinates and writes static SVG. It also constructs the vector triangle and
+sign comparison directly when it recognises the cosine identity.
+
+Each batch of model proposals gets a separate check against its passages, with a rendered
+image when the Mac can make one. Only approved drawings appear. A failed check leaves the
+writing intact and can be retried on the next render. The bridge remembers accepted sketches
+and decisions to skip a passage separately from the writing. Unchanged passages can reuse
+them without a model call.
+
 ### Pages sooner
 
 The Overview goes out as soon as the week's writing is checked, usually about halfway through a
-week. The Lesson follows with what the Overview never shows: the textbook's parts, **For you** and
-activities, which are made side by side (`addTextbook`, `writePersonal` and `addActivities` in
+week. The Lesson adds the textbook's parts, **For you**, diagrams and
+activities, which are made side by side (`addTextbook`, `writePersonal`, `addDiagrams` and `addActivities` in
 `bridge/pipeline.ts`). The result holds the very same Overview, so nothing you wrote on it is up for
 review when the run ends. Both pages still come together when you revise or rewrite a week, when the
 run is out of writing time and a week comes from the cache alone, and for a padSync that can't take

@@ -102,7 +102,7 @@ export function phaseEffortOptions(
   return { ...options, effort: "low" };
 }
 
-/** Claim checks need no file tools. Other review workflows keep their existing paths.
+/** Claim checks and sketch proposals and reviews need no file tools.
  * Codex can read the supplied text and attached images in one read-only turn. */
 export function canDirectJson(
   provider: Agent,
@@ -113,11 +113,13 @@ export function canDirectJson(
 ): boolean {
   if (hasHarness) return false;
   const claims = phase === "check" && typeof files["claims.json"] === "string";
+  const diagram = (phase === "write" && typeof files["illustrate.json"] === "string") ||
+    (phase === "check" && typeof files["diagrams.json"] === "string");
   const codexTask = provider === "codex" && phase &&
     (MECHANICAL_MODEL_PHASES.has(phase) || phase === "plan" || phase === "coverage" ||
       (phase === "write" && typeof files["concepts.json"] === "string") ||
       (phase === "summary" && typeof files["week.json"] === "string"));
-  if (provider !== "claude" && !claims && !codexTask) return false;
+  if (provider !== "claude" && !claims && !diagram && !codexTask) return false;
   const imageSet = new Set(images ?? []);
   let totalChars = 0;
   for (const [name, data] of Object.entries(files)) {
@@ -169,6 +171,7 @@ export function buildDirectJsonPrompt(
 export function validExtraction(value: unknown, phase?: RunPhase, images?: string[]) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   if (phase === "plan") return ("files" in value && Array.isArray(value.files)) || ("weeks" in value && Array.isArray(value.weeks));
+  if (phase === "write" && "diagrams" in value) return Array.isArray(value.diagrams);
   // A revision can be a sentence taken out, or a note saying the sources don't have what was asked.
   if (phase === "write") return ("requests" in value && Array.isArray(value.requests)) || ("note" in value && typeof value.note === "string") ||
     Object.entries(value).some(([id,section])=>(/^C\d+(?:\.\d+)*$/.test(id) || /^R[1-9]\d*$/.test(id)) && !!section && typeof section === "object" &&
