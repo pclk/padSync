@@ -211,6 +211,16 @@ final class TestControlServer {
             content.layoutSubtreeIfNeeded()
             var result: [String: Any] = ["width": content.bounds.width, "height": content.bounds.height, "sheet": window.attachedSheet != nil]
             if let book = app.appModel.currentNotebook {
+                if body["pasteImage"] as? Bool == true {
+                    let board = NSPasteboard.withUniqueName()
+                    defer { board.releaseGlobally() }
+                    let page = QuartzRenderer.PageSpec(width: 240, height: 160, template: "dots", pdf: nil, strokes: [], texts: [], images: [])
+                    guard let png = QuartzRenderer.renderPNG(page: page, scale: 1, pdfProvider: { _ in nil }),
+                          board.setData(png, forType: .png), book.editor.paste(board) else {
+                        return (400, ["error": "could not paste the test image"])
+                    }
+                }
+                result["selectedImage"] = book.editor.selection?.image != nil
                 result["following"] = book.remoteFollowTarget != nil
                 result["ipadHere"] = app.store.latestRemoteView?.notebookId == book.notebookId
                 result["draft"] = book.chat.draft

@@ -192,6 +192,11 @@ section coordinates. Move, resize, duplicate or delete an item, edit text and fo
 size, or crop a picture. Applying a crop replaces `src` and the picture frame.
 Select a picture and press Space, or choose **View**, to see it larger.
 
+After a paste, the picture stays selected so you can adjust it. If the Mac is
+following the iPad, the next iPad scroll clears the selection and moves the page.
+You can skip **Done**. The page stays still while you drag, resize, crop or
+preview the picture.
+
 `NotebookObject.swift` limits the encoded image URL to 1,100,000 bytes. The editor
 rejects text payloads over 6,000,000 bytes. Each completed edit validates the live
 notebook, section and item version in the save transaction, then requests edit sync.

@@ -28,7 +28,14 @@ final class MacNotebookEditor {
     @ObservationIgnored weak var column: NotebookColumnView?
     @ObservationIgnored var insertion: Target?
     @ObservationIgnored let handles = NotebookHandlesView()
-    @ObservationIgnored var drag: NotebookDrag?
+    // Only the start and end affect following. Preview frames stay in AppKit.
+    @ObservationIgnored var drag: NotebookDrag? {
+        didSet {
+            if (oldValue == nil) != (drag == nil) { dragging = drag != nil }
+        }
+    }
+    private var dragging = false
+    @ObservationIgnored private var selectInsertedPicture = false
     let history = UndoManager()
     private(set) var selection: NotebookObject?
     private(set) var crop: CGRect?
@@ -38,7 +45,9 @@ final class MacNotebookEditor {
     var preview: ShownPicture?
     var error: String?
 
-    var isEditing: Bool { selection != nil || draft != nil || processing }
+    // A pasted picture has a fixed destination. Decoding it and showing its handles
+    // don't hold the page in place, unlike working on the picture or editing text.
+    var isEditing: Bool { dragging || crop != nil || preview != nil || draft != nil || selection?.text != nil }
     var available: Bool { draft == nil && !processing && crop == nil }
 
     init(book: String, store: MacStore) {
@@ -52,6 +61,13 @@ final class MacNotebookEditor {
         drag = nil
         crop = nil
         refreshHandles()
+    }
+
+    func followMoved() {
+        guard !isEditing else { return }
+        // The iPad may move before the clipboard image has finished decoding.
+        selectInsertedPicture = false
+        if selection != nil { select(nil) }
     }
 
     func reconcile(_ fresh: NotebookObject?) {
@@ -147,6 +163,7 @@ final class MacNotebookEditor {
 
     private func insertPicture(at target: Target, data: @escaping @Sendable () -> Data?) {
         processing = true
+        selectInsertedPicture = true
         Task {
             defer { processing = false }
             let decoded = await Task.detached(priority: .userInitiated) { data().flatMap(NotebookPicture.read) }.value
@@ -155,7 +172,7 @@ final class MacNotebookEditor {
             var row = newRow(.image, target: target, size: size)
             row.data["h"] = .double(size.height)
             row.data["src"] = .string(decoded.src)
-            commit(row, replacing: nil, name: "Insert Image")
+            if commit(row, replacing: nil, name: "Insert Image"), !selectInsertedPicture { select(nil) }
         }
     }
 

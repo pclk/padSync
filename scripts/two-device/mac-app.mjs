@@ -450,6 +450,25 @@ async function nativeShell(notebook, bridge) {
   }
   await snapshot("prompt-from-ipad");
   await ping(1); // The web editor opened later takes a ping under a minute old too.
+
+  // Leave the pasted image selected. The next iPad scroll should dismiss its controls and move the Mac.
+  await act("notebookLayout", { pasteImage: true });
+  const pictureSelected = await until(async () => (await act("notebookLayout")).selectedImage, 5000);
+  const received = await until(async () => (await rows(ipad.page, notebook, "image")).some((r) => !r.deleted), 10_000, 100);
+  const beforeScroll = await act("notebookLayout");
+  check(pictureSelected && received && beforeScroll.following, "Pasting a picture syncs it to the iPad and keeps Follow on", JSON.stringify(beforeScroll));
+  const originalY = await ipad.page.evaluate(() => {
+    const y = window.scrollY;
+    document.querySelectorAll("[data-section-slot]")[1].scrollIntoView();
+    return y;
+  });
+  const followed = await until(async () => {
+    const s = await act("notebookLayout");
+    return s.following && !s.selectedImage && s.top > beforeScroll.top + 64;
+  }, 5000);
+  check(!!followed, "The Mac follows the next iPad scroll and clears the picture selection without Done");
+  await ipad.page.evaluate((y) => window.scrollTo(0, y), originalY);
+
   await api("POST", "/api/bridge/catalog", { accounts: [] }, bridge);
   await act("open", { path: "/settings" });
   await snapshot("settings");
@@ -602,8 +621,8 @@ async function nativeShell(notebook, bridge) {
   check(!!recovery, "A waiting pipeline exposes model recovery in a native sheet");
   const control = { routing: { primary: "claude:claude:sonnet", mechanical: "primary", fallbacks: [] }, paused: true };
   await inApp("return await window.padsyncMaterials(" + JSON.stringify({action:"workspace", op:"control", jobId, courseId, control}) + ")");
-  const rows = (await api("GET", "/api/jobs/" + jobId + "/workspace?key=control")).rows;
-  check(JSON.parse(rows[0].data).routing.primary === control.routing.primary, "The native service can redirect the existing job");
+  const controlRows = (await api("GET", "/api/jobs/" + jobId + "/workspace?key=control")).rows;
+  check(JSON.parse(controlRows[0].data).routing.primary === control.routing.primary, "The native service can redirect the existing job");
   await act("recoverPipeline", {});
   await api("POST", "/api/jobs/" + jobId + "/workspace", { paused: false });
   await api("POST", "/api/bridge/jobs/" + jobId + "/workspace", {
