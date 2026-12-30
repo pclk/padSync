@@ -43,6 +43,8 @@ struct MacPipelineWorkspace: View {
     @State private var receipt = ""
     @State private var busy = false
     @State private var generation = 0
+    @State private var pendingPreview: [String]?
+    @State private var previewIssue = ""
     @State private var run = ""
     @State private var doc = ""
     @State private var book = ""
@@ -150,6 +152,15 @@ struct MacPipelineWorkspace: View {
         current.rows("sections").first { $0.str("id") == section } ?? current.rows("sections").first ?? .null
     }
     private var key: [String] { [course, run, book, doc] }
+    private var pollKey: [String] {
+        // Activity already has the full text of every visible event.
+        key + [String(active), tab == "Activity" ? "" : step, tab == "Activity" || tab == "Run log" ? tab : ""]
+    }
+    private var previewTarget: [String]? {
+        guard active, tab == "Activity", step.isEmpty, !singlePane || compactDetail,
+              pendingPreview == key + [data.str("jobId")] else { return nil }
+        return pendingPreview
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -167,7 +178,10 @@ struct MacPipelineWorkspace: View {
             switch tab {
             case "Pipeline": dashboard
             case "Activity":
-                if noRuns {
+                if !initialized {
+                    let task = model.runningJob(courseId: course)?.activity.str("task") ?? ""
+                    ProgressView(task.isEmpty ? "Loading activity…" : task).frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if noRuns {
                     courseEmpty("waveform", "No activity yet", "Process files in Sources to see progress, generated pages and run history here.")
                 } else {
                     workspacePanes(minHeight: singlePane ? 480 : 420) { activityWorkspace }
@@ -233,12 +247,16 @@ struct MacPipelineWorkspace: View {
                 if !Task.isCancelled { prices = .null }
             }
         }
-        .task(id: key + [String(active), step, String(tab == "Run log" || tab == "Activity")]) {
+        .task(id: pollKey) {
             guard active else { return }
             while !Task.isCancelled {
                 await refresh()
                 try? await Task.sleep(for: .seconds(live ? 2 : 6))
             }
+        }
+        .task(id: previewTarget) {
+            guard let target = previewTarget else { return }
+            await loadPreview(target)
         }
         .task(id: [tab, review, String(active), String(previewRevision)]) {
             guard active else { return }
@@ -286,6 +304,13 @@ struct MacPipelineWorkspace: View {
         if op == "activities" { request = ["action": op, "courseId": course, "week": args["week"] ?? 0] }
         let json = try await web.materials(request)
         try Task.checkCancellation()
+        if op == "activityPreview" {
+            let page = try await Task.detached(priority: .userInitiated) {
+                try JSONValue.parse(Data(json.utf8))
+            }.value
+            try Task.checkCancellation()
+            return page
+        }
         return try JSONValue.parse(Data(json.utf8))
     }
 
@@ -295,18 +320,33 @@ struct MacPipelineWorkspace: View {
         let version = generation
         do {
             var result = try await request("status", ["step": step, "fullSteps": tab == "Run log" || tab == "Activity",
+                                                      "activityFeed": tab == "Activity", "stepsVersion": data.str("stepsVersion"),
                                                       "showing": current.str("showing")])
             guard version == generation, before == key else { return }
-            // The page on screen is unchanged: it wasn't sent again.
-            if var selected = result["selected"], selected.yes("same") {
-                for key in ["sections", "comparison", "citation"] { selected[key] = current[key] }
-                result["selected"] = selected
+            if result.yes("sameSteps") {
+                result["steps"] = data["steps"]
+            } else if result.rows("steps").contains(where: { $0.string != nil }) {
+                let previous = Dictionary(uniqueKeysWithValues: data.rows("steps").map { ($0.rowID, $0) })
+                result["steps"] = .array(result.rows("steps").map { row in
+                    row.string.flatMap { previous[$0] } ?? row
+                })
             }
             if result.str("jobId") != data.str("jobId") { step = "" }
-            if result["selected"]?.str("doc") != current.str("doc") {
-                section = ""
-                compare = false
-                if let n = result["selected"]?.num("week"), n > 0 { week = n }
+            if result.yes("previewPending") {
+                // Polls for this selection leave an in-flight preview alone.
+                let job = result.str("jobId")
+                if job == data.str("jobId") {
+                    for field in ["pages", "selected", "reading", "early"] { result[field] = data[field] }
+                } else {
+                    previewIssue = ""
+                    section = ""
+                    compare = false
+                }
+                pendingPreview = before + [job]
+            } else {
+                pendingPreview = nil
+                previewIssue = ""
+                preparePage(&result)
             }
             refreshIssue = ""
             data = result
@@ -331,14 +371,48 @@ struct MacPipelineWorkspace: View {
                 review = data.rows("queue").first?.str("id") ?? ""
                 plan = .null
             }
-            #if DEBUG
-            model.previewReading = reading
-            #endif
-            model.workspaceContext = ([current.str("title"), current.str("state"), reading.str("file"), reading.str("title"), String(stream.suffix(5000))]
-                + current.rows("sections").map { $0.str("text") }).joined(separator: "\n")
+            updateContext()
         } catch {
             if !Task.isCancelled && version == generation && before == key { refreshIssue = error.localizedDescription }
         }
+    }
+
+    private func loadPreview(_ target: [String]) async {
+        let job = data.str("jobId")
+        defer { if !Task.isCancelled && target == previewTarget { pendingPreview = nil } }
+        do {
+            var page = try await request("activityPreview", ["jobId": job, "showing": current.str("showing")])
+            guard target == previewTarget, page.str("jobId") == job else { return }
+            preparePage(&page)
+            // The feed may have moved on while the pictures were downloading.
+            for field in ["pages", "selected", "reading", "early"] { data[field] = page[field] }
+            previewIssue = page.str("warning")
+            updateContext()
+        } catch {
+            if !Task.isCancelled && target == previewTarget { previewIssue = error.localizedDescription }
+        }
+    }
+
+    private func preparePage(_ result: inout JSONValue) {
+        // The page on screen is unchanged: it wasn't sent again.
+        if var selected = result["selected"], selected.yes("same") {
+            for key in ["sections", "comparison", "citation"] { selected[key] = current[key] }
+            result["selected"] = selected
+        }
+        if result["selected"]?.str("doc") != current.str("doc") {
+            section = ""
+            compare = false
+            if let n = result["selected"]?.num("week"), n > 0 { week = n }
+        }
+    }
+
+    private func updateContext() {
+        #if DEBUG
+        model.previewReading = reading
+        model.activitySteps = data.rows("steps").map(\.rowID)
+        #endif
+        model.workspaceContext = ([current.str("title"), current.str("state"), reading.str("file"), reading.str("title"), String(stream.suffix(5000))]
+            + current.rows("sections").map { $0.str("text") }).joined(separator: "\n")
     }
 
     private func reloadTab() async {
@@ -770,9 +844,14 @@ struct MacPipelineWorkspace: View {
                 }.padding(.horizontal, 10).padding(.bottom, 10)
             }
             Divider()
+            if tab == "Activity" && !previewIssue.isEmpty {
+                PadInlineError(message: previewIssue).padding(10)
+            }
             if current.str("title").isEmpty {
                 if reading != .null {
                     MacReadingPreview(reading: reading, sourceText: model.followOriginal && autoTarget != nil ? model.previewedTextContext : nil)
+                } else if previewTarget != nil && current == .null {
+                    ProgressView("Loading page…").frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else if live {
                     placeholder(activity["caption"]?.string ?? "Preparing preview",
                                 activity["task"]?.string ?? "The first draft will open automatically.")

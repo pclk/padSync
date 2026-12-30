@@ -38,6 +38,31 @@ it("fails rather than save a page with one missing", async () => {
   await expect(withPictures("job1", page(4))).rejects.toThrow("HTTP 500");
 });
 
+it("shares overlapping batches even when the first response only fits part of a page", async () => {
+  const [preview, retry, save] = await Promise.all([
+    withPictures("job1", page(0, 1, 2)),
+    withPictures("job1", page(0, 1, 2)),
+    withPictures("job1", page(2, 3)),
+  ]);
+  expect(retry).toBe(preview);
+  expect(preview).toContain("QUJD2");
+  expect(save).toContain("QUJD2");
+  expect(save).toContain("QUJD3");
+  expect(asked.filter(ids => ids.includes(id(0)))).toHaveLength(1);
+  expect(asked.filter(ids => ids.includes(id(2)))).toHaveLength(2);
+});
+
+it("releases failed downloads and keeps in-flight lookups scoped to their run", async () => {
+  vi.mocked(fetch).mockResolvedValueOnce(new Response("", { status: 500 }));
+  const requests = await Promise.allSettled([
+    withPictures("job1", page(0)), withPictures("job1", page(0)), withPictures("job2", page(0)),
+  ]);
+  expect(requests.map(r => r.status)).toEqual(["rejected", "rejected", "fulfilled"]);
+  forgetPictures();
+  expect(await withPictures("job1", page(0))).toContain("QUJD0");
+  expect(fetch).toHaveBeenCalledTimes(3);
+});
+
 it("shows the words while they load", () => {
   expect(hasRunPictures(page(1))).toBe(true);
   expect(hasRunPictures(withoutPictures(page(1)))).toBe(false);

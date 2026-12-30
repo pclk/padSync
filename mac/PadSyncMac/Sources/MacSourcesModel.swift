@@ -175,6 +175,7 @@ final class MacSourcesModel {
     var sourceSelection = 0
     #if DEBUG
     var previewReading = JSONValue.null
+    var activitySteps: [String] = []
     var previewPage: Int?
     #endif
     var materialsRevision = 0

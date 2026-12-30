@@ -671,6 +671,39 @@ async function nativeShell(notebook, bridge) {
     }, 18000);
     check(!!live, "Native workspace follows " + phase + " content while the job is running");
   }
+  // Block just the preview. A second call must reach SwiftUI while the first
+  // page request is outstanding, and stay there when the page arrives.
+  await inApp(`
+    const service = window.padsyncMaterials;
+    window.padsyncMaterials = Object.assign(async request => {
+      if (request.op === "activityPreview")
+        await new Promise(resolve => { window.releasePreview = () => { window.padsyncMaterials = service; resolve(); }; });
+      return service(request);
+    }, service);
+    return true;`);
+  await act("coursePanel", { panel: "Activity" });
+  const pending = await until(() => inApp("return !!window.releasePreview"), 8000);
+  check(!!pending, "AI activity requests its preview independently");
+  if (pending) {
+    const page = { doc: "cs1231/w01/reference", week: 1, kind: "reference", title: "Logic", solutions: {},
+      html: '<section data-concept="C1"><p data-source="lecture-' + notebook + '" data-source-page="4">Updated page</p></section>' };
+    await api("POST", "/api/bridge/jobs/" + jobId + "/workspace", {
+      claimId: pipeline.claimId, key: "page/" + page.doc, data: JSON.stringify({ state: "ready", warnings: [], page }),
+    }, bridge);
+    await api("POST", "/api/bridge/jobs/" + jobId + "/steps", {
+      claimId: pipeline.claimId,
+      steps: [{ id: "a2", phase: "write", status: "running", agent: "claude", account: "claude", model: "sonnet",
+        title: "Writing the draft", createdAt: now + 1 }],
+    }, bridge);
+    const updated = await until(async () => (await state()).activitySteps.join() === "a1,a2", 8000);
+    check(!!updated, "AI activity updates the event list while the preview is blocked");
+    await inApp("window.releasePreview(); delete window.releasePreview; return true;");
+    const restored = await until(async () => {
+      const s = await state();
+      return s.workspacePage === "ready" && s.originalPage === 4 && s.activitySteps.join() === "a1,a2";
+    });
+    check(!!restored, "The delayed page keeps the newer activity");
+  }
   if (process.env.SHOTS) {
     for (const panel of ["Activity", "Inspector", "Run log", "Settings"]) {
       await act("coursePanel", { panel });

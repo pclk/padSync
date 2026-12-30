@@ -36,7 +36,8 @@ export const withoutPictures = (html: string) => html.replace(REF, `src="${BLANK
  * once the connection recovers. Missing or expired pictures are separate. */
 export class PictureTransferError extends Error {}
 
-async function loadPictures(url: string, signal?: AbortSignal) {
+async function loadPictures(jobId: string, ids: string[], signal?: AbortSignal) {
+  const url = `/api/jobs/${encodeURIComponent(jobId)}/pictures?ids=${ids.join(",")}`;
   const res = await fetch(url, { signal }).catch(e => {
     if (signal?.aborted) throw e;
     throw new PictureTransferError("Couldn't reach padSync to load this page's pictures.");
@@ -46,10 +47,41 @@ async function loadPictures(url: string, signal?: AbortSignal) {
     if (res.status === 408 || res.status === 429 || res.status >= 500) throw new PictureTransferError(message);
     throw new Error(message);
   }
-  return await res.json().catch(e => {
+  const { pictures } = await res.json().catch(e => {
     if (signal?.aborted) throw e;
     throw new PictureTransferError("The download of this page's pictures was interrupted.");
   }) as { pictures: Record<string, { mime: string; data: string }> };
+  if (!ids.some(id => pictures[id])) throw new Error("This page's pictures are no longer on the server. Render the week again.");
+  const loaded = new Map<string, string>();
+  for (const [id, p] of Object.entries(pictures)) {
+    const url = `data:${p.mime};base64,${p.data}`;
+    keep(id, url);
+    loaded.set(id, url);
+  }
+  return loaded;
+}
+
+// A preview, another poll and publication can all need the same pictures. Share
+// the batch even when the callers ask in a different order. A response may only
+// contain some of its ids, so each caller rechecks its own list afterwards.
+const pending = new Map<string, ReturnType<typeof loadPictures>>();
+
+async function pictureBatch(jobId: string, missing: string[], signal?: AbortSignal) {
+  const ids = missing.slice(0, MAX_IDS);
+  // A cancellable browser preview owns its request and must not cancel a save.
+  if (signal) return loadPictures(jobId, ids, signal);
+  const keys = ids.map(id => jobId + "/" + id);
+  for (const key of keys) {
+    const batch = pending.get(key);
+    if (batch) return batch;
+  }
+  const batch = loadPictures(jobId, ids);
+  for (const key of keys) pending.set(key, batch);
+  try {
+    return await batch;
+  } finally {
+    for (const key of keys) pending.delete(key);
+  }
 }
 
 /** The page with every picture in it; an error if any of them can't be had, never a page missing some. */
@@ -59,16 +91,10 @@ export async function withPictures(jobId: string, html: string, signal?: AbortSi
   const have = new Map(ids.flatMap((id) => (kept.has(id) ? [[id, kept.get(id)!] as const] : [])));
   let missing = ids.filter((id) => !have.has(id));
   while (missing.length) {
-    const { pictures } = await loadPictures(`/api/jobs/${encodeURIComponent(jobId)}/pictures?ids=${missing.slice(0, MAX_IDS).join(",")}`, signal);
+    const pictures = await pictureBatch(jobId, missing, signal);
     // One answer holds as many as fit; the rest are asked for again.
-    for (const [id, p] of Object.entries(pictures)) {
-      const url = `data:${p.mime};base64,${p.data}`;
-      have.set(id, url);
-      keep(id, url);
-    }
-    const left = missing.filter((id) => !have.has(id));
-    if (left.length === missing.length) throw new Error("This page's pictures are no longer on the server. Render the week again.");
-    missing = left;
+    for (const [id, url] of pictures) have.set(id, url);
+    missing = missing.filter((id) => !have.has(id));
   }
   return html.replace(REF, (_, id: string) => `src="${have.get(id)}"`);
 }

@@ -124,6 +124,61 @@ describe("course jobs", () => {
   });
 
 
+  it("streams Mac activity while the workspace and its pictures are still pending", async () => {
+    const { nativeSources } = await import("@/lib/mac-sources");
+    const { id: courseId } = await makeCourse("CS1231S");
+    const jobId = "activity-feed";
+    const picture = "b".repeat(32);
+    const page = { doc: "cs1231s/w01/overview", week: 1, kind: "overview", title: "Logic", solutions: {},
+      html: `<section data-concept="C1"><p>Logic</p><img src="#picture-${picture}" alt="diagram"></section>` };
+    let releaseWorkspace!: () => void, releasePictures!: () => void, loadingPictures!: () => void;
+    const workspace = new Promise<void>(resolve => { releaseWorkspace = resolve; });
+    const pictures = new Promise<void>(resolve => { releasePictures = resolve; });
+    const started = new Promise<void>(resolve => { loadingPictures = resolve; });
+    let historyReads = 0, workspaceReads = 0;
+    vi.stubGlobal("fetch", async (url: string) => {
+      if (url.startsWith("/api/jobs?")) {
+        historyReads++;
+        return Response.json({ jobs: [{ id: jobId, kind: "pipeline", status: "running" }] });
+      }
+      if (url.includes("/workspace")) {
+        workspaceReads++;
+        await workspace;
+        return Response.json({ rows: [{ key: "page/" + page.doc, revision: 1,
+          data: JSON.stringify({ page, state: "draft", warnings: [] }) }] });
+      }
+      if (url.includes("/pictures")) {
+        loadingPictures();
+        await pictures;
+        return Response.json({ pictures: { [picture]: { mime: "image/png", data: "QUJD" } } });
+      }
+      if (url.includes("/steps")) {
+        const since = Number(url.split("since=")[1]);
+        const steps = [{ id: "a1", status: "done", output: "Searchable output", createdAt: 1 },
+          { id: "a1t1", status: "running", title: "Consultation", createdAt: 2 }];
+        return Response.json({ steps: steps.slice(since, since + 1), at: Math.min(since + 1, 2) });
+      }
+      return Response.json({});
+    });
+    const feed = (stepsVersion?: string) => nativeSources({ courseId, op: "status", activityFeed: true, fullSteps: true, stepsVersion }) as Promise<{ stepsVersion: string }>;
+    const first = await feed();
+    expect(first).toMatchObject({ jobId, previewPending: true, steps: [{ id: "a1", output: "Searchable output" }] });
+    expect(first).not.toHaveProperty("selected");
+    const preview = nativeSources({ courseId, op: "activityPreview", jobId });
+    const next = await feed(first.stepsVersion);
+    expect(next).toMatchObject({ steps: ["a1", { id: "a1t1", consultedBy: "a1" }] });
+    expect(workspaceReads).toBe(1);
+    releaseWorkspace();
+    await started;
+    const unchanged = await feed(next.stepsVersion);
+    expect(unchanged).toMatchObject({ sameSteps: true });
+    expect(unchanged).not.toHaveProperty("steps");
+    releasePictures();
+    expect(await preview).toMatchObject({ jobId, selected: { doc: page.doc, sections: [{ id: "C1" }] } });
+    expect(historyReads).toBe(3);
+    expect(await nativeSources({ courseId, op: "activityPreview", jobId: "old-selection" })).toBeNull();
+  });
+
   it("pairs each preview with its impact even if an earlier page has no publishable sections", async () => {
     const { nativeSources } = await import("@/lib/mac-sources");
     const { id: courseId } = await makeCourse("LinAlg");

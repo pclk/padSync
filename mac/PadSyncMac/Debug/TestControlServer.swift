@@ -118,6 +118,7 @@ final class TestControlServer {
             "webStarted": app.web.hasStarted,
             "nativePath": app.appModel.webPath,
             "workspacePage": app.appModel.sources.workspaceContext.split(separator: "\n").dropFirst().first.map(String.init) ?? "",
+            "activitySteps": app.appModel.sources.activitySteps,
             "readingFile": app.appModel.sources.previewReading.str("file"),
             "readingExcerpt": app.appModel.sources.previewReading.rows("excerpts").first?.str("title") ?? "",
             "originalName": app.appModel.sources.selectedSource?.name ?? "",

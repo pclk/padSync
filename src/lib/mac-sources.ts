@@ -87,19 +87,27 @@ interface NativeRequest {
   showing?: string;
   step?: string;
   fullSteps?: boolean;
+  /** The Mac can display the call log while the separate activityPreview request waits for pages. */
+  activityFeed?: boolean;
+  stepsVersion?: string;
   to?: string;
   from?: string;
 }
 
 
-function stateFor(id: string) {
+function stateFor(id: string, courseId: string) {
   return {
     id,
+    courseId,
+    selected: undefined as ReturnType<typeof pipelineRuns>["selected"] | undefined,
     steps: [] as RunStep[],
+    stepsVersion: "",
+    stepsFinished: false,
+    workspace: undefined as Promise<void> | undefined,
+    workspaceWarning: "",
+    models: [] as ReturnType<typeof liveModels>,
     at: 0,
     since: 0,
-    request: 0,
-    applied: 0,
     pages: new Map<string, Snapshot>(),
     control: initialControls,
     activity: undefined as PipelineProgress | undefined,
@@ -108,7 +116,70 @@ function stateFor(id: string) {
     finished: false,
   };
 }
-let state = stateFor("");
+type RunState = ReturnType<typeof stateFor>;
+let state = stateFor("", "");
+
+// One workspace read per run at a time. A long page transfer must neither hold
+// up the next call-log poll nor let an older snapshot replace a newer one.
+async function updateWorkspace(run: RunState, done: boolean) {
+  try {
+    const delta = await readWorkspace(run.id, run.since);
+    run.activity = delta.progress;
+    if (delta.recovery) run.recovery = delta.recovery;
+    if (delta.control) run.control = delta.control;
+    if (delta.usage) run.usage = delta.usage;
+    for (const s of delta.snapshots) {
+      run.pages.delete(s.page.doc);
+      run.pages.set(s.page.doc, s);
+    }
+    run.since = delta.since;
+    if (done) {
+      const result = await finishedPages(run.id, run.pages.values());
+      if (result?.usage) run.usage = result.usage;
+      for (const snapshot of result?.pages ?? []) run.pages.set(snapshot.page.doc, snapshot);
+      run.finished = !!result;
+    }
+    run.workspaceWarning = "";
+  } catch (e) {
+    run.workspaceWarning = (e as Error).message;
+  } finally {
+    run.workspace = undefined;
+  }
+}
+
+async function updateSteps(run: RunState, done: boolean) {
+  try {
+    const calls = await fetchRunSteps(run.id, run.at);
+    if (calls.at >= run.at) {
+      run.steps = mergeSteps(run.steps, calls.steps);
+      run.at = calls.at;
+      run.stepsVersion = run.id + "/" + run.at + "/" + run.steps.length;
+      // The steps endpoint pages at 400. A final page can still be outstanding.
+      if (done && calls.steps.length < 400) run.stepsFinished = true;
+    }
+    return "";
+  } catch {
+    return "Could not refresh the call log.";
+  }
+}
+
+function stepRows(run: RunState, r: NativeRequest, previous?: RunStep[]) {
+  // mergeSteps preserves unchanged objects. Refer to those by id in the new
+  // order so searching old outputs doesn't mean sending them on every poll.
+  if (previous === run.steps) return { stepsVersion: run.stepsVersion, sameSteps: true };
+  const retained = previous && new Set(previous);
+  return {
+    stepsVersion: r.fullSteps ? run.stepsVersion : undefined,
+    steps: run.steps.map(s => {
+      if (retained?.has(s)) return s.id;
+      if (r.fullSteps === false && s.status !== "running" && s.id !== r.step && s !== run.steps.at(-1))
+        return { id: s.id, title: s.title, model: s.model, status: s.status };
+      const parent = stepParent(s.id);
+      return parent ? { ...s, consultedBy: parent } : s;
+    }),
+  };
+}
+
 const edits = new Set<string>();
 function display(html: HtmlSide) {
   return {
@@ -134,7 +205,7 @@ export async function nativeSources(r: NativeRequest) {
   const c = folder.data.course,
     k = courseKeys(id);
   if (r.op === "tool:cancel") return (await import("./mac-course-tools")).stopCourseExport(id);
-  const edit = !["status", "weekEstimate", "reviewPlan", "insights", "trace", "inspect"].includes(r.op);
+  const edit = !["status", "activityPreview", "weekEstimate", "reviewPlan", "insights", "trace", "inspect"].includes(r.op);
   if (edit && edits.has(id)) throw new Error("A course action is still being saved.");
   if (edit) edits.add(id);
   try {
@@ -201,7 +272,8 @@ export async function nativeSources(r: NativeRequest) {
         })),
       };
     }
-    const queue = await pendingReviews(id);
+    const preview = r.op === "activityPreview";
+    const queue = preview ? [] : await pendingReviews(id);
     if (["reviewPlan", "apply", "discard"].includes(r.op)) {
       const entry = queue.find((a) => a.jobId === r.jobId);
       if (!entry) throw new Error("This review is no longer pending.");
@@ -254,8 +326,12 @@ export async function nativeSources(r: NativeRequest) {
       });
     }
     const books = (await courseNotebooks(id)).filter((b) => b.data.doc);
-    const remote = await fetchPipelineRuns(id).catch(() => []);
-    const { runs, selected } = pipelineRuns(read<RunRecord[]>(k.runs, []), activeCourseJobs(id), remote, r.jobId);
+    // The follow-up is pinned to the exact run selected by status, even for “Latest run”.
+    // Never make another history request or switch back to a run that has been left.
+    if (preview && (state.courseId !== id || state.id !== r.jobId)) return null;
+    const remote = preview ? [] : await fetchPipelineRuns(id).catch(() => []);
+    const { runs, selected } = preview ? { runs: [], selected: state.selected }
+      : pipelineRuns(read<RunRecord[]>(k.runs, []), activeCourseJobs(id), remote, r.jobId);
     if (r.jobId && selected?.jobId !== r.jobId) throw new Error("Select a run from this course.");
     const jobs = runs.map(run => ({
       id: run.jobId, status: run.status, title: run.title, time: new Date(run.at).toISOString(),
@@ -270,49 +346,48 @@ export async function nativeSources(r: NativeRequest) {
       const row = (await res.json()).rows?.[0];
       return { text: row ? JSON.stringify(JSON.parse(row.data), null, 2) : "No saved inputs for this call." };
     }
-    if (state.id !== jobId) state = stateFor(jobId);
+    if (state.id !== jobId || state.courseId !== id) state = stateFor(jobId, id);
     const run = state;
+    run.selected = selected;
+    const feed = r.op === "status" && r.activityFeed;
+    const previous = r.fullSteps && r.stepsVersion && r.stepsVersion === run.stepsVersion ? run.steps : undefined;
+    const catalog = r.op === "status" && processingCatalog().then(c => { run.models = liveModels(c); }).catch(() => {});
     let warning = "";
-    if (jobId && !run.finished) {
-      try {
-        // A slow response to a previous selection must not rewind the live page.
-        // A failed call-log fetch must not freeze page snapshots (or vice versa).
-        const request = ++run.request;
-        const [workspace, calls] = await Promise.allSettled([readWorkspace(jobId, run.since), fetchRunSteps(jobId, run.at)]);
-        if (calls.status === "fulfilled" && calls.value.at >= run.at) {
-          run.steps = mergeSteps(run.steps, calls.value.steps);
-          run.at = calls.value.at;
-        } else if (calls.status === "rejected") {
-          warning = "Could not refresh the call log.";
-        }
-        if (workspace.status === "rejected") throw workspace.reason;
-        const delta = workspace.value;
-        if (request > run.applied && delta.since >= run.since) {
-          run.applied = request;
-          run.activity = delta.progress;
-          if (delta.recovery) run.recovery = delta.recovery;
-          if (delta.control) run.control = delta.control;
-          if (delta.usage) run.usage = delta.usage;
-          for (const s of delta.snapshots) {
-            run.pages.delete(s.page.doc);
-            run.pages.set(s.page.doc, s);
-          }
-          run.since = delta.since;
-        }
-        if (status === "done") {
-          const result = await finishedPages(jobId, run.pages.values());
-          if (result?.usage) run.usage = result.usage;
-          for (const snapshot of result?.pages ?? []) run.pages.set(snapshot.page.doc, snapshot);
-          run.finished = !!result;
-        }
-      } catch (e) {
-        warning = (e as Error).message;
+    if (jobId && !preview) {
+      const done = status === "done";
+      if (!run.finished && !run.workspace) {
+        run.workspace = updateWorkspace(run, done);
       }
+      if (!run.stepsFinished) warning = await updateSteps(run, done);
     }
+    if (!feed) await run.workspace;
+    if (!feed && run.workspaceWarning) warning = run.workspaceWarning;
     const snapshots = [...run.pages.values()];
     // Never serve the previous selection when a page disappears between a click and a refresh.
     const activity = status === "running" ? run.activity ?? pipelineProgress(output ?? "", run.control, run.recovery,
       run.steps.filter(s => s.status === "running" && !s.id.includes("t")).reverse()) : undefined;
+    const statusData = () => ({
+      jobId,
+      jobs,
+      warning,
+      output: output && countsInWords(activity ? progressLines(output) : output),
+      status,
+      activity: activity && { ...activity, model: runModelName(run.models, activity.model) },
+      control: run.control,
+      recovery: run.recovery,
+      usage: run.usage ?? {},
+      stageUsage: stageUsage(run.usage),
+      ...stepRows(run, r, previous),
+      policy: { ...defaultPolicy, ...read(k.policy, defaultPolicy) },
+      models: run.models,
+      time: read(k.schedule, ""),
+      manual: read(k.manual, false),
+      assessment: c.assessment ?? "",
+      queue: queue.map((q) => ({ id: q.jobId, weeks: [...new Set(q.result.pages.map(p => p.week))], title: q.result.pages[0] ? studyTitle(q.result.pages[0]) : "Course material" })),
+      lessons: lessonChoices(folder, books.map((b) => b.data.doc)).map((l) => ({ id: String(l.week), ...l })),
+      books: books.map((b) => ({ id: b.id, title: studyTitle(b.data) })),
+    });
+    if (feed) return { ...statusData(), previewPending: !!jobId };
     const latest = snapshots.at(-1);
     const early = !r.doc && !r.book && latest?.page.provisional && activity?.stage === "sources" ? latest.page : undefined;
     const s = r.doc ? run.pages.get(r.doc) : early ? undefined : latest;
@@ -321,7 +396,7 @@ export async function nativeSources(r: NativeRequest) {
     const rows = book ? (await liveSections(book.id)).filter((s) => s.data.html?.concept && !s.data.orphaned) : [];
     // A week with its pictures is several megabytes: the page the Mac app already shows isn't sent again.
     const showing = contentHash(JSON.stringify([r.book, jobId, s?.page.doc, s?.state, r.book ? "" : s?.page.html, rows.map((x) => [x.id, x.hlc])]));
-    const same = r.op === "status" && !!r.showing && r.showing === showing;
+    const same = (r.op === "status" || preview) && !!r.showing && r.showing === showing;
     const published = same ? [] : rows.map((x) => display(x.data.html!));
     const match = book?.data.doc?.match(/\/w(\d+)\/(reference|overview|custom-[a-z0-9-]+)$/);
     const draft = s?.page;
@@ -372,39 +447,13 @@ export async function nativeSources(r: NativeRequest) {
       return entry.jobId;
     }
     if (r.op === "reloadModels") return liveModels(await processingCatalog(true));
-    if (r.op !== "status") throw new Error("Unavailable course action.");
+    if (r.op !== "status" && !preview) throw new Error("Unavailable course action.");
+    if (catalog) await catalog;
     const warnings = r.book ? (run.pages.get(book?.data.doc ?? "")?.warnings ?? []) : s?.warnings;
-    const catalog = await processingCatalog().catch(() => null);
-    const models = catalog ? liveModels(catalog) : [];
-    return {
+    const page = {
       jobId,
-      jobs,
-      warning,
-      output: output && countsInWords(activity ? progressLines(output) : output),
-      status,
-      activity: activity && { ...activity, model: runModelName(models, activity.model) },
       early: early && { doc: early.doc, week: early.week },
       reading: !r.book && !r.doc && !draft ? readingPreview(activity, run.steps) : undefined,
-      control: run.control,
-      recovery: run.recovery,
-      usage: run.usage ?? {},
-      stageUsage: stageUsage(run.usage),
-      // The picker needs titles. Keep large historical outputs in the cache
-      // until a specific call or the full run log is opened.
-      steps: run.steps.map(s => {
-        if (r.fullSteps === false && s.status !== "running" && s.id !== r.step && s !== run.steps.at(-1))
-          return { id: s.id, title: s.title, model: s.model, status: s.status };
-        const parent = stepParent(s.id);
-        return parent ? { ...s, consultedBy: parent } : s;
-      }),
-      policy: { ...defaultPolicy, ...read(k.policy, defaultPolicy) },
-      models,
-      time: read(k.schedule, ""),
-      manual: read(k.manual, false),
-      assessment: c.assessment ?? "",
-      queue: queue.map((q) => ({ id: q.jobId, weeks: [...new Set(q.result.pages.map(p => p.week))], title: q.result.pages[0] ? studyTitle(q.result.pages[0]) : "Course material" })),
-      lessons: lessonChoices(folder, books.map((b) => b.data.doc)).map((l) => ({ id: String(l.week), ...l })),
-      books: books.map((b) => ({ id: b.id, title: studyTitle(b.data) })),
       pages: snapshots.map((v) => ({
         id: v.page.doc,
         title: studyTitle(v.page),
@@ -431,6 +480,7 @@ export async function nativeSources(r: NativeRequest) {
         comparison: r.book ? [] : published,
       },
     };
+    return preview ? { ...page, warning } : { ...statusData(), ...page, warning };
   } finally {
     if (edit) edits.delete(id);
   }
