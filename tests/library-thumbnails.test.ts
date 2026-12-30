@@ -56,6 +56,12 @@ describe("stroke thumbnails", () => {
     expect(html).toContain("mix-blend-mode:multiply");
   });
 
+  it("puts a slide where it is on the page, under its ink", () => {
+    const html = renderToStaticMarkup(createElement(ThumbInk, { strokes: thumbnailStrokes([stroke("a", {})]), slide: { url: "blob:x", width: 688, height: 387 } }));
+    expect(html).toContain('<image href="blob:x" width="688" height="387"');
+    expect(html.indexOf("<image")).toBeLessThan(html.indexOf("<path"));
+  });
+
   it("shows dot paper until a visible card has something to draw", () => {
     const html = renderToStaticMarkup(createElement(NotebookThumb, { notebookId: "nb", stamp: 1 }));
     expect(html).toContain('data-thumb="empty"');

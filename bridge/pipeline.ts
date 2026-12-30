@@ -49,6 +49,7 @@ import type { PageSemantic } from "./page-tree.ts";
 import { COURSE_RE, type SourceClass } from "./sources.ts";
 import { selfContainedGaps } from "./self-contained.ts";
 import { toHtml } from "./page-tree.ts";
+import { courseAnswers } from "./practice-answers.ts";
 import { conceptPractice, type PracticeItem } from "./practice.ts";
 import type { RunPhase } from "./steps.ts";
 import { inlinePictures, RunPictures, type PictureTools } from "./pictures.ts";
@@ -2844,6 +2845,10 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     const extras: WeekExtras = { buildsOn, ...(heading ? { heading } : {}), interleave, pastPapers, practice };
     const exercises = [...concepts.flatMap((c) => primary(c.id)), ...Object.values(practice).flat().map((p) => p.unit), ...interleave].filter((u) => u.kind === "problem" || u.kind === "exercise");
     if (!estimate) await addSlides(exercises);
+    const practiceAnswers = teaching && writeNow && !estimate ? await courseAnswers({
+      units: exercises.filter(admitted), cacheDir: work, saved: kept, reviewer: deps.reviewer ?? JSON.stringify(req.roles?.reviewer),
+      label, agent: deps.agent, cacheOnly, warn: line => result.warnings.push(line), progress: deps.progress, outcome: deps.outcome,
+    }) : undefined;
     // What this week made and took out, and where to look for what its sources lack (bridge/report.ts).
     const near = (c: Concept) => {
       // Nearest first: what its own sources also need, what it's linked to, its parent, then what the week builds on.
@@ -2853,11 +2858,11 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     };
     const weekReport: WeekReport = {
       week,
-      concepts: concepts.map((c) => conceptReport(c, { writing: writing?.concepts.find((x) => x.concept === c.id), composed: writing?.composed.get(c.id), units: byConcept.get(c.id) ?? [], byId: unitById, near: near(c) })),
+      concepts: concepts.map((c) => conceptReport(c, { practiceAnswers, writing: writing?.concepts.find((x) => x.concept === c.id), composed: writing?.composed.get(c.id), units: byConcept.get(c.id) ?? [], byId: unitById, near: near(c) })),
       rejected: weekRejected(writing?.week.report),
     };
     const priority = req.priority?.length ? new Map(req.priority.map((p, rank) => [p.id, { rank, level: p.level }])) : undefined;
-    const base = { course: req.course, week, writing, extras, report: weekReport, byId: unitById, weekInfo: req.weeks.find((w) => w.n === week), concepts, tree: byId, units: byConcept, ...(priority ? { priority } : {}) };
+    const base = { course: req.course, week, writing, extras, practiceAnswers, report: weekReport, byId: unitById, weekInfo: req.weeks.find((w) => w.n === week), concepts, tree: byId, units: byConcept, ...(priority ? { priority } : {}) };
     const pageOut = (kind: "reference" | "overview", page: { html: string; solutions: PageOut["solutions"]; sections: PageSection[] }, more: Partial<PageOut> = {}): PageOut =>
       ({ doc: docId(req.course, week, kind), week, kind, title: pageTitle(req.course, week, kind, req.weeks, writing?.week.title?.text), html: pictures ? page.html : inlinePictures(page.html), solutions: page.solutions, semantic: semantics(page.sections), ...more });
     // Anything a page would still leave you to look up is a fault of the run, said with its other notes.
@@ -2893,7 +2898,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
       try {
         const reports = new Map(weekReport.concepts.map((r) => [r.concept, r]));
         book = await books.week({
-          week, label, fullBooks: req.fullBooks, agent: deps.agent, cacheOnly: !writeNow || cacheOnly, progress: deps.progress, outcome: deps.outcome,
+          week, label, fullBooks: req.fullBooks, derive: !!teaching, reviewer: deps.reviewer ?? JSON.stringify(req.roles?.reviewer), agent: deps.agent, cacheOnly: !writeNow || cacheOnly, progress: deps.progress, outcome: deps.outcome,
           kept, estimate, writers: writers ?? WRITERS, ...(change ? { parts: req.rewrite?.textbook ? "again" as const : "keep" as const } : {}),
           texts: await weekTexts(week), add: (data, mime) => pictures.add(data, mime),
           concepts: concepts.map((c) => ({ id: c.id, label: c.label, missing: [...(reports.get(c.id)?.missing ?? []), ...(reports.get(c.id)?.lacks ?? [])], taught: taught(writing?.composed.get(c.id), primary(c.id)) })),

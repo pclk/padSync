@@ -5,6 +5,7 @@ import {
 } from "@/lib/paper";
 import { PAGE_WIDTH, type Template } from "@/lib/types";
 import { Dialog } from "./Dialog";
+import { SlideSizes } from "./SlidesPicker";
 
 const GROUPS: PaperPattern["group"][] = ["Basic", "Ruled", "Grid", "Special"];
 const same = (a: PaperChoice, b: PaperChoice) => a.template === b.template && a.color === b.color && a.weight === b.weight && a.size === b.size;
@@ -169,25 +170,42 @@ export function NewNotebookDialog({ initial, onCancel, onCreate }: { initial: Pa
   );
 }
 
-/** Changes the paper of this page or every page, and what new pages get. */
-export function PaperDialog({ initial, pageCount, onCancel, onApply }: {
+/** Whether a notebook's slides are on the left half: this page's (null: not a slide), and every slide's when they agree. */
+export interface SlideHalves { page: boolean | null; all: boolean | null }
+
+/** Changes the paper of this page or every page, and what new pages get; with `slides`, their size too. */
+export function PaperDialog({ initial, pageCount, slides, onCancel, onApply }: {
   initial: PaperChoice;
   pageCount: number;
+  slides?: SlideHalves;
   onCancel: () => void;
-  onApply: (paper: PaperChoice, opts: { all: boolean; resize: boolean; asDefault: boolean }) => void;
+  onApply: (paper: PaperChoice, opts: { all: boolean; resize: boolean; asDefault: boolean; half?: boolean }) => void;
 }) {
   const [paper, setPaper] = useState(initial);
   const [all, setAll] = useState(false);
   const [resize, setResize] = useState(false);
   const [asDefault, setAsDefault] = useState(true);
+  const [picked, setPicked] = useState<boolean | null>(null);
+  const offered = !!slides && (all || slides.page !== null), half = picked ?? (all ? slides?.all : slides?.page) ?? null;
   return (
-    <Dialog title="Paper" size="max-w-4xl" onClose={onCancel} onSubmit={() => onApply(paper, { all, resize, asDefault })}>
+    <Dialog title="Paper" size="max-w-4xl" onClose={onCancel} onSubmit={() => onApply(paper, { all, resize, asDefault, half: offered ? picked ?? undefined : undefined })}>
       <div className="mt-4 grid max-h-[min(72vh,760px)] gap-6 overflow-y-auto pr-1 md:grid-cols-[1fr_240px]">
         <div className="min-w-0 space-y-4">
           <div role="radiogroup" aria-label="Apply to" className="segmented">
             <button type="button" role="radio" aria-checked={!all} onClick={() => setAll(false)}>This page</button>
             <button type="button" role="radio" aria-checked={all} onClick={() => setAll(true)}>All {pageCount} pages</button>
           </div>
+          {offered && (
+            <fieldset>
+              <legend className="mb-1.5 text-sm font-medium text-slate-800">Slides</legend>
+              <SlideSizes half={half} paper={paper.template} onChange={setPicked} />
+              <p className="mt-1.5 text-xs text-slate-500">
+                {half === null ? "Some slides are on the left half and some fill the page. Pick one to make them the same."
+                  : half ? "Writing on a slide shrinks with it and stays on the same words."
+                  : "Writing on a slide grows with it. Notes beside a slide move under it."}
+              </p>
+            </fieldset>
+          )}
           <PaperPicker value={paper} onChange={setPaper} />
           <div className="space-y-2">
             <label className="flex items-center gap-2 text-sm text-slate-700">

@@ -1818,7 +1818,7 @@ describe("runPipeline", () => {
 
 describe("pages", () => {
   it("puts past-year problems first and escapes what the files say", () => {
-    const u = (over: Partial<PageUnit>): PageUnit => ({ id: "u", kind: "problem", concepts: ["C5.1"], quote: "q", sourceId: "s", sourceName: "n.pdf", sourcePath: "n.pdf", sourceClass: "problem", ...over });
+    const u = (over: Partial<PageUnit>): PageUnit => ({ id: "u", kind: "problem", concepts: ["C5.1"], quote: "q", solution: "True.", sourceId: "s", sourceName: "n.pdf", sourcePath: "n.pdf", sourceClass: "problem", ...over });
     const { html } = renderReference({
       course: "CS1231S", week: 5, concepts: [TREE[1]], tree: new Map(TREE.map((c) => [c.id, c])),
       units: new Map([["C5.1", [u({ id: "a", title: "T5 Q1", quote: "x < y & <script>" }), u({ id: "b", title: "PYP 2023 Q4", pastYear: true, page: 3 })]]]),

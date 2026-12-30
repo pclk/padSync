@@ -1,11 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import { liveChildren, liveSections } from "@/lib/store";
 import { pdfThumbnail } from "@/lib/pdf";
+import { pdfWidth } from "@/lib/pdf-meta";
+import { isSlide } from "@/lib/slide-layout";
 import { PAGE_WIDTH, type StrokeEntity } from "@/lib/types";
 import { THUMB_HEIGHT, thumbnailStrokes, type ThumbStroke } from "@/lib/thumbnail";
 
 interface Thumb {
   pdf: string | null;
+  /** A slide's size on its page, which may be the left half of it. */
+  slide?: { width: number; height: number };
   strokes: ThumbStroke[];
   /** The page is a PDF this device has no copy of yet; try again on the next visit. */
   partial?: boolean;
@@ -22,7 +26,8 @@ async function buildThumb(notebookId: string): Promise<Thumb> {
     liveChildren<StrokeEntity>(first.id, "stroke"),
     first.data.pdf ? pdfThumbnail(first.data.pdf) : null,
   ]);
-  return { pdf, strokes: thumbnailStrokes(strokes), partial: !!first.data.pdf && !pdf };
+  const page = first.data.pdf;
+  return { pdf, slide: page && isSlide(first.data) ? { width: pdfWidth(page), height: page.height } : undefined, strokes: thumbnailStrokes(strokes), partial: !!page && !pdf };
 }
 
 // Shared IntersectionObserver across all visible library cards instead of one observer per card.
@@ -47,10 +52,10 @@ function observeThumb(el: Element, cb: (visible: boolean) => void) {
 
 /**
  * A card preview of the notebook's first page: PDF page 1 (if this device has the file) under
- * its ink. Work starts only once the card is near the viewport and is redone when `stamp` (the
+ * its ink; on a book's tall `cover` that page fills it. Work starts only once the card is near the viewport and is redone when `stamp` (the
  * last-edited time) moves. Empty notebooks keep the dot paper.
  */
-export function NotebookThumb({ notebookId, stamp }: { notebookId: string; stamp: number | undefined }) {
+export function NotebookThumb({ notebookId, stamp, cover }: { notebookId: string; stamp: number | undefined; cover?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(false);
   const [thumb, setThumb] = useState<Thumb | null>(() => built.get(notebookId)?.thumb ?? null);
@@ -69,6 +74,7 @@ export function NotebookThumb({ notebookId, stamp }: { notebookId: string; stamp
     return () => { active = false; };
   }, [visible, notebookId, stamp]);
 
+  const slide = !cover && thumb?.pdf && thumb.slide ? { url: thumb.pdf, ...thumb.slide } : undefined;
   const empty = !thumb || (!thumb.pdf && !thumb.strokes.length);
   return (
     <div ref={ref} className="absolute inset-0" data-thumb={empty ? "empty" : "page"}>
@@ -77,17 +83,19 @@ export function NotebookThumb({ notebookId, stamp }: { notebookId: string; stamp
       ) : (
         <>
           {/* A local blob URL, rendered from this device's copy of the PDF. */}
-          {thumb.pdf && <img src={thumb.pdf} alt="" className="absolute inset-0 h-full w-full object-cover object-top" />}
-          {!!thumb.strokes.length && <ThumbInk strokes={thumb.strokes} />}
+          {thumb.pdf && !slide && <img src={thumb.pdf} alt="" className="absolute inset-0 h-full w-full object-cover object-top" />}
+          {(!!thumb.strokes.length || slide) && <ThumbInk strokes={thumb.strokes} slide={slide} />}
         </>
       )}
     </div>
   );
 }
 
-export function ThumbInk({ strokes }: { strokes: ThumbStroke[] }) {
+/** The top of a page in page units, so a slide and the ink on it line up; a slide's page shows its whole width. */
+export function ThumbInk({ strokes, slide }: { strokes: ThumbStroke[]; slide?: { url: string; width: number; height: number } }) {
   return (
-    <svg viewBox={`0 0 ${PAGE_WIDTH} ${THUMB_HEIGHT}`} preserveAspectRatio="xMidYMin slice" className="absolute inset-0 h-full w-full" aria-hidden="true">
+    <svg viewBox={`0 0 ${PAGE_WIDTH} ${THUMB_HEIGHT}`} preserveAspectRatio={`xMidYMin ${slide ? "meet" : "slice"}`} className="absolute inset-0 h-full w-full" aria-hidden="true">
+      {slide && <image href={slide.url} width={slide.width} height={slide.height} preserveAspectRatio="none" />}
       {strokes.map((s) => (
         <path key={s.id} d={s.d} fill={s.color} style={s.highlighter ? { opacity: 0.32, mixBlendMode: "multiply" } : undefined} />
       ))}

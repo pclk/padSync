@@ -100,7 +100,9 @@ Printed content has three forms.
   with [[LaTeX|latex]] maths), `code`, `image`, `space`, `divider`, `callout`, `steps`, `glossary`,
   `conceptMap`, and study blocks such as `cloze`, `recall`, `rewrite`, `prompt` and `checkpoint`.
   They are validated by [[Zod|zod]] schemas in `src/lib/schema.ts`.
-- **A PDF page** (`pdf`): which page of which local or uploaded PDF this section shows.
+- **A PDF page** (`pdf`): which page of which local or uploaded PDF this section shows, and its size.
+  A `width` of 688 puts the slide on the left half of the 1,376-unit page; without one it fills the
+  width. `src/lib/slide-layout.ts` changes between the two (see [The iOS app](#md-the-ios-app)).
 - **An HTML page** (`html`): a generated study page shown on the left with the writing pad on the
   right (see [Courses and the pipeline](#md-courses-and-the-pipeline)).
 
@@ -130,6 +132,7 @@ interface StrokeData {
   pen?: Partial<Record<string, number | boolean | string>>;
   pk?: string;       // iPad only: the original PencilKit stroke, base64
   pkAt?: number[];   // iPad only: where pk was first drawn, so moves elsewhere can be replayed onto it
+  pkScale?: number;  // how much larger the stroke is now than in pk, after its slide changed size
 }
 ```
 

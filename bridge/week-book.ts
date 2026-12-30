@@ -10,7 +10,8 @@ import { join } from "node:path";
 import { keptWriting, type KeptWriting } from "./kept.ts";
 import { protectedSource } from "./source-library.ts";
 import { pairKey } from "./pairs.ts";
-import { checkCuttings, cuttingsKey, type Checked } from "./book-check.ts";
+import { checkCuttings, cuttingsKey, type Checked, type Picked } from "./book-check.ts";
+import { covered } from "./practice-answers.ts";
 import { clipPages, partSheets, ruledPages, FOLDED_PICTURE, MIME, type PictureKind, type SentPicture } from "./pictures.ts";
 import type { BookPages, BookPart } from "./pages.ts";
 import { cleanText, runExtract, type AgentTask, type PipelineSource, type StepOutcome, type WeekWork } from "./pipeline.ts";
@@ -193,6 +194,9 @@ export class CourseBooks {
     /** Only what an earlier run picked. */
     cacheOnly?: boolean;
     fullBooks?: boolean;
+    /** Study modes may supply independently checked answers, separate from printed keys. */
+    derive?: boolean;
+    reviewer?: string;
     /** A revised or rewritten lesson keeps the parts chosen for it before ("keep") or gets them chosen afresh ("again"). */
     parts?: "keep" | "again";
     kept?: KeptWriting;
@@ -252,13 +256,18 @@ export class CourseBooks {
         (hidden ? folded : open).push(spec);
         return { spec, hidden };
       });
-      const cut = await this.#checked(found, picks.map((pick) => ({ pick, images: partBoxes(pick.from, lines, drawings), answers: partBoxes(pick.answers ?? [], lines, drawings) })), lines, saved, o);
+      const cut = await this.#checked(found, picks.map(pick => ({
+        pick, images: partBoxes(pick.from, lines, drawings), answers: partBoxes(pick.answers ?? [], lines, drawings),
+        answerPages: pick.kind === "practice" ? matches.find(m => m.section.id === pick.section)?.section.answers : undefined,
+      })), lines, saved, o);
       if (o.estimate) continue;
       const planned = picks.flatMap((p, i) => {
-        const { images, answers, answered, beyond, left } = cut[i];
+        const { images, answers, practice, beyond } = cut[i];
+        const left = cut[i].left || (p.kind === "practice" && (!covered(practice) || (!!practice?.supplied.length !== !!answers.length))
+          ? "no verified answer set" : "");
         // Its pages are under "Book pages": better there, whole, than here in pieces.
         if (left) { this.#warn(`${o.label} · ${p.concept} · source note · “${p.title}” from the textbook (${printed(book, p.from.map((x) => x.page))}) is only under Book pages: ${left}`); return []; }
-        return [{ p, beyond, answered, answerPages:answers.map(a=>a.page), images: specs(images, p.kind === "proof" || p.kind === "extra" || !!beyond), answers: specs(answers, true) }];
+        return [{ p, beyond, practice, answerPages:answers.map(a=>a.page), images: specs(images, p.kind === "proof" || p.kind === "extra" || !!beyond), answers: specs(answers, true) }];
       });
       o.progress?.(`${o.label}: textbook pictures`);
       const pictures = new Map([
@@ -267,16 +276,22 @@ export class CourseBooks {
       ]);
       const src = (x: { spec: string; hidden: boolean }) => pictures.get(`${x.hidden ? "f" : "o"}${x.spec}`);
       const shown = (list: { spec: string; hidden: boolean }[]) => list.map(src).filter((v): v is string => !!v);
-      for (const { p, beyond, images, answers, answered, answerPages } of planned) {
+      let featured = 0;
+      for (const { p, beyond, images, answers, practice, answerPages } of planned) {
         const made = shown(images);
-        if (!made.length) continue;
         const back = shown(answers);
+        if (!made.length || made.length !== images.length || back.length !== answers.length) {
+          this.#warn(o.label + " · source note · “" + p.title + "” is only under Book pages because a picture was unavailable.");
+          continue;
+        }
+        featured++;
         const list = out.parts.get(p.concept) ?? [];
         list.push({
           id: `book-${createHash("sha256").update(JSON.stringify([s.id, p.from])).digest("hex").slice(0, 12)}`,
           kind: p.kind, title: p.title, ...(beyond ? { beyond } : {}), ...(p.why ? { why: p.why } : {}), cite: `${bookName(book.name)}${/^\d/.test(p.section) ? `, §${p.section}` : ""}, ${printed(book, p.from.map((x) => x.page))}`,
           where: printed(book, p.from.map((x) => x.page)), page: p.from[0].page, sourceId: s.id, images: made,
-          ...(back.length && back.length===answers.length ? { answers: { images: back, where: `${bookName(book.name)}, ${printed(book, answerPages)}`, answered } } : {}),
+          ...(practice ? { practice } : {}),
+          ...(back.length ? { answers: { images: back, where: `${bookName(book.name)}, ${printed(book, answerPages)}` } } : {}),
         });
         out.parts.set(p.concept, list);
       }
@@ -300,19 +315,19 @@ export class CourseBooks {
           else out.rest.push(pages);
         }
       }
-      out.used.push({ id: s.id, name: bookName(book.name), sections: matches.map((m) => sectionLabel(m.section)), pages: seen.size, parts: planned.length });
+      out.used.push({ id: s.id, name: bookName(book.name), sections: matches.map((m) => sectionLabel(m.section)), pages: seen.size, parts: featured });
     }
     return out.used.length ? out : undefined;
   }
 
   /** The cuttings as a model that looked at them left them; as code cut them, if none could. */
-  async #checked(f: Found, parts: { pick: BookPick; images: Box[]; answers: Box[] }[], lines: Map<number, Line[]>, saved: KeptWriting,
-    o: { label: string; concepts: BookConcept[]; agent: AgentTask; estimate?: WeekWork; cacheOnly?: boolean; progress?: (s: string) => void; outcome?: StepOutcome }): Promise<Checked[]> {
+  async #checked(f: Found, parts: Picked[], lines: Map<number, Line[]>, saved: KeptWriting,
+    o: { label: string; concepts: BookConcept[]; agent: AgentTask; derive?: boolean; reviewer?: string; estimate?: WeekWork; cacheOnly?: boolean; progress?: (s: string) => void; outcome?: StepOutcome }): Promise<Checked[]> {
     const { sheets, ruled } = this.#tools;
     if (!parts.length || !sheets || !ruled) return parts;
-    const file = join(this.#work, "books", "cuttings", `${cuttingsKey(f.source.fingerprint, parts)}.json`);
+    const file = join(this.#work, "books", "cuttings", `${cuttingsKey(f.source.fingerprint, parts, o.derive, o.reviewer)}.json`);
     const have = await saved.read<{ parts: Checked[] }>(file);
-    if (have?.parts.length === parts.length) {
+    if (have?.parts.length === parts.length && (o.cacheOnly || !have.parts.some(p => p.retry))) {
       if (o.estimate) o.estimate.checked += parts.length;
       return have.parts;
     }
@@ -320,7 +335,7 @@ export class CourseBooks {
     if (o.cacheOnly) return parts;
     try {
       const checked = await checkCuttings({
-        parts, concepts: o.concepts, lines, agent: o.agent, label: o.label, progress: o.progress, outcome: o.outcome,
+        parts, derive: o.derive, concepts: o.concepts, lines, agent: o.agent, label: o.label, progress: o.progress, outcome: o.outcome,
         tools: { sheets, ruled: (pages) => ruled(f.file, pages),
           pictures: async (boxes) => { const made = new Map(await this.#clips(f, boxes.map(specOf), LINES_OPEN)); return boxes.map((b) => made.get(specOf(b))!); } },
       });

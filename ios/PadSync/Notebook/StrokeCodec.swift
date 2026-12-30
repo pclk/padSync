@@ -6,7 +6,8 @@ import UIKit
 /// Web strokes are rebuilt from their samples: x, y, pressure, altitude, azimuth, t (stride 6).
 /// Strokes drawn here also keep their PencilKit original (`pk`, a one-stroke PKDrawing) so they
 /// reopen exactly as drawn; `pkAt` is the first sample when it was saved, and the web's lasso
-/// only ever translates `pts`, so any difference is applied as a move.
+/// only ever translates `pts`, so any difference is applied as a move. `pkScale` is how much bigger
+/// it is since, when its slide changed size (PadModel.SlideLayout).
 enum StrokeCodec {
     static let stride = 6
     /// Apple Pencil's UITouch.maximumPossibleForce; web pressure is force / max.
@@ -84,13 +85,16 @@ enum StrokeCodec {
               let p0x = rawPts[0].double, let p0y = rawPts[1].double,
               let bytes = Data(base64Encoded: encoded), let drawing = try? PKDrawing(data: bytes),
               var stroke = drawing.strokes.first else { return nil }
-        let dx = p0x - ax, dy = p0y - ay
+        let k = data["pkScale"]?.double ?? 1
+        guard k > 0 else { return nil }
+        // Each point p of the copy is at p·k + (dx, dy).
+        let dx = p0x - ax * k, dy = p0y - ay * k
         if stroke.path.count > 1, rawPts.count >= stride,
            let lastX = rawPts[rawPts.count - stride].double, let lastY = rawPts[rawPts.count - stride + 1].double {
             let end = stroke.path.interpolatedPoint(at: CGFloat(stroke.path.count - 1)).location.applying(stroke.transform)
-            if abs(lastX - dx - end.x) > 4 || abs(lastY - dy - end.y) > 4 { return nil }
+            if abs(lastX - dx - end.x * k) > 4 || abs(lastY - dy - end.y * k) > 4 { return nil }
         }
-        if dx != 0 || dy != 0 { stroke.transform = stroke.transform.concatenating(CGAffineTransform(translationX: dx, y: dy)) }
+        if k != 1 || dx != 0 || dy != 0 { stroke.transform = stroke.transform.concatenating(CGAffineTransform(a: k, b: 0, c: 0, d: k, tx: dx, ty: dy)) }
         if let color = UIColor(hex: data["color"]?.string), color.hex.lowercased() != stroke.ink.color.hex.lowercased() {
             stroke.ink = PKInk(stroke.ink.inkType, color: color)
         }

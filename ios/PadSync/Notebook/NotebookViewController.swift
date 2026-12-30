@@ -439,6 +439,8 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
     // MARK: Full-height rows for pages already written on (PadData.RowMove)
 
     private var growing: Task<Void, Never>?
+    /// Slides being put at another size (resizeSlides).
+    private var sliding: Task<Void, Never>?
     /// Moved, or not to be moved, since the notebook opened: a page that can't be keeps its small lines.
     private var grown = Set<String>()
 
@@ -2792,19 +2794,31 @@ extension NotebookViewController {
     func showPaper() {
         overlay.closeFans()
         guard presentedViewController == nil, !context.readOnly, let current else { return }
-        let sheet = PaperSheet(paper: PaperChoice(section: current.data), pageCount: sections.count) { [weak self] paper, all, resize, asDefault in
+        let slides = PaperSlides(sections, current: current), database = context.database
+        // The slide sizes are shown with what's on the page, so with the last stroke too.
+        if let id = slides?.shown.id { views[id]?.saveInk() }
+        let sheet = PaperSheet(paper: PaperChoice(section: current.data), pageCount: sections.count, slides: slides, picture: {
+            guard let shown = slides?.shown else { return SlidePicture() }
+            return await SlidePicture.page(shown, database: database)
+        }) { [weak self] paper, all, resize, asDefault, half in
             self?.dismiss(animated: true)
-            self?.applyPaper(paper, all: all, resize: resize, asDefault: asDefault)
+            self?.applyPaper(paper, all: all, resize: resize, asDefault: asDefault, half: half)
         }
         presentSidePanel(sheet)
     }
 
     /// `setPaper` in src/lib/store.ts: the pages on the paper (PDF pages keep their size) and, with
-    /// `asDefault`, the notebook's paper for new pages; one undo step.
-    func applyPaper(_ paper: PaperChoice, all: Bool, resize: Bool, asDefault: Bool) {
+    /// `asDefault`, the notebook's paper for new pages. With `half`, slides go on the left half of their
+    /// page, or across it, with what's written on them. One undo step.
+    func applyPaper(_ paper: PaperChoice, all: Bool, resize: Bool, asDefault: Bool, half: Bool? = nil) {
         guard let current else { return }
         let targets = all ? sections : [current]
-        var rows = targets.map { s in
+        let steps = half.map { half in
+            targets.filter { SlideLayout.isSlide($0.data) && SlideLayout.onLeftHalf($0.data) != half }
+                .map { SlideStep($0, half: half, paper: paper.apply(to: $0.data, resize: false)) }
+        } ?? []
+        let resizing = Set(steps.map(\.id))
+        var rows = targets.filter { !resizing.contains($0.id) }.map { s in
             var row = s
             row.data = paper.apply(to: s.data, resize: resize && s.data["pdf"] == nil)
             return row
@@ -2813,12 +2827,119 @@ extension NotebookViewController {
             nb.data["paper"] = paper.json
             rows.append(nb)
         }
-        write(rows, undoName: "Paper")
         var e = event(type: "paper_change", sectionId: targets.count == 1 ? targets[0].id : nil)
-        e.data = .object(["template": .string(paper.template), "color": .string(paper.color), "weight": .string(paper.weight), "size": .string(paper.size),
-                          "pages": .int(Int64(targets.count)), "asDefault": .bool(asDefault)])
+        var said: [String: JSONValue] = ["template": .string(paper.template), "color": .string(paper.color), "weight": .string(paper.weight), "size": .string(paper.size),
+                                         "pages": .int(Int64(targets.count)), "asDefault": .bool(asDefault)]
+        if let half, !steps.isEmpty { said["slides"] = .int(Int64(steps.count)); said["half"] = .bool(half) }
+        e.data = .object(said)
         try? context.database.log(e)
+        if let half, !steps.isEmpty { return resizeSlides(steps, with: rows, half: half) }
+        write(rows, undoName: "Paper")
         note(all ? "Paper changed on every page" : "Paper changed", seconds: 1.5)
+    }
+
+    // MARK: Slide size (PadData.SlideStep)
+
+    /// Slides put at another size, with the pages and paper changed along with them: what takes it back, and
+    /// once taken back, what does it again.
+    private final class SlideChange {
+        var steps: [SlideStep], others: [Entity]
+        init(steps: [SlideStep], others: [Entity]) { (self.steps, self.others) = (steps, others) }
+    }
+
+    private static let slideUndo = "Slide size"
+
+    private func resizeSlides(_ steps: [SlideStep], with others: [Entity], half: Bool) {
+        // Steps from before would put ink back where its slide no longer is.
+        view.window?.undoManager?.removeAllActions()
+        let change = SlideChange(steps: steps, others: others)
+        let slides = steps.count == 1 ? "Slide" : "\(steps.count) slides", placed = half ? "on the left half" : "at full width"
+        if steps.count > 12 { note("Changing \(slides)…", seconds: 60) }
+        run(change) { [weak self] missed in
+            guard let self else { return }
+            guard missed == 0 else { return self.note("\(missed) of \(slides) couldn’t be changed. Try again.", seconds: 4) }
+            self.overlay.note.show("\(slides) \(placed)", seconds: 5) { [weak self] in
+                guard let self else { return }
+                // Written since: that's the undo manager's next step, not this.
+                if let undo = self.view.window?.undoManager, undo.undoActionName == Self.slideUndo { return undo.undo() }
+                self.view.window?.undoManager?.removeAllActions(withTarget: self)
+                self.run(change)
+            }
+        }
+    }
+
+    /// Does a change, the pages on screen first and the rest one at a time, and leaves it holding the way back.
+    private func run(_ change: SlideChange, done: @escaping (_ missed: Int) -> Void = { _ in }) {
+        clearSelection()
+        let before = sliding
+        sliding = Task { [weak self] in
+            await before?.value
+            guard let self else { return }
+            let ids = change.others.map(\.id)
+            let were = (try? await context.database.writer.read { db in try Entity.filter(keys: ids).fetchAll(db) }) ?? []
+            // Only what this changed goes back: a page moved in the notebook since stays there.
+            let rows = change.others.compactMap { row in were.first { $0.id == row.id }.map { now in
+                var now = now
+                for key in ["template", "paperColor", "lineWeight", "minHeight", "paper"] { now.data[key] = row.data[key] }
+                return now
+            } }
+            if (try? context.database.save(rows)) != nil { change.others = were }
+
+            var back = resizeShown(change.steps)
+            let shown = Set(back.map(\.id)), database = context.database
+            for step in change.steps where !shown.contains(step.id) {
+                // Off screen, so it isn't being written on; what's still on its canvas is saved first.
+                if views[step.id]?.saveInk() == false { continue }
+                unmount(step.id)
+                staged[step.id]?.teardown()
+                staged[step.id] = nil
+                guard let did = try? await Task.detached(priority: .userInitiated, operation: { try step.apply(in: database) }).value else { continue }
+                forget(did.section)
+                back.append(did.back)
+            }
+            context.sync.requestEditSync(reason: "slides")
+            mountVisible()
+            let missed = change.steps.count - back.count
+            change.steps = back
+            done(missed)
+        }
+        view.window?.undoManager?.registerUndo(withTarget: self) { vc in MainActor.assumeIsolated { vc.run(change) } }
+        view.window?.undoManager?.setActionName(Self.slideUndo)
+    }
+
+    /// The page's height is worked out again when it's next on screen.
+    private func forget(_ section: Entity) {
+        if let i = sections.firstIndex(where: { $0.id == section.id }) { sections[i] = section }
+        heights[section.id] = nil
+        measured.remove(section.id)
+        context.writingHeights[section.id] = nil
+    }
+
+    /// The pages on screen change at once, under a picture of themselves until they're drawn again.
+    private func resizeShown(_ steps: [SlideStep]) -> [SlideStep] {
+        let shown = steps.filter { views[$0.id]?.isOnScreen == true && views[$0.id]?.saveInk() == true }
+        guard !shown.isEmpty else { return [] }
+        let cover = view.window == nil ? nil : scrollView.snapshotView(afterScreenUpdates: false)
+        if let cover {
+            cover.frame = scrollView.frame
+            view.insertSubview(cover, aboveSubview: scrollView)
+        }
+        var back: [SlideStep] = []
+        for step in shown {
+            // First, so nothing on the canvas is stored at the size that's going.
+            unmount(step.id)
+            guard let did = try? step.apply(in: context.database) else { continue }
+            forget(did.section)
+            back.append(did.back)
+        }
+        layoutColumn(holding: shown[0].id)
+        mountAllInRange()
+        guard let cover else { return back }
+        Task { [weak self] in
+            for _ in 0..<90 where shown.contains(where: { self?.views[$0.id]?.isSettled != true }) { try? await Task.sleep(for: .milliseconds(16)) }
+            UIView.animate(withDuration: 0.25) { cover.alpha = 0 } completion: { _ in cover.removeFromSuperview() }
+        }
+        return back
     }
 
     // MARK: Page history

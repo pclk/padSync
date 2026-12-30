@@ -245,6 +245,8 @@ export interface StrokeData {
   pk?: string;
   /** Where `pk` was drawn (its first point), so a move on another device can be replayed onto it. */
   pkAt?: number[];
+  /** How much bigger the stroke is than `pk` drew it (its slide changed size: slide-layout.ts); missing: the same. */
+  pkScale?: number;
 }
 
 export const STROKE_STRIDE = 6;

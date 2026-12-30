@@ -77,7 +77,7 @@ describe("practice from across the course", () => {
 
   it("says which practice is from a lecture, a textbook or a recitation, not a tutorial", () => {
     const from = (sourcePath: string, over: Partial<PageUnit> = {}) => {
-      const unit = u("x", ["C6.2", "C5.1"], TUTORIAL_Q, { sourcePath, sourceClass: "readable", ...over });
+      const unit = u("x", ["C6.2", "C5.1"], TUTORIAL_Q, { sourcePath, sourceClass: "readable", solution: "Three equivalence classes.", ...over });
       const { html } = renderReference({ course: "CS2030S", week: 5, concepts: [tree.get("C5.1")!], tree, units: new Map(), review: false, extras: { buildsOn: [], interleave: [], pastPapers: [], practice: { "C5.1": [{ unit, via: "concept", week: 6 }] } } });
       const doc = new DOMParser().parseFromString(html, "text/html");
       return [doc.querySelector(".practice-from")!.textContent, doc.querySelector<HTMLElement>("[data-practice]")!.dataset.kind];

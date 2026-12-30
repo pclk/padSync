@@ -4,6 +4,25 @@ import PadModel
 import SwiftUI
 import UniformTypeIdentifiers
 
+/// How a PDF's slides go in a new notebook (`SlidesChoice` in src/lib/pdf-meta.ts): on the left half of
+/// each page with paper around them, or as wide as the page.
+struct MacSlides: Equatable, Sendable {
+    var half = false
+    var paper = "dots"
+
+    static let papers: [(id: String, label: String)] = [("plain", "Blank"), ("dots", "Dotted"), ("lines", "Lined"), ("grid", "Grid")]
+    private static let key = "padsync.slides"
+
+    /// What Import options was last set to on this Mac; full width until it was.
+    static var last: MacSlides {
+        get {
+            guard let kept = UserDefaults.standard.string(forKey: key)?.split(separator: " "), kept.count == 2 else { return MacSlides() }
+            return MacSlides(half: kept[0] == "half", paper: papers.contains { $0.id == kept[1] } ? String(kept[1]) : "dots")
+        }
+        set { UserDefaults.standard.set("\(newValue.half ? "half" : "full") \(newValue.paper)", forKey: key) }
+    }
+}
+
 extension MacAppModel {
     func importFiles(_ urls: [URL], into folder: String, asBook: Bool = false, select: ((String) -> Void)? = nil) {
         if !asBook && urls.contains(where: { ["html", "htm", "xhtml"].contains($0.pathExtension.lowercased()) }) {
@@ -13,7 +32,7 @@ extension MacAppModel {
         Task {
             for url in urls {
                 failedImports.removeAll { $0.url == url }
-                if let id = await library.importFile(url: url, folderId: folder.isEmpty ? nil : folder, asBook: asBook) {
+                if let id = await library.importFile(url: url, folderId: folder.isEmpty ? nil : folder, asBook: asBook, slides: .last) {
                     if urls.count == 1 { select?(id) }
                 } else {
                     failedImports.append((url, folder, library.importError ?? "Couldn’t read this file."))
@@ -112,6 +131,7 @@ struct MacImportSheet: View {
     @State private var failures: [URL: String] = [:]
     @State private var upload = true
     @State private var preview = true
+    @State private var slides = MacSlides.last
     @State private var document: PDFDocument?
     @State private var summary = ""
     @State private var previewError = ""
@@ -123,6 +143,7 @@ struct MacImportSheet: View {
     @State private var loading = false
     private var pending: [URL] { queue.filter { finished[$0] == nil } }
     private var destination: String { app.library.snapshot.folderMap[folder]?.name ?? "Library" }
+    private var hasPDF: Bool { queue.contains { $0.pathExtension.lowercased() == "pdf" } }
     private var onePDF: Bool { queue.count == 1 && queue.first?.pathExtension.lowercased() == "pdf" }
 
     var body: some View {
@@ -144,6 +165,20 @@ struct MacImportSheet: View {
                         Button(solutions?.lastPathComponent ?? "Pair solutions…") { choose(answers: true) }.lineLimit(1)
                         if solutions != nil { Button("Clear") { solutions = nil } }
                     }
+                }
+            }
+            if hasPDF && !problems && !pending.isEmpty {
+                HStack(spacing: 10) {
+                    Text("Slides")
+                    PadSegmented(selection: $slides.half, items: [
+                        .init(value: true, label: "Left half", icon: nil, help: "Write on the right"),
+                        .init(value: false, label: "Full width", icon: nil, help: "Write on the slide"),
+                    ])
+                    if slides.half {
+                        PadSelect(selection: $slides.paper, options: MacSlides.papers.map { ($0.id, $0.label) }, title: "Paper around the slide")
+                    }
+                    Text(slides.half ? "The right half of each page is free to write on." : "Each slide fills its page.")
+                        .font(.callout).foregroundStyle(.secondary).lineLimit(1)
                 }
             }
             if queue.isEmpty {
@@ -187,6 +222,8 @@ struct MacImportSheet: View {
         .padding(16).disabled(busy)
         .onAppear { queue = files; selected = files.first }
         .onChange(of: problems) { if problems { preview = true } }
+        // ⌘I and dropped files import with this too.
+        .onChange(of: slides) { MacSlides.last = slides }
         .task(id: PreviewKey(url: selected, enabled: preview, sheet: problems, parts: parts, solutions: solutions)) { await loadPreview() }
     }
 
@@ -277,7 +314,8 @@ struct MacImportSheet: View {
             defer { busy = false }
             for url in batch {
                 if let id = await app.library.importFile(url: url, folderId: folder, upload: upload,
-                                                       drafts: problems ? drafts : nil, prepared: selected == url ? prepared : nil) {
+                                                       drafts: problems ? drafts : nil, prepared: selected == url ? prepared : nil,
+                                                       slides: slides) {
                     finished[url] = id
                     failures[url] = nil
                     app.failedImports.removeAll { $0.url == url }

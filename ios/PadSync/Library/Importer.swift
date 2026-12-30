@@ -45,9 +45,10 @@ final class Importer {
     func note(_ message: String) { problems.append(message) }
 
     /// Imports each file in turn; returns the notebooks made. `afterEach` runs once a file's
-    /// notebook is saved (the share inbox removes it then, never before).
+    /// notebook is saved (the share inbox removes it then, never before). `slides`: how a PDF's go on
+    /// the page (nil: across it); `title`: for a PDF imported alone.
     @discardableResult
-    func run(_ files: [URL], folder: String?, asBook: Bool = false, localOnly: Bool = false,
+    func run(_ files: [URL], folder: String?, asBook: Bool = false, localOnly: Bool = false, slides: SlidesChoice? = nil, title: String? = nil,
              afterEach: (URL) -> Void = { _ in }) async -> [String] {
         await each(files, name: \.lastPathComponent) { url, say in
             let name = url.lastPathComponent
@@ -61,7 +62,7 @@ final class Importer {
                 // A shared PDF's inbox name carries a time and id before its real name.
                 let fromInbox = AppGroup.inbox.map { url.deletingLastPathComponent().standardizedFileURL == $0.standardizedFileURL } ?? false
                 id = try await importPDF(url, name: fromInbox ? InboxNames.displayName(for: name) : name, folder: folder, asBook: asBook,
-                                         localOnly: localOnly, say: say)
+                                         localOnly: localOnly, slides: slides, title: files.count == 1 ? title : nil, say: say)
             }
             afterEach(url)
             return id
@@ -70,16 +71,17 @@ final class Importer {
 
     /// A notebook from each course PDF, in the course's folder. `fetch` gets a file that isn't on
     /// this device yet.
-    func run(_ files: [CourseSource], folder: String, fetch: @MainActor (CourseSource) async throws -> Void) async -> [String] {
+    func run(_ files: [CourseSource], folder: String, slides: SlidesChoice? = nil, title: String? = nil, fetch: @MainActor (CourseSource) async throws -> Void) async -> [String] {
         await each(files, name: \.name) { file, say in
             say("Getting the file…")
             try await fetch(file)
             guard let url = file.localURL else { throw Failure.message("Scan the course folder on your Mac and sync again.") }
+            let title = files.count == 1 ? title : nil
             guard let shared = file.documentId else {
                 // Too large to be shared as a course file: the notebook has its own copy, as any import.
-                return try await importPDF(url, name: file.name, folder: folder, asBook: false, localOnly: false, say: say)
+                return try await importPDF(url, name: file.name, folder: folder, asBook: false, localOnly: false, slides: slides, title: title, say: say)
             }
-            return try await courseNotebook(file, documentId: shared, url: url, folder: folder, say: say)
+            return try await courseNotebook(file, documentId: shared, url: url, folder: folder, slides: slides, title: title, say: say)
         }
     }
 
@@ -108,14 +110,14 @@ final class Importer {
 
     /// The pages are drawn on the course's shared copy, already here: nothing is uploaded a second
     /// time, and it works offline. The server keeps that copy while a notebook uses it.
-    private func courseNotebook(_ file: CourseSource, documentId: String, url: URL, folder: String, say: (String) -> Void) async throws -> String {
+    private func courseNotebook(_ file: CourseSource, documentId: String, url: URL, folder: String, slides: SlidesChoice?, title: String?, say: (String) -> Void) async throws -> String {
         say("Reading PDF pages…")
         let pages = try await Task.detached(priority: .userInitiated) { try Self.readPages(url) }.value
-        let sections = try Self.pdfSections(documentId: documentId, name: file.name, pages: pages, margin: nil)
+        let sections = try Self.pdfSections(documentId: documentId, name: file.name, pages: pages, margin: nil, slides: slides)
         if cancelled { throw Failure.message("Cancelled.") }
         say("Saving notebook…")
         let id = newId()
-        try createNotebook(id: id, title: Self.title(file.name), description: nil, folder: folder, reading: nil, sections: sections)
+        try createNotebook(id: id, title: title ?? Self.title(file.name), description: nil, folder: folder, reading: nil, sections: sections)
         Task { try? await Self.share(file, documentId: documentId, url: url, pages: pages.count) }
         return id
     }
@@ -131,7 +133,7 @@ final class Importer {
         _ = try await pdfAPI(["action": "complete", "id": documentId])
     }
 
-    private static func title(_ name: String) -> String {
+    static func title(_ name: String) -> String {
         name.replacingOccurrences(of: #"\.pdf$"#, with: "", options: [.regularExpression, .caseInsensitive])
     }
 
@@ -162,8 +164,8 @@ final class Importer {
     }
 
     /// `pdfSections` in pdf-meta.ts: one plain page per PDF page, scaled to the page width (narrower,
-    /// with the notes margin, for a book).
-    nonisolated static func pdfSections(documentId: String, name: String, pages: [PageInfo], margin: Double?) throws -> [[String: JSONValue]] {
+    /// with the notes margin, for a book), or on the left half of it.
+    nonisolated static func pdfSections(documentId: String, name: String, pages: [PageInfo], margin: Double?, slides: SlidesChoice? = nil) throws -> [[String: JSONValue]] {
         let pageWidth = Double(Paper.pageWidth)
         guard !pages.isEmpty, pages.count <= maxPages,
               pages.allSatisfy({ $0.width.isFinite && $0.height.isFinite && $0.width > 0 && $0.height > 0 && $0.height / $0.width <= 8 }) else {
@@ -171,6 +173,12 @@ final class Importer {
         }
         let width = margin.map { pageWidth - jsRoundForApp(pageWidth * $0) } ?? pageWidth
         return pages.enumerated().map { i, p in
+            if margin == nil, let slides, slides.half {
+                let at = SlideLayout.frame(p.width, p.height, half: true)
+                return ["title": .string(String(i + 1)), "blocks": .array([]), "template": .string(slides.paper), "minHeight": .number(at.minHeight),
+                        "pdf": .object(["documentId": .string(documentId), "name": .string(name), "page": .int(Int64(i + 1)),
+                                        "height": .number(at.height), "width": .number(at.width), "text": .string(p.text)])]
+            }
             let height = (width * p.height / p.width).rounded(.up)
             var pdf: [String: JSONValue] = ["documentId": .string(documentId), "name": .string(name), "page": .int(Int64(i + 1)),
                                             "height": .number(height), "text": .string(p.text)]
@@ -184,7 +192,7 @@ final class Importer {
         }
     }
 
-    private func importPDF(_ url: URL, name: String, folder: String?, asBook: Bool, localOnly: Bool, say: @escaping (String) -> Void) async throws -> String {
+    private func importPDF(_ url: URL, name: String, folder: String?, asBook: Bool, localOnly: Bool, slides: SlidesChoice?, title: String?, say: @escaping (String) -> Void) async throws -> String {
         let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
         guard size > 0, size <= Self.maxPDFBytes else { throw Failure.message("Choose a PDF up to 100 MiB.") }
         let handle = try FileHandle(forReadingFrom: url)
@@ -224,8 +232,8 @@ final class Importer {
         try? FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
         if FileManager.default.fileExists(atPath: target.path) { try FileManager.default.removeItem(at: target) }
         try FileManager.default.copyItem(at: url, to: target)
-        let sections = try Self.pdfSections(documentId: documentId, name: name, pages: pages, margin: margin)
-        try createNotebook(id: notebookId, title: Self.title(name), description: uploaded ? nil : "PDF stored on this device only.", folder: asBook ? nil : folder,
+        let sections = try Self.pdfSections(documentId: documentId, name: name, pages: pages, margin: margin, slides: slides)
+        try createNotebook(id: notebookId, title: title ?? Self.title(name), description: uploaded ? nil : "PDF stored on this device only.", folder: asBook ? nil : folder,
                            reading: asBook ? .object(["format": .string("pdf"), "companion": .bool(true), "reached": .int(0), "shelf": .bool(true)]) : nil,
                            sections: sections)
         committed = true
@@ -318,7 +326,8 @@ final class Importer {
     func drainInbox(folder: String? = nil) async -> [String] {
         let waiting = Inbox.files()
         guard !waiting.isEmpty else { return [] }
-        return await run(waiting, folder: folder) { url in Inbox.remove([url.lastPathComponent]) }
+        // Sent from another app, so nothing is asked here: they go as the last ones did.
+        return await run(waiting, folder: folder, slides: SlidesChoice.last) { url in Inbox.remove([url.lastPathComponent]) }
     }
 }
 

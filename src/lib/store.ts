@@ -8,6 +8,7 @@ import { pageOf } from "./page-opening";
 import { onShelf } from "./reading";
 import { HISTORY_KINDS, keepRevisions } from "./revisions";
 import type { SectionChange } from "./roundtrip";
+import { isSlide, movedBy, onLeftHalf, slideChange } from "./slide-layout";
 import { requestEditSync, requestSync } from "./sync";
 import { debugNow, recordSyncDebug, syncDebugEnabled } from "./sync-debug";
 import {
@@ -22,6 +23,7 @@ import {
   type PadEvent,
   type SectionData,
   type SectionEntity,
+  type StrokeData,
   type TextBoxData,
   type TextBoxEntity,
 } from "./types";
@@ -99,18 +101,40 @@ async function notebookBlankPage(notebookId: string) {
 
 /**
  * Puts `sectionIds` on other paper (with `resize`, at its page size's starting height too), and with
- * `asDefault` makes it the paper the notebook's new pages get. Pages from a PDF keep their size.
+ * `asDefault` makes it the paper the notebook's new pages get. Pages from a PDF keep their size, but
+ * `half` puts their slides on the left half of the page (or, false, across it) with what's written on
+ * them. Returns how many slides changed size.
  */
-export async function setPaper(notebookId: string, sectionIds: string[], choice: PaperChoice, opts: { resize: boolean; asDefault: boolean }) {
+export async function setPaper(notebookId: string, sectionIds: string[], choice: PaperChoice, opts: { resize: boolean; asDefault: boolean; half?: boolean }) {
   const rows = (await db.entities.bulkGet(sectionIds)).filter((e): e is SectionEntity => !!e && e.kind === "section");
-  const changed: Entity[] = rows.map((r) => ({ ...r, data: withPaper(r.data, choice, opts.resize && !r.data.pdf) }));
+  const changed: Entity[] = [];
+  let slides = 0;
+  for (const r of rows) {
+    const page: SectionEntity = { ...r, data: withPaper(r.data, choice, opts.resize && !r.data.pdf) };
+    const moved = opts.half === undefined ? [] : await slideRows(page, opts.half);
+    // A slide and what's written on it change size in one write, a page at a time.
+    if (moved.length) { slides++; await putEntities(moved); } else changed.push(page);
+  }
   if (opts.asDefault) {
     const nb = (await db.entities.get(notebookId)) as NotebookEntity | undefined;
     if (nb) changed.push({ ...nb, data: { ...nb.data, paper: { ...choice } } });
   }
-  if (!changed.length) return;
   await putEntities(changed);
-  void logEvent(notebookId, rows.length === 1 ? rows[0].id : null, "paper_change", { template: choice.template, color: choice.color, weight: choice.weight, size: choice.size, pages: rows.length, asDefault: opts.asDefault });
+  if (!rows.length) return slides;
+  void logEvent(notebookId, rows.length === 1 ? rows[0].id : null, "paper_change", { template: choice.template, color: choice.color, weight: choice.weight, size: choice.size, pages: rows.length, asDefault: opts.asDefault, ...(slides ? { slides, half: opts.half } : {}) });
+  return slides;
+}
+
+/** `page` with its slide on the left half (or filling it), and everything on it where that puts it; empty when it's so already. */
+async function slideRows(page: SectionEntity, half: boolean): Promise<Entity[]> {
+  if (!isSlide(page.data) || onLeftHalf(page.data) === half) return [];
+  const on = await db.entities.where("[parentId+kind+deleted]").anyOf((["stroke", "textbox", "image"] as const).map((k) => [page.id, k, 0])).toArray();
+  const change = slideChange(page.data, on, half);
+  if (!change) return [];
+  return [{ ...page, data: change.data }, ...on.flatMap((r) => {
+    const move = change.moves.get(r.id);
+    return move ? [{ ...r, data: movedBy(r.kind, r.data as StrokeData, move) }] : [];
+  })];
 }
 
 export async function insertSectionAfter(notebookId: string, after: SectionEntity | null, sorted: SectionEntity[]) {

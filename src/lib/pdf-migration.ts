@@ -1,7 +1,8 @@
 import { db } from "./db";
-import { pdfSections } from "./pdf-meta";
+import { pdfSections, slideFrame } from "./pdf-meta";
+import { movedBy, onLeftHalf, slideChange } from "./slide-layout";
 import { logEvent, putEntities } from "./store";
-import type { Entity, SectionData, SectionEntity } from "./types";
+import type { Entity, SectionData, SectionEntity, StrokeData } from "./types";
 
 // A revised PDF for an annotated notebook (FT-034). Its pages are matched to the old ones by their
 // text, in order (a lecturer inserting slides shifts the rest; they still match). A page matched
@@ -102,7 +103,9 @@ export async function planPdfRevision(notebookId: string, newDocumentId: string,
   const oldDocumentId = pdfPages[0]?.data.pdf!.documentId ?? "";
   const oldOnes = pdfPages.filter((s) => s.data.pdf!.documentId === oldDocumentId).sort((a, b) => a.data.pdf!.page - b.data.pdf!.page);
   const margin = oldOnes[0]?.data.margin?.width;
-  const fresh = pdfSections(newDocumentId, name, newPages, margin);
+  // New slides go where the first one is, on its paper.
+  const first = oldOnes[0]?.data;
+  const fresh = pdfSections(newDocumentId, name, newPages, margin, first && { half: onLeftHalf(first), paper: first.template });
   const matches = matchPdfPages(oldOnes.map((s) => ({ text: s.data.pdf!.text ?? "" })), newPages);
   const byNew = new Map(matches.filter((m) => m.status === "matched").map((m) => [m.newPage!, oldOnes[m.oldPage - 1]]));
 
@@ -122,7 +125,10 @@ export async function planPdfRevision(notebookId: string, newDocumentId: string,
     const old = byNew.get(j + 1);
     if (old) {
       // Same section, so every stroke, note and picture stays with it; only its PDF page is new.
-      ordered.push({ ...old, data: { ...old.data, pdf: f.pdf, ...(f.title ? { title: f.title } : {}) } });
+      // Its slide stays the size it was, under its ink.
+      const half = onLeftHalf(old.data), at = slideFrame(newPages[j].width, newPages[j].height, half), shift = old.data.pdf!.notesShift;
+      const pdf = old.data.margin ? f.pdf : { ...f.pdf!, height: at.height, width: half ? at.width : undefined, ...(shift ? { notesShift: shift } : {}) };
+      ordered.push({ ...old, data: { ...old.data, pdf, ...(f.title ? { title: f.title } : {}) } });
       ordered.push(...(followers.get(old.id) ?? []));
     } else {
       ordered.push({ id: `${newDocumentId}-p${j + 1}`, kind: "section", notebookId, parentId: "", hlc: "", deleted: 0, dirty: 1, data: { ...f, order: 0, createdAt: now } as SectionData });
@@ -162,11 +168,14 @@ export async function stagedSections(notebookId: string): Promise<SectionEntity[
     .sort((a, b) => a.data.migrationPending!.fromPage - b.data.migrationPending!.fromPage);
 }
 
-/** Moves a staged section's ink, notes and pictures onto `targetSectionId` (as they were), and lets the staged section go. */
+/** Moves a staged section's ink, notes and pictures onto `targetSectionId`, as they were (or as they'd be with
+ *  the slide as big as it is there), and lets the staged section go. */
 export async function placeStagedAnnotations(stagedSectionId: string, targetSectionId: string) {
   const rows = await db.entities.where("[parentId+kind+deleted]").anyOf(INK.map((k) => [stagedSectionId, k, 0])).toArray();
-  const staged = await db.entities.get(stagedSectionId);
-  await putEntities([...rows.map((r) => ({ ...r, parentId: targetSectionId })), ...(staged ? [{ ...staged, deleted: 1 as const }] : [])]);
+  const [staged, target] = (await db.entities.bulkGet([stagedSectionId, targetSectionId])) as (SectionEntity | undefined)[];
+  const moves = staged && target?.data.pdf ? slideChange(staged.data, rows, onLeftHalf(target.data))?.moves : undefined;
+  const placed = (r: Entity): Entity => { const move = moves?.get(r.id); return { ...r, parentId: targetSectionId, ...(move ? { data: movedBy(r.kind, r.data as StrokeData, move) } : {}) }; };
+  await putEntities([...rows.map(placed), ...(staged ? [{ ...staged, deleted: 1 as const }] : [])]);
   return rows.length;
 }
 

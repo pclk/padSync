@@ -487,12 +487,22 @@ final class AppModel {
         }
     }
 
-    /// Imports files natively (plan 6.3) into a folder, or as books.
+    /// PDFs waiting for how their slides go on the page (SlidesSheet).
+    var slidesRequest: SlidesRequest?
+
+    /// Imports files natively (plan 6.3) into a folder, or as books. PDFs ask how their slides go first,
+    /// unless a notebook or Sources is over the library: they go as the last ones did then.
     func importFiles(_ urls: [URL], folder: String?, asBook: Bool = false) {
-        Task {
-            let made = await importer.run(urls, folder: folder, asBook: asBook)
-            if made.count == 1 { open(notebook: made[0]) }
+        let start = { @MainActor [weak self] (slides: SlidesChoice?, title: String?) in
+            guard let self else { return }
+            Task {
+                let made = await self.importer.run(urls, folder: folder, asBook: asBook, slides: slides, title: title)
+                if made.count == 1 { self.open(notebook: made[0]) }
+            }
         }
+        let pdfs = urls.filter { $0.pathExtension.lowercased() != "epub" }
+        guard !pdfs.isEmpty, !asBook, !isPhone, !importer.busy, openNotebook == nil, sourceCourse == nil else { return start(asBook ? nil : SlidesChoice.last, nil) }
+        slidesRequest = SlidesRequest(titles: pdfs.map { Importer.title($0.lastPathComponent) }, preview: pdfs[0], make: { start($0, urls.count == 1 ? $1 : nil) })
     }
 
     func course(_ id: String) -> CourseOffline {
@@ -503,8 +513,8 @@ final class AppModel {
     }
 
     /// Makes a notebook in the course from each of its PDFs, and opens it when there's just one.
-    func makeNotebooks(from files: [CourseSource], in course: CourseOffline) async -> [String] {
-        let made = await importer.run(files, folder: course.courseId, fetch: course.fetchFile)
+    func makeNotebooks(from files: [CourseSource], in course: CourseOffline, slides: SlidesChoice? = nil, title: String? = nil) async -> [String] {
+        let made = await importer.run(files, folder: course.courseId, slides: slides, title: title, fetch: course.fetchFile)
         await course.inspect()
         // Not over another notebook you've opened since.
         if made.count == 1, sourceCourse != nil || openNotebook == nil { openFromSources(made[0]) }
@@ -766,6 +776,7 @@ struct RootView: View {
             .fullScreenCover(item: $model.sourceCourse, onDismiss: { model.sourcesClosed() }) { course in
                 CourseSourcesView(course: course)
             }
+            .sheet(item: $model.slidesRequest) { SlidesSheet(request: $0) }
             .onOpenURL { url in
                 // Files opened in padSync (document types, plan 6.3) import; links route (plan 5.3).
                 if url.isFileURL {

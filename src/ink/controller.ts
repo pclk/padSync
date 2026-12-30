@@ -835,7 +835,7 @@ export class InkController implements LiveInkView {
         }
         // A stroke from the iPad keeps its PencilKit copy for a move, but a stretch changes its
         // shape and width: the copy would show the old one there, so it goes (undo brings it back).
-        return { pts, size: d.size * k, ...(d.pk !== undefined || d.pkAt !== undefined ? { pk: undefined, pkAt: undefined } : {}) };
+        return { pts, size: d.size * k, ...(d.pk !== undefined || d.pkAt !== undefined ? { pk: undefined, pkAt: undefined, pkScale: undefined } : {}) };
       },
       (d) => ({ x: d.x * m.kx + m.ox, y: d.y * m.ky + m.oy, w: d.w * m.kx, h: d.h * m.ky }),
     );
