@@ -389,7 +389,8 @@ preferences that belong to the optional writing editor.
 
 - **Menus**: ⌘1 Library, ⌘2 Cards, ⌘3 Cards to Approve, ⌘4 or ⌘, Settings, ⌘R reload, ⌘[ and ⌘]
   back and forward, ⌘0, ⌘+ and ⌘− page zoom, and the standard Edit menu so typing, undo and copy
-  work in the page as in Safari.
+  work in the page as in Safari. In native mode, **Reload Page** also activates a waiting
+  update for the hidden course service. Its usual update banner is out of sight.
 - **Downloads** (PDF exports, worksheets, returned files) go to Downloads without overwriting
   anything, and bounce the Dock's Downloads stack.
 - **Links to other sites** open in the default browser.

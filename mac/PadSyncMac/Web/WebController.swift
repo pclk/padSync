@@ -153,7 +153,19 @@ final class WebController: NSObject, WKNavigationDelegate, WKUIDelegate, WKScrip
 
     func reload() {
         guard let web = _web else { return }
-        if let url = web.url, Server.isServer(url) { web.reload() } else { web.load(URLRequest(url: Server.baseURL)) }
+        guard let url = web.url, Server.isServer(url) else {
+            web.load(URLRequest(url: Server.baseURL))
+            return
+        }
+        guard web.window == nil, !web.isLoading else { web.reload(); return }
+        // Native mode has no visible update banner. Reload Page must activate
+        // a waiting build before another course command can be accepted.
+        Task { @MainActor in
+            do { try await updateCourseService(whileHidden: true) }
+            catch {
+                if web.window == nil, web.url == url, !web.isLoading { web.reload() }
+            }
+        }
     }
 
     // MARK: Messages from the page
