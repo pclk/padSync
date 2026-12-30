@@ -282,8 +282,8 @@ export function assertSafeSvg(svg: string): void {
 type Resvg = new (svg: string, opts?: unknown) => { render(): { asPng(): Uint8Array; width: number; height: number } };
 let resvg: Promise<Resvg | null> | null = null;
 
-/** Cached font configuration for resvg: loading 1-2 system sans-serif files avoids scanning the entire
- *  OS font library (~120 ms per rasterization on macOS). Falls back to loadSystemFonts if none exist. */
+/** Load just the faces needed for annotation and Lesson previews. A full system font scan
+ *  on every render is expensive. Fall back to it when none of the primary faces exists. */
 let cachedFontOpts: Record<string, unknown> | undefined;
 function resvgFontOpts(): Record<string, unknown> {
   if (cachedFontOpts) return cachedFontOpts;
@@ -292,16 +292,22 @@ function resvgFontOpts(): Record<string, unknown> {
     ["/System/Library/Fonts/Helvetica.ttc"],
     ["/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"],
   ];
+  const readable = (file: string) => {
+    try {
+      accessSync(file, fsConstants.R_OK);
+      return true;
+    } catch {
+      return false;
+    }
+  };
   for (const group of candidates) {
-    const found = group.filter((p) => {
-      try {
-        accessSync(p, fsConstants.R_OK);
-        return true;
-      } catch {
-        return false;
-      }
-    });
+    const found = group.filter(readable);
     if (found.length) {
+      // Arial lacks mathematical ellipses, operators and most subscripts. Without
+      // these fallbacks reviewers see identical boxes for different row indices.
+      if (process.platform === "darwin") {
+        found.push(...["/System/Library/Fonts/Supplemental/STIXTwoMath.otf", "/System/Library/Fonts/Menlo.ttc"].filter(readable));
+      }
       cachedFontOpts = { loadSystemFonts: false, fontFiles: found, defaultFontFamily: found[0].includes("Arial") ? "Arial" : found[0].includes("Helvetica") ? "Helvetica" : "DejaVu Sans" };
       return cachedFontOpts;
     }

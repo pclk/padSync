@@ -239,7 +239,7 @@ const COVERS = ["#7c2d12", "#1e3a8a", "#14532d", "#581c87", "#713f12", "#134e4a"
 function BookCover({ book, pages, edited }: { book: NotebookEntity; pages: Pages | undefined; edited: Map<string, number> | undefined }) {
   const src = book.data.reading?.cover ?? pages?.picture;
   if (src) return <img src={src} alt="" className="absolute inset-0 h-full w-full object-cover" />;
-  if (pages?.pdf) return <div className="absolute inset-0 bg-[#fdfdfb]"><NotebookThumb notebookId={book.id} stamp={edited === undefined ? undefined : edited.get(book.id) ?? book.data.createdAt} /></div>;
+  if (pages?.pdf) return <div className="absolute inset-0 bg-[#fdfdfb]"><NotebookThumb cover notebookId={book.id} stamp={edited === undefined ? undefined : edited.get(book.id) ?? book.data.createdAt} /></div>;
   let h = 0;
   for (const c of book.id) h = (h * 31 + c.charCodeAt(0)) >>> 0;
   return (

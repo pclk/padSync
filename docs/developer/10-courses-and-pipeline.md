@@ -1244,8 +1244,14 @@ batch outside the lecture path can include the summary in the same call.
    targeted reasoning checks. The bridge checks the draft before caching
    it under the new policy. A cache-only render cannot approve it.
 
-Unanswered questions remain available in practice. In a flexible writing mode,
-an ungraded question in lecture material can also anchor a labelled derivation. A matched solution
+Practice needs an answer for every part. After pairing question and solution
+files, Balanced and Learning-first use the original question to solve any
+missing parts. A separate review must confirm the questions and accept each
+new answer. The Lesson labels the working **AI solution** and keeps it out of
+the grading key. Rebuilding can reuse checked working for unchanged questions.
+If an answer is still missing, the original question stays with the sources
+and is skipped in practice and review. Source-faithful never fills a gap with AI.
+An ungraded question in lecture material can also anchor a labelled derivation in a study mode. A matched solution
 can support an explanation even when no separate lecture prose is available. A late
 practice sheet can update the questions without rewriting stable paragraphs. When
 passages change, the writer receives new excerpts and code retains blocks whose cited
@@ -1266,6 +1272,7 @@ Code reads every new section before the claim check (`bridge/second-look.ts`). O
 fixes a section that has any of these faults:
 
 - a sentence or exercise left out because its citation was wrong
+- a practice, recall or prediction question missing an answer or a labelled subpart
 - a sentence that sends you somewhere else, or says "this part"
 - a picture talked about but not shown (a table or formula in the same block counts as shown)
 
@@ -1277,11 +1284,37 @@ A week's concepts are written a few calls at a time (`sources.writers` in `bridg
 at most 4); each batch's result is read back in order, so the pages are the same whichever finishes
 first. The same setting limits how many of the textbook's calls run at once.
 
+#### Diagrams beside the explanation
+
+In Balanced and Learning-first, a separate pass looks for steps you have to picture even when
+the text never mentions a drawing. For example, the angle between two vectors makes a triangle
+when you join their tips. The Lesson shows why the cosine rule and a dot product give the same
+squared length. When the following explanation compares signs, three sketches show the angle
+passing through 90°.
+
+For an existing week, choose **Render again** in **Sources**. When the checked writing still
+matches, padSync can add diagrams without writing the Lesson again. Preview changes to a
+published page before applying them. **AI diagram** marks the new drawing and caption. They
+share the paragraph's sources, work offline and stay out of the Overview and grading keys.
+
+`bridge/lesson-diagrams.ts` reads the visible explanations in batches. It skips questions,
+answer sheets and passages already beside a drawing from the same source page. It never sends
+personal notes or folded solutions to the illustrator. The model proposes labelled shapes and
+a caption for each useful illustration. There is no weekly quota. `bridge/lesson-svg.ts`
+checks the coordinates and writes static SVG. It also constructs the vector triangle and
+sign comparison directly when it recognises the cosine identity.
+
+Each batch of model proposals gets a separate check against its passages, with a rendered
+image when the Mac can make one. Only approved drawings appear. A failed check leaves the
+writing intact and can be retried on the next render. The bridge remembers accepted sketches
+and decisions to skip a passage separately from the writing. Unchanged passages can reuse
+them without a model call.
+
 ### Pages sooner
 
 The Overview goes out as soon as the week's writing is checked, usually about halfway through a
-week. The Lesson follows with what the Overview never shows: the textbook's parts, **For you** and
-activities, which are made side by side (`addTextbook`, `writePersonal` and `addActivities` in
+week. The Lesson adds the textbook's parts, **For you**, diagrams and
+activities, which are made side by side (`addTextbook`, `writePersonal`, `addDiagrams` and `addActivities` in
 `bridge/pipeline.ts`). The result holds the very same Overview, so nothing you wrote on it is up for
 review when the run ends. Both pages still come together when you revise or rewrite a week, when the
 run is out of writing time and a week comes from the cache alone, and for a padSync that can't take
@@ -1428,9 +1461,17 @@ folder. Nobody files it under a week or types a page range (`bridge/week-book.ts
    The new cutting is looked at again, twice at most. A part that still isn't whole is left out with
    a source note, because its pages are under **Book pages** anyway. The answer is kept by the chosen
    lines' boxes, so making the pages again asks nothing. If no model can look, the page shows the
-   cuttings as code made them and the run says so. The check compares exercises
-   with their printed keys. Only numbers visible in both are listed. If a mismatch
-   persists after recutting, the practice stays without that key.
+   other cuttings as code made them and keeps unchecked practice under **Book pages**.
+8. **Completing practice.** The reviewer lists each visible exercise and subpart,
+   including any neighbours in the crop. It searches the section’s answer pages for
+   missing keys. New crops are checked against the question before use. If the
+   book shows 19 and 20 but only answers 19, the writer solves just 20. A separate
+   reviewer sees the same pictures and must approve all of 20’s parts. Printed
+   answers and AI working open separately. If review fails, padSync tries a smaller
+   crop with just 19 and its printed answers. If it cannot isolate that exercise
+   and confirm the match, the original page stays under **Book pages**.
+   Older checks that only matched exercise numbers need another look on the next
+   writing run. A cache-only render cannot approve a new set.
 
 They go under **From the book**, in amber blocks apart from the course's material. Definitions,
 explanations, examples and practice are in sight. Proofs and extras are folded. So is practice on

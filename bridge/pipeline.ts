@@ -49,6 +49,7 @@ import type { PageSemantic } from "./page-tree.ts";
 import { COURSE_RE, type SourceClass } from "./sources.ts";
 import { selfContainedGaps } from "./self-contained.ts";
 import { toHtml } from "./page-tree.ts";
+import { courseAnswers } from "./practice-answers.ts";
 import { conceptPractice, type PracticeItem } from "./practice.ts";
 import type { RunPhase } from "./steps.ts";
 import { inlinePictures, RunPictures, type PictureTools } from "./pictures.ts";
@@ -95,6 +96,7 @@ export type PipelineStep = "concepts" | "assign" | "plan" | "process" | "pages";
 
 import { studioPage, type StudioRequest } from "./studio.ts";
 import { createActivities, interactiveActivity, lessonActivities, type ActivityLesson, type ActivityTarget } from "./lesson-activities.ts";
+import { lessonDiagrams } from "./lesson-diagrams.ts";
 import { activitiesOnly, activityExcerptLength, runOutputs, type RunOutputs } from "./course-workflow.ts";
 import { codeActivity, practiceExample, predictionSlots } from "./code-practice.ts";
 import { keptWriting } from "./kept.ts";
@@ -2843,6 +2845,10 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     const extras: WeekExtras = { buildsOn, ...(heading ? { heading } : {}), interleave, pastPapers, practice };
     const exercises = [...concepts.flatMap((c) => primary(c.id)), ...Object.values(practice).flat().map((p) => p.unit), ...interleave].filter((u) => u.kind === "problem" || u.kind === "exercise");
     if (!estimate) await addSlides(exercises);
+    const practiceAnswers = teaching && writeNow && !estimate ? await courseAnswers({
+      units: exercises.filter(admitted), cacheDir: work, saved: kept, reviewer: deps.reviewer ?? JSON.stringify(req.roles?.reviewer),
+      label, agent: deps.agent, cacheOnly, warn: line => result.warnings.push(line), progress: deps.progress, outcome: deps.outcome,
+    }) : undefined;
     // What this week made and took out, and where to look for what its sources lack (bridge/report.ts).
     const near = (c: Concept) => {
       // Nearest first: what its own sources also need, what it's linked to, its parent, then what the week builds on.
@@ -2852,11 +2858,11 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     };
     const weekReport: WeekReport = {
       week,
-      concepts: concepts.map((c) => conceptReport(c, { writing: writing?.concepts.find((x) => x.concept === c.id), composed: writing?.composed.get(c.id), units: byConcept.get(c.id) ?? [], byId: unitById, near: near(c) })),
+      concepts: concepts.map((c) => conceptReport(c, { practiceAnswers, writing: writing?.concepts.find((x) => x.concept === c.id), composed: writing?.composed.get(c.id), units: byConcept.get(c.id) ?? [], byId: unitById, near: near(c) })),
       rejected: weekRejected(writing?.week.report),
     };
     const priority = req.priority?.length ? new Map(req.priority.map((p, rank) => [p.id, { rank, level: p.level }])) : undefined;
-    const base = { course: req.course, week, writing, extras, report: weekReport, byId: unitById, weekInfo: req.weeks.find((w) => w.n === week), concepts, tree: byId, units: byConcept, ...(priority ? { priority } : {}) };
+    const base = { course: req.course, week, writing, extras, practiceAnswers, report: weekReport, byId: unitById, weekInfo: req.weeks.find((w) => w.n === week), concepts, tree: byId, units: byConcept, ...(priority ? { priority } : {}) };
     const pageOut = (kind: "reference" | "overview", page: { html: string; solutions: PageOut["solutions"]; sections: PageSection[] }, more: Partial<PageOut> = {}): PageOut =>
       ({ doc: docId(req.course, week, kind), week, kind, title: pageTitle(req.course, week, kind, req.weeks, writing?.week.title?.text), html: pictures ? page.html : inlinePictures(page.html), solutions: page.solutions, semantic: semantics(page.sections), ...more });
     // Anything a page would still leave you to look up is a fault of the run, said with its other notes.
@@ -2892,7 +2898,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
       try {
         const reports = new Map(weekReport.concepts.map((r) => [r.concept, r]));
         book = await books.week({
-          week, label, fullBooks: req.fullBooks, agent: deps.agent, cacheOnly: !writeNow || cacheOnly, progress: deps.progress, outcome: deps.outcome,
+          week, label, fullBooks: req.fullBooks, derive: !!teaching, reviewer: deps.reviewer ?? JSON.stringify(req.roles?.reviewer), agent: deps.agent, cacheOnly: !writeNow || cacheOnly, progress: deps.progress, outcome: deps.outcome,
           kept, estimate, writers: writers ?? WRITERS, ...(change ? { parts: req.rewrite?.textbook ? "again" as const : "keep" as const } : {}),
           texts: await weekTexts(week), add: (data, mime) => pictures.add(data, mime),
           concepts: concepts.map((c) => ({ id: c.id, label: c.label, missing: [...(reports.get(c.id)?.missing ?? []), ...(reports.get(c.id)?.lacks ?? [])], taught: taught(writing?.composed.get(c.id), primary(c.id)) })),
@@ -2943,13 +2949,28 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
         }
       }
     };
-    // None of the three reads another's result, so they run side by side. All of them end before
+    // These read the finished writing independently. All of them end before
     // anything goes on: a run that stops leaves no call behind it.
-    const notesFor = { personal: [] as string[], activities: [] as string[] };
-    const beside = await Promise.allSettled([addTextbook(), cacheOnly ? undefined : writePersonal(notesFor.personal), addActivities(notesFor.activities)]);
+    const notesFor = { personal: [] as string[], activities: [] as string[], diagrams: [] as string[] };
+    let illustrated: Awaited<ReturnType<typeof lessonDiagrams>> | undefined;
+    const addDiagrams = async () => {
+      if (!outputs.lesson || !teaching || !writing) return;
+      try {
+        illustrated = await lessonDiagrams({
+          composed: writing.composed, units: unitById, cacheDir: work, deps, label, warnings: notesFor.diagrams,
+          cacheOnly, revise: req.revise?.concepts,
+        });
+      } catch (e) {
+        aborted();
+        notesFor.diagrams.push(`${label}: could not load Lesson diagrams (${(e as Error).message})`);
+      }
+    };
+    const beside = await Promise.allSettled([
+      addTextbook(), cacheOnly ? undefined : writePersonal(notesFor.personal), addActivities(notesFor.activities), addDiagrams(),
+    ]);
     for (const r of beside) if (r.status === "rejected") throw r.reason;
-    result.warnings.push(...notesFor.personal, ...notesFor.activities);
-    if (book?.waiting && cacheOnly && !reviewOnly) {
+    result.warnings.push(...notesFor.personal, ...notesFor.activities, ...notesFor.diagrams);
+    if ((book?.waiting || illustrated?.waiting) && cacheOnly && !reviewOnly) {
       result.deferredWeeks.push(week);
       deps.progress(`${label}: waits for the next job (the run's writing time is used up)`);
       continue;
@@ -2983,7 +3004,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
         const lesson = kind === "reference";
         if (!lesson && early) { pages.push(early); continue; }
         const doc = docId(req.course, week, kind);
-        const page = lesson ? referencePage({ ...ctx, doc, pictures: refPictures, drawings })
+        const page = lesson ? referencePage({ ...ctx, doc, pictures: refPictures, drawings, diagrams: illustrated?.diagrams })
           : { ...overviewPage({ ...ctx, doc, pictures: overviewPictures }), solutions: {} };
         gaps.push(...lookUps(lesson ? "Lesson" : "Overview", page));
         pages.push(pageOut(kind, page, {

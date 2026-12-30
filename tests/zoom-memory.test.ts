@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { pdfDensity } from "@/components/PdfBackground";
-import { rasterScale } from "@/lib/pdf";
+import { rasterScale, rasterKey } from "@/lib/pdf";
 import { MAX_TILE_SCALE, TILE_H, tileScale } from "@/ink/tiles";
 import { PAGE_WIDTH } from "@/lib/types";
 
@@ -49,5 +49,13 @@ describe("tileScale", () => {
   it("keeps half steps with the quarterSteps flag off", () => {
     expect(tileScale(0.8, 2, false)).toBe(2);
     expect(tileScale(0.6, 2, false)).toBe(1.5);
+  });
+});
+
+describe("rasterKey", () => {
+  const page = { documentId: "d", name: "Deck.pdf", page: 2, text: "" }, half = { ...page, width: 688, height: 387 }, full = { ...page, height: 774 };
+  it("keeps a slide's left-half picture from standing for the full-width one", () => {
+    expect(rasterKey(half, 1)).not.toBe(rasterKey(full, 1));
+    expect(rasterKey(half, 2)).toBe(rasterKey(full, 1)); // the same pixels
   });
 });

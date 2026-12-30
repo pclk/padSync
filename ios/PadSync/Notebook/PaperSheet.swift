@@ -51,10 +51,32 @@ struct PaperChoice: Equatable {
     }
 }
 
+/// The slides a notebook's paper sheet can put at another size: PDF pages, but not a book's.
+struct PaperSlides {
+    /// The page on screen, or the first slide when that isn't one.
+    var shown: Entity
+    /// Whether each is on the left half: this page (nil: not a slide) and, when they agree, every slide.
+    var page: Bool?, notebook: Bool?
+
+    init?(_ sections: [Entity], current: Entity) {
+        let slides = sections.filter { SlideLayout.isSlide($0.data) }
+        guard let first = slides.first else { return nil }
+        let isSlide = SlideLayout.isSlide(current.data), sizes = Set(slides.map { SlideLayout.onLeftHalf($0.data) })
+        shown = isSlide ? current : first
+        page = isSlide ? SlideLayout.onLeftHalf(current.data) : nil
+        notebook = sizes.count == 1 ? sizes.first : nil
+    }
+}
+
 struct PaperSheet: View {
     @State var paper: PaperChoice
     let pageCount: Int
-    var apply: (PaperChoice, _ all: Bool, _ resize: Bool, _ asDefault: Bool) -> Void
+    /// Nil in a notebook without slides.
+    var slides: PaperSlides?
+    /// What the slide's page shows at either size.
+    var picture: () async -> SlidePicture = { SlidePicture() }
+    /// `half`: whether slides go on the left half of the page; nil: as they are.
+    var apply: (PaperChoice, _ all: Bool, _ resize: Bool, _ asDefault: Bool, _ half: Bool?) -> Void
     @Environment(\.dismiss) private var modalDismiss
     @Environment(\.closePanel) private var closePanel
     /// Closes the side panel it's shown in, or a modal presentation.
@@ -62,6 +84,9 @@ struct PaperSheet: View {
     @State private var all = false
     @State private var resize = false
     @State private var asDefault = true
+    /// The size picked here; nil: none yet.
+    @State private var half: Bool?
+    @State private var drawn = SlidePicture()
 
     var body: some View {
         NavigationStack {
@@ -72,6 +97,17 @@ struct PaperSheet: View {
                         Text("All \(pageCount) pages").tag(true)
                     }
                     .pickerStyle(.segmented)
+                }
+                if let slides, all || slides.page != nil {
+                    let now = half ?? (all ? slides.notebook : slides.page)
+                    Section {
+                        SlideTiles(half: Binding(get: { now }, set: { half = $0 }), picture: drawn, paper: paper.json, explains: false)
+                    } header: { Text("Slides") } footer: {
+                        Text(now == nil ? "Some slides are on the left half and some fill the page. Pick one to make them the same."
+                             : now == true ? "Writing on a slide shrinks with it and stays on the same words."
+                             : "Writing on a slide grows with it. Notes beside a slide move under it.")
+                    }
+                    .task { drawn = await picture() }
                 }
                 Section {
                     HStack(alignment: .top, spacing: 16) {
@@ -147,7 +183,7 @@ struct PaperSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) { Button("Apply") { apply(paper, all, resize, asDefault) } }
+                ToolbarItem(placement: .confirmationAction) { Button("Apply") { apply(paper, all, resize, asDefault, slides == nil || (!all && slides?.page == nil) ? nil : half) } }
             }
         }
     }

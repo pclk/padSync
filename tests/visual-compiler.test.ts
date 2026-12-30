@@ -106,6 +106,16 @@ describe("the annotation compiler", () => {
 });
 
 describe("rendering", () => {
+  it.runIf(process.platform === "darwin")("keeps row labels and math symbols distinct in diagram reviews", async () => {
+    // The last character is unassigned and renders as the missing-glyph box.
+    const glyphs = ["₁", "₂", "ⱼ", "⋯", "∗", "\u0378"];
+    const previews = await Promise.all(glyphs.map(async glyph => {
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><text x="4" y="26" font-family="Arial, sans-serif" font-size="20">${glyph}</text></svg>`;
+      return Buffer.from((await rasterizeSvg(svg))!.png).toString("base64");
+    }));
+    expect(new Set(previews).size).toBe(glyphs.length);
+  });
+
   it("compiles a crop with an arrow, a box and a callout, and rasterises it to a PNG", async () => {
     const annotations = parseAnnotations([
       { kind: "arrow", from: [0.8, 0.8], to: [0.4, 0.4], color: "red", label: "this term" },

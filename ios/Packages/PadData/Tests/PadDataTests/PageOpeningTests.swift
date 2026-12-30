@@ -95,6 +95,12 @@ struct PageOpeningTests {
         }
     }
 
+    @Test func practiceReplies() {
+        #expect(PageOpening.isReply("AI solution"))
+        #expect(PageOpening.isReply("AI solution for 20(a), 20(c)"))
+        #expect(PageOpening.isReply("Printed answers for 19"))
+    }
+
     /// The same page as tests/lesson-spacing.test.ts "rules off each question".
     @Test func rulesOffEachQuestion() throws {
         func at(_ kind: String, _ y: Double, _ h: Double = 16, _ text: String = "") -> JSONValue {
