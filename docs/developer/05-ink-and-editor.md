@@ -58,6 +58,10 @@ It runs through the handle, so it moves with the space above it. `questionRules`
 them, which works for stored PDFs too. Prose blocks keep their handles without a line.
 The line isn't printed.
 
+When you switch to a practice version on iPad, the question can borrow extra
+writing room until you return to **Original**. That space is temporary.
+Each version keeps its own drawing on this iPad, separate from the lesson ink.
+
 ### Zoom and panning
 
 `src/lib/notebook-viewport.ts` is a set of pure functions, shared by the editor and its tests:

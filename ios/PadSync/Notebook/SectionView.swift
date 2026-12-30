@@ -9,6 +9,8 @@ final class EditorContext {
     let notebookId: String
     let database: AppDatabase
     let sync: SyncEngine
+    // A job may finish after its section has scrolled out of the view pool.
+    var practiceSets: [String: QuestionPractice] = [:]
     /// Canvases with the Pencil down; sync holds off while any is.
     var inking = Set<ObjectIdentifier>()
     /// Extra paper survives scrolling a section off screen, and goes away on reopening the notebook.
@@ -215,6 +217,9 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
     /// correction and a delayed check's record, floating over the page's top right above the
     /// canvas (SolutionOverlay). Nothing there moves the page or its ink; revealing is never saved.
     private var solutionHost: UIHostingController<SolutionOverlay>?
+    private var practiceControls: [PracticeControls] = []
+    private(set) var practiceView: PracticeContainer?
+    private var practiceKey: String?
 
     /// The text box draft whose save failed: kept in its editor until a retry or discard.
     private var failedDraft: UIView?
@@ -553,6 +558,9 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
     }
 
     private func dropArtifact() {
+        practiceKey = nil
+        practiceView?.removeFromSuperview()
+        practiceView = nil
         turnTask?.cancel()
         sheetTask?.cancel()
         artifactView?.removeFromSuperview()
@@ -731,7 +739,14 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
         // A page rewritten without the lines that were opened still has what was written on them.
         let waits = folds && sheet == nil && !sheetless && foldRows.contains(where: \.open)
         let from = folds ? sheet ?? (waits || (opening?.isGuess == true && !sheetless) ? guess(page) : nil) : showingOwn || (foldRows.isEmpty && FoldSheet.column(of: section.data) == 0) ? nil : page
-        let next = from.map { PageOpening(closed: page.geometry, sheet: $0.geometry, rows: foldRows, column: FoldSheet.column(of: section.data)) }
+        let next = from.map { sheet in
+            let column = FoldSheet.column(of: section.data)
+            let base = PageOpening(closed: page.geometry, sheet: sheet.geometry, rows: foldRows, column: column)
+            guard let practiceKey, let line = base.lines().first(where: { $0.key == practiceKey }),
+                  let extra = PracticeFrame(line: line, opening: base).extraPaper(section: section.id) else { return base }
+            return PageOpening(closed: page.geometry, sheet: sheet.geometry,
+                               rows: foldRows.filter { $0.key != extra.key } + [extra], column: column)
+        }
         let plan = next.map { OpenedPage.planned(page, opening: $0) } ?? (page: page, drawn: true)
         // Open lines whose contents are on their way count as not drawn yet (settle).
         blocksSettled = plan.drawn && !waits
@@ -890,6 +905,7 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
     }
 
     func divider(at p: CGPoint) -> PageOpening.Divider? {
+        if let practiceView, practiceView.frame.insetBy(dx: 0, dy: -24).contains(p) { return nil }
         let column = FoldSheet.column(of: section.data)
         guard !context.pasting, context.selection == nil, abs(p.x - column - 18) <= 24 else { return nil }
         return dividers.first { abs(p.y - $0.y) <= 23 }
@@ -1012,9 +1028,77 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
     var sheetLinkFrames: [CGRect] { sheetLinks.map(\.frame) }
 
     /// The artifact's tap regions and text changed.
+    // MARK: Practice within a question
+
+    func practise(_ key: String, action: PracticeControls.Action) {
+        if let why = context.refusal(.prompt) ?? context.refusal(.reply) { context.onNote(why); return }
+        guard !context.readOnly, context.inking.isEmpty, saveInk(), let opening, !opening.isGuess,
+              let line = lines.first(where: { $0.key == key }),
+              let source = PracticeSource.find(line, opening: opening, section: section) else {
+            context.onNote("Couldn’t read this question and answer.")
+            return
+        }
+        let model: QuestionPractice
+        do {
+            model = try context.practiceSets[source.key] ?? QuestionPractice(source: source, section: section.id, context: context)
+        } catch {
+            context.onNote("Couldn’t open the saved practice for this question.")
+            return
+        }
+        context.practiceSets[source.key] = model
+        if !model.working {
+            switch action {
+            case .step:
+                model.select("original")
+                model.chooseStep()
+            case .new:
+                model.select("original")
+                model.generate()
+            case .open:
+                if model.isOriginal { model.select(model.book.versions.last?.id ?? "original") }
+            }
+        }
+        practiceKey = key
+        practiceView?.removeFromSuperview()
+        practiceView = PracticeContainer(PracticeWorkspace(model: model, column: FoldSheet.column(of: section.data), tool: context.tool) { [weak self] in
+            self?.closePractice()
+        })
+        turn(now: false)
+    }
+
+    func closePractice() {
+        guard practiceView != nil else { return }
+        practiceView?.removeFromSuperview()
+        practiceView = nil
+        practiceKey = nil
+        turn(now: false)
+    }
+
+    private func placePractice(_ art: LayoutArtifact?) {
+        practiceControls.forEach { $0.removeFromSuperview() }
+        practiceControls = []
+        guard art != nil, !context.readOnly, FoldSheet.column(of: section.data) > 0,
+              let opening, !opening.isGuess else { return }
+        if let practiceKey, let practiceView, let line = lines.first(where: { $0.key == practiceKey }) {
+            let block = PracticeFrame(line: line, opening: opening)
+            practiceView.frame = CGRect(x: 0, y: block.top, width: Self.pageWidth, height: block.bottom - block.top)
+            addSubview(practiceView)
+        }
+        let folds = opening.closed.actions.filter { $0.kind == "fold" }
+        for line in lines where PracticeSource.eligible(line) && line.w > 275 && line.h >= 34 {
+            guard folds.indices.contains(line.n), folds[line.n].h > 0,
+                  practiceView?.frame.contains(CGPoint(x: line.x, y: line.y)) != true else { continue }
+            let row = PracticeControls(line: line) { [weak self] action in self?.practise(line.key, action: action) }
+            addSubview(row)
+            practiceControls.append(row)
+        }
+    }
+
     private func onArtifactChange(_ art: LayoutArtifact?) {
         accessibilityElements = nil
         placeSheetLinks(art)
+        placePractice(art)
+        if practiceView != nil { relayout() }
         guard let art else { return }
         var elements: [Any] = []
         // A pipeline page reads piece by piece from its semantic tree (plan 4.7): its words, whose
@@ -1069,6 +1153,14 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
             elements.append(e)
         }
         // The canvas and text boxes stay reachable after the page's own controls.
+        if let practiceView {
+            elements.removeAll { element in
+                guard let rect = (element as? UIAccessibilityElement)?.accessibilityFrameInContainerSpace else { return false }
+                return practiceView.frame.contains(CGPoint(x: rect.midX, y: rect.midY))
+            }
+            elements.append(practiceView)
+        }
+        elements.append(contentsOf: practiceControls)
         accessibilityElements = elements.isEmpty ? nil : elements + subviews.filter { !$0.isHidden && $0.isAccessibilityElement }
     }
 
@@ -1414,7 +1506,7 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
         let pdfHeight = CGFloat(section.data["pdf"]?["height"]?.double ?? 0)
         let writingHeight = context.writingHeights[section.id].map { $0 + (opening?.padGrowth ?? 0) } ?? 0
         let inkHeight = inkBottom + (context.readOnly ? 360 : paper.writingLineHeight)
-        let next = ceil(max(360, content, pdfHeight, inkHeight, writingHeight, textBottom + 200, imageBottom))
+        let next = ceil(max(360, content, pdfHeight, inkHeight, writingHeight, textBottom + 200, imageBottom, practiceView?.frame.maxY ?? 0))
         paper.frame = CGRect(x: 0, y: 0, width: Self.pageWidth, height: next)
         // A PDF read as a book is narrower, with the notes margin beside it (pdfWidth in pdf-meta.ts).
         let pdfWidth = CGFloat(section.data["pdf"]?["width"]?.double ?? Self.pageWidth)
@@ -2176,6 +2268,7 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
     /// Puts the current tool on the canvas: ink tools draw, the lasso and text tools take the
     /// Pencil away from PencilKit.
     func applyTool() {
+        practiceView?.setTool(context.tool)
         if context.readOnly {
             canvas.drawingGestureRecognizer.isEnabled = false
             canvas.isUserInteractionEnabled = false
@@ -2530,6 +2623,7 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
     }
 
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        if PracticeContainer.owns(touch.view) { return false }
         if gestureRecognizer === spacingPan || gestureRecognizer === spacingFit {
             guard let d = divider(at: touch.location(in: self)), context.inking.isEmpty else { return false }
             if gestureRecognizer === spacingPan { draggingSpace = d }

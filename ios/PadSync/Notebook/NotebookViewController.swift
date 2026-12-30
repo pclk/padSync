@@ -112,6 +112,9 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
     /// The notebook's `exam` (src/lib/exams.ts): while a timed paper runs, AI help stays away (plan 7.4).
     var notebookExam: () -> JSONValue? = { nil } {
         didSet {
+            if Exam.refusal(.reply, exam: notebookExam()) != nil {
+                for section in views.values { section.closePractice() }
+            }
             if (oldValue()?.object == nil) != (notebookExam()?.object == nil) { viewIfLoaded?.setNeedsLayout() }
             overlay?.refreshDial()
         }
@@ -1362,6 +1365,7 @@ extension NotebookViewController {
         watcher.isOnPage = { [weak self] p in
             guard let self else { return false }
             let hit = self.scrollView.hitTest(p, with: nil)
+            if PracticeContainer.owns(hit) { return false }
             if self.views.values.contains(where: { $0.divider(at: self.scrollView.convert(p, to: $0)) != nil }) { return false }
             let control = hit is SelectionBoxView || hit is HandleView || hit is CropView || hit is TextBoxView || hit?.superview is TextBoxView || hit is TextBoxEditor
             return !control && self.overlay.isOnPage(self.scrollView.convert(p, to: self.overlay))
@@ -2935,7 +2939,8 @@ final class PencilLassoRecognizer: UIGestureRecognizer {
     var onEnd: (Bool) -> Void = { _ in }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
-        guard state == .possible, let t = touches.first, !(t.view is SelectionBoxView || t.view is HandleView || t.view is CropView) else {
+        guard state == .possible, let t = touches.first, !PracticeContainer.owns(t.view),
+              !(t.view is SelectionBoxView || t.view is HandleView || t.view is CropView) else {
             if state == .possible { state = .failed }
             return
         }

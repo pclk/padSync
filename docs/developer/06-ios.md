@@ -217,6 +217,22 @@ including strokes you add with a reply open. Any extra paper stays when you clos
 it. Double-tap the handle to fit it to your writing. At the last question, the
 page grows only when the print or your handwriting needs more room.
 
+On iPad, **Practise** opens the question in place. **New** asks the Mac for a
+variation. The lettered tabs switch between versions, each with its own answer
+and PencilKit drawing. **Try again** gives a version a second pad. **Earlier work**
+returns to the first. **Original** returns to the printed lesson and its ink.
+
+Open an answer and choose **Test a step** to pick a phrase or formula. The Mac
+writes a multiple-choice question about that part. Tap a choice for feedback.
+**Replace** asks for another check. You can delete a check or a generated version
+and undo the last deletion. The original question stays in the lesson.
+
+These actions need a full-size answer or solution row with readable text and a
+loaded fold sheet. `PracticeSource.swift` pairs the row with its question.
+`QuestionPractice.swift` keeps the versions, checks and pending job in the
+iPad's local store. Generation needs a connection and AI on the Mac.
+The practice drawings also stay on this iPad.
+
 An artifact shows its page with every line closed and never changes. So a page with drop-downs has a
 second one, its **[[fold sheet|fold-sheet]]**: the same page with every line open, made beside
 the first and kept under a revision derived from it. `PageOpening` (`src/lib/page-opening.ts`,
