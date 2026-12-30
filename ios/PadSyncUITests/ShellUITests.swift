@@ -114,7 +114,13 @@ final class ShellUITests: XCTestCase {
         shot("choose-files")
         XCTAssertTrue(tick.isSelected)
         XCTAssertFalse(app.buttons["sources-download"].isEnabled)
-        app.buttons["New notebook"].firstMatch.tap()
+        app.buttons["New notebook…"].firstMatch.tap()
+        // How its slides go on the page is asked first.
+        let half = app.buttons["slides-half"]
+        XCTAssertTrue(half.waitForExistence(timeout: 5))
+        half.tap()
+        shot("slides")
+        app.buttons["slides-create"].tap()
         // Sources closes and the notebook opens to write on.
         XCTAssertTrue(toolCircle(app).waitForExistence(timeout: 15))
         shot("notebook")

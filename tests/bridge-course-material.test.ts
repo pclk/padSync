@@ -318,7 +318,7 @@ describe("the week's writing", () => {
 
   it("puts the week at a glance on the Overview: summary, map, what to refresh and where it's heading", () => {
     const units = new Map<string, PageUnit[]>([
-      ["C1", [unit({ id: "u1", quote: SLIDE, concepts: ["C1", "C0"] }), unit({ id: "p", kind: "problem", title: "2024 midterm Q3", pastYear: true, marks: 6, quote: "Prove …", sourceId: "pp", sourceName: "midterm24s1_qns.pdf", sourcePath: "Past papers/midterm24s1_qns.pdf", sourceClass: "problem" })]],
+      ["C1", [unit({ id: "u1", quote: SLIDE, concepts: ["C1", "C0"] }), unit({ id: "p", kind: "problem", title: "2024 midterm Q3", pastYear: true, marks: 6, quote: "Prove …", solution: "Use the definition of a relation.", sourceId: "pp", sourceName: "midterm24s1_qns.pdf", sourcePath: "Past papers/midterm24s1_qns.pdf", sourceClass: "problem" })]],
       ["C2", [unit({ id: "u2", quote: "Partitions.", concepts: ["C2"] })]],
     ]);
     const t = new Map(tree).set("C2", { id: "C2", label: "Partitions", week: 5 });

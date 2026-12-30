@@ -15,6 +15,8 @@ struct CourseSourcesView: View {
     /// The files ticked, by id, while choosing several.
     @State private var picked: Set<String>?
     @State private var toast: UndoToast?
+    /// PDFs about to be notebooks, waiting for how their slides go on the page.
+    @State private var asking: SlidesRequest?
 
     private var files: [CourseSource] {
         course.sources.filter { file in
@@ -90,6 +92,7 @@ struct CourseSourcesView: View {
         .tint(Color.brand)
         .overlay(alignment: .top) { ImportStatusBanner() }
         .overlay(alignment: .bottom) { UndoToastView(toast: $toast) }
+        .sheet(item: $asking) { SlidesSheet(request: $0) }
         .task(id: model.sync.lastSyncedAt) { await course.inspect() }
     }
 
@@ -167,7 +170,7 @@ struct CourseSourcesView: View {
             Button("Open “\(notebook.title)”", systemImage: "book.closed") { model.openFromSources(notebook.id) }
         }
         if !model.isPhone, file.canBeNotebook {
-            Button(notebooks.isEmpty ? "New notebook" : "Another notebook", systemImage: "square.and.pencil") { makeNotebooks([file]) }
+            Button(notebooks.isEmpty ? "New notebook…" : "Another notebook…", systemImage: "square.and.pencil") { makeNotebooks([file]) }
                 .disabled(model.importer.busy)
         }
         if course.here.contains(file.id) {
@@ -210,7 +213,7 @@ struct CourseSourcesView: View {
                     }
                     .buttonStyle(.bordered).tint(.red).disabled(removable.isEmpty).accessibilityLabel("Remove \(removable.count) downloads")
                     if !model.isPhone {
-                        Button(pdfs.count > 1 ? "\(pdfs.count) new notebooks" : "New notebook", systemImage: "square.and.pencil") { makeNotebooks(pdfs) }
+                        Button(pdfs.count > 1 ? "\(pdfs.count) new notebooks…" : "New notebook…", systemImage: "square.and.pencil") { makeNotebooks(pdfs) }
                             .buttonStyle(.bordered).disabled(pdfs.isEmpty || model.importer.busy)
                     }
                     Button(missing.isEmpty ? "Download" : "Download \(missing.count)", systemImage: "arrow.down.circle") {
@@ -232,11 +235,14 @@ struct CourseSourcesView: View {
     }
 
     private func makeNotebooks(_ files: [CourseSource]) {
-        picked = nil
-        Task {
-            let made = await model.makeNotebooks(from: files, in: course)
-            if made.count > 1 {
-                withAnimation { toast = UndoToast(message: "Made \(made.count) notebooks in this course", actionTitle: "Show") { dismiss() } }
+        let here = files.first { course.here.contains($0.id) }?.localURL
+        asking = SlidesRequest(titles: files.map { Importer.title($0.name) }, preview: here) { slides, title in
+            picked = nil
+            Task {
+                let made = await model.makeNotebooks(from: files, in: course, slides: slides, title: title)
+                if made.count > 1 {
+                    withAnimation { toast = UndoToast(message: "Made \(made.count) notebooks in this course", actionTitle: "Show") { dismiss() } }
+                }
             }
         }
     }
@@ -339,7 +345,7 @@ private struct CourseSourceReader: View {
                     if let notebook = course.notebooks(on: file).first {
                         Button("Open notebook", systemImage: "book.closed") { model.openFromSources(notebook.id) }
                     } else {
-                        Button("New notebook", systemImage: "square.and.pencil", action: makeNotebook)
+                        Button("New notebook…", systemImage: "square.and.pencil", action: makeNotebook)
                             .disabled(location == nil || model.importer.busy)
                     }
                 }

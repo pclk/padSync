@@ -148,6 +148,10 @@ export function rasterScale(page: Pick<PdfPage, 'height' | 'width'>, density = t
   return Math.max(0.25, Math.floor(Math.min(density, 2, fit) * 4) / 4);
 }
 
+// By the picture's width in pixels, not its scale: a slide can go from the left half of its page to
+// the whole width, and the smaller picture must not stand for the larger one.
+export const rasterKey = (page: PdfPage, scale: number) => `${page.documentId}:${page.page}:${Math.round(scale * pdfWidth(page))}`;
+
 // Bounded concurrency limiter: 2 concurrent PDF renders on desktop, strictly serial (1) on iOS/iPadOS.
 let activeRenders = 0;
 const renderWaiters: (() => void)[] = [];
@@ -227,24 +231,24 @@ function rememberBitmap(key: string, bitmap: ImageBitmap) {
 
 /** Any raster of the page already cached, sharpest first, to show while the wanted one renders. */
 export function cachedPdfRaster(page: PdfPage): Blob | null {
-  let best: Blob | null = null, bestScale = 0;
+  let best: Blob | null = null, bestWidth = 0;
   for (const [key, blob] of renders) {
     const at = key.lastIndexOf(':');
     if (key.slice(0, at) !== `${page.documentId}:${page.page}`) continue;
-    const scale = Number(key.slice(at + 1));
-    if (scale > bestScale) { best = blob; bestScale = scale; }
+    const width = Number(key.slice(at + 1));
+    if (width > bestWidth) { best = blob; bestWidth = width; }
   }
   return best;
 }
 
 /** Any GPU-ready ImageBitmap of the page already cached, sharpest first. */
 export function cachedPdfBitmap(page: PdfPage): ImageBitmap | null {
-  let best: ImageBitmap | null = null, bestScale = 0;
+  let best: ImageBitmap | null = null, bestWidth = 0;
   for (const [key, entry] of bitmaps) {
     const at = key.lastIndexOf(':');
     if (key.slice(0, at) !== `${page.documentId}:${page.page}`) continue;
-    const scale = Number(key.slice(at + 1));
-    if (scale > bestScale) { best = entry.bitmap; bestScale = scale; }
+    const width = Number(key.slice(at + 1));
+    if (width > bestWidth) { best = entry.bitmap; bestWidth = width; }
   }
   return best;
 }
@@ -281,7 +285,7 @@ async function renderPageToCanvas(page: PdfPage, scale: number, signal?: AbortSi
  */
 export function pdfBitmap(page: PdfPage, density?: number, signal?: AbortSignal): Promise<ImageBitmap> {
   const scale = rasterScale(page, density);
-  const key = `${page.documentId}:${page.page}:${scale}`;
+  const key = rasterKey(page, scale);
   const cached = bitmaps.get(key);
   if (cached) {
     bitmaps.delete(key);
@@ -322,7 +326,7 @@ export function pdfBitmap(page: PdfPage, density?: number, signal?: AbortSignal)
  */
 export function pdfRaster(page: PdfPage, density?: number, signal?: AbortSignal): Promise<Blob> {
   const scale = rasterScale(page, density);
-  const key = `${page.documentId}:${page.page}:${scale}`;
+  const key = rasterKey(page, scale);
   const cached = renders.get(key);
   if (cached) {
     renders.delete(key);
@@ -380,7 +384,7 @@ const thumbs = new Map<string, Promise<string | null>>();
  * file (a thumbnail never downloads a whole PDF) or it fails to render.
  */
 export function pdfThumbnail(page: PdfPage): Promise<string | null> {
-  const key = `${page.documentId}:${page.page}`;
+  const key = rasterKey(page, 0.5);
   let job = thumbs.get(key);
   if (!job) {
     job = (async () => {

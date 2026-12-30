@@ -3,7 +3,7 @@ import { useNavigate } from "react-router";
 import { nanoid } from 'nanoid';
 import { cachePdf, pdfDocumentOptions, pdfEngine } from '@/lib/pdf';
 import { nativeExtractPdf } from '@/lib/mac-native';
-import { MAX_PDF_BYTES, PDF_PART_BYTES, pdfSections, pdfSignature } from '@/lib/pdf-meta';
+import { MAX_PDF_BYTES, PDF_PART_BYTES, pdfSections, pdfSignature, type SlidesChoice } from '@/lib/pdf-meta';
 import { createNotebook } from '@/lib/store';
 import { encodeCover, encodeImage } from '@/lib/page-images';
 import { showNotice } from '@/lib/course-notices';
@@ -15,6 +15,7 @@ import { bookReport, htmlReport, pdfReport, type ConversionReport } from '@/lib/
 import { FidelityPreviewDialog } from './FidelityPreviewDialog';
 import { Dialog } from './Dialog';
 import { Icon } from './Icons';
+import { keepSlides, lastSlides, SlidesPicker } from './SlidesPicker';
 import { mb, ProgressBar } from './ProgressBar';
 const ProblemSheetImport = lazy(() => import('./ProblemSheetImport').then(m => ({ default: m.ProblemSheetImport })));
 async function api(body: unknown, signal?: AbortSignal) {
@@ -50,7 +51,8 @@ export const dragHasFiles = (e: { dataTransfer: DataTransfer }) => e.dataTransfe
 // the import in progress whenever it's on screen again.
 /** `asBook`: imported onto the Books shelf (PDFs get the notes margin); EPUBs always go there. */
 /** `preview`: show what each file becomes before it's saved, even when nothing is lost (FT-016). */
-interface ImportOptions { local: boolean; asBook: boolean; preview?: boolean }
+/** `slides`: how a PDF's go on the page (missing: across it); a book's keep its margin. */
+interface ImportOptions { local: boolean; asBook: boolean; preview?: boolean; slides?: SlidesChoice }
 /** `progress`: 0–100 through the current phase (pages read, then bytes uploaded). `preview`: the PDF's first page, drawn as soon as it opens. */
 interface ImportState { busy: boolean; status: string; problems: string[]; progress: number; preview?: string }
 let state: ImportState = { busy: false, status: '', problems: [], progress: 0 };
@@ -159,7 +161,7 @@ async function importOne(file: File, signal: AbortSignal, say: (s: string) => vo
     const notebookId = nanoid(); let documentId = `local-${nanoid()}`;
     // Validate geometry before uploading any bytes.
     const margin = asBook ? READING_MARGIN : undefined;
-    pdfSections(documentId,file.name,pages,margin);
+    pdfSections(documentId,file.name,pages,margin,options.slides);
     await checkConversion(pdfReport(file.name, pages), options, signal, say);
     if (!local) {
       say(`Uploading PDF: ${mb(0, file.size)}`); set({ progress: 0 });
@@ -171,7 +173,7 @@ async function importOne(file: File, signal: AbortSignal, say: (s: string) => vo
     }
     signal.throwIfAborted(); say('Saving notebook…'); set({ progress: 100 });
     await cachePdf(documentId,file);
-    await createNotebook(file.name.replace(/\.pdf$/i,''),pdfSections(documentId,file.name,pages,margin),local ? 'PDF stored on this device only.' : undefined,undefined,notebookId,asBook ? undefined : into || undefined,asBook ? { format: 'pdf', companion: true, reached: 0, shelf: true } : undefined);
+    await createNotebook(file.name.replace(/\.pdf$/i,''),pdfSections(documentId,file.name,pages,margin,options.slides),local ? 'PDF stored on this device only.' : undefined,undefined,notebookId,asBook ? undefined : into || undefined,asBook ? { format: 'pdf', companion: true, reached: 0, shelf: true } : undefined);
     committed = true; return notebookId;
   } finally { if (remoteId && !committed) await api({ action: 'abort', id: remoteId }).catch(() => {}); }
 }
@@ -245,6 +247,8 @@ export default function PdfImport({ folderId, inline = true, books = false, ref 
   const [dialogOpen, setDialogOpen] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [preview, setPreview] = useState(false);
+  const [slides, setSlides] = useState(lastSlides);
+  const chooseSlides = (c: SlidesChoice) => { setSlides(c); keepSlides(c); };
   const [retry, setRetry] = useState<{ file: ImportItem; into: string; book: boolean }[]>([]);
   const [asking, setAsking] = useState<{ report: ConversionReport; answer: (ok: boolean) => void } | null>(null);
   useEffect(() => {
@@ -262,7 +266,7 @@ export default function PdfImport({ folderId, inline = true, books = false, ref 
   const run = (list: FileList | ImportItem[] | null | undefined, into = folderId ?? '', asBook = books, hooks?: ImportHooks, retrying = false) => {
     setDialogOpen(false);
     const items = Array.from(list ?? []);
-    return runImport(items, into, { local, asBook, preview }, hooks).then(result => {
+    return runImport(items, into, { local, asBook, preview, slides }, hooks).then(result => {
       if (result.started) {
         const failures = result.results.flatMap((r, i) => !r.ok && items[i] && r.error !== "Not imported: cancelled at the preview." ? [{ file: items[i], into, book: asBook }] : []);
         setRetry(old => retrying ? [...old.filter(item => item.file !== items[0]), ...failures] : failures);
@@ -324,6 +328,7 @@ export default function PdfImport({ folderId, inline = true, books = false, ref 
               <input aria-label={`Import ${noun}`} type="file" accept={accept} multiple disabled={busy} className="sr-only" onChange={e => { void run(e.target.files && Array.from(e.target.files)); e.target.value = ''; }} />
             </label>
           </div>
+          {!books && <div className="mt-4"><SlidesPicker value={slides} disabled={busy} onChange={chooseSlides} /></div>}
           <div className="mt-4 space-y-2 text-sm text-slate-700">
             {books && <p className="text-xs text-slate-500">Each book gets a notes margin beside the text and the reading companion.</p>}
             <label className="flex min-h-8 cursor-pointer items-center gap-2.5 pointer-coarse:min-h-11" title="The PDF stays on this device and is not uploaded">
@@ -374,6 +379,7 @@ export default function PdfImport({ folderId, inline = true, books = false, ref 
         {!books && <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => setSheetOpen(true)} title="Each question gets a page with room to work, its solution hidden until you reveal it">Import as problem sheet…</button>}
       </div>
     </div>
+    {!books && <div className="w-full border-t border-slate-100 pt-3"><SlidesPicker value={slides} disabled={busy} onChange={chooseSlides} /></div>}
     {statusBlock}
     {previewDialog}
     {sheetOpen && <Suspense fallback={null}><ProblemSheetImport folderId={folderId || undefined} local={local || offline} onClose={() => setSheetOpen(false)} onOpen={(id) => navigate(`/notebook?id=${id}`)} /></Suspense>}

@@ -73,6 +73,21 @@ struct StrokeCodecTests {
         #expect(moved.transform == CGAffineTransform(translationX: 100, y: -5))
     }
 
+    /// A slide put on the left half of its page takes its ink along: the stroke PencilKit drew, half as big.
+    @Test func aStrokeOnAResizedSlideKeepsItsOriginal() throws {
+        let drawn = try #require(StrokeCodec.stroke(id: "s1", data: web)), data = StrokeCodec.data(for: drawn, device: "ipad1")
+        let row = Entity(id: "s1", kind: .stroke, notebookId: "n", parentId: "s", data: data, hlc: "", deleted: false, dirty: false)
+        var small = SlideLayout.moved(row, by: .init(k: 0.5, dx: 0, dy: 0))
+        // Then moved on the Mac, which shifts its points.
+        small.data["pts"] = .array(small.data["pts"]!.array!.enumerated().map { i, v in i % 6 == 0 ? .double(v.double! + 100) : v })
+        let back = try #require(StrokeCodec.stroke(id: "s1", data: small.data))
+        #expect(StrokeCodec.key(back) == StrokeCodec.key(drawn))
+        #expect(back.path.count == drawn.path.count && abs(back.transform.a - 0.5) < 0.001)
+        let end = back.path.interpolatedPoint(at: CGFloat(back.path.count - 1)).location.applying(back.transform)
+        #expect(abs(end.x - 125) < 0.02 && abs(end.y - 30) < 0.02)
+        #expect(abs((StrokeCodec.data(for: back, device: "ipad1")["size"]?.double ?? 0) - (data["size"]?.double ?? 0) / 2) < 0.02)
+    }
+
     @Test func highlighterBecomesAMarkerAndBack() throws {
         var hl = web
         hl["tool"] = .string("highlighter")

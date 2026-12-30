@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
 import { foldRowId, PageOpening, type FoldRow } from "@/lib/page-opening";
-import { growth, lessonCuts, questionRules, resizeSpace } from "@/lib/lesson-spacing";
+import { growth, lessonCuts, questionRules, REPLY, resizeSpace } from "@/lib/lesson-spacing";
 import { measureSpacing, spaceBlocks } from "@/lib/lesson-blocks";
 import { pages } from "./helpers/opening";
 
@@ -13,6 +13,10 @@ page.closed.actions.push({ kind: "spacing", y: 150, x: 0, w: 0, h: 0, data: { ke
 const layout = (...rows: FoldRow[]) => new PageOpening(page.closed, page.sheet, rows);
 
 describe("lesson writing space", () => {
+  it("keeps printed and AI solutions with the same question", () => {
+    for (const title of ["AI solution", "AI solution for 20(a), 20(c)", "Printed answers for 19"]) expect(REPLY.test(title)).toBe(true);
+  });
+
   it("measures blocks together with their headings, hints and images, even at zoom", () => {
     const el = document.createElement("div");
     el.innerHTML = '<div data-html-page><style></style><div><section><h2>Intro</h2><div>Example</div><div class="recall">Practice<details><summary>Answer</summary></details></div><h3>Book</h3><aside><img></aside></section></div></div>';

@@ -118,7 +118,8 @@ PencilKit has its own stroke type (`PKStroke`), and the rest of padSync uses `St
 - **The original is kept.** A stroke drawn on the iPad also stores the PencilKit stroke itself
   (`pk`, base64) and where it was drawn (`pkAt`), so it reopens exactly as drawn rather than rebuilt
   from samples. When the Mac's lasso moves such a stroke, it only shifts the samples; the app sees
-  the shift and applies it to the original as a move.
+  the shift and applies it to the original as a move. `pkScale` does the same for a stroke that grew
+  or shrank with its slide.
 - **Identity.** On iPadOS 26 a PencilKit stroke has no stable id; the app identifies it by creation
   date, point count and a random seed. Strokes from the web get a seed derived from their id, so a
   rebuilt stroke keeps the same identity.
@@ -365,6 +366,25 @@ It gets one page per PDF page, in the course's folder. `Importer.swift` draws th
 pages on the downloaded copy, under the same `source-` id, so this works offline
 and uploads nothing twice. A PDF of 50 MB or more is uploaded as the notebook's
 own copy, which needs a connection. A file stays downloaded while a notebook is drawn on it.
+
+**Choose where the slides go.** Making a notebook from a PDF, by **Import** or from Sources, first opens
+`SlidesSheet`. **Left half** leaves the right half of each page to write on, over the paper you pick.
+**Full width** fills the page. The sheet starts from your last choice. A PDF shared from another app,
+or opened while a notebook or Sources is on screen, uses that choice without asking. Books keep their
+notes margin.
+
+**Change it later** in **Page → Paper**, for this page or all of them. Its two pictures show the
+page with your writing at both sizes. `SlideLayout` in PadModel (a port of `src/lib/slide-layout.ts`)
+decides where everything goes:
+
+- Writing on the slide grows or shrinks with it, so it stays on the same words.
+- Notes elsewhere keep their size and move together: from beside the slide to under it, and back.
+  `pdf.notesShift` remembers how far. If they no longer fit beside it, they stay under it.
+- The page gets longer when it has to.
+
+`SlideStep` in PadData saves each page in one transaction, and one Undo reverses every page.
+**Page history** keeps strokes as they were saved, so restoring one from before a change brings it
+back at its old size and place.
 
 **Preview study pages** is in a job on the iPhone. It reads changes from the job's
 [[workspace]]. During an active run you can approve, hold or reject a ready page.

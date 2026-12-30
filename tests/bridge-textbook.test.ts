@@ -2,7 +2,7 @@ import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import type { PipelineSource } from "../bridge/pipeline";
+import type { AgentTask, PipelineSource } from "../bridge/pipeline";
 import { bookName, bookSections, boxesFor, checkPicks, featuredPicks, figuresOf, isBook, matchSections, maybeBook, partBoxes, printedNumbers, type BookPick, type Line, type Outline, type Rect } from "../bridge/textbook";
 import { keptWriting } from "../bridge/kept";
 import { referencePage } from "../bridge/pages";
@@ -287,11 +287,13 @@ describe("the book's part of a week", () => {
     pages: { C1: [14, 15, 16] },
   };
 
-  async function setup(agent: () => Promise<unknown>) {
+  const inventory = { complete: true, exercises: ["19"], answers: ["19"] };
+  async function setup(agent: () => Promise<unknown>, checked = false) {
     const work = await mkdtemp(join(tmpdir(), "padsync-books-"));
     const file = join(work, "a.pdf");
     await writeFile(file, Buffer.alloc(500_000));
     const tools = {
+      ...(checked ? { sheets: async (parts: unknown[]) => parts.map(() => Buffer.from("sheet")), ruled: async () => [] } : {}),
       outline: vi.fn(async () => outline),
       text: vi.fn(async () => pages),
       lines: vi.fn(async (_: string, wanted: number[]) => Object.fromEntries(wanted.map((p) => [p, { lines: linesOf(), drawings: [] as Rect[] }]))),
@@ -299,20 +301,22 @@ describe("the book's part of a week", () => {
     } satisfies BookTools;
     const warnings: string[] = [];
     const run = vi.fn(agent);
+    const check: AgentTask = async task => task.outFile === "looked.json"
+      ? { parts: { p1: {}, p2: inventory } } : (run as AgentTask)(task);
     const open = async (skip: string[] = []) => {
       const books = new CourseBooks(tools, work, (s) => warnings.push(s));
       await books.find(sources, { fileOf: async () => file, pageCount: async (s) => (s.id === "book" ? 200 : s.id === "deck" ? 60 : 25), skip });
       return books;
     };
     const get = (books: CourseBooks, more = {}) => books.week({
-      week: 1, label: "Week 1", concepts: [{ id: "C1", label: "Inequalities", missing: ["No proof"] }, { id: "C2", label: "Matrices" }], texts: week, agent: run as never,
+      week: 1, label: "Week 1", concepts: [{ id: "C1", label: "Inequalities", missing: ["No proof"] }, { id: "C2", label: "Matrices" }], texts: week, agent: checked ? check : run as AgentTask,
       add: (data, mime) => `${mime}:${Buffer.from(data).toString()}`, ...more,
     });
     return { tools, warnings, run, open, get };
   }
 
   it("shows the picked lines, their answers and every page of the section under its concept", async () => {
-    const t = await setup(async () => picked);
+    const t = await setup(async () => picked, true);
     const books = await t.open();
     expect(books.ids()).toEqual(["book"]);
     const got = (await t.get(books))!;
@@ -330,9 +334,34 @@ describe("the book's part of a week", () => {
     expect(got.waiting).toBe(false);
   });
 
+  it("reuses the reviewed solution with its own crop and keeps it out of printed-only lessons", async () => {
+    const t = await setup(async () => picked, true);
+    const exercises = ["19", "20"];
+    const agent = vi.fn<AgentTask>(async task => {
+      if (task.outFile === "book.json") return picked;
+      if (task.outFile === "looked.json") return { parts: { p1: {}, p2: { ...inventory, exercises } } };
+      if (task.outFile === "answers.json") return { parts: { p2: [{ id: "20", text: "The operands are both vectors, so the dot product exists." }] } };
+      if (task.outFile === "review.json") return { parts: { p2: { exercises, accept: ["20"] } }, reject: [] };
+      throw new Error("Unexpected task " + task.outFile);
+    });
+    const options = { derive: true, agent, add: () => "data:image/jpeg;base64,AA" };
+    const first = (await t.get(await t.open(), options))!;
+    const again = (await t.get(await t.open(), { ...options, cacheOnly: true }))!;
+    expect(again.parts).toEqual(first.parts);
+    expect(again.parts.get("C1")![1].practice).toMatchObject({ exercises, supplied: ["19"], derived: [{ id: "20" }] });
+    const topic = { id: "C1", label: "Inequalities" };
+    const page = referencePage({ course: "M", week: 1, concepts: [topic], tree: new Map([["C1", topic]]), units: new Map(), book: again });
+    expect(page.html).toContain("Printed answers for 19");
+    expect(page.html).toContain("AI solution for 20");
+    expect(page.solutions).toEqual({});
+    const faithful = (await t.get(await t.open(), { ...options, cacheOnly: true, derive: false }))!;
+    expect(faithful.parts.get("C1")?.map(p => p.kind)).toEqual(["proof"]);
+    expect(agent.mock.calls.map(([task]) => task.outFile)).toEqual(["book.json", "looked.json", "answers.json", "review.json"]);
+  });
+
   it("shows the model every line with a letter or number in it, and says where answers are as the book does", async () => {
     const maths = ["x + y = 4", "0 = - 6", "1 0 - 2", "5", ".", "-"].map((t, i) => line(t, 0.1 + i * 0.05));
-    const t = await setup(async () => picked);
+    const t = await setup(async () => picked, true);
     t.tools.lines.mockImplementation(async (_: string, wanted: number[]) => Object.fromEntries(wanted.map((p) => [p, { lines: p === 16 ? maths : linesOf(), drawings: [] }])));
     t.tools.text.mockResolvedValue(pages.map((x, i) => (i >= 185 ? `19. x = 3\nA${i - 184} Answers\n${x}` : x)));
     const files: Record<string, string>[] = [];
@@ -344,7 +373,7 @@ describe("the book's part of a week", () => {
   });
 
   it("asks and draws nothing again when the week is rendered again", async () => {
-    const t = await setup(async () => picked);
+    const t = await setup(async () => picked, true);
     await t.get(await t.open());
     for (const f of [t.tools.outline, t.tools.text, t.tools.lines, t.tools.clips]) f.mockClear();
     const again = (await t.get(await t.open(), { cacheOnly: true }))!;
@@ -354,7 +383,7 @@ describe("the book's part of a week", () => {
   });
 
   it("keeps its parts for a revised lesson, and chooses them again for a rewrite only when told to", async () => {
-    const t = await setup(async () => picked);
+    const t = await setup(async () => picked, true);
     await t.get(await t.open());
     // The lesson now says what it lacks in other words.
     const revised = { concepts: [{ id: "C1", label: "Inequalities", missing: ["No worked example"] }, { id: "C2", label: "Matrices" }] };
@@ -457,7 +486,7 @@ describe("the book's part of a week", () => {
     expect(estimate).toMatchObject({ checked: 0, unchecked: 2, pick: false });
     expect(t.run).toHaveBeenCalledTimes(1);
     expect(t.tools.clips.mock.calls).toHaveLength(clips);
-    t.run.mockImplementation((async () => ({ parts: { p1: {}, p2: {} } })) as never);
+    t.run.mockImplementation((async () => ({ parts: { p1: {}, p2: inventory } })) as never);
     await t.get(await t.open());
     const after = { ...estimate, unchecked: 0 };
     await t.get(await t.open(), { estimate: after, cacheOnly: true });
@@ -474,7 +503,7 @@ describe("the book's part of a week", () => {
       if (task.outFile === "book.json") return picked;
       looks.push(task.outFile);
       if (task.outFile === "recut.json") return { parts: {}, reject: [{ key: "p1", why: "the proof isn't here" }] };
-      return { parts: { p1: bad ? { problems: [{ picture: "1", kind: "cut", what: "half a proof" }] } : {}, p2: { beyond: true } }, reject: [] };
+      return { parts: { p1: bad ? { problems: [{ picture: "1", kind: "cut", what: "half a proof" }] } : {}, p2: { ...inventory, beyond: true } }, reject: [] };
     }) as never);
     const got = (await t.get(await t.open()))!;
     expect(got.parts.get("C1")!.map((p) => [p.title, p.beyond])).toEqual([["Angles", true]]);
@@ -484,15 +513,17 @@ describe("the book's part of a week", () => {
     bad = false;
     await t.get(await t.open(), { cacheOnly: true });
     expect(looks).toHaveLength(2);
-    // No model for it: the page still has them, as code cut them.
+    // No model for it: the proof can stay, but practice needs verified coverage.
     const none = await setup(async () => picked);
     Object.assign(none.tools, { sheets: async () => { throw new Error("no pictures"); }, ruled: async () => [] });
-    expect((await none.get(await none.open()))!.parts.get("C1")).toHaveLength(2);
+    expect((await none.get(await none.open()))!.parts.get("C1")?.map(p => p.kind)).toEqual(["proof"]);
     expect(none.warnings.join()).toContain("weren't looked over (no pictures)");
   });
 
   it("folds practice on something the lesson doesn't teach, and names it as extra", () => {
-    const part = (id: string, more = {}) => ({ id, kind: "practice" as const, title: id, cite: "Anton, p. 75", where: "p. 75", page: 87, sourceId: "book", images: ["data:image/jpeg;base64,AA"], ...more });
+    const part = (id: string, more = {}) => ({ id, kind: "practice" as const, title: id, cite: "Anton, p. 75", where: "p. 75", page: 87, sourceId: "book", images: ["data:image/jpeg;base64,AA"],
+      answers: { where: "A10", images: ["data:image/jpeg;base64,AQ"] },
+      practice: {exercises:["19"], supplied:["19"], derived:[]}, ...more });
     const concepts = [{ id: "C1", label: "Row reduction" }];
     const { html } = referencePage({ week: 1, course: "LinAlg", doc: "linalg/w01/reference", concepts, tree: new Map(concepts.map((c) => [c.id, c])), units: new Map(),
       book: { parts: new Map([["C1", [part("Systems"), part("Traffic", { beyond: true })]]]), pages: new Map(), rest: [] } });
