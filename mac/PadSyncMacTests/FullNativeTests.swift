@@ -147,7 +147,7 @@ final class FullNativeTests: XCTestCase {
         if case .heading(1, "Spectral Theorem") = blocks[0] {} else { XCTFail("Expected heading") }
         if case .math = blocks[2] {} else { XCTFail("Expected display math block") }
         if case .callout("tip", "Key Insight", _) = blocks[3] {} else { XCTFail("Expected callout block") }
-        if case .interactiveWidget(let html) = blocks[4] {
+        if case .interactiveWidget("", let html) = blocks[4] {
             XCTAssertTrue(html.contains("Widget"))
         } else {
             XCTFail("Expected interactive widget block")

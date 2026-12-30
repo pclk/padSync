@@ -1,7 +1,6 @@
 import AppKit
 import SwiftMath
 import SwiftUI
-import WebKit
 
 /// Native macOS Markdown + LaTeX + callouts + color-span renderer (ported from `ios/PadSync/Render/RichText.swift`).
 /// Used by native Flashcards (`MacCardsView`), AI Chat (`MacChatView`), and notebook blocks.
@@ -39,11 +38,38 @@ indirect enum MacMarkdownBlock: Hashable, Sendable {
     case list(ordered: Bool, items: [String])
     case quote(String)
     case code(lang: String, body: String)
-    case interactiveWidget(html: String)
+    case interactiveWidget(title: String, html: String)
     case math(String)
     case callout(kind: String, title: String, body: [MacMarkdownBlock])
     case table([[String]])
     case rule
+}
+
+/// Chat separates widgets from the surrounding answer before laying it out. The native
+/// Markdown reader must agree on the opening line, title and matching closing fence.
+struct MacMarkdownFence {
+    let marker: String
+    let info: String
+
+    init?(_ line: Substring) {
+        let indent = line.prefix { $0 == " " }
+        let rest = line.dropFirst(indent.count)
+        guard indent.count <= 3, let first = rest.first, first == "`" || first == "~" else { return nil }
+        let run = rest.prefix { $0 == first }
+        guard run.count >= 3 else { return nil }
+        marker = String(run)
+        info = rest.dropFirst(run.count).trimmingCharacters(in: .whitespaces)
+    }
+
+    var widgetTitle: String? {
+        let name = info.prefix { !$0.isWhitespace }
+        guard name == "interactive" else { return nil }
+        return info.dropFirst(name.count).trimmingCharacters(in: .whitespaces)
+    }
+
+    func closes(_ opening: Self) -> Bool {
+        info.isEmpty && marker.hasPrefix(opening.marker)
+    }
 }
 
 enum MacMarkdownParser {
@@ -88,20 +114,16 @@ enum MacMarkdownParser {
         while i < lines.count {
             let line = lines[i]
             let trimmed = line.trimmingCharacters(in: .whitespaces)
-            if trimmed.hasPrefix("```") {
+            if let fence = MacMarkdownFence(line[...]) {
                 flush()
-                let lang = String(trimmed.dropFirst(3)).trimmingCharacters(in: .whitespaces).lowercased()
-                var code: [String] = []
                 i += 1
-                while i < lines.count, !lines[i].trimmingCharacters(in: .whitespaces).hasPrefix("```") {
-                    code.append(lines[i])
-                    i += 1
-                }
-                let body = code.joined(separator: "\n")
-                if lang == "interactive" {
-                    out.append(.interactiveWidget(html: body))
+                let start = i
+                while i < lines.count, MacMarkdownFence(lines[i][...])?.closes(fence) != true { i += 1 }
+                let body = lines[start..<i].joined(separator: "\n")
+                if i < lines.count, let title = fence.widgetTitle {
+                    out.append(.interactiveWidget(title: title, html: body))
                 } else {
-                    out.append(.code(lang: lang, body: body))
+                    out.append(.code(lang: fence.info.lowercased(), body: body))
                 }
             } else if trimmed.hasPrefix("$$") || trimmed.hasPrefix("\\[") {
                 flush()
@@ -406,6 +428,7 @@ struct MacRichTextView: View {
     let markdown: String
     var fontSize: CGFloat = 14
     var blank: ((Int) -> Text)? = nil
+    var allowWidgets = false
 
     @Environment(\.colorScheme) private var colorScheme
 
@@ -498,12 +521,13 @@ struct MacRichTextView: View {
             .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
             .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color(nsColor: .separatorColor)))
 
-        case .interactiveWidget(let html):
-            // Sandboxed, lazy mini WKWebView mounted ONLY when an AI reply includes ```interactive HTML.
-            InteractiveWidgetWebView(html: html, dark: dark)
-                .frame(height: 280)
-                .clipShape(RoundedRectangle(cornerRadius: 8))
-                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color(nsColor: .separatorColor)))
+        case .interactiveWidget(let title, let html):
+            if allowWidgets {
+                MacInteractiveWidget(title: title, html: html)
+            } else {
+                // Cards, source previews and the streaming text fallback are never script hosts.
+                AnyView(blockView(.code(lang: title.isEmpty ? "interactive" : "interactive " + title, body: html), dark: dark))
+            }
 
         case .math(let latex):
             if let r = MacMathTypesetter.render(latex, fontSize: fontSize + 3, color: textColor, display: true, dark: dark) {
@@ -570,46 +594,5 @@ struct MacRichTextView: View {
         case "key", "definition": .purple
         default: .blue
         }
-    }
-}
-
-/// Ephemeral sandboxed `WKWebView` used strictly for ```interactive HTML/SVG/Canvas widgets inside native Chat.
-private struct InteractiveWidgetWebView: NSViewRepresentable {
-    let html: String
-    let dark: Bool
-
-    func makeNSView(context: Context) -> WKWebView {
-        let config = WKWebViewConfiguration()
-        config.websiteDataStore = .nonPersistent()
-        let web = WKWebView(frame: .zero, configuration: config)
-        web.setValue(false, forKey: "drawsBackground")
-        load(web)
-        return web
-    }
-
-    func updateNSView(_ web: WKWebView, context: Context) {
-        if context.coordinator.lastHTML != html || context.coordinator.lastDark != dark {
-            context.coordinator.lastHTML = html
-            context.coordinator.lastDark = dark
-            load(web)
-        }
-    }
-
-    func makeCoordinator() -> Coordinator { Coordinator() }
-
-    private func load(_ web: WKWebView) {
-        let bg = dark ? "#1c1c1e" : "#ffffff"
-        let fg = dark ? "#f5f5f7" : "#111827"
-        let doc = """
-        <!doctype html><html><head><meta charset="utf-8"><style>
-        html,body{margin:0;padding:10px;background:\(bg);color:\(fg);font-family:-apple-system,BlinkMacSystemFont,sans-serif;font-size:13px;}
-        </style></head><body>\(html)</body></html>
-        """
-        web.loadHTMLString(doc, baseURL: nil)
-    }
-
-    final class Coordinator {
-        var lastHTML: String = ""
-        var lastDark: Bool = false
     }
 }

@@ -795,36 +795,50 @@ struct MacChatAnswer: View {
     enum Part: Equatable {
         case text(String)
         case widget(String)
+        case pending(String)
     }
 
-    private static let fences = try! NSRegularExpression(
-        pattern: #"(?m)^ {0,3}(`{3,}|~{3,})([^\n]*)\n[\s\S]*?^ {0,3}\1[ \t]*$"#
-    )
-
-    static func parts(_ markdown: String) -> [Part] {
-        guard markdown.contains("```interactive") else { return [.text(markdown)] }
-        let text = markdown as NSString
+    static func parts(_ markdown: String, streaming: Bool = false) -> [Part] {
+        guard markdown.contains("interactive") else { return [.text(markdown)] }
         var parts: [Part] = []
-        var start = 0
-        for fence in fences.matches(in: markdown, range: NSRange(location: 0, length: text.length)) {
-            guard text.substring(with: fence.range(at: 1)) == "```",
-                  text.substring(with: fence.range(at: 2)).trimmingCharacters(in: .whitespaces) == "interactive" else { continue }
-            let before = text.substring(with: NSRange(location: start, length: fence.range.location - start))
-            if !before.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { parts.append(.text(before)) }
-            parts.append(.widget(text.substring(with: fence.range)))
-            start = NSMaxRange(fence.range)
+        var start = markdown.startIndex
+        var opening: (fence: MacMarkdownFence, start: String.Index)?
+        func appendText(until end: String.Index) {
+            let text = markdown[start..<end]
+            if text.contains(where: { !$0.isWhitespace }) { parts.append(.text(String(text))) }
         }
-        let after = text.substring(from: start)
-        if !after.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { parts.append(.text(after)) }
+        // Track ordinary code fences too, so a quoted example of a widget stays code.
+        for line in markdown.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline) {
+            guard let fence = MacMarkdownFence(line) else { continue }
+            guard let open = opening else {
+                opening = (fence, line.startIndex)
+                continue
+            }
+            guard fence.closes(open.fence) else { continue }
+            opening = nil
+            guard open.fence.widgetTitle != nil else { continue }
+            appendText(until: open.start)
+            parts.append(.widget(String(markdown[open.start..<line.endIndex])))
+            start = line.endIndex
+        }
+        if streaming, let opening, let title = opening.fence.widgetTitle {
+            appendText(until: opening.start)
+            parts.append(.pending(title))
+        } else {
+            appendText(until: markdown.endIndex)
+        }
         return parts
     }
 
     var body: some View {
-        let parts = Self.parts(markdown)
+        let parts = Self.parts(markdown, streaming: streaming)
         ForEach(Array(parts.enumerated()), id: \.offset) { _, part in
             switch part {
             case .text(let text): ChatAnswer(markdown: text, fontSize: fontSize, streaming: streaming)
             case .widget(let block): ChatWidget(block: block, fontSize: fontSize)
+            case .pending(let title):
+                ProgressView(title.isEmpty ? "Building interactive…" : "Building \(title)…")
+                    .controlSize(.small).font(Pad.sm).foregroundStyle(Pad.textMuted)
             }
         }
     }
@@ -840,7 +854,11 @@ private struct ChatWidget: View {
     var body: some View {
         let near = place?.near != false
         Group {
-            if seen || near { MacRichTextView(markdown: block, fontSize: fontSize) } else { Color.clear.frame(height: 280) }
+            if seen || near {
+                MacRichTextView(markdown: block, fontSize: fontSize, allowWidgets: true)
+            } else {
+                Color.clear.frame(height: 280)
+            }
         }
         .onChange(of: near, initial: true) { if near { seen = true } }
     }
