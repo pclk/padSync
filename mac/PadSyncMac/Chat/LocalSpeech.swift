@@ -46,7 +46,7 @@ final class LocalSpeech {
         child.executableURL = URL(fileURLWithPath: uv)
         // Match bridge/speech.ts. Pin Misaki's English model too so it never
         // invokes the spaCy installer in the middle of a spoken reply.
-        var packages = ["parakeet-mlx==0.7.0", "mlx-whisper==0.4.3", "mlx-audio==0.6.9", "misaki[en]==0.9.4"]
+        var packages = ["parakeet-mlx==0.7.0", "mlx-whisper==0.4.3", "mlx-audio==0.6.9", "misaki[en]==0.9.4", "torch==2.15.0"]
         if role == .voice {
             packages.append("https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl")
         }

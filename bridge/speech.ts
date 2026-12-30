@@ -7,8 +7,12 @@ import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from "node:chil
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-/** Pinned so a bridge restart never picks up an untested release. */
-const PACKAGES = ["parakeet-mlx==0.7.0", "mlx-whisper==0.4.3", "mlx-audio==0.6.9", "misaki[en]==0.9.4"];
+/**
+ * Pinned so a bridge restart never picks up an untested release. torch isn't used directly: Kokoro's
+ * curated-transformers accepts any version, and 2.16 dropped the `torch.jit.script` it needs, which
+ * silenced the AI's voice. LocalSpeech.swift and scripts/prepare-mac-speech.sh list the same ones.
+ */
+const PACKAGES = ["parakeet-mlx==0.7.0", "mlx-whisper==0.4.3", "mlx-audio==0.6.9", "misaki[en]==0.9.4", "torch==2.15.0"];
 const PYTHON = "3.12";
 /** The first start downloads the models (~2 GB); later starts load them from the cache in seconds. */
 const START_TIMEOUT_MS = 15 * 60_000;
