@@ -325,6 +325,7 @@ final class FullNativeTests: XCTestCase {
                 let (data, response) = try await URLSession.shared.data(for: req)
                 return (data, (response as? HTTPURLResponse)?.statusCode ?? 0)
             }
+            if req.url?.path == "/api/prefs" { return (Data(#"{"prefs":{}}"#.utf8), 200) }
             return (Data(#"{"thread":{"id":"th"},"turn":{"turn":1,"jobId":"voice","status":"queued"}}"#.utf8), 200)
         }
         let chat = MacChatModel(scopeId: "test-voice", client: client)

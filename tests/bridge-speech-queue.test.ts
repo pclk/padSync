@@ -90,3 +90,18 @@ describe("bridge: the speech worker's queue", () => {
     }
   });
 });
+
+describe("the speech packages", () => {
+  // Three places start transcribe.py. The Mac app runs uv offline, so a list that differs from the
+  // one the script prepared finds no packages, and an unpinned torch once broke the AI's voice.
+  it("are pinned to the same versions everywhere, torch included", async () => {
+    const pins = async (path: string, from: string) => {
+      const line = (await readFile(join(__dirname, "..", path), "utf8")).split("\n").find((l) => l.includes(from));
+      return line?.match(/[a-z][a-z-]*(?:\[en\])?==[\d.]+/g);
+    };
+    const bridge = await pins("bridge/speech.ts", "const PACKAGES");
+    expect(bridge).toContainEqual(expect.stringMatching(/^torch==/));
+    expect(await pins("mac/PadSyncMac/Chat/LocalSpeech.swift", "var packages")).toEqual(bridge);
+    expect(await pins("scripts/prepare-mac-speech.sh", "packages=(")).toEqual(bridge);
+  });
+});
