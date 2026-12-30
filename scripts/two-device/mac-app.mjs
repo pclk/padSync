@@ -240,6 +240,16 @@ async function phoneCourseJobs(notebook, bridge) {
   check(plan.step === "process" && plan.sources.length === 2 && plan.only?.length === 1 && plan.only[0] === file.value.id,
     "The Mac processes only the file picked on the phone");
   await api("POST", "/api/bridge/jobs/" + run.id, { claimId: run.claimId, output: "(1/1) Week 1 Notes.md" }, bridge);
+  const name = "Week 1 Slides.pdf", bytes = pdf("Import during processing " + notebook);
+  const hash = createHash("sha256").update(bytes).digest("hex");
+  writeFileSync(path.join(work, name), bytes);
+  const imported = await act("importCourseFile", { courseId, name });
+  const uploaded = await until(async () => {
+    const response = await ipad.page.request.get(BASE + "/api/pdfs?id=source-" + hash);
+    return response.ok() && (await response.json()).sha256 === hash;
+  }, 20000, 250);
+  check(imported.added === 1 && uploaded && (await phone("/api/jobs/" + run.id)).job.status === "running",
+    "The Mac imports and uploads a new course PDF while the same pipeline keeps running");
   const activity = await phone("/api/jobs/" + run.id + "/activity?files=1");
   check(activity.files.length === 1 && activity.files[0].path === "Week 1 Notes.md" && activity.lines[0].includes("Notes.md"),
     "The phone sees the exact file list and live Mac activity");
@@ -259,7 +269,8 @@ async function phoneCourseJobs(notebook, bridge) {
   check(report.files[0].result === "Processed", "The phone sees the processed file after publication");
   const rest = await start("process");
   const remaining = JSON.parse(rest.files.find(f => f.path === "pipeline.json").text);
-  check(remaining.only?.length === 1 && remaining.only[0] !== file.value.id, "Process pending still picks up the untouched file");
+  const pending = remaining.sources.filter(s => remaining.only?.includes(s.id)).map(s => s.path).sort();
+  check(pending.join() === ["Week 1 Extra.md", name].join(), "The next run picks up the untouched file and the new import");
   await phone("/api/jobs/" + rest.id + "/cancel", {});
 }
 

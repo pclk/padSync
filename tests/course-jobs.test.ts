@@ -268,6 +268,34 @@ describe("course jobs", () => {
     expect(inFlight()).toEqual([]);
   });
 
+  it("adds local imports during a Mac run without replacing, moving or dropping its sources", async () => {
+    const course = await makeCourse("MA1000");
+    const courseId = course.id;
+    const original = "a".repeat(64);
+    const file = (path: string, sha256 = original) => ({ path, sha256, size: 50, mtime: 42 });
+    await putEntities(["notes.pdf", "slides.pdf"].map(path => newEntity<"source", SourceData>("source", courseId, "", {
+      name: path, path, class: "readable", origin: "folder", fingerprint: original, size: 50,
+      modifiedAt: 42, state: "new", addedAt: 1, seenAt: 1,
+    }, path)));
+    const before = await courseSources(courseId);
+    const jobId = await startPipeline(course, "process", { only: ["notes.pdf"] });
+    const request = { courseId, action: "importSources", code: "MA1000", imports: [
+      file("Week 2/Tutorial.pdf"), file("notes.pdf", "b".repeat(64)), file("Lecture.mp4"),
+      file("Lecture.mp4.part"), file(".padsync/cache.json"), file("Week 2/Tutorial.pdf"),
+    ] } as const;
+    await expect(macMaterials({ ...request, code: "MA2000" })).rejects.toThrow("folder changed");
+    expect(await macMaterials(request)).toBe(2);
+    expect(await macMaterials(request)).toBe(0);
+    const files = await courseSources(courseId);
+    expect(files).toHaveLength(4);
+    expect(files).toEqual(expect.arrayContaining(before));
+    expect(files.find(s => s.data.path === "Week 2/Tutorial.pdf")?.data).toMatchObject({ state: "new", class: "problem" });
+    expect(files.find(s => s.data.path === "Lecture.mp4")?.data).toMatchObject({ state: "new", class: "video" });
+    expect(posted).toHaveLength(1);
+    expect(inFlight().map(j => j.id)).toEqual([jobId]);
+    await cancelCourseJob(jobId);
+  });
+
   it("can set aside even short book PDFs without losing the course evidence or broadening a selection", async () => {
     const course = await makeCourse("MA1000");
     const paths = ["Week 1/References/part.PDF", "Textbooks/Ch1.pdf", "Notebooks/demo.pdf", "Readings/notes.md"];

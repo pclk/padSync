@@ -13,7 +13,7 @@ export function MacApp() {
   useEffect(() => {
     const host = window as Window & { padsyncMaterials?: typeof macMaterials };
     host.padsyncMaterials = Object.assign(macMaterials, {
-      processFiles: true, courseModels: true, courseRequests: true, courseFileSelection: true, lessonActivities: true,
+      processFiles: true, courseModels: true, courseRequests: true, courseFileSelection: true, lessonActivities: true, importSources: true,
     });
     return () => { delete host.padsyncMaterials; };
   }, []);

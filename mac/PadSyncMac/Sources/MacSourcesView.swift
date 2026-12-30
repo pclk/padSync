@@ -87,6 +87,18 @@ struct MacSourcesView: View {
                         seconds = time
                     }.id(model.selectedCourseId)
                 }
+                .overlay {
+                    if dropping {
+                        RoundedRectangle(cornerRadius: 16).strokeBorder(Pad.brand500, style: StrokeStyle(lineWidth: 2, dash: [8]))
+                            .background(Pad.brand500.opacity(0.06), in: RoundedRectangle(cornerRadius: 16)).allowsHitTesting(false)
+                    }
+                }
+                .dropDestination(for: URL.self) { urls, _ in
+                    let dropped = urls.filter(\.isFileURL)
+                    guard canImport, !dropped.isEmpty, !importing, !scanning else { return false }
+                    add(dropped)
+                    return true
+                } isTargeted: { dropping = canImport && $0 }
             }
         }
         .background(Pad.chrome)
@@ -234,6 +246,7 @@ struct MacSourcesView: View {
     }
     private var running: Bool { model.runningJob(courseId: model.selectedCourseId) != nil }
     private var browsing: Bool { model.workspaceTab == "Pipeline" }
+    private var canImport: Bool { browsing || model.workspaceTab == "Activity" || model.workspaceTab == "Run log" }
 
     private func showAll() {
         model.searchQuery = ""
@@ -270,7 +283,7 @@ struct MacSourcesView: View {
                 PadEmpty(icon: "doc.on.doc", title: files.isEmpty ? "No files yet" : "No matching files",
                          message: files.isEmpty ? "Drop lectures, notes or a syllabus here." : "") {
                     if files.isEmpty {
-                        Button(action: chooseFiles) { Label("Import…", systemImage: "tray.and.arrow.down") }.buttonStyle(.padPrimary).disabled(importing)
+                        Button(action: chooseFiles) { Label("Import…", systemImage: "tray.and.arrow.down") }.buttonStyle(.padPrimary).disabled(importing || scanning)
                         Button("Open course folder", action: openFolder).buttonStyle(.padSecondary)
                     } else { Button("Show all files", action: showAll).buttonStyle(.padSecondary) }
                 }.padding(.top, 58)
@@ -286,18 +299,6 @@ struct MacSourcesView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .overlay {
-            if dropping {
-                RoundedRectangle(cornerRadius: 16).strokeBorder(Pad.brand500, style: StrokeStyle(lineWidth: 2, dash: [8]))
-                    .background(Pad.brand500.opacity(0.06), in: RoundedRectangle(cornerRadius: 16)).allowsHitTesting(false)
-            }
-        }
-        .dropDestination(for: URL.self) { urls, _ in
-            let dropped = urls.filter(\.isFileURL)
-            guard !dropped.isEmpty, !importing else { return false }
-            add(dropped)
-            return true
-        } isTargeted: { dropping = $0 }
     }
 
     /// What acts on the whole list.
@@ -311,10 +312,18 @@ struct MacSourcesView: View {
                     selection.set(shown, selected: !all, refused: refused)
                 }.disabled(running)
             }
-            Button { Task { await scanFolder(model.selectedCourseId) } } label: {
-                Label(scanning ? "Scanning…" : "Scan folder", systemImage: "arrow.clockwise")
-            }.disabled(scanning || importing || running).help("Look for new and changed files in ~/padSync/Courses/\(code)")
+            scanButton
         }.buttonStyle(PadRowStyle(link: true)).fixedSize()
+    }
+
+    private var scanButton: some View {
+        let id = model.selectedCourseId, code = self.code
+        let live = model.liveRun(courseId: id)
+        return Button { Task { await scanFolder(id, code: code) } } label: {
+            Label(scanning ? "Scanning…" : live ? "Find new files" : "Scan folder", systemImage: "arrow.clockwise")
+        }.disabled(scanning || importing || model.runningJob(courseId: id)?.kind == "scan")
+            .help(live ? "Add new local files for the next run. Scan again after this run for changes and downloads." :
+                    "Look for new and changed files in ~/padSync/Courses/\(code)")
     }
 
     @ViewBuilder
@@ -433,12 +442,15 @@ struct MacSourcesView: View {
                 if browsing {
                     LibrarySearch(prompt: "Search files", text: $model.searchQuery).frame(width: compact ? 161 : 194)
                     Divider().frame(height: 21)
+                }
+                if canImport {
                     Button(action: chooseFiles) {
                         HStack(spacing: 7) {
                             Image(systemName: "tray.and.arrow.down")
                             if !compact { Text(importing ? "Copying…" : "Import") }
                         }
-                    }.buttonStyle(LibraryPill()).fixedSize().disabled(importing).help("Copy files into this course’s folder")
+                    }.buttonStyle(LibraryPill()).fixedSize().disabled(importing || scanning)
+                        .accessibilityLabel("Import course files").help("Copy files into this course’s folder")
                 }
                 Button { panel = .chat } label: {
                     HStack(spacing: 7) {
@@ -473,31 +485,33 @@ struct MacSourcesView: View {
 
     /// Copies files to the course's folder, then scans it.
     private func add(_ urls: [URL]) {
-        let id = model.selectedCourseId
+        let id = model.selectedCourseId, code = self.code
         do {
             let folder = try MacSourcesModel.courseDirectory(code)
             importing = true
             Task {
-                let errors = await Task.detached(priority: .userInitiated) {
+                let (copied, errors) = await Task.detached(priority: .userInitiated) {
                     MacSourcesModel.importFiles(urls, into: folder)
                 }.value
                 importing = false
                 if !errors.isEmpty { message = errors.joined(separator: "\n") }
-                if errors.count < urls.count {
+                if !copied.isEmpty {
                     needsScan.insert(id)
-                    guard model.runningJob(courseId: id) == nil else { return }
-                    await scanFolder(id)
+                    guard model.runningJob(courseId: id)?.kind != "scan" else { return }
+                    await scanFolder(id, code: code, imported: copied)
                 }
             }
         } catch { message = error.localizedDescription }
     }
 
-    private func scanFolder(_ id: String) async {
+    private func scanFolder(_ id: String, code: String, imported: [URL]? = nil) async {
         guard !scanning else { return }
         scanning = true
         defer { scanning = false }
         do {
-            _ = try await web.materials(["action": "scan", "courseId": id])
+            if let added = try await model.scanFolder(courseId: id, code: code, web: web, imported: imported) {
+                app.tell(added == 0 ? "No new files in \(code)" : "Added \(plural(added, "file")) to \(code) for the next run")
+            }
             needsScan.remove(id)
         } catch { message = error.localizedDescription }
     }
@@ -569,16 +583,7 @@ struct MacSourcesView: View {
             } else {
                 PadEmpty(icon: "doc.questionmark", title: "Not on this Mac",
                          message: "Expected at ~/padSync/Courses/\(model.selectedCourse?.courseCode ?? "")/\(src.path)") {
-                    Button("Scan folder") {
-                        let course = model.selectedCourseId
-                        Task {
-                            do {
-                                _ = try await web.materials(["action": "scan", "courseId": course])
-                                needsScan.remove(course)
-                                receipt = "Scanning the course folder…"
-                            } catch { message = error.localizedDescription }
-                        }
-                    }.buttonStyle(.padSecondary).disabled(model.runningJob(courseId: model.selectedCourseId) != nil)
+                    scanButton.buttonStyle(.padSecondary)
                 }
                 .frame(maxWidth: 480)
             }

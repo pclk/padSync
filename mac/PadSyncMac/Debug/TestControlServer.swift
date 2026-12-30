@@ -269,6 +269,21 @@ final class TestControlServer {
         case "recoverPipeline":
             app.appModel.sources.recoveryJob = body["jobId"] as? String
             return (200, state(app))
+        case "importCourseFile":
+            let model = app.appModel.sources
+            guard Server.testBase != nil, let root = ProcessInfo.processInfo.environment["PADSYNC_TEST_HOME"],
+                  let id = body["courseId"] as? String, model.liveRun(courseId: id),
+                  let code = model.courses.first(where: { $0.id == id })?.courseCode,
+                  let name = body["name"] as? String, name == (name as NSString).lastPathComponent
+            else { return (400, ["error": "Expected a file and a running test course"]) }
+            do {
+                let home = URL(fileURLWithPath: root)
+                let folder = try MacSourcesModel.courseDirectory(code, home: home)
+                let (copied, errors) = MacSourcesModel.importFiles([home.appendingPathComponent(name)], into: folder)
+                guard errors.isEmpty else { return (400, ["error": errors.joined()]) }
+                let added = try await model.scanFolder(courseId: id, code: code, web: app.web, imported: copied, home: home)
+                return (200, ["added": added ?? -1])
+            } catch { return (400, ["error": error.localizedDescription]) }
         case "materials":
             // Any request as Native Sources sends it, with its update check.
             guard let request = body["request"] as? [String: Any] else { return (400, ["error": "no request"]) }

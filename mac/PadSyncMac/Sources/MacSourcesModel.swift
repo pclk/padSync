@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import GRDB
 import Observation
@@ -390,17 +391,71 @@ final class MacSourcesModel {
     }
 
     /// Copy only. Replacing a same-named original is an explicit Finder operation.
-    nonisolated static func importFiles(_ urls: [URL], into folder: URL) -> [String] {
-        urls.compactMap { url in
+    nonisolated static func importFiles(_ urls: [URL], into folder: URL) -> (copied: [URL], errors: [String]) {
+        var copied: [URL] = []
+        let errors = urls.compactMap { url -> String? in
             do {
                 let info = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
                 guard info.isRegularFile == true, info.isSymbolicLink != true else { return "\(url.lastPathComponent) is not a regular file." }
-                try FileManager.default.copyItem(at: url, to: folder.appendingPathComponent(url.lastPathComponent))
+                let destination = folder.appendingPathComponent(url.lastPathComponent)
+                try FileManager.default.copyItem(at: url, to: destination)
+                copied.append(destination)
                 return nil
             } catch CocoaError.fileWriteFileExists {
                 return "\(url.lastPathComponent) already exists. Replace it in Finder to update it."
             } catch { return "\(url.lastPathComponent) — \(error.localizedDescription)" }
         }
+        return (copied, errors)
+    }
+
+    /// A full scan shares the bridge's course slot with the pipeline and can also download
+    /// files. During a run only look for additions to the local folder. The job owner checks
+    /// the paths again against its own store before registering them.
+    func scanFolder(courseId: String, code: String, web: WebController, imported: [URL]? = nil,
+                    home: URL = FileManager.default.homeDirectoryForCurrentUser) async throws -> Int? {
+        guard liveRun(courseId: courseId) else {
+            _ = try await web.materials(["action": "scan", "courseId": courseId])
+            return nil
+        }
+        let known = Set((sourcesByCourse[courseId] ?? []).filter { $0.state != "deleted" }.map(\.path))
+        let imports = try await Task.detached(priority: .userInitiated) {
+            let folder = try Self.courseDirectory(code, home: home)
+            return try Self.newFiles(in: folder, imported: imported, excluding: known)
+        }.value
+        let json = try await web.materials(["action": "importSources", "courseId": courseId, "code": code, "imports": imports.any])
+        return try JSONDecoder().decode(Int.self, from: Data(json.utf8))
+    }
+
+    nonisolated private static func newFiles(in folder: URL, imported: [URL]?, excluding known: Set<String>) throws -> JSONValue {
+        let keys: Set<URLResourceKey> = [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey, .contentModificationDateKey]
+        let root = folder.resolvingSymlinksInPath()
+        let depth = root.pathComponents.count
+        var files: [JSONValue] = []
+        func read(_ url: URL) throws {
+            let path = url.pathComponents.dropFirst(depth).joined(separator: "/")
+            guard !known.contains(path), !url.lastPathComponent.hasPrefix(".") else { return }
+            let info = try url.resourceValues(forKeys: keys)
+            guard info.isRegularFile == true, info.isSymbolicLink != true,
+                  let size = info.fileSize, let date = info.contentModificationDate else { return }
+            guard files.count < 1000 else { throw MacChatClient.Failure.server("A course can have up to 1,000 files.") }
+            // Recordings can be several GB. Read one chunk at a time off the main actor.
+            let file = try FileHandle(forReadingFrom: url)
+            defer { try? file.close() }
+            var hash = SHA256()
+            while let chunk = try file.read(upToCount: 4 * 1024 * 1024), !chunk.isEmpty { hash.update(data: chunk) }
+            let fingerprint = hash.finalize().map { String(format: "%02x", $0) }.joined()
+            files.append(.object(["path": .string(path), "size": .int(Int64(size)), "sha256": .string(fingerprint),
+                                  "mtime": .int(Int64((date.timeIntervalSince1970 * 1000).rounded()))]))
+        }
+        if let imported {
+            // Read only the destination copies. An unrelated, unreadable file cannot block an import.
+            for copy in imported { try read(root.appendingPathComponent(copy.lastPathComponent)) }
+        } else {
+            guard let walk = FileManager.default.enumerator(at: root, includingPropertiesForKeys: Array(keys),
+                                                           options: [.skipsHiddenFiles]) else { throw CocoaError(.fileReadUnknown) }
+            for case let url as URL in walk { try read(url) }
+        }
+        return .array(files)
     }
 
     private func buildSourceChatContext() -> (files: [JSONValue], label: String) {
