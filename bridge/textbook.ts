@@ -345,7 +345,7 @@ export function bookPrompt(file: string) {
     "For each concept choose at most four parts that add something the page doesn't have, most useful first:",
     '- `definition`, `explanation`, `example`: fills something in `missing`, which comes first, or explains what the page only states. Not a repeat of what is already there.',
     "- `proof`: the proof of a result the page states without proving. Take the statement's line with it.",
-    "- `practice`: a few exercises on exactly this concept, a mix of easier and harder. Choose ones with an answer at the back where you can, and give those lines in `answers`.",
+    "- `practice`: a few exercises on exactly this concept, a mix of easier and harder. Prefer complete printed keys. Search every supplied answer page for each exercise and subpart. Include all matching lines in `answers`, even across pages. Never assume the key covers a neighbouring question.",
     "- `extra`: an application or a deeper point beyond what was taught, only when it is really about this concept.",
     "Take whole pieces: from the first line of the statement, paragraph or question to its last, including its figure and every step. A part may run over two pages (one range each). Never take a page header, or half a sentence.",
     "`title`: what it is, in a few words (\"Proof of the Cauchy–Schwarz inequality\"). `why`: one short sentence to the student on what it adds. Say nothing the lines don't show, and never tell the student to look something up.",

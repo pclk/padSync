@@ -6,6 +6,7 @@
 
 import type { Composed } from "./compose.ts";
 import { fenceParts, proseOnly } from "./code-fences.ts";
+import { hasAnswer } from "./practice-answers.ts";
 import { needsPicture, sendsElsewhere } from "./self-contained.ts";
 
 type Entry = Record<string, unknown>;
@@ -85,6 +86,17 @@ export function sectionFaults(entry: unknown, made: Composed, o: { dropped: stri
   const out: string[] = [];
   const say = made.body.filter((b) => b.t === "say");
   for (const d of [...new Set(o.dropped)].slice(0, 12)) out.push(`Left out by the citation check: ${d.replace(/^[^:]+: /, "")}. Give the block again with a correct cite, in its place.`);
+  const raw = row(entry);
+  const incomplete = (q: unknown, a: unknown) => typeof q === "string" && !!q.trim() &&
+    (typeof a !== "string" || !hasAnswer(q, a));
+  for (const [i, b] of list(raw.body).map(row).entries()) {
+    if (incomplete(b.question, b.text))
+      out.push("Replace body block " + i + " in place. Keep the question and give the working and answer for every labelled part.");
+  }
+  if (list(raw.recall).map(row).some(r => incomplete(r.q, r.a)))
+    out.push("Return the full recall list with replaceRecall:true. Give a complete answer for every question and subpart.");
+  if (incomplete(row(raw.prequestion).q, row(raw.prequestion).a))
+    out.push("Keep the prequestion and give the complete answer to every part.");
   for (const i of duplicateRecall(made))
     out.push("Replace recall " + i + " with a new application using different givens. Return the entire updated recall list with replaceRecall:true.");
   const dimensions = (s: string) => /\binner dimensions\b/i.test(s) && !/\bscalar\w*\b/i.test(s);
@@ -136,15 +148,18 @@ export function mergeSecondLook(entry: unknown, fix: unknown): Entry {
   const replaced = new Set<number>();
   for (const x of list(f.body).map(row)) {
     const { at, instead, ...block } = x;
+    if (block.question) block.uncertain = true;
     const place = Number.isInteger(at) && (at as number) >= 0 && (at as number) < body.length ? (at as number) : body.length;
     if (instead === true && place < body.length) replaced.add(place);
     before.set(place, [...(before.get(place) ?? []), block]);
   }
-  const recall = f.replaceRecall === true && list(f.recall).length >= list(e.recall).length
-    ? list(f.recall) : [...list(e.recall), ...list(f.recall)];
+  const fixed = list(f.recall).map(r => ({ ...row(r), uncertain: true }));
+  const recall = f.replaceRecall === true && fixed.length >= list(e.recall).length
+    ? fixed : [...list(e.recall), ...fixed];
   return {
     ...e,
-    ...Object.fromEntries((["preview", "prequestion", "watch"] as const).flatMap((k) => (f[k] ? [[k, f[k]]] : []))),
+    ...Object.fromEntries((["preview", "watch"] as const).flatMap((k) => (f[k] ? [[k, f[k]]] : []))),
+    ...(f.prequestion ? { prequestion: { ...row(f.prequestion), uncertain: true } } : {}),
     body: [...body.flatMap((b, i) => [...(before.get(i) ?? []), ...(replaced.has(i) ? [] : [b])]), ...(before.get(body.length) ?? [])],
     recall,
   };

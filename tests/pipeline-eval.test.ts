@@ -12,13 +12,13 @@ import { metricsOf } from "../bridge/report";
 // Use the real checks, Lesson writer, renderer and CLI, with no model or human scores.
 const examples = [
   { kind: "passage", role: "definition", concepts: ["C5.1"], quote: "A relation is reflexive when every element is related to itself." },
-  { kind: "problem", concepts: ["C5.1"], quote: "Is strict inequality reflexive on the integers?" },
+  { kind: "problem", concepts: ["C5.1"], quote: "Is strict inequality reflexive on the integers?", solution: "No. Zero is not strictly less than itself." },
   { kind: "passage", role: "definition", concepts: ["C5.2"], quote: "A partition divides a set into disjoint nonempty subsets." },
 ];
 
 async function render(root: string, omit: boolean) {
   const course = "Example";
-  const text = examples.map(u => u.quote).join("\n");
+  const text = examples.flatMap(u => u.solution ? [u.quote, u.solution] : [u.quote]).join("\n");
   await mkdir(join(root, course), { recursive: true });
   await writeFile(join(root, course, "notes.md"), text);
   const agent: AgentTask = async ({ outFile, files }) => {
@@ -63,7 +63,7 @@ it("replays a Lesson omission through the CLI, with no approval or usage inferre
     await render(b, true);
     const diff = compare(a, b);
     expect(diff.status).toBe(1);
-    expect(diff.stdout).toContain("C5.1 Reflexivity: lost a problem to practise");
+    expect(diff.stdout).toContain("C5.1 Reflexivity: lost a worked example, a problem to practise");
     expect(diff.stdout).toContain("C5.2 Partitions: missing from candidate (previously written)");
     expect(diff.stdout).toContain("Structural checks only");
     const json = compare(a, join(b, "result.json"), "--json");
