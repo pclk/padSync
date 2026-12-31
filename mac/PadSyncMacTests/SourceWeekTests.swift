@@ -404,6 +404,16 @@ final class SourceWeekTests: XCTestCase {
         XCTAssertEqual(MacRunWords.title(.object(["status": .string("done")])), "Finished")
     }
 
+    /// Run details say this in one line, with the model's raw output folded under it.
+    func testTheStepsAtHandReadAsOneLine() {
+        func step(_ title: String, _ status: String) -> JSONValue { .object(["title": .string(title), "status": .string(status), "output": .string("{}")]) }
+        XCTAssertEqual(MacRunWords.summary([step("Read the maths", "running"), step("Writing the draft", "running")], live: true),
+                       "Running · Read the maths · Writing the draft")
+        XCTAssertEqual(MacRunWords.summary([step("Week 3", "error")], live: false), "Failed · Week 3")
+        XCTAssertEqual(MacRunWords.summary([], live: true), "Waiting for the first step")
+        XCTAssertEqual(MacRunWords.summary([], live: false), "Nothing is running")
+    }
+
     func testModelPhases() {
         XCTAssertEqual(MacRunStage(phase: "maths"), .read)
         XCTAssertEqual(MacRunStage(phase: "summary"), .write)

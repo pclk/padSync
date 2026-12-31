@@ -90,6 +90,8 @@ struct MacPipelineWorkspace: View {
     @State private var originalTab = true
     /// Whether you opened or closed the run's details yourself. Nil until you do.
     @State private var detailsChoice: Bool?
+    /// The model's raw output stays folded under the step's title until you ask for it.
+    @State private var showsOutput = false
     @State private var workspaceWidth: CGFloat = 600
     @State private var workspaceHeight: CGFloat = .infinity
     @State private var paneHeight: CGFloat = .infinity
@@ -196,7 +198,7 @@ struct MacPipelineWorkspace: View {
                 } else { logView }
             case "Settings": settings
             default:
-                workspacePanes(minHeight: Self.panesHeight(live: live && !shortWindow) + (showsDetails ? 180 : 0)) {
+                workspacePanes(minHeight: Self.panesHeight(live: live && !shortWindow) + (showsDetails ? (outputOpen ? 250 : 140) : 0)) {
                     VStack(spacing: 0) {
                         toolbar
                         if live && !shortWindow { HStack(spacing: 14) { recovery }.padding(.horizontal, 14).padding(.bottom, 10) }
@@ -569,11 +571,15 @@ struct MacPipelineWorkspace: View {
         }.buttonStyle(PadRowStyle())
     }
 
-    private var stream: String {
+    /// The chosen step, or the ones running now, or the last one.
+    private var shownSteps: [JSONValue] {
         let steps = data.rows("steps")
         let list = steps.filter { step.isEmpty ? $0.str("status") == "running" : $0.str("id") == step }
-        let shown = list.isEmpty ? Array(steps.suffix(1)) : list
-        let output = shown.map { s in
+        return list.isEmpty ? Array(steps.suffix(1)) : list
+    }
+    private var outputOpen: Bool { showsOutput && !stream.isEmpty }
+    private var stream: String {
+        let output = shownSteps.map { s in
             ["title", "model", "thinking", "progress", "output", "outcome"].map { s.str($0) }.filter { !$0.isEmpty }.joined(separator: "\n")
         }.joined(separator: "\n\n")
         return output.isEmpty ? data.str("output") : output
@@ -594,8 +600,10 @@ struct MacPipelineWorkspace: View {
                 }.padding(.horizontal, 12).padding(.vertical, 7)
                 Divider()
             }
+            // Folded, the details are as tall as their rows. Open output shares the height, with a divider to drag.
+            if showsDetails && !outputOpen { runActivity; Divider() }
             VSplitView {
-                if showsDetails { runActivity }
+                if showsDetails && outputOpen { runActivity }
                 Group {
                     if singlePane {
                         Group { if originalTab { originalPane } else { studyPage } }
@@ -623,25 +631,36 @@ struct MacPipelineWorkspace: View {
                     small: true, expands: true, menuWidth: 380,
                     detail: { id in data.rows("jobs").first { $0.rowID == id }.flatMap(MacRunWords.exact) }).onChange(of: run) { _, _ in doc = ""; book = ""; step = "" }
                 PadSelect(selection: $step,
-                    options: [("", "Live output")] + data.rows("steps").map { call in
+                    options: [("", "Current step")] + data.rows("steps").map { call in
                         (call.rowID, "\(MacRunWords.status(call.str("status"))) · \(call.str("title"))")
                     }, small: true, expands: true, menuWidth: 380)
                 Button("Inputs…") { perform("inspect", ["step": step], show: .inputs) }.disabled(step.isEmpty || busy)
-                Toggle("Follow", isOn: $follow)
             }
             if !data.str("warning").isEmpty { Text(data.str("warning")).foregroundStyle(.orange) }
-            ScrollViewReader { proxy in
+            HStack {
+                let summary = MacRunWords.summary(shownSteps, live: live)
+                Text(summary).font(Pad.smMedium).lineLimit(1).truncationMode(.tail).help(summary)
+                Spacer(minLength: 12)
+                if outputOpen { Toggle("Follow", isOn: $follow) }
+                Button { showsOutput.toggle() } label: {
+                    Label("Output", systemImage: showsOutput ? "chevron.up" : "chevron.down")
+                }.buttonStyle(PadRowStyle()).disabled(stream.isEmpty)
+                    .help(showsOutput ? "Hide the model’s raw output" : "Show the model’s raw output")
+                    .accessibilityValue(showsOutput ? "Expanded" : "Collapsed")
+            }
+            if outputOpen { ScrollViewReader { proxy in
                 ScrollView {
-                    Text(stream.isEmpty ? (live ? "Waiting for model activity" : "Nothing is running") : stream)
+                    Text(stream)
                         .font(.system(size: 12, design: .monospaced)).textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading).padding(10)
                     Color.clear.frame(height: 1).id("end")
                 }.background(.background, in: RoundedRectangle(cornerRadius: 7))
                 .onChange(of: stream, initial: true) { _, _ in if follow { proxy.scrollTo("end") } }
                 .onChange(of: follow) { _, on in if on { proxy.scrollTo("end") } }
-            }
+            } }
             controls
-        }.padding(12).frame(minHeight: 135, idealHeight: 220)
+        }.padding(12)
+            .frame(minHeight: outputOpen ? 250 : nil, idealHeight: outputOpen ? 280 : nil)
     }
 
     private var originalPane: some View {

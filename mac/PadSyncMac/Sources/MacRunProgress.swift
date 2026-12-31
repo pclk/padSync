@@ -13,6 +13,12 @@ enum MacRunWords {
         }
     }
 
+    /// One line for the steps at hand: their state, then their titles.
+    static func summary(_ steps: [JSONValue], live: Bool) -> String {
+        guard let first = steps.first else { return live ? "Waiting for the first step" : "Nothing is running" }
+        return ([status(first.str("status"))] + steps.map { $0.str("title") }).filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
     /// A run where you choose one: when it started, how it went, its name. `exact` has the time of day (P-41).
     @MainActor static func title(_ job: JSONValue, now: Date = Date()) -> String {
         [date(job).map { PadDate.short($0, now: now) } ?? "", status(job.str("status")), job.str("title")]

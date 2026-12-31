@@ -864,6 +864,7 @@ code.hljs {
   --surface: var(--color-white);
   --surface-muted: var(--color-slate-50);
   --surface-sunken: var(--color-slate-100);
+  --segment-on: var(--color-white);
   --border: var(--color-slate-200);
   --border-strong: var(--color-slate-300);
   --border-hover: var(--color-slate-400);
@@ -916,6 +917,7 @@ code.hljs {
   --desk: #303340;
   --chrome-fg: #e6e9ef;
   --color-white: #1e2029;
+  --segment-on: #42485c;
   --color-slate-50: #242630;
   --color-slate-100: #2c2f3a;
   --color-slate-200: #363946;
@@ -2212,7 +2214,7 @@ code .doc-term, .doc-term code {
     color: var(--text);
   }
   .segmented > button[aria-pressed="true"], .segmented > button[aria-selected="true"], .segmented > button[aria-checked="true"] {
-    background: var(--surface);
+    background: var(--segment-on);
     color: var(--color-brand-700);
     box-shadow: 0 1px 3px var(--shadow-control);
   }

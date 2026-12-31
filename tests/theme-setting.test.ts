@@ -147,6 +147,14 @@ describe("dark tokens", () => {
     expect(block(':root[data-theme="dark"] .paper')).toContain("color-scheme: light");
   });
 
+  it("raise the chosen segment above its track, as on the Mac", () => {
+    const segment = (b: string) => b.match(/--segment-on: ([^;]+);/)?.[1];
+    expect(segment(block(":root,\n.paper"))).toBe("var(--color-white)");
+    const mac = readFileSync("mac/PadSyncMac/Design/PadTheme.swift", "utf8").match(/segmentOn = dyn\(0xFFFFFF, 0x(\w{6})\)/)?.[1];
+    expect(segment(block(':root[data-theme="dark"]'))).toBe(`#${mac?.toLowerCase()}`);
+    expect(css).toMatch(/\.segmented > button\[aria-checked="true"\] \{\s*background: var\(--segment-on\)/);
+  });
+
   it("are used by the shared components instead of fixed light colours", () => {
     const components = css.slice(css.indexOf("@layer components"));
     for (const cls of [".card", ".btn-secondary", ".field", ".segmented", ".dropzone"]) {

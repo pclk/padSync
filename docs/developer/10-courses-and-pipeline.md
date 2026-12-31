@@ -1570,7 +1570,8 @@ On the Mac, open the course's **Sources**. The SwiftUI workspace keeps model out
 above a resizable original and page preview. **Auto** follows citations. **Compare**
 shows the published version alongside the new one. **Run details** opens by itself while a run is
 active or has something to report. In a short window it stays closed, so the page and original keep
-the room, unless there is a warning to read. **Run log** lists calls in sequence, each
+the room, unless there is a warning to read. It shows the current step's title and state with the run's
+buttons. The model's raw text stays folded until you press **Output**. **Run log** lists calls in sequence, each
 with its title and state. A step's id, phase and raw status are in its details.
 **Direct** changes instructions and the current call and token limits. Use **Create page** for a
 new brief, **Actions** for section edits and **Preview changes** to check the impact before
